@@ -210,6 +210,7 @@ namespace mm::bot
             uint32_t resignations = 0, otherPresses = 0;
             uint32_t talkPhase[2] = {0, 0};            // the talk events' kind << 8 | var, logged on change
             bool entryOpen = false;                    // a name entry is taking input (state 1)
+            uint32_t menuLogged = 0;                   // menuPicks + 1 of the menu last logged (MMPC_BOT_DEBUG)
             uint32_t nameEntries = 0;                  // name entries opened in this talk
             int32_t entryStart = 0;                    // the entry's length when it opened
             uint32_t follows = 0;                      // frames spent beside a story event's actor (followTarget)
@@ -1238,6 +1239,31 @@ namespace mm::bot
             return press(kRight, 3, 10);
         }
 
+        // A text box's text, read back from its cells (each holds the glyph pointer fontData + character * 0x90 at +0x54,
+        // mm_TextBox_AppendText; the blank glyph is character 0). Rows are joined with a space, trailing blanks dropped.
+        std::string textOf(GuestPtr<TextBox> box)
+        {
+            std::string out;
+            if (!box)
+                return out;
+            const uint32_t font = globals::fontData.get();
+            for (int32_t row = 0; row < box->rows && row < 8; ++row)
+            {
+                std::string line;
+                for (int32_t column = 0; column < box->columns && column < 64; ++column)
+                {
+                    const uint32_t glyph = port::load<uint32_t>(box->cells + 0x60u * static_cast<uint32_t>(row * box->columns + column) + 0x54u);
+                    const uint32_t ch = glyph >= font ? (glyph - font) / 0x90u : 0u;
+                    line += ch >= 0x20u && ch < 0x7Fu ? static_cast<char>(ch) : ' ';
+                }
+                while (!line.empty() && line.back() == ' ')
+                    line.pop_back();
+                if (!line.empty())
+                    out += (out.empty() ? "" : " ") + line;
+            }
+            return out;
+        }
+
         uint16_t talk()
         {
             State &s = state();
@@ -1335,6 +1361,25 @@ namespace mm::bot
                 // "leave" the cancel takes too), so a shop or a question that leads back to itself ends.
                 if (conv->base.base.state == 7)
                 {
+                    // MMPC_BOT_DEBUG: each menu once as it opens, its entries' texts.
+                    if (debug() && conv->menu)
+                    {
+                        const GuestPtr<MenuWin> menu = conv->menu.as<MenuWin>();
+                        const GuestPtr<ListMenu> list = menu->list;
+                        if (list && list->itemCount > 0 && s.menuLogged != s.menuPicks + 1u)
+                        {
+                            s.menuLogged = s.menuPicks + 1u;
+                            std::cerr << "[bot] menu (code " << conv->code << ", pick " << s.menuPicks << "):";
+                            for (int32_t i = 0; i < list->itemCount && i < 31; ++i)
+                                std::cerr << (i ? " |" : "") << " " << textOf(GuestPtr<TextBox>{list->items[i].text.address});
+                            // the lines it answers (the message window's four lines as shown, MsgWin.lines)
+                            std::string line(conv->base.lines, sizeof(conv->base.lines));
+                            for (char &ch : line)
+                                if (static_cast<unsigned char>(ch) < 0x20u || static_cast<unsigned char>(ch) >= 0x7Fu)
+                                    ch = ' ';
+                            std::cerr << "  <- \"" << line.substr(0, 160) << "\"" << std::endl;
+                        }
+                    }
                     // After four picks the last entry (the list stops there: a shop's "leave"), after eight the first (a
                     // question whose last entry asks it again, "no, once more"), then at random again, and so on.
                     const uint32_t phase = (s.menuPicks / 4u) % 3u;
@@ -1419,6 +1464,7 @@ namespace mm::bot
                 s.menuDowns = 0;
                 s.nameEntries = 0;
                 s.entryOpen = false;
+                s.menuLogged = 0;
             }
             if (mode == kModeCity)
                 ++s.viewFrames;
