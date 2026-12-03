@@ -1,0 +1,82 @@
+IOP heap: first fit from the bottom, so freed memory is used again. IopMemory::allocate searched up from the highest end it had ever handed out, so a block once freed was never taken again (the IOP kernel's sysmem allocates first fit and does). YYSOUND allocates and frees heap memory as songs start and stop, so in the mission bot's long runs the heap (0x120000 to 0x1F0000) ran out after about 100,000 city frames: "(T_T)yySound *** ERROR *** Can't alloc heap memory", then "CmdMidiPlay:file is not open" for every song after. maxFreeMemory (QueryMaxFreeMemSize, heaplib's free size) now gives the largest free block.
+
+diff --git a/ps2xIOP/src/emulator/core/iop_memory.cpp b/ps2xIOP/src/emulator/core/iop_memory.cpp
+index a988927..225e550 100644
+--- a/ps2xIOP/src/emulator/core/iop_memory.cpp
++++ b/ps2xIOP/src/emulator/core/iop_memory.cpp
+@@ -382,21 +382,18 @@ namespace ps2x::iop::detail
+             return address;
+         }
+ 
+-        uint32_t candidate = alignUp(m_heapCursor, alignment);
+-        for (;;)
++        // First fit from the bottom of the heap, as the IOP kernel's sysmem allocates: a freed block is taken again.
++        // Searching up from the highest end handed out instead never reuses freed memory, so a driver that loads and
++        // frees a file again and again (YYSOUND's MIDI songs) runs the heap out after a while of play.
++        const std::vector<Allocation> blocks = sortedAllocations();
++        uint32_t candidate = alignUp(HeapBase, alignment);
++        for (const auto &block : blocks)
+         {
+-            bool overlap = false;
+-            for (const auto &block : m_allocations)
+-            {
+-                if (candidate < block.address + block.size && block.address < candidate + size)
+-                {
+-                    candidate = alignUp(block.address + block.size, alignment);
+-                    overlap = true;
+-                    break;
+-                }
+-            }
+-            if (!overlap)
++            if (block.address + block.size <= candidate)
++                continue;
++            if (candidate + size <= block.address)
+                 break;
++            candidate = alignUp(block.address + block.size, alignment);
+         }
+         if (candidate > HeapLimit || size > HeapLimit - candidate)
+             return 0u;
+@@ -420,9 +417,30 @@ namespace ps2x::iop::detail
+         return true;
+     }
+ 
++    // The largest free block of the heap (QueryMaxFreeMemSize).
+     uint32_t IopMemory::maxFreeMemory() const
+     {
+-        return m_heapCursor < HeapLimit ? HeapLimit - m_heapCursor : 0u;
++        uint32_t largest = 0u, from = HeapBase;
++        for (const auto &block : sortedAllocations())
++        {
++            if (block.address + block.size <= from)
++                continue;
++            if (block.address > from)
++                largest = std::max(largest, std::min(block.address, HeapLimit) - from);
++            from = std::max(from, block.address + block.size);
++        }
++        if (from < HeapLimit)
++            largest = std::max(largest, HeapLimit - from);
++        return largest;
++    }
++
++    std::vector<IopMemory::Allocation> IopMemory::sortedAllocations() const
++    {
++        std::vector<Allocation> blocks(m_allocations.begin(), m_allocations.end());
++        std::sort(blocks.begin(), blocks.end(),
++                  [](const Allocation &a, const Allocation &b)
++                  { return a.address < b.address; });
++        return blocks;
+     }
+ 
+     std::optional<IopMemory::Allocation> IopMemory::allocationContaining(uint32_t address) const
+diff --git a/ps2xIOP/src/emulator/core/iop_memory.h b/ps2xIOP/src/emulator/core/iop_memory.h
+index 8c581a4..91802d4 100644
+--- a/ps2xIOP/src/emulator/core/iop_memory.h
++++ b/ps2xIOP/src/emulator/core/iop_memory.h
+@@ -86,6 +86,7 @@ namespace ps2x::iop::detail
+         [[nodiscard]] uint32_t readHardware32(uint32_t address) const;
+         void writeHardware32(uint32_t address, uint32_t value);
+         void markOwned(uint32_t address, size_t size);
++        [[nodiscard]] std::vector<Allocation> sortedAllocations() const;
+ 
+         std::vector<uint8_t> m_ram;
+         std::vector<uint8_t> m_owned;

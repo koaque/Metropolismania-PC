@@ -58,6 +58,10 @@ graph and a leaf-first order.
   - the **load thread** (`Load_atick`, priority 0x1F): the same shape with a second timer, running the file-loading commands;
   - the **EE thread** (`sce_ee_loop`, priority 0x1E): registers the RPC server 0x12346 with `soundFunc` and enters `sceSifRpcLoop`,
     which the runtime handles; `soundFunc` queues the EE's commands (`AddRequest`).
+- Its memory comes from the IOP heap (sysmem and heaplib imports) and goes back as songs stop. The runtime's allocator once
+  searched up from the highest address it had handed out, never reusing a freed block, so after about 100,000 frames of the
+  mission bot's play the heap ran out ("(T_T)yySound *** ERROR *** Can't alloc heap memory", then every song silent).
+  `patches/0165-iop-heap-first-fit.patch` allocates first fit from the bottom, as the IOP kernel does.
 - Every effect on the hardware goes through an import (it uses no hardware address itself), so a native version needs only the
   56 imports: libsd 6, modhsyn 9, modmidi 9, modsein 3, sysmem 3, intrman 2, ioman 4, sifcmd 4, sifman 1, stdio 1, sysclib 1,
   thbase 7, timrman 6.
