@@ -72,6 +72,25 @@ CD-ROM, Mode 2, 2352-byte sectors, ISO 9660 volume `1_02`, publisher `NATSUME IN
 - Pad: `mm_Pad_Update` turns the pad's button bytes into `(data[2] << 8 | data[3]) ^ 0xFFFF`, so Cross = `0x0040`, Start = `0x0800`, and analog sticks add bits `0x100000`-`0x800000`.
 - Files: `mm_File_Open` (`0x00184590`) opens `cdrom0:\...` with `sceOpen`; reads are pumped asynchronously by `mm_FileQueue_Pump`.
 
+## Claims: why buildings stay or fall (from the port)
+
+Every building type has a list of claims (`CLAIM.BIN` section B, `BuildingType.claimB`) and a list of what it supplies
+(section C, `claimC`); each claim names an item (or, from `0x8000`, a group of items), a value and a reach in tiles
+around the footprint. Building categories (`BuildingType.category`, from `STRTYPE.BIN`): 0 ground, markers and the
+player's home, 1 office, 2 factory, 3 fishing port, 4 field, 5 home, 6 inn, 7 lessons and leisure, 8 shop,
+9 restaurant, 10 public service.
+
+- Homes need public services (hospital, police, a playground, schools), shops, restaurants, places to spend time and
+  jobs within their reach; shops, offices, restaurants and services need residents (or staff) nearby, usually the
+  claim with the largest value.
+- A claim with `wish` set works the other way: what the neighbours supply counts up toward it. A home's wish claim on
+  factories within 4 tiles is a complaint about them; building a factory there makes it worse.
+- `mm_BldgClaims_Pick` draws one of the building's claims, weighted by how much of each is still unmet (a fully met
+  claim cannot be drawn). `mm_BldgClaims_Evaluate` raises that claim's meter every evaluation; once a supplier within
+  reach meets it, the claim ends. At 255 the meter holds for the hold time, then the claim settles: the building
+  falls (`mm_MapObjects_Tick` lays rubble in its place) and the city's pending approval drops.
+- Ground that can be built over (wasteland, leveled land, road, rubble, keep out) has building type flag 4.
+
 ## Hand-identified functions (config/symbols.csv, source = manual)
 
 | Address | Name | Evidence |

@@ -18,6 +18,12 @@
 //   MMPC_BOT_STOP_STAGE=<n>     exit when stage n starts; MMPC_BOT_FRAMES=<n> exit after n city frames
 //   MMPC_BOT_HANG=<frames>      city frames without the clock moving that count as a hang (default 3600)
 //   MMPC_BOT_SEED=<n>           the bot's own random choices (the game's randomness is untouched)
+//   MMPC_BOT_CLAIM_WEIGHTS=b,w,h how much an applicant that meets open claims of businesses (shops, inns, lessons,
+//                               restaurants, public: their customers), of workplaces (offices, factories, fields,
+//                               ports) and of homes is worth (10,4,0 by default; once per kind, not per claim)
+//   MMPC_BOT_SELECTIVE=0        place every applicant; by default only what meets an open claim (or the mission's
+//                               theme while it is short), and homes while few homes have open claims: every new
+//                               family building raises the unmet claim meters of the whole town once more
 // Run it headless and fast: PS2X_HEADLESS=1 PS2X_TURBO=1 MMPC_SKIP_MOVIES=1 (headless runs skip the emulated drawing).
 
 #include "game_functions.h"
@@ -71,6 +77,8 @@ namespace mm::bot
             bool place = true; // MMPC_BOT_PLACE=0: leave the applicants to place themselves (the game picks roadside plots)
             bool roads = true; // MMPC_BOT_ROADS=0: lay no roads
             uint32_t tourFrames = 900, hangFrames = 3600, maxFrames = 0, seed = 0x13572468u, talkGap = 600;
+            int32_t claimWeights[3] = {10, 4, 0}; // businesses (categories 6-10), workplaces (1-4), homes (5)
+            bool selective = true;
             int32_t stopStage = -1;
         };
 
@@ -111,6 +119,18 @@ namespace mm::bot
                     out.roads = v[0] != '0';
                 if (const char *v = env("MMPC_BOT_TALK_GAP"))
                     out.talkGap = static_cast<uint32_t>(std::strtoul(v, nullptr, 10));
+                if (const char *v = env("MMPC_BOT_CLAIM_WEIGHTS"))
+                {
+                    char *end = const_cast<char *>(v);
+                    for (int i = 0; i < 3 && *end != 0; ++i)
+                    {
+                        out.claimWeights[i] = static_cast<int32_t>(std::strtol(end, &end, 10));
+                        if (*end == ',')
+                            ++end;
+                    }
+                }
+                if (const char *v = env("MMPC_BOT_SELECTIVE"))
+                    out.selective = v[0] != '0';
                 if (const char *v = env("MMPC_BOT_SEED"))
                     out.seed = static_cast<uint32_t>(std::strtoul(v, nullptr, 0));
                 std::cerr << "[bot] report " << out.report << ", cheats" << (out.teleport ? " teleport" : "")
@@ -159,6 +179,7 @@ namespace mm::bot
         {
             uint16_t id = 0;
             int32_t x0 = 0, z0 = 0, size = 0, reach = 0;
+            uint8_t category = 0; // the claimant's
         };
 
         std::vector<OpenClaim> openClaims(GuestPtr<CityScene> city);
@@ -187,6 +208,11 @@ namespace mm::bot
             uint32_t lastLaptopFrame = 0;          // city frame the laptop was last opened for an entry
             int32_t wantLaptop = -1;               // the laptop entry the bot opened it for
             uint32_t resignations = 0, otherPresses = 0;
+            uint32_t talkPhase[2] = {0, 0};            // the talk events' kind << 8 | var, logged on change
+            bool entryOpen = false;                    // a name entry is taking input (state 1)
+            uint32_t nameEntries = 0;                  // name entries opened in this talk
+            int32_t entryStart = 0;                    // the entry's length when it opened
+            uint32_t follows = 0;                      // frames spent beside a story event's actor (followTarget)
             uint32_t viewFrames = 0, lastTalkView = 0; // city frames in the city view (the clock runs), at the last own talk
             // the town plan
             int32_t centreX = -1, centreZ = -1;        // where the player stood when the stage started
@@ -203,6 +229,8 @@ namespace mm::bot
             uint32_t modeFrames = 0;    // city frames in the current city mode
             uint32_t aimPerson = 0;
             uint32_t placeTries = 0;
+            uint32_t lastSpot = ~0u;                    // the footprint tried last (x0 | z0 << 7 | size << 14)
+            std::set<uint32_t> refusedSpots;           // footprints the game refused this stage
             uint16_t held = 0;
             uint32_t holdFrames = 0, gapFrames = 0;
             std::map<uint32_t, uint32_t> lastTalkFrame; // person -> city frame of the bot's last talk with them
@@ -235,7 +263,7 @@ namespace mm::bot
                 << ",\n  \"stage\": " << s.stage << ",\n  \"month\": " << s.month << ",\n  \"population\": " << s.population
                 << ",\n  \"approval\": " << s.approval << ",\n  \"money\": " << s.money << ",\n  \"talks\": " << s.talks
                 << ",\n  \"calls\": " << s.calls << ",\n  \"resignations\": " << s.resignations << ",\n  \"right_answers\": " << s.rightAnswers
-                << ",\n  \"roads_laid\": " << s.roadsLaid << ",\n  \"building_talks\": " << s.buildingTalks << ",\n  \"aim_fails\": " << s.aimFails << ",\n  \"placed\": " << s.placed << ",\n  \"place_fails\": " << s.placeFails
+                << ",\n  \"follow_frames\": " << s.follows << ",\n  \"roads_laid\": " << s.roadsLaid << ",\n  \"building_talks\": " << s.buildingTalks << ",\n  \"aim_fails\": " << s.aimFails << ",\n  \"placed\": " << s.placed << ",\n  \"place_fails\": " << s.placeFails
                 << ",\n  \"placed_types\": [";
             bool first = true;
             for (uint32_t t : s.placedTypes)
@@ -268,9 +296,10 @@ namespace mm::bot
             out << "\n  ]\n}\n";
         }
 
-        // MMPC_BOT_MAPDUMP=<file>: the city as text once a game day (appended): # road, H housing, M my home, S business,
-        // O office, F field, P port, A amusement park, R ranch, G pig farm, g small goods, _ leveled land, ~ water,
-        // . open ground, @ the player. North (z rows) runs down the page.
+        // MMPC_BOT_MAPDUMP=<file>: the city as text once a game day (appended), by STRTYPE.BIN category: # road, O office
+        // (1), I factory (2), P fishing port (3), F field (4), H home (5), N inn (6), L lessons and leisure (7), S shop (8),
+        // R restaurant (9), C public service (10), M my home, x building prohibited, r a rubble heap, k keep out, _ leveled land, ~ water, . open ground, @ the
+        // player. North (z rows) runs down the page.
         void dumpMap(GuestPtr<CityScene> city, const std::string &title)
         {
             static const char *path = env("MMPC_BOT_MAPDUMP");
@@ -279,7 +308,7 @@ namespace mm::bot
             std::ofstream out(path, std::ios::binary | std::ios::app);
             if (!out)
                 return;
-            static const char kCategory[16] = {' ', '.', '_', '#', 'F', ' ', 'S', 'O', 'H', 'P', 'M', 'A', 'R', 'G', 'g', 'x'};
+            static const char kCategory[11] = {' ', 'O', 'I', 'P', 'F', 'H', 'N', 'L', 'S', 'R', 'C'};
             const GuestPtr<CityMap> map = city->map;
             const int32_t px = static_cast<int32_t>(std::floor(64.0f + static_cast<float>(city->player->position.x)));
             const int32_t pz = static_cast<int32_t>(std::floor(64.0f - static_cast<float>(city->player->position.z)));
@@ -295,10 +324,15 @@ namespace mm::bot
                         c = '#';
                     for (uint16_t o = tile.firstObject; o != kNoObject; o = map->objects[o].nextOnTile)
                     {
-                        const uint8_t category = globals::buildingType(map->objects[o].type)->category;
-                        if (category >= 4 && category < 16 && category != 5)
+                        const uint32_t type = map->objects[o].type;
+                        const uint8_t category = globals::buildingType(type)->category;
+                        if (category >= 1 && category <= 10)
                             c = kCategory[category];
-                        else if (category == 2 && c == '.')
+                        else if (type >= 5 && type <= 8)
+                            c = 'M';
+                        else if (type >= 9 && type <= 11)
+                            c = "xrk"[type - 9];
+                        else if (type == 3 && c == '.')
                             c = '_';
                     }
                     if (x == px && z == pz)
@@ -359,6 +393,29 @@ namespace mm::bot
                 if (!now.count(kind))
                     ++s.events[kind].ends;
             s.running = std::move(now);
+            // The talk events' phases (most story events keep theirs in var): every change is logged with the actors'
+            // persons and families, so a chain that stalls shows the phase it waits in.
+            for (int slot = 0; slot < 2; ++slot)
+            {
+                const GuestPtr<EventData> talk = events->talks[slot];
+                const uint32_t phase = talk && talk->kind != 0 ? (static_cast<uint32_t>(talk->kind) << 8) | talk->var : 0u;
+                if (phase == s.talkPhase[slot])
+                    continue;
+                s.talkPhase[slot] = phase;
+                if (phase != 0)
+                {
+                    std::ostringstream o;
+                    o << "event " << static_cast<int>(talk->kind) << " \"" << eventTitle(talk->kind) << "\" (talk slot " << slot
+                      << ") phase " << static_cast<int>(talk->var) << ", actors";
+                    for (int a = 0; a < 4; ++a)
+                    {
+                        const ActorRef &actor = *(GuestPtr<ActorRef>::of(talk->actor) + a);
+                        o << " " << actor.person << "/" << actor.family;
+                    }
+                    o << ", " << when(city);
+                    std::cerr << "[bot] " << o.str() << std::endl;
+                }
+            }
         }
 
         void watchCity(GuestPtr<CityScene> city)
@@ -376,6 +433,8 @@ namespace mm::bot
                 s.roadTiles.clear();
                 s.roadPhase = 0;
                 s.lastRoadView = 0;
+                s.refusedSpots.clear();
+                s.lastSpot = ~0u;
                 std::ostringstream o;
                 o << "stage " << s.stage << " starts: quota " << stage->quota << ", mission kind " << stage->missionKind << " target "
                   << stage->missionTarget << " (city frame " << s.cityFrames << ")";
@@ -389,8 +448,10 @@ namespace mm::bot
                 std::ostringstream o;
                 o << when(city) << ": population " << s.population << " (quota " << stage->quota << "), approval " << s.approval
                   << ", money " << s.money << ", applicants " << city->applicants->count << ", open claims "
-                  << openClaims(city).size() << ", events seen " << s.events.size()
-                  << " (city frame " << s.cityFrames << ")";
+                  << openClaims(city).size() << ", events seen " << s.events.size();
+                if (stage->missionKind != 0)
+                    o << ", mission " << CityScene_MissionProgress(city) << "% of " << stage->missionTarget << "%";
+                o << " (city frame " << s.cityFrames << ")";
                 milestone(o.str());
                 writeReport("month");
                 dumpMap(city, o.str());
@@ -535,6 +596,25 @@ namespace mm::bot
         // meter showing (above the low threshold). A type supplies the items of its section C list (claimC); a claimed id
         // from 0x8000 is a group of items (section D). Id 0x32 is the road claim (no entrance).
 
+        // An object that keeps a building off its tiles: every type without flag 4, which the ground types have (wasteland,
+        // leveled land, road, a rubble heap, keep out: flags 0x4004 to 0x4006); buildings, my home and building prohibited
+        // (0x4000) lack it.
+        bool isStructure(uint32_t type)
+        {
+            return (globals::buildingType(type)->flags & 4u) == 0;
+        }
+
+        // Whether a building of `category` stands within `margin` tiles of the footprint at (x0, z0).
+        bool categoryNear(GuestPtr<CityMap> map, int32_t x0, int32_t z0, int32_t size, int32_t margin, uint8_t category)
+        {
+            for (int32_t z = std::max(0, z0 - margin); z < std::min(128, z0 + size + margin); ++z)
+                for (int32_t x = std::max(0, x0 - margin); x < std::min(128, x0 + size + margin); ++x)
+                    for (uint16_t o = map->tiles[x + z * 128].firstObject; o != kNoObject; o = map->objects[o].nextOnTile)
+                        if (globals::buildingType(map->objects[o].type)->category == category)
+                            return true;
+            return false;
+        }
+
         bool typeSupplies(uint32_t type, uint16_t id)
         {
             const GuestPtr<BuildingType> btype = globals::buildingType(type);
@@ -563,12 +643,14 @@ namespace mm::bot
                 if (obj.type == 0 || obj.claimSlot == 0x18 || (obj.flags & 8u) != 0)
                     continue;
                 const GuestPtr<BuildingType> btype = globals::buildingType(obj.type);
-                if (btype->category < 6 || ClaimMeter_Level(obj.claimMeter) == 0)
+                if (btype->category == 0 || ClaimMeter_Level(obj.claimMeter) == 0)
                     continue;
+                // A wish claim counts up with what the neighbours supply (a home's claim on factories within 4 tiles is a
+                // complaint about them): no building placed meets it, so only needs are open claims here.
                 const GuestPtr<ClaimEntry> entry = Claim_GetList(btype->claimB) + obj.claimSlot;
-                if (entry->id == 0 || entry->id == 0x32)
+                if (entry->id == 0 || entry->id == 0x32 || entry->wish != 0)
                     continue;
-                out.push_back({entry->id, obj.tile & 0x7F, obj.tile >> 7, btype->size, entry->reach});
+                out.push_back({entry->id, obj.tile & 0x7F, obj.tile >> 7, btype->size, entry->reach, btype->category});
             }
             return out;
         }
@@ -582,9 +664,20 @@ namespace mm::bot
             const std::vector<OpenClaim> claims = openClaims(city);
             s.targetClaim = -1;
             const GuestPtr<Applicants> applicants = city->applicants;
+            // The mission's theme (CityScene_MissionProgress: offices 1, lessons and leisure 7, fishing ports 3, fields 4,
+            // homes 5 of size 3 and up), weighed above the claims while its share is short of the target.
             static const int32_t kMissionCategory[] = {-1, 1, 7, 3, 4, 5};
-            const int32_t mission = globals::stageState()->missionKind;
-            const int32_t wanted = mission >= 0 && mission < 6 ? kMissionCategory[mission] : -1;
+            const GuestPtr<StageState> stage = globals::stageState();
+            const int32_t mission = stage->missionKind;
+            const int32_t wanted = mission >= 1 && mission < 6 ? kMissionCategory[mission] : -1;
+            const bool missionShort = wanted >= 0 && CityScene_MissionProgress(city) < stage->missionTarget;
+            // Growth raises every unmet claim meter in town (each new family building adds a scan with `rise`,
+            // MapObjects_Tick; a meter at 255 brings its building down), so the selective bot grows the town in step with
+            // its needs: homes while at most kHomeClaimsOpen homes have an open claim. (Letting homes in also while no
+            // family waiting could meet those claims brought stage 0 down from 124 residents to 71 in a month.)
+            constexpr size_t kHomeClaimsOpen = 6;
+            const size_t homeClaims = static_cast<size_t>(
+                std::count_if(claims.begin(), claims.end(), [](const OpenClaim &c) { return c.category == 5; }));
             int32_t best = -1, bestScore = -1;
             for (int32_t i = 0; i < applicants->count && i < 32; ++i)
             {
@@ -592,16 +685,43 @@ namespace mm::bot
                 const int32_t kind = static_cast<uint16_t>(entry.state);
                 if (kind != 1 && kind != 2)
                     continue;
-                int32_t score = 1, firstClaim = -1;
-                if (wanted >= 0 && globals::buildingType(entry.type)->category == wanted)
-                    score += 5;
+                // The open claims it meets, by the claimant's kind (businesses, workplaces, homes), each kind counted
+                // once: one shop that many homes want must not outweigh the homes the businesses wait for.
+                int32_t score = 1, firstClaim = -1, claimKind = 3;
+                bool meets[3] = {false, false, false};
+                const GuestPtr<BuildingType> btype = globals::buildingType(entry.type);
+                if (wanted >= 0 && btype->category == wanted && (mission != 5 || btype->size >= 3))
+                    score += missionShort ? 40 : 5;
                 for (size_t c = 0; c < claims.size(); ++c)
-                    if (typeSupplies(entry.type, claims[c].id))
+                {
+                    const int32_t kind = claims[c].category >= 6 ? 0 : claims[c].category == 5 ? 2 : 1;
+                    if (config().claimWeights[kind] <= 0 || !typeSupplies(entry.type, claims[c].id))
+                        continue;
+                    meets[kind] = true;
+                    if (kind < claimKind) // the claim it goes for: a business's first, then a workplace's, then a home's
                     {
-                        score += 10;
-                        if (firstClaim < 0)
-                            firstClaim = static_cast<int32_t>(c);
+                        claimKind = kind;
+                        firstClaim = static_cast<int32_t>(c);
                     }
+                }
+                for (int kind = 0; kind < 3; ++kind)
+                    if (meets[kind])
+                        score += config().claimWeights[kind];
+                if (config().selective)
+                {
+                    bool meetsAny = meets[0] || meets[1] || meets[2];
+                    for (size_t c = 0; c < claims.size() && !meetsAny; ++c)
+                        meetsAny = typeSupplies(entry.type, claims[c].id);
+                    const bool theme = missionShort && btype->category == wanted;
+                    const bool take = btype->category == 5 ? meets[0] || meets[1] || homeClaims <= kHomeClaimsOpen
+                                                           : meetsAny || theme;
+                    if (!take)
+                        continue;
+                    if (firstClaim < 0) // it meets a claim the weights leave out: still go for it
+                        for (size_t c = 0; c < claims.size() && firstClaim < 0; ++c)
+                            if (typeSupplies(entry.type, claims[c].id))
+                                firstClaim = static_cast<int32_t>(c);
+                }
                 if (score > bestScore)
                 {
                     best = i;
@@ -636,7 +756,7 @@ namespace mm::bot
                     if (static_cast<float>(tile.height) > 0.45f || (tile.flags & 0x20u) != 0)
                         return false;
                     for (uint16_t o = tile.firstObject; o != kNoObject; o = map->objects[o].nextOnTile)
-                        if (globals::buildingType(map->objects[o].type)->category >= 4)
+                        if (isStructure(map->objects[o].type))
                             return false;
                 }
             return true;
@@ -675,27 +795,39 @@ namespace mm::bot
                 // road; the cursor where Player_PlaceForApplicant centres that footprint (x0 = x - (size - 1) / 2).
                 const GuestPtr<Applicants> applicants = city->applicants;
                 const int32_t cursor = applicants->cursor >= 0 && applicants->cursor < 32 ? applicants->cursor : 0;
-                const int32_t size = std::max<int32_t>(1, globals::buildingType(applicants->entries[cursor].type)->size);
+                const GuestPtr<BuildingType> placingType = globals::buildingType(applicants->entries[cursor].type);
+                const int32_t size = std::max<int32_t>(1, placingType->size);
+                // Homes complain about factories within 4 tiles (their wish claim): neither goes within 5 of the other.
+                const uint8_t avoid = placingType->category == 2 ? 5 : placingType->category == 5 ? 2 : 0;
                 const int32_t before = (size - 1) / 2;
-                // With a claim to meet, the road tiles within its reach of the claimant (the half that are nearest, so the
-                // footprint beside them stays within reach); else any road tile.
-                std::vector<std::pair<int32_t, int32_t>> nearby;
+                // A compact town: a home is safe only while every one of its needs has a supplier within reach (10 to 18
+                // tiles), so the road spots nearest an anchor come first: the claimant when meeting a claim, else the
+                // town's centre. Each try takes the next nearest road piece (a little shuffled) and one of its sides.
+                int32_t ax = s.centreX, az = s.centreZ;
                 if (s.targetClaim >= 0)
                 {
-                    const OpenClaim &c = s.claimTarget;
-                    const int32_t cx = c.x0 + c.size / 2, cz = c.z0 + c.size / 2;
-                    const int32_t limit = std::max<int32_t>(2, c.reach - size);
-                    for (const auto &tile : s.roadTiles)
-                        if (std::max(std::abs(tile.first - cx), std::abs(tile.second - cz)) <= limit)
-                            nearby.push_back(tile);
+                    ax = s.claimTarget.x0 + s.claimTarget.size / 2;
+                    az = s.claimTarget.z0 + s.claimTarget.size / 2;
                 }
-                const auto &pool = nearby.empty() ? s.roadTiles : nearby;
-                for (int attempt = 0; attempt < 48; ++attempt)
+                if (s.placeTries > 1 && s.lastSpot != ~0u) // the spot before this one was refused
+                    s.refusedSpots.insert(s.lastSpot);
+                std::vector<std::pair<int32_t, std::pair<int32_t, int32_t>>> order;
+                order.reserve(s.roadTiles.size() / 4 + 1);
+                for (const auto &tile : s.roadTiles)
                 {
-                    const auto [rx, rz] = pool[nextRandom(static_cast<uint32_t>(pool.size()))];
+                    if (((tile.first | tile.second) & 1) != 0) // each 2 x 2 road piece once, by its corner
+                        continue;
+                    const int32_t d = std::max(std::abs(tile.first - ax), std::abs(tile.second - az));
+                    order.push_back({d * 4 + static_cast<int32_t>(nextRandom(4)), tile});
+                }
+                std::sort(order.begin(), order.end());
+                const size_t tries = 4 * std::min<size_t>(order.size(), 400);
+                for (size_t attempt = 0; attempt < tries; ++attempt)
+                {
+                    const auto [rx, rz] = order[attempt / 4].second;
                     const int32_t bx = rx & ~1, bz = rz & ~1; // the road piece's corner
                     int32_t x0 = bx, z0 = bz;
-                    switch (nextRandom(4))
+                    switch ((attempt + s.placeTries) % 4)
                     {
                     case 0: x0 = bx + 2; break;        // east of the piece
                     case 1: x0 = bx - size; break;     // west
@@ -710,11 +842,13 @@ namespace mm::bot
                             if ((tile.flags & 0x30u) != 0 || static_cast<float>(tile.height) > 0.45f)
                                 open = false;
                             for (uint16_t o = tile.firstObject; o != kNoObject && open; o = map->objects[o].nextOnTile)
-                                if (globals::buildingType(map->objects[o].type)->category >= 3)
+                                if (isStructure(map->objects[o].type))
                                     open = false;
                         }
-                    if (!open)
+                    const uint32_t spot = static_cast<uint32_t>(x0) | static_cast<uint32_t>(z0) << 7 | static_cast<uint32_t>(size) << 14;
+                    if (!open || s.refusedSpots.count(spot) != 0 || (avoid != 0 && categoryNear(map, x0, z0, size, 5, avoid)))
                         continue;
+                    s.lastSpot = spot;
                     const float half = static_cast<float>(size & 1) * 0.5f;
                     moveTo(city->player, worldX(x0 + before) - half, worldZ(z0 + before) + half);
                     return;
@@ -813,6 +947,41 @@ namespace mm::bot
             }
         }
 
+        // ---- story events that wait for the player beside a person: their Update goes on once the player stands within a
+        // tile of the actor (Player_DistanceToPerson <= 1, then EvActor_PointCursor starts the talk itself). The event
+        // table row (EventData.kind), the phase (var) and the actor, read from each Update: EvEscort (Forgetful Granny 2,
+        // Bodyguard 5), EvShoppingTogether (1), EvMissingChildren (6), EvNoodles (13; its three groups by byPhase),
+        // EvCaveMan (15), EvAlien (16), EvThief (17).
+        struct FollowPhase
+        {
+            uint8_t kind, var, actor;
+        };
+        constexpr FollowPhase kFollowPhases[] = {
+            {2, 1, 0},     {2, 2, 0},     {5, 1, 0},     {5, 2, 0},     {1, 7, 0},     {6, 7, 1},     {6, 12, 1},
+            {13, 7, 4},    {13, 0x10, 5}, {13, 0x19, 6}, {13, 9, 4},    {13, 0x12, 5}, {13, 0x1B, 6}, {13, 0x2C, 3},
+            {13, 0x2E, 3}, {13, 0x39, 3}, {13, 0x3A, 2}, {15, 25, 0},   {15, 26, 0},   {16, 7, 0},    {16, 22, 0},
+            {17, 3, 0},    {17, 18, 2},
+        };
+
+        // The person a running talk event waits beside, or -1.
+        int32_t followTarget(GuestPtr<CityScene> city)
+        {
+            for (int slot = 0; slot < 2; ++slot)
+            {
+                const GuestPtr<EventData> talk = city->events->talks[slot];
+                if (!talk || talk->kind == 0)
+                    continue;
+                for (const FollowPhase &phase : kFollowPhases)
+                    if (phase.kind == talk->kind && phase.var == talk->var)
+                    {
+                        const ActorRef &actor = *(GuestPtr<ActorRef>::of(talk->actor) + phase.actor);
+                        if (actor.person < kNoPerson)
+                            return actor.person;
+                    }
+            }
+            return -1;
+        }
+
         // The city view: phone calls, applicants, then a resident to talk to.
         uint16_t cityView(GuestPtr<CityScene> city)
         {
@@ -870,6 +1039,21 @@ namespace mm::bot
             // popular rating (118), where families call to apply.
             if (config().approval && city->approval < 118 && s.cityFrames % 240u == 0u)
                 return press(static_cast<uint16_t>(kStart | kUp), 3, 10);
+            // A story event waits for the player beside one of its people: stay within a tile of them (with the teleport
+            // cheat; else the bot stands still and the event's own pointing at them still comes) and do nothing else.
+            if (const int32_t follow = followTarget(city); follow >= 0 && s.step != 1)
+            {
+                ++s.follows;
+                const GuestPtr<MapPerson> person = city->map->people + follow;
+                const float px = static_cast<float>(person->x), pz = static_cast<float>(person->z);
+                const float dx = static_cast<float>(player->position.x) - px, dz = static_cast<float>(player->position.z) - pz;
+                if (config().teleport && player->step == 0 && dx * dx + dz * dz > 0.6f * 0.6f)
+                {
+                    moveTo(player, px + 0.5f, pz);
+                    player->heading = headingTowards(-0.5f, 0.0f);
+                }
+                return 0;
+            }
             // Applicants waiting: open the list (Circle + Down).
             if (config().place && s.step != 1 && chooseApplicant(city) >= 0 && s.cityFrames - s.lastApplicantsFrame > 600u)
             {
@@ -1071,6 +1255,16 @@ namespace mm::bot
                     std::cerr << ", conversation state " << conv->base.base.state << " code " << conv->code << " type delay "
                               << conv->base.typeDelay << " read " << (conv->base.readAt.address - port::guest(conv->base.source))
                               << " menu " << conv->menu.address << " ended " << conv->ended;
+                    if (conv->nameEntry)
+                    {
+                        const GuestPtr<NameEntry> entry = conv->nameEntry;
+                        std::cerr << ", name entry state " << entry->state << " length " << entry->length << "/"
+                                  << static_cast<int>(entry->maxLength) << " \"" << std::string(entry->name, strnlen(entry->name, 24))
+                                  << "\" slide " << entry->slideFrames;
+                    }
+                    std::cerr << ", city modes";
+                    for (int32_t d = 0; d < city->modeDepth && d < 8; ++d)
+                        std::cerr << " " << city->modeStack[d];
                 }
                 std::cerr << std::endl;
             }
@@ -1089,7 +1283,20 @@ namespace mm::bot
                 {
                     const GuestPtr<NameEntry> entry = conv->nameEntry;
                     if (entry->state != 1)
+                    {
+                        s.entryOpen = false;
                         return 0;
+                    }
+                    if (!s.entryOpen)
+                    {
+                        s.entryOpen = true;
+                        ++s.nameEntries;
+                        s.entryStart = entry->length;
+                    }
+                    // The same question again and again (the script did not take the answer, or the bot said no to it):
+                    // something else typed each time, a couple of keys after the default.
+                    if (s.nameEntries > 2 && entry->length < s.entryStart + 2 && entry->length < entry->maxLength - 1)
+                        return press(nextRandom(3) == 0 ? kCross : kRight, 2, 4);
                     // Every other typed answer is the one the script accepts (a riddle's right answer), written into the
                     // entry as typing it would leave it; the rest are a few keys (the wrong-answer branch).
                     if (entry->length == 0 && !s.answerDecided)
@@ -1128,7 +1335,21 @@ namespace mm::bot
                 // "leave" the cancel takes too), so a shop or a question that leads back to itself ends.
                 if (conv->base.base.state == 7)
                 {
-                    if (s.menuPicks >= 4)
+                    // After four picks the last entry (the list stops there: a shop's "leave"), after eight the first (a
+                    // question whose last entry asks it again, "no, once more"), then at random again, and so on.
+                    const uint32_t phase = (s.menuPicks / 4u) % 3u;
+                    if (phase == 2)
+                    {
+                        if (s.menuDowns < 10)
+                        {
+                            ++s.menuDowns;
+                            return press(kUp, 2, 3);
+                        }
+                        s.menuDowns = 0;
+                        ++s.menuPicks;
+                        return press(kCross, 2, 12);
+                    }
+                    if (phase == 1)
                     {
                         if (s.menuDowns < 10)
                         {
@@ -1196,6 +1417,8 @@ namespace mm::bot
                 s.answerDecided = false;
                 s.menuPicks = 0;
                 s.menuDowns = 0;
+                s.nameEntries = 0;
+                s.entryOpen = false;
             }
             if (mode == kModeCity)
                 ++s.viewFrames;

@@ -233,15 +233,29 @@ N frames from boot (the scripted waits above), and were checked by live runs wit
 
 The difftest checks each function on recorded calls; whether the game as a whole plays the same is checked by playing it.
 `MMPC_AUTOPLAY=bot` (`src/overrides/mission_bot.cpp`) is a test player: it starts a new game (or loads the newest save with
-`MMPC_BOT_START=load`), places the families that apply, answers phone calls, and talks to residents all day, preferring the
-ones who fit an event type that has not started yet (the event table in guest memory: character types, home types, the
-home's claim meter, where the person stands). Through a talk it pages the text, picks menu entries (then the last one, so a
-shop or a question that leads back to itself ends), types a few keys into a typed answer, and leaves once the conversation
-ends. Its report (`MMPC_BOT_REPORT`, JSON) lists the stages, the months, every event type that started and ended, the
-talks and the placements, and anything that looks stuck (the city clock standing still for `MMPC_BOT_HANG` frames).
-Cheats only shorten the run and start nothing by themselves: the player is moved next to the resident or the spot it
-wants, and the money is kept topped up (`MMPC_BOT_CHEATS`). The bot changes no game code, so the base game's own bugs stay.
-`python tools/event_table.py` writes what starts each of the 96 event types, read from your disc, into `work/events/`.
+`MMPC_BOT_START=load`) and plays the stages as a player would, through the pad and what the game shows:
+
+- It lays a grid of roads around where the stage starts (walk mode, Cross held), a batch at a time.
+- It places the families that apply, beside a road and nearest the town's centre, choosing by the town's open claims
+  (what each building misses within its reach, `docs/GAME_NOTES.md`): a business or workplace only when it meets one (or
+  the stage's mission theme is short), homes while few homes have open claims. Every new family building raises every
+  unmet claim meter in town once more, so placing everyone brings the town down (`MMPC_BOT_SELECTIVE=0` does it anyway;
+  `MMPC_BOT_CLAIM_WEIGHTS` sets how much meeting a business's, a workplace's and a home's claim counts).
+- It answers phone calls, talks to residents all day (preferring the ones who fit an event type that has not started yet:
+  character types, home types, the home's claim meter, where they stand), and stays beside the person a story event waits
+  for in the phases whose Update needs the player within a tile of them.
+- Through a talk it pages the text, picks menu entries (after a few picks the last entry, then the first, so a shop or a
+  question that leads back to itself ends), types into a typed answer (the accepted answer half the time), and leaves
+  once the conversation ends.
+- After the boss's Mission Cleared call it resigns with the laptop's letter and goes through the farewell party.
+
+Its report (`MMPC_BOT_REPORT`, JSON) lists the stages, the months, every event type that started and ended, the talks
+and the placements, and anything that looks stuck (the city clock standing still for `MMPC_BOT_HANG` frames);
+`MMPC_BOT_MAPDUMP` writes the town as text once a game day and `MMPC_BOT_DEBUG=1` every step. Cheats only shorten the
+run: the player is moved next to the resident or the spot it wants, the money is kept topped up, and with `approval` the
+game's own debug keys raise the approval to the popular rating (`MMPC_BOT_CHEATS`). The bot changes no game code, so the
+base game's own bugs stay. `python tools/event_table.py` writes what starts each of the 96 event types, read from your
+disc, into `work/events/`.
 
 For long runs, `PS2X_TURBO=1` (patch 0163) stops pacing emulated time by the host clock: every event still comes at its EE
 cycle, so the game runs the same as fast as the host can, about 4 to 5 times real time headless (`PS2X_HEADLESS=1`, which
