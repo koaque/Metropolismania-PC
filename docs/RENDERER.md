@@ -103,8 +103,21 @@ The records and the inventory's output are game-derived and stay in `work/`.
   The game thread waits only when two frames are still queued. A frame ends when the game starts its frame list
   (`kDmaLists`); while no frame list runs (movies), at the first transfer after a vertical blank. The window thread draws
   every finished frame, in order, and shows the newest: a frame drawn late still leaves the right picture in the targets
-  for the frames after it (below). Only while it presents nothing at all (a minimized window) do the oldest of more than
-  four waiting frames go undrawn.
+  for the frames after it (below). When it falls more than four frames behind (a minimized window, or a GPU busy with
+  other work), the oldest waiting frames go undrawn, but never one a shot was asked for, so a scripted shot always
+  pictures the frame it was asked at.
+* `MMPC_GS_THREAD=1` splits the render thread in two (off by default): the render thread runs VIF1 and the native
+  programs and hands what they produce on as one ordered stream (each transfer's drawing environment, GIF payloads, each
+  program run's packets, span marks, frame ends, shots), and a GS thread applies it to the GS state machine and hands the
+  frames to the window thread. The stream crosses in chunks of about 256 KB (and at each frame end), one lock a chunk; a
+  chunk owns the transfer buffers and packet lists its events point into, which go back to be used again. The game
+  thread's two-frame wait is released by the GS thread, once a frame is published, so the split adds no frame of latency.
+  `MMPC_GS_THREAD=inline` runs the same stream on the render thread alone (a check that the stream carries everything),
+  and `MMPC_GS_THREAD_STRESS=1` hands over a chunk for every event with random short waits on both sides.
+  `MMPC_RENDER_STATS=1` then gives each thread's time a frame. Checked with the deterministic timer at view distance 4:
+  the street-level bench and the explore autoplay give the same draw list frame for frame in all three modes as with
+  one thread (6,302 to 7,108 frames a run, 0 differ) and the same five bench shots
+  (`LOCAL-AI/tools/gs_thread_check.sh`). Off until its timings are taken.
 * Textures are decoded from that memory into RGBA8 and kept by content: a texture whose pages were written but whose texels
   did not change keeps its GPU copy, so the city uploads no textures in a steady frame although the game uploads its
   glyphs and palettes again every frame. Telling that needs no decode: the bytes of each memory page are hashed once after

@@ -25,6 +25,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <condition_variable>
 #include <deque>
@@ -95,6 +96,47 @@ namespace mm::render
             uint32_t gifTransfers = 0, otherVifTransfers = 0;
             double gameSeconds = 0.0;
             bool wide = false; // the city drew this frame with its widened view
+            // EndFrame and EndFrameIfDrawn, filled on the render thread: VIF1's program runs without a native version since
+            // the last frame end (for the stats line, which the GS side writes), and with the GS thread the render thread's
+            // time on the frame.
+            std::map<uint32_t, uint32_t> missingRuns;
+            double vuSeconds = 0.0;
+        };
+
+        // The GS thread (MMPC_GS_THREAD, LOCAL-AI/docs/plan-render-split-2026-11-20.md). The render thread runs VIF1 and the
+        // native programs and hands the GS model's input on as a stream of events, in the order it meets them: the drawing
+        // environment of each transfer, GIF payloads, each program run's packets, span marks, frame ends and shots. The GS
+        // thread applies them to the GS model and publishes the frames. Events cross in chunks (one lock a chunk); a chunk
+        // owns the transfer buffers its GIF events point into and the packet lists, which go back to be used again.
+        struct StreamEvent
+        {
+            enum class Kind : uint8_t
+            {
+                Environment, // environments[index]
+                Gif,         // data, bytes
+                VuPackets,   // lists[index]
+                Span,        // span
+                Tint,        // span != 0: on
+                EndFrame,    // ends[index], an EndFrame or EndFrameIfDrawn item
+                Shot,        // shots[index]
+            } kind = Kind::Gif;
+            uint8_t span = 0;
+            uint32_t index = 0;
+            const uint8_t *data = nullptr;
+            size_t bytes = 0;
+        };
+
+        struct StreamChunk
+        {
+            std::vector<StreamEvent> events;
+            // deques: an element never moves as more are added (the Gif events point into the buffers' data, and a packet
+            // list is not cheap to copy)
+            std::deque<std::vector<uint8_t>> buffers; // the transfers' data the Gif events point into
+            std::deque<VuPacketList> lists;
+            std::vector<std::array<uint64_t, 10>> environments; // context 1's FRAME, XYOFFSET, SCISSOR, ZBUF, TEST, then context 2's
+            std::vector<Work> ends;
+            std::vector<std::string> shots;
+            size_t payload = 0; // bytes handed on (GIF data and vertices), for when to hand the chunk over
         };
 
         // A game texture on the GPU: a cell of an atlas page, or a texture of its own when larger than the largest cell.
@@ -145,7 +187,23 @@ namespace mm::render
             std::vector<std::vector<uint8_t>> spareBuffers;
             uint32_t framesQueued = 0;
 
-            // render thread: the time it spends per frame, for the stats line
+            // MMPC_GS_THREAD: 0 (the default) one render thread feeding the GS model directly; 1 ("inline") the same through
+            // the stream, applied on the render thread itself (a check that the stream carries everything); 2 ("1") the GS model
+            // on a thread of its own. MMPC_GS_THREAD_STRESS=1: a chunk for every event and random short waits on both sides.
+            int gsThread = 0;
+            bool gsStress = false;
+            GsInput *stream = nullptr;                  // VIF1's output with the GS thread
+            StreamChunk chunk;                          // render thread: the chunk being filled
+            double vuSecondsFrame = 0.0;                // render thread: its time on the frame so far
+            std::mutex chunkMutex;
+            std::condition_variable chunkReady, chunkTaken;
+            std::deque<StreamChunk> chunks;             // render thread -> GS thread
+            std::mutex poolMutex;
+            std::deque<VuPacketList> freeLists;         // GS thread -> render thread: packet lists to fill again
+            std::map<uint32_t, uint32_t> missingPending; // GS side: program runs without a native version, for the next stats line
+            double windowVu = 0.0;
+
+            // render thread (the GS thread with MMPC_GS_THREAD): the time it spends per frame, for the stats line
             double renderSeconds = 0.0, windowGame = 0.0, windowRender = 0.0, worstRender = 0.0;
             uint32_t windowFrames = 0;
             uint32_t windowNewTextures = 0; // texture contents first seen since the last stats line
@@ -339,6 +397,7 @@ namespace mm::render
                 return v != nullptr && v[0] == '1';
             }();
             r.windowGame += end.gameSeconds;
+            r.windowVu += end.vuSeconds;
             r.windowRender += r.renderSeconds;
             r.worstRender = std::max(r.worstRender, r.renderSeconds);
             ++r.windowFrames;
@@ -365,18 +424,23 @@ namespace mm::render
                 for (const auto &entry : end.programCalls)
                     std::cerr << " " << std::hex << entry.first << std::dec << " x" << entry.second;
                 const double n = r.windowFrames != 0 ? static_cast<double>(r.windowFrames) : 1.0;
-                std::cerr << "; a frame: " << r.windowGame * 1000.0 / n << " ms on the game thread, " << r.windowRender * 1000.0 / n
-                          << " ms on the render thread (" << r.worstRender * 1000.0 << " worst); " << r.drawnFrames.exchange(0)
-                          << " drawn and " << r.windowNewTextures << " new textures since the last line";
-                r.windowGame = r.windowRender = r.worstRender = 0.0;
+                std::cerr << "; a frame: " << r.windowGame * 1000.0 / n << " ms on the game thread, ";
+                if (r.gsThread != 0)
+                    std::cerr << r.windowVu * 1000.0 / n << " ms on the render thread (VIF1 and the programs), " << r.windowRender * 1000.0 / n
+                              << " ms on the GS " << (r.gsThread == 2 ? "thread" : "side") << " (";
+                else
+                    std::cerr << r.windowRender * 1000.0 / n << " ms on the render thread (";
+                std::cerr << r.worstRender * 1000.0 << " worst); " << r.drawnFrames.exchange(0) << " drawn and " << r.windowNewTextures
+                          << " new textures since the last line";
+                r.windowGame = r.windowRender = r.worstRender = r.windowVu = 0.0;
                 r.windowFrames = 0;
                 r.windowNewTextures = 0;
                 std::cerr << "; runs without a native program";
-                for (const auto &entry : r.vif.missingRuns())
+                for (const auto &entry : r.missingPending)
                     std::cerr << " " << std::hex << entry.first << std::dec << " x" << entry.second;
                 std::cerr << std::endl;
             }
-            r.vif.missingRuns().clear();
+            r.missingPending.clear();
             // MMPC_SHOT_FEEDBACK=<folder>: the first 16 frames that read the frame before (the game's blends of its other
             // field buffer), written there as fb_<frame>.ppm, to look at those draws.
             static const char *s_feedbackShots = std::getenv("MMPC_SHOT_FEEDBACK");
@@ -407,21 +471,371 @@ namespace mm::render
                 r.gs.reuseBuffers(std::move(r.spareArrays.back().vertices), std::move(r.spareArrays.back().batches));
                 r.spareArrays.pop_back();
             }
-            // While the window thread does not present (a minimized window), the oldest frames go undrawn rather than holding
-            // up the game; what they carry goes with the next.
+            // While the window thread falls behind (a minimized window, or a GPU busy with other work), the oldest frames go
+            // undrawn rather than holding up the game; what they carry goes with the next. A frame a shot was asked for is
+            // kept and the oldest one without a shot goes instead: moving the shot on would picture a later frame, and which
+            // one would depend on the window thread's pace (bench shots differed run to run while the GPU was shared).
             constexpr size_t kMaxReady = 4;
             while (r.ready.size() > kMaxReady)
             {
-                Frame &dropped = r.ready.front(), &next = r.ready[1];
+                size_t drop = 0;
+                for (size_t i = 0; i + 1 < r.ready.size(); ++i)
+                    if (r.ready[i].shot.empty())
+                    {
+                        drop = i;
+                        break;
+                    }
+                Frame &dropped = r.ready[drop], &next = r.ready[drop + 1];
                 if (next.shot.empty())
                     next.shot = std::move(dropped.shot);
                 next.forgotten.insert(next.forgotten.end(), dropped.forgotten.begin(), dropped.forgotten.end());
-                r.ready.pop_front();
+                r.ready.erase(r.ready.begin() + static_cast<std::ptrdiff_t>(drop));
+            }
+        }
+
+        double secondsSince(std::chrono::steady_clock::time_point start)
+        {
+            return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        }
+
+        // A transfer's data buffer back to the game thread's spares, to be filled again.
+        void recycleBuffer(Renderer &r, std::vector<uint8_t> &&data)
+        {
+            std::lock_guard<std::mutex> lock(r.workMutex);
+            if (data.capacity() != 0 && r.spareBuffers.size() < 64)
+            {
+                data.clear();
+                r.spareBuffers.push_back(std::move(data));
+            }
+        }
+
+        // A shot of the frame published last: still waiting for the window thread, or already drawn (then still in the render
+        // target, since the next frame cannot be published before this item).
+        void takeShot(Renderer &r, std::string &&path)
+        {
+            std::lock_guard<std::mutex> lock(r.mutex);
+            if (!r.ready.empty())
+                r.ready.back().shot = std::move(path);
+            else
+                r.shotNow = std::move(path);
+        }
+
+        // The end of a frame on the GS side: an EndFrameIfDrawn without batches publishes nothing (its program counts wait for
+        // the next frame's line). Either way the frame's credit goes back to the game thread (queueWork waits on it), only
+        // now that the GS model is done with the frame.
+        void endFrame(Renderer &r, Work &end)
+        {
+            for (const auto &entry : end.missingRuns)
+                r.missingPending[entry.first] += entry.second;
+            if (end.kind == Work::Kind::EndFrame || !r.gs.frame().batches.empty())
+                publishFrame(r, end);
+            std::lock_guard<std::mutex> lock(r.workMutex);
+            --r.framesQueued;
+            r.workDone.notify_all();
+        }
+
+        // MMPC_GS_THREAD=0: one item through VIF1 (and from there the programs) and the GS model, as one thread.
+        void runDirect(Renderer &r, Work &item)
+        {
+            if (item.kind == Work::Kind::Shot)
+            {
+                takeShot(r, std::move(item.shot));
+                return;
+            }
+            const auto start = std::chrono::steady_clock::now();
+            for (int ctx = 0; ctx < 2; ++ctx)
+            {
+                const uint64_t *e = item.environment[ctx];
+                r.gs.setEnvironment(ctx, e[0], e[1], e[2], e[3], e[4]);
+            }
+            switch (item.kind)
+            {
+            case Work::Kind::Vif:
+                r.vif.run(item.data.data(), item.data.size());
+                break;
+            case Work::Kind::Gif:
+                r.gs.gif(item.data.data(), item.data.size());
+                break;
+            case Work::Kind::EndFrame:
+            case Work::Kind::EndFrameIfDrawn:
+                item.missingRuns.swap(r.vif.missingRuns());
+                r.vif.missingRuns().clear();
+                r.renderSeconds += secondsSince(start);
+                endFrame(r, item);
+                recycleBuffer(r, std::move(item.data));
+                return;
+            case Work::Kind::Shot:
+                break;
+            }
+            r.renderSeconds += secondsSince(start);
+            recycleBuffer(r, std::move(item.data));
+        }
+
+        // MMPC_GS_THREAD_STRESS=1: now and then a short wait, so the two threads meet in other orders than usual. Mostly up to
+        // 1023 yields (a sleep is at least about 1 ms on Windows whatever it asks for, and thousands of them a frame kept the
+        // stress runs from reaching the city in two minutes), and a real 1 ms sleep once in 1024 calls.
+        void stressPause()
+        {
+            thread_local uint32_t state = 0x9E3779B9u ^ static_cast<uint32_t>(std::hash<std::thread::id>{}(std::this_thread::get_id()));
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            if ((state & 0x3FFu) == 0u)
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            else if ((state & 7u) == 0u)
+                for (uint32_t i = state >> 22; i != 0; --i)
+                    std::this_thread::yield();
+        }
+
+        // The GS side of the stream: one chunk's events applied to the GS model, in order. `start`: when the GS side's
+        // current stretch of work began (its time goes into renderSeconds, which publishFrame takes per frame).
+        void applyChunk(Renderer &r, StreamChunk &chunk, std::chrono::steady_clock::time_point &start)
+        {
+            for (const StreamEvent &event : chunk.events)
+            {
+                switch (event.kind)
+                {
+                case StreamEvent::Kind::Environment:
+                {
+                    const std::array<uint64_t, 10> &e = chunk.environments[event.index];
+                    r.gs.setEnvironment(0, e[0], e[1], e[2], e[3], e[4]);
+                    r.gs.setEnvironment(1, e[5], e[6], e[7], e[8], e[9]);
+                    break;
+                }
+                case StreamEvent::Kind::Gif:
+                    r.gs.gif(event.data, event.bytes);
+                    break;
+                case StreamEvent::Kind::VuPackets:
+                    for (const VuPacket &packet : chunk.lists[event.index])
+                        r.gs.vuPacket(packet);
+                    break;
+                case StreamEvent::Kind::Span:
+                    r.gs.beginSpan(event.span);
+                    break;
+                case StreamEvent::Kind::Tint:
+                    r.gs.tintExtras(event.span != 0);
+                    break;
+                case StreamEvent::Kind::EndFrame:
+                    r.renderSeconds += secondsSince(start);
+                    endFrame(r, chunk.ends[event.index]);
+                    start = std::chrono::steady_clock::now();
+                    break;
+                case StreamEvent::Kind::Shot:
+                    takeShot(r, std::move(chunk.shots[event.index]));
+                    break;
+                }
+            }
+        }
+
+        // A chunk the GS side is done with: its buffers back to the game thread, its packet lists back to the render thread.
+        void recycleChunk(Renderer &r, StreamChunk &chunk)
+        {
+            for (std::vector<uint8_t> &buffer : chunk.buffers)
+                recycleBuffer(r, std::move(buffer));
+            std::lock_guard<std::mutex> lock(r.poolMutex);
+            for (VuPacketList &list : chunk.lists)
+                if (r.freeLists.size() < 256)
+                {
+                    list.clear();
+                    r.freeLists.push_back(std::move(list));
+                }
+        }
+
+        // The chunk filled so far goes to the GS side: applied at once on this thread (MMPC_GS_THREAD=inline), or queued for
+        // the GS thread, waiting while 64 chunks are already queued (the frames' credits bound the rest).
+        void flushChunk(Renderer &r)
+        {
+            if (r.chunk.events.empty())
+                return;
+            StreamChunk chunk = std::move(r.chunk);
+            r.chunk = StreamChunk{};
+            if (r.gsThread == 1)
+            {
+                auto start = std::chrono::steady_clock::now();
+                applyChunk(r, chunk, start);
+                r.renderSeconds += secondsSince(start);
+                recycleChunk(r, chunk);
+                return;
+            }
+            if (r.gsStress)
+                stressPause();
+            std::unique_lock<std::mutex> lock(r.chunkMutex);
+            r.chunkTaken.wait(lock, [&] { return r.chunks.size() < 64; });
+            r.chunks.push_back(std::move(chunk));
+            r.chunkReady.notify_one();
+        }
+
+        // VIF1's output with the GS thread: events into the render thread's chunk.
+        class StreamGsInput final : public GsInput
+        {
+        public:
+            explicit StreamGsInput(Renderer &r) : m_r(r) {}
+
+            void gif(const uint8_t *data, size_t bytes) override
+            {
+                StreamEvent event;
+                event.kind = StreamEvent::Kind::Gif;
+                event.data = data;
+                event.bytes = bytes;
+                m_referenced = true;
+                add(event, bytes);
+            }
+            VuPacketList &packetsForRun() override { return m_current; }
+            void vuPackets(VuPacketList &packets) override
+            {
+                if (packets.size() == 0)
+                    return;
+                size_t vertices = 0;
+                for (const VuPacket &packet : packets)
+                    vertices += packet.vertices.size();
+                StreamEvent event;
+                event.kind = StreamEvent::Kind::VuPackets;
+                event.index = static_cast<uint32_t>(m_r.chunk.lists.size());
+                m_r.chunk.lists.push_back(std::move(packets));
+                packets = takeList(); // the list VIF1 filled went into the chunk: the next run fills a free one
+                add(event, vertices * sizeof(VuVertex));
+            }
+            void beginSpan(uint8_t span) override
+            {
+                StreamEvent event;
+                event.kind = StreamEvent::Kind::Span;
+                event.span = span;
+                add(event, 0);
+            }
+            void tintExtras(bool on) override
+            {
+                StreamEvent event;
+                event.kind = StreamEvent::Kind::Tint;
+                event.span = on ? 1 : 0;
+                add(event, 0);
+            }
+            // Whether a GIF event pointed into the transfer run since the last call (its buffer then goes with the chunk).
+            bool takeReferenced()
+            {
+                const bool referenced = m_referenced;
+                m_referenced = false;
+                return referenced;
+            }
+
+        private:
+            VuPacketList takeList()
+            {
+                std::lock_guard<std::mutex> lock(m_r.poolMutex);
+                if (m_r.freeLists.empty())
+                    return VuPacketList{};
+                VuPacketList list = std::move(m_r.freeLists.back());
+                m_r.freeLists.pop_back();
+                return list;
+            }
+            void add(const StreamEvent &event, size_t payload)
+            {
+                m_r.chunk.events.push_back(event);
+                m_r.chunk.payload += payload;
+                // A chunk goes over at 256 KB of payload. Not in the middle of a transfer otherwise: its GIF events point
+                // into its buffer, which goes with the chunk the transfer ends in (later than or the same as this one, and the
+                // GS side takes chunks in order, so the buffer outlives every event that points into it).
+                if (m_r.gsStress || m_r.chunk.payload >= (256u << 10))
+                    flushChunk(m_r);
+            }
+
+            Renderer &m_r;
+            VuPacketList m_current;
+            bool m_referenced = false;
+        };
+
+        // MMPC_GS_THREAD=inline or 1: one item through VIF1 and the programs, its output into the stream.
+        void runToStream(Renderer &r, Work &item)
+        {
+            const auto add = [&](StreamEvent::Kind kind, uint32_t index) {
+                StreamEvent event;
+                event.kind = kind;
+                event.index = index;
+                r.chunk.events.push_back(event);
+            };
+            if (item.kind == Work::Kind::Shot)
+            {
+                add(StreamEvent::Kind::Shot, static_cast<uint32_t>(r.chunk.shots.size()));
+                r.chunk.shots.push_back(std::move(item.shot));
+                flushChunk(r);
+                return;
+            }
+            const auto start = std::chrono::steady_clock::now();
+            std::array<uint64_t, 10> environment;
+            for (int ctx = 0; ctx < 2; ++ctx)
+                for (int k = 0; k < 5; ++k)
+                    environment[ctx * 5 + k] = item.environment[ctx][k];
+            // Every item, as runDirect sets it: the transfers' own register writes (A+D, program packets) change the GS model's
+            // copy in between, so an environment equal to the one sent last may still differ from what the model holds.
+            add(StreamEvent::Kind::Environment, static_cast<uint32_t>(r.chunk.environments.size()));
+            r.chunk.environments.push_back(environment);
+            auto *stream = static_cast<StreamGsInput *>(r.stream);
+            switch (item.kind)
+            {
+            case Work::Kind::Vif:
+                stream->takeReferenced();
+                r.vif.run(item.data.data(), item.data.size());
+                // the chunk may be a newer one now (one went over during the run): the buffer goes with the current one
+                if (stream->takeReferenced())
+                    r.chunk.buffers.push_back(std::move(item.data));
+                else
+                    recycleBuffer(r, std::move(item.data));
+                break;
+            case Work::Kind::Gif:
+                if (!item.data.empty())
+                {
+                    StreamEvent event;
+                    event.kind = StreamEvent::Kind::Gif;
+                    event.data = item.data.data();
+                    event.bytes = item.data.size();
+                    r.chunk.events.push_back(event);
+                    r.chunk.payload += item.data.size();
+                    r.chunk.buffers.push_back(std::move(item.data));
+                }
+                else
+                    recycleBuffer(r, std::move(item.data));
+                break;
+            case Work::Kind::EndFrame:
+            case Work::Kind::EndFrameIfDrawn:
+                item.missingRuns.swap(r.vif.missingRuns());
+                r.vif.missingRuns().clear();
+                item.vuSeconds = r.vuSecondsFrame + secondsSince(start);
+                r.vuSecondsFrame = 0.0;
+                add(StreamEvent::Kind::EndFrame, static_cast<uint32_t>(r.chunk.ends.size()));
+                r.chunk.ends.push_back(std::move(item));
+                flushChunk(r);
+                return;
+            case Work::Kind::Shot:
+                break;
+            }
+            r.vuSecondsFrame += secondsSince(start);
+            if (r.gsStress || r.chunk.payload >= (256u << 10))
+                flushChunk(r);
+        }
+
+        // The GS thread (MMPC_GS_THREAD=1): the chunks in order, through the GS model.
+        void gsThreadLoop(Renderer *r)
+        {
+            for (;;)
+            {
+                StreamChunk chunk;
+                {
+                    std::unique_lock<std::mutex> lock(r->chunkMutex);
+                    r->chunkReady.wait(lock, [&] { return !r->chunks.empty(); });
+                    chunk = std::move(r->chunks.front());
+                    r->chunks.pop_front();
+                }
+                r->chunkTaken.notify_one();
+                if (r->gsStress)
+                    stressPause();
+                auto start = std::chrono::steady_clock::now();
+                applyChunk(*r, chunk, start);
+                r->renderSeconds += secondsSince(start);
+                recycleChunk(*r, chunk);
             }
         }
 
         // The render thread: the transfers in the order the game started them, through the VIF, the native programs and
-        // the GS.
+        // the GS (with the GS thread: through VIF1 and the programs, into the stream).
         void renderThread(Renderer *r)
         {
             for (;;)
@@ -429,59 +843,21 @@ namespace mm::render
                 Work item;
                 {
                     std::unique_lock<std::mutex> lock(r->workMutex);
+                    if (r->work.empty() && r->gsThread == 2 && !r->chunk.events.empty())
+                    {
+                        // nothing to do for now: the GS thread gets what there is rather than wait for a full chunk
+                        lock.unlock();
+                        flushChunk(*r);
+                        lock.lock();
+                    }
                     r->workReady.wait(lock, [&] { return !r->work.empty(); });
                     item = std::move(r->work.front());
                     r->work.pop_front();
                 }
-                if (item.kind == Work::Kind::Shot)
-                {
-                    // the frame published last: still waiting for the window thread, or already drawn (then still in the
-                    // render target, since the next frame cannot be published before this item)
-                    std::lock_guard<std::mutex> lock(r->mutex);
-                    if (!r->ready.empty())
-                        r->ready.back().shot = std::move(item.shot);
-                    else
-                        r->shotNow = std::move(item.shot);
-                    continue;
-                }
-                const auto start = std::chrono::steady_clock::now();
-                for (int ctx = 0; ctx < 2; ++ctx)
-                {
-                    const uint64_t *e = item.environment[ctx];
-                    r->gs.setEnvironment(ctx, e[0], e[1], e[2], e[3], e[4]);
-                }
-                bool ended = false;
-                switch (item.kind)
-                {
-                case Work::Kind::Vif:
-                    r->vif.run(item.data.data(), item.data.size());
-                    break;
-                case Work::Kind::Gif:
-                    r->gs.gif(item.data.data(), item.data.size());
-                    break;
-                case Work::Kind::EndFrameIfDrawn:
-                    if (r->gs.frame().batches.empty())
-                        break;
-                    [[fallthrough]];
-                case Work::Kind::EndFrame:
-                    r->renderSeconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-                    publishFrame(*r, item);
-                    ended = true;
-                    break;
-                }
-                if (!ended)
-                    r->renderSeconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-                std::lock_guard<std::mutex> lock(r->workMutex);
-                if (item.data.capacity() != 0 && r->spareBuffers.size() < 64)
-                {
-                    item.data.clear();
-                    r->spareBuffers.push_back(std::move(item.data));
-                }
-                if (item.kind == Work::Kind::EndFrame || item.kind == Work::Kind::EndFrameIfDrawn)
-                {
-                    --r->framesQueued;
-                    r->workDone.notify_all();
-                }
+                if (r->gsThread == 0)
+                    runDirect(*r, item);
+                else
+                    runToStream(*r, item);
             }
         }
 
@@ -1319,13 +1695,19 @@ namespace mm::render
 
         // The newest frame from the render thread, if one came since the last present.
         // Every frame finished since the last present, oldest first, and the textures that came with them.
-        void takeFrames(Renderer &r, std::vector<Frame> &frames, std::unordered_map<uint64_t, TextureImage> &newTextures)
+        // The frames finished since the last call, with their textures, and a shot asked for while none was waiting (`shot`).
+        // One lock for both: a shot asked for after the frames are taken here waits for the next call, which records it before
+        // drawing anything newer, so it gets the last of these frames. Taking it under a lock of its own let a shot asked for
+        // in between be recorded before these frames were drawn, from the frame before them (b01_near differed run to run).
+        void takeFrames(Renderer &r, std::vector<Frame> &frames, std::unordered_map<uint64_t, TextureImage> &newTextures,
+                        std::string &shot)
         {
             std::lock_guard<std::mutex> lock(r.mutex);
             for (Frame &frame : r.ready)
                 frames.push_back(std::move(frame));
             r.ready.clear();
             newTextures.swap(r.pendingTextures);
+            shot.swap(r.shotNow);
         }
 
         // How long a texture stays on the GPU unused: 600 frames for an atlas cell, 60 for a texture of its own (large, mostly
@@ -1472,8 +1854,9 @@ namespace mm::render
                 writeShot(r);
             std::unordered_map<uint64_t, TextureImage> newTextures;
             std::vector<Frame> frames;
+            std::string now; // a shot of the frame drawn before: downloaded before a new frame is drawn over it
             if (gpu)
-                takeFrames(r, frames, newTextures);
+                takeFrames(r, frames, newTextures, now);
             // the targets: made at first use, and again when the window asks for another scale or a frame for another width
             // (widened city frames, MMPC_WIDESCREEN)
             const auto targetsFor = [&](const Frame &frame) {
@@ -1492,12 +1875,6 @@ namespace mm::render
             };
             if (gpu)
             {
-                // a shot of the frame drawn before: downloaded before a new frame is drawn over it
-                std::string now;
-                {
-                    std::lock_guard<std::mutex> lock(r.mutex);
-                    now.swap(r.shotNow);
-                }
                 if (!now.empty())
                     recordShot(r, commands, now);
                 if (frames.empty())
@@ -1592,6 +1969,21 @@ namespace mm::render
         }
         if (const char *filter = std::getenv("MMPC_RENDER_FILTER_2D"))
             r.filter2d = std::strcmp(filter, "smooth") == 0 ? 1u : std::strcmp(filter, "ps2") == 0 ? 2u : 0u;
+        // MMPC_GS_THREAD=1: the GS model on a thread of its own; =inline: through the same stream on the render thread.
+        if (const char *split = std::getenv("MMPC_GS_THREAD"))
+            r.gsThread = std::strcmp(split, "inline") == 0 ? 1 : (std::strcmp(split, "1") == 0 || std::strcmp(split, "on") == 0) ? 2 : 0;
+        if (const char *stress = std::getenv("MMPC_GS_THREAD_STRESS"))
+            r.gsStress = stress[0] == '1';
+        if (r.gsThread != 0)
+        {
+            static StreamGsInput s_stream(r);
+            r.stream = &s_stream;
+            r.vif.setOutput(&s_stream);
+            if (r.gsThread == 2)
+                std::thread(gsThreadLoop, &r).detach();
+            std::cerr << "[render] GS model " << (r.gsThread == 2 ? "on a thread of its own" : "fed through the stream on the render thread")
+                      << (r.gsStress ? " (stress: a chunk an event, random waits)" : "") << " (MMPC_GS_THREAD)" << std::endl;
+        }
         std::thread(renderThread, &r).detach();
         runtime.memory().setDmaStartObserver(onDmaStart, &r);
         ps2x::host::setReplacement(present, &r);

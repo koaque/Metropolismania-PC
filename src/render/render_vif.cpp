@@ -36,9 +36,9 @@ namespace mm::render
                 else if (num == kSpanMark && imm == static_cast<uint32_t>(port::enhance::Span::WorldCamera))
                     m_adjustCamera = true;
                 else if (num == kSpanMark && imm == static_cast<uint32_t>(port::enhance::Span::Extras))
-                    m_gs.tintExtras(true);
+                    m_out->tintExtras(true);
                 else if (num == kSpanMark)
-                    m_gs.beginSpan(static_cast<uint8_t>(imm));
+                    m_out->beginSpan(static_cast<uint8_t>(imm));
                 break;
             case 0x01: // STCYCL
                 m_cl = imm & 0xFF;
@@ -90,7 +90,7 @@ namespace mm::render
                 const size_t bytes = static_cast<size_t>(imm != 0 ? imm : 65536) * 16u;
                 if (pos + bytes > size)
                     return;
-                m_gs.gif(data + pos, bytes);
+                m_out->gif(data + pos, bytes);
                 pos += bytes;
                 break;
             }
@@ -266,9 +266,9 @@ namespace mm::render
             ++m_missing[m_program];
             return;
         }
-        m_packets.clear();
-        runVuProgram(*program, m_memory, entry, top, itop, m_packets);
-        for (const VuPacket &packet : m_packets)
-            m_gs.vuPacket(packet);
+        VuPacketList &packets = m_out->packetsForRun();
+        packets.clear();
+        runVuProgram(*program, m_memory, entry, top, itop, packets);
+        m_out->vuPackets(packets);
     }
 }

@@ -100,7 +100,7 @@ Tell the pipeline where Ghidra lives by creating `work/local.json`:
 { "ghidra_install_dir": "C:/path/to/ghidra_12.1.4_PUBLIC" }
 ```
 
-Then run the steps, or `all` in one go:
+Then run the steps one by one, or bootstrap to build in one go with `python tools/pipeline.py all path/to/your/game.cue`:
 
 ```sh
 python tools/pipeline.py doctor             # checks the prerequisites and says what is missing
@@ -273,7 +273,7 @@ Ghidraの場所を `work/local.json` に書いて知らせます。
 { "ghidra_install_dir": "C:/path/to/ghidra_12.1.4_PUBLIC" }
 ```
 
-続けて各ステップを実行します(`all` で一括実行もできます)。
+続けて各ステップを実行します。`python tools/pipeline.py all path/to/your/game.cue` で bootstrap から build までを一括実行することもできます。
 
 ```sh
 python tools/pipeline.py doctor             # checks the prerequisites and says what is missing

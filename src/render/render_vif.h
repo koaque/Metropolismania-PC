@@ -20,12 +20,51 @@ namespace mm::render
     // backdrop starts, or the world camera's packet follows (its upload is adjusted, see m_adjustCamera).
     constexpr uint32_t kSpanMark = 0xA7;
 
+    // Where VIF1 hands what it produces, in the order it meets it: DIRECT payloads, each program run's packets, and the span
+    // marks. The GS model itself (DirectGsInput, one render thread) or the stream to a GS thread of its own (render_native.cpp,
+    // MMPC_GS_THREAD). VIF1 reads nothing back.
+    class GsInput
+    {
+    public:
+        virtual ~GsInput() = default;
+        // A DIRECT payload. `data` lies in the transfer being run; it stays valid until the transfer is done with.
+        virtual void gif(const uint8_t *data, size_t bytes) = 0;
+        // The list the next program run fills (emptied first by VIF1), and then that run's packets.
+        virtual VuPacketList &packetsForRun() = 0;
+        virtual void vuPackets(VuPacketList &packets) = 0;
+        virtual void beginSpan(uint8_t span) = 0;
+        virtual void tintExtras(bool on) = 0;
+    };
+
+    class DirectGsInput final : public GsInput
+    {
+    public:
+        explicit DirectGsInput(Gs &gs) : m_gs(gs) {}
+        void gif(const uint8_t *data, size_t bytes) override { m_gs.gif(data, bytes); }
+        VuPacketList &packetsForRun() override { return m_packets; }
+        void vuPackets(VuPacketList &packets) override
+        {
+            for (const VuPacket &packet : packets)
+                m_gs.vuPacket(packet);
+        }
+        void beginSpan(uint8_t span) override { m_gs.beginSpan(span); }
+        void tintExtras(bool on) override { m_gs.tintExtras(on); }
+
+    private:
+        Gs &m_gs;
+        VuPacketList m_packets; // one list, reused run after run (its buffers are kept)
+    };
+
     class Vif1
     {
     public:
-        explicit Vif1(Gs &gs) : m_gs(gs) {}
+        explicit Vif1(Gs &gs) : m_direct(gs), m_out(&m_direct) {}
+        Vif1(const Vif1 &) = delete; // m_out may point at its own m_direct
+        Vif1 &operator=(const Vif1 &) = delete;
 
         void run(const uint8_t *data, size_t size);
+        // From here on the output goes to `out` (the split's stream) instead of the GS model; nullptr goes back to it.
+        void setOutput(GsInput *out) { m_out = out != nullptr ? out : &m_direct; }
 
         // Per frame: program runs that had no native version (upload packet -> runs), for the stats.
         std::map<uint32_t, uint32_t> &missingRuns() { return m_missing; }
@@ -35,7 +74,8 @@ namespace mm::render
         size_t unpack(uint32_t code, const uint8_t *data, size_t available);
         void start(int32_t entry);
 
-        Gs &m_gs;
+        DirectGsInput m_direct;
+        GsInput *m_out;
         VuMemory m_memory;
         uint32_t m_cl = 1, m_wl = 1, m_mode = 0, m_mask = 0;
         uint32_t m_row[4] = {}, m_col[4] = {};
@@ -49,7 +89,6 @@ namespace mm::render
         bool m_adjustCamera = false;
         void adjustWorldCamera(uint32_t count);
         void moveFarPlane(float d);
-        VuPacketList m_packets;
         std::map<uint32_t, uint32_t> m_missing;
     };
 }
