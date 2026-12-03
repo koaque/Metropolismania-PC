@@ -34,6 +34,12 @@
 #include <utility>
 #include <vector>
 
+namespace mm::bot
+{
+    // mission_bot.cpp: the buttons for this frame, or 0xFFFF outside the city.
+    uint32_t frame(uint32_t gameState, uint32_t cityAddress);
+}
+
 #if defined(_WIN32)
 // Keep the runtime's PS2X_PROFILE sampling profiler (patches/0108) in the link.
 #pragma comment(linker, "/include:ps2x_sampling_profiler_anchor")
@@ -94,6 +100,7 @@ namespace
         Load,
         Explore,
         Script,
+        Bot, // the mission bot (mission_bot.cpp): a new game, then it plays the city
     };
 
     Autoplay autoplayMode()
@@ -109,6 +116,8 @@ namespace
                 return Autoplay::Explore;
             if (std::strcmp(value, "script") == 0)
                 return Autoplay::Script;
+            if (std::strcmp(value, "bot") == 0)
+                return Autoplay::Bot;
             return std::strcmp(value, "load") == 0 ? Autoplay::Load : Autoplay::Title;
         }();
         return mode;
@@ -319,9 +328,24 @@ namespace
         static uint32_t frame = 0;
         ++frame;
         const Autoplay mode = autoplayMode();
-        const bool loading = mode == Autoplay::Load || mode == Autoplay::Explore || mode == Autoplay::Script;
+        // The bot starts a new game, or loads the newest save with MMPC_BOT_START=load.
+        static const bool botLoads = [] {
+            const char *start = std::getenv("MMPC_BOT_START");
+            return start && std::strcmp(start, "load") == 0;
+        }();
+        const bool loading = mode == Autoplay::Load || mode == Autoplay::Explore || mode == Autoplay::Script ||
+                             (mode == Autoplay::Bot && botLoads);
         const bool pulse = (frame % 24u) < 4u;
         uint16_t buttons = 0;
+        if (mode == Autoplay::Bot)
+        {
+            const uint32_t bot = mm::bot::frame(state, city);
+            if (bot != 0xFFFFu)
+            {
+                ps2xSetInjectedPadButtons(static_cast<uint16_t>(bot));
+                return;
+            }
+        }
         if (mode == Autoplay::Explore && state == 6u && city != 0u)
             buttons = exploreCity(rdram, city);
         else if (mode == Autoplay::Script && state == 6u && city != 0u)

@@ -1,0 +1,63 @@
+Turbo for unattended test runs: PS2X_TURBO=1 stops pacing emulated time by the host clock. The scheduler already keeps time in EE cycles and waits on the host clock only to pace them, so with turbo processDueDeadlines takes due events without waiting for their host deadlines and waitForEvent, when every thread waits, moves time on to the next event at once. Every event still comes at its EE cycle (vertical blanks, timers, alarms, the IOP's time), so the game runs the same, as fast as the host can run it. The only waits a host thread ends are the MPEG decoder's pictures, so runs with turbo leave the movies out.
+
+diff --git a/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp b/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp
+index 2c70b7e..8afcb73 100644
+--- a/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp
++++ b/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp
+@@ -74,6 +74,24 @@ namespace
+         }
+         return predicate();
+     }
++    // PS2X_TURBO=1: emulated time is not paced by the host clock. Every event still comes at its EE cycle (vertical blanks,
++    // timers, alarms, the IOP's time, which follows the EE cycles), so the game runs the same, only as fast as the host can
++    // run it; when every thread waits, time moves on to the next event at once instead of sleeping until it is due. For
++    // unattended test runs (a game's playing bot, lockstep comparisons); a wait that a host thread ends (the MPEG
++    // decoder's pictures) then takes however many fields go by meanwhile, so such runs leave the movies out.
++    bool turbo()
++    {
++        static const bool on = []
++        {
++            const char *value = std::getenv("PS2X_TURBO");
++            const bool set = value && value[0] == '1';
++            if (set)
++                std::cerr << "[run] turbo: emulated time runs as fast as the host can (PS2X_TURBO)" << std::endl;
++            return set;
++        }();
++        return on;
++    }
++
+     constexpr uint64_t kAlarmTickMicroseconds = 64u;
+     constexpr uint32_t kDebugPublishDispatchInterval = 4096u;
+ 
+@@ -2097,7 +2115,7 @@ void EeScheduler::processDueDeadlines()
+                 return;
+             }
+ 
+-            if (now < pacingDeadline)
++            if (now < pacingDeadline && !turbo())
+             {
+                 waitUntilPrecise(m_eventCv, lock, pacingDeadline, [this]()
+                                  { return !m_events.empty() ||
+@@ -2113,7 +2131,7 @@ void EeScheduler::processDueDeadlines()
+             auto firstFuture = std::partition(m_deadlines.begin(), m_deadlines.end(),
+                                               [this, pacedNow](const ScheduledEvent &item)
+                                               { return item.deadlineCycle <= m_eeCycle &&
+-                                                       item.hostDeadline <= pacedNow; });
++                                                       (item.hostDeadline <= pacedNow || turbo()); });
+             due.insert(due.end(),
+                        std::make_move_iterator(m_deadlines.begin()),
+                        std::make_move_iterator(firstFuture));
+@@ -2368,9 +2386,10 @@ void EeScheduler::waitForEvent()
+         }
+     }
+ 
+-    const bool signaled = waitUntilPrecise(m_eventCv, lock, hostDeadline, [this]()
+-                                           { return !m_events.empty() ||
+-                                                    m_stopRequested.load(std::memory_order_acquire); });
++    // Turbo: nothing to wait for but the next event's cycle, so go there now.
++    const bool signaled = !turbo() && waitUntilPrecise(m_eventCv, lock, hostDeadline, [this]()
++                                                       { return !m_events.empty() ||
++                                                                m_stopRequested.load(std::memory_order_acquire); });
+     if (!signaled)
+     {
+         const uint64_t elapsed = deadlineCycle > m_eeCycle ? deadlineCycle - m_eeCycle : 0u;

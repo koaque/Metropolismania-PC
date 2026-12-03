@@ -229,6 +229,33 @@ checked against the generated code. `GameUpdate` is verified (58 records: the st
 title, briefing and city; the two records that make the city scene hang the original too, so that step is not covered). `Main` and `MainLoop` are verified over
 N frames from boot (the scripted waits above), and were checked by live runs with every function ported, new game and explore.
 
+## The whole game: the mission bot and lockstep runs
+
+The difftest checks each function on recorded calls; whether the game as a whole plays the same is checked by playing it.
+`MMPC_AUTOPLAY=bot` (`src/overrides/mission_bot.cpp`) is a test player: it starts a new game (or loads the newest save with
+`MMPC_BOT_START=load`), places the families that apply, answers phone calls, and talks to residents all day, preferring the
+ones who fit an event type that has not started yet (the event table in guest memory: character types, home types, the
+home's claim meter, where the person stands). Through a talk it pages the text, picks menu entries (then the last one, so a
+shop or a question that leads back to itself ends), types a few keys into a typed answer, and leaves once the conversation
+ends. Its report (`MMPC_BOT_REPORT`, JSON) lists the stages, the months, every event type that started and ended, the
+talks and the placements, and anything that looks stuck (the city clock standing still for `MMPC_BOT_HANG` frames).
+Cheats only shorten the run and start nothing by themselves: the player is moved next to the resident or the spot it
+wants, and the money is kept topped up (`MMPC_BOT_CHEATS`). The bot changes no game code, so the base game's own bugs stay.
+`python tools/event_table.py` writes what starts each of the 96 event types, read from your disc, into `work/events/`.
+
+For long runs, `PS2X_TURBO=1` (patch 0163) stops pacing emulated time by the host clock: every event still comes at its EE
+cycle, so the game runs the same as fast as the host can, about 4 to 5 times real time headless (`PS2X_HEADLESS=1`, which
+skips the emulated drawing). Runs with turbo leave the movies out (`MMPC_SKIP_MOVIES=1`): the MPEG decoder's pictures are
+the only waits a host thread ends.
+
+Checked by lockstep (GameUpdate captured every N frames with `PS2X_TIMER0=frame`, compared by
+`tools/lockstep_compare.py`): the bot from a save with turbo and at normal speed gives the same memory at all 15 points
+(turbo changes nothing); the readable port and the original code give the same game state at all 40 points over about
+1.6 game days of the bot's play. What differs there is sound state (the sound effect voices and the sound command ring),
+the field parity of two per-field packet bytes and two leftovers in freed heap memory: time follows the EE cycles the code
+charges, the generated code charges far more a frame than the port, so the original misses vertical blanks the port
+makes, which moves the sound driver's time and the field count but not the game's frame-by-frame logic.
+
 ## The IOP port (`src/port/iop/`)
 
 `src/port/iop/` holds the IOP side: the sound driver `YYSOUND.IRX` as readable C++ (`yysound.cpp`) on a small runtime (`iop_port.h`,
