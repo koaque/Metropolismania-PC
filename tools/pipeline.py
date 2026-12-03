@@ -808,6 +808,7 @@ DEFAULT_SETTINGS = """# Metropolismania PC: your settings, read by `python tools
 renderer = native        # native (sharp, progressive, any resolution), emulated (the PS2's graphics chip), split
 render_scale = auto      # auto (from the window's height) or 1 to 8 (times 640x448)
 msaa = 1                 # 1, 2, 4 or 8 samples a pixel (native renderer)
+smaa = off               # on: SMAA antialiasing on the finished picture (native renderer)
 anisotropic = 16         # anisotropic filtering: 1 (off, as the PS2), 2, 4, 8 or 16 (native renderer)
 filter_2d = sharp        # text, HUD and movies enlarged: sharp (crisp), smooth, or ps2 (the PS2's own picture, enlarged)
 widescreen = off         # off, 16:9 (or on), 21:9, or any W:H (native renderer)
@@ -824,6 +825,26 @@ sound = on
 
 [start]
 skip_movies = off        # on: skip the opening movies
+
+[controls]
+# Keys for each PS2 button (several with commas), and controller buttons by place (pad_<button> = south, east, west,
+# north, up, down, left, right, l1, r1, l2, r2, start, back, l3, r3). Remove the # to change one; these are the defaults.
+# cross = X, Space
+# circle = C, Escape
+# square = Z, Num0
+# triangle = V, Num1
+# l1 = Q
+# r1 = E
+# l2 = LShift
+# r2 = RShift
+# start = Enter
+# select = Tab
+# up = Up, W
+# down = Down, S
+# left = Left, A
+# right = Right, D
+# pad_cross = south
+# pad_circle = east
 """
 
 

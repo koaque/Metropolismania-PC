@@ -14,6 +14,7 @@ lists the lines it did not understand.
 | `renderer` | `native`, `emulated`, `split` | `native` | `MMPC_RENDERER` ([RENDERER.md](RENDERER.md)): native draws the game at any resolution as one progressive picture a frame; emulated is the PS2's graphics chip, as the original draws; split shows both side by side |
 | `render_scale` | `auto`, `1` to `8` | `auto` | `MMPC_RENDER_SCALE`: the native picture is 640x448 times this; auto takes the largest that fits the window's height |
 | `msaa` | `1`, `2`, `4`, `8` | `1` | `MMPC_RENDER_MSAA`: samples a pixel (native renderer) |
+| `smaa` | `off`, `on` | `off` | `MMPC_RENDER_SMAA`: SMAA 1x (subpixel morphological antialiasing, the reference implementation's high preset) on the finished picture: smooths the edges MSAA leaves (the 2D, the textures' own edges) at the cost of three full-screen passes; works with or without MSAA (native renderer) |
 | `anisotropic` | `1` (or `off`), `2`, `4`, `8`, `16` | `16` | `MMPC_RENDER_ANISO`: anisotropic filtering, the most texture samples a pixel along a slanted or distant surface (native renderer); `1` samples as the PS2 does, once a pixel, which makes distant ground and roofs shimmer ([details](RENDERER.md)) |
 | `filter_2d` | `sharp`, `smooth`, `ps2` | `sharp` | `MMPC_RENDER_FILTER_2D`: how the 2D drawn one texel to one pixel (text, the HUD, movies) is enlarged (native renderer): sharp keeps each texel crisp; smooth blends between texels where the PS2 does (its text and pictures); ps2 shows the PS2's own 640x448 picture of it, enlarged |
 | `widescreen` | `off`, `on` (16:9), `16:9`, `21:9`, any `W:H` | `off` | `MMPC_WIDESCREEN`: the city's view opened wider at the same height, the HUD at its proportions (native renderer; [details](RENDERER.md#widescreen-n6)) |
@@ -26,7 +27,15 @@ lists the lines it did not understand.
 | `game_rate` | `ps2`, `host`, a number | `ps2` | `PS2X_VSYNC_HZ`: the game's vertical blank; `host` runs it at the monitor's rate when that is within 58 to 62 Hz (60.00 instead of 59.94, so no frame is shown twice every few seconds) |
 | `sound` | `on`, `off` | `on` | `PS2X_SPU2=0` when off |
 | `skip_movies` | `on`, `off` | `off` | `MMPC_SKIP_MOVIES`: skip the opening movies |
+| `cross`, `circle`, `square`, `triangle`, `l1`, `r1`, `l2`, `r2`, `start`, `select`, `l3`, `r3`, `up`, `down`, `left`, `right` | key names, several with commas | see below | `PS2X_KEYS`: the keyboard keys for that PS2 button (Windows). Names: `A` to `Z`, `0` to `9`, `F1` to `F12`, `Up`, `Down`, `Left`, `Right`, `Space`, `Enter`, `Escape`, `Tab`, `Backspace`, `Shift`, `LShift`, `RShift`, `Ctrl`, `LCtrl`, `RCtrl`, `Alt`, `LAlt`, `RAlt`, `Num0` to `Num9`, `Insert`, `Delete`, `Home`, `End`, `PageUp`, `PageDown`. A button left out keeps its keys |
+| `pad_` + a PS2 button name | controller button places, several with commas | see below | `PS2X_PAD_BUTTONS`: the controller buttons for that PS2 button, by place: `south`, `east`, `west`, `north` (Xbox A, B, X, Y; PlayStation Cross, Circle, Square, Triangle), `up`, `down`, `left`, `right`, `l1`, `r1`, `l2`, `r2`, `start`, `back`, `l3`, `r3`; for example `pad_cross = east` and `pad_circle = south` for a Nintendo-style layout. A button left out keeps its default |
 | any `PS2X_...` or `MMPC_...` name | its value | | that switch as it is (for the developer switches) |
+
+Controls by default: Cross `X` and `Space`, Circle `C` and `Escape`, Square `Z` and `Num0`, Triangle `V` and `Num1`, L1 `Q`,
+R1 `E`, L2 `LShift`, R2 `RShift`, Start `Enter`, Select `Tab`, the directions the arrow keys and `W` `A` `S` `D`; on a
+controller south Cross, east Circle, west Square, north Triangle, the shoulders L1 and R1, the triggers L2 and R2, Start,
+Back Select and the stick clicks L3 and R3. Any controller SDL3 knows works (Xbox, PlayStation, Switch and others); an
+XInput one is read first.
 
 Where the file is read from: the file named by `MMPC_SETTINGS` (`play` sets it to the repository's `settings.ini`), or
 else `settings.ini` beside the executable. `MMPC_SETTINGS=none` reads no file; the test commands of `tools/pipeline.py`

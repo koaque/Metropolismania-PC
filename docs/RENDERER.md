@@ -203,6 +203,19 @@ written) and set ADC by storing 0x8000 over a vertex's whole w word, so its F go
 multiplies its second and fourth corners' texture coordinates by the next corner's 1 / w, because its software pipelining
 issues those multiplies after the next DIV has landed (kept, as the game draws it).
 
+## SMAA (N6)
+
+`smaa = on` in settings.ini (`MMPC_RENDER_SMAA=1`, off by default) smooths the finished picture's edges with SMAA 1x,
+the reference implementation by Jimenez et al. (MIT; `src/render/shaders/smaa.hlsli`, its tables in
+`src/render/smaa_area_tex.h` and `smaa_search_tex.h`) at its high preset: luma edge detection, the blending weights
+from the precomputed area and search tables, then neighbourhood blending, three full-screen passes
+(`render_smaa_edge.hlsl`, `render_smaa_weight.hlsl`, `render_smaa_blend.hlsl`, set up for SDL3's bindings by
+`smaa_setup.hlsli`). It runs on the picture just drawn into a texture of its own, which the window then shows: the
+render targets keep what was drawn (the next frame reads them back, as the GS does its field buffers), and the native
+shots and the frame hash are as without it. It works with MSAA or without, on Direct3D 12 and Vulkan (checked in the
+city at 1280x896 on both). MSAA smooths the geometry's edges where its samples fall; SMAA also takes the edges MSAA
+leaves, such as those inside textures and the 2D.
+
 ## Anisotropic filtering (N6)
 
 The PS2 game has no mipmaps: the GS takes one bilinear sample a pixel however many texels the pixel covers, so distant

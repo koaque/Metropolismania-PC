@@ -73,7 +73,19 @@ namespace mmpc_settings
     struct Applied
     {
         std::vector<std::string> set, kept, unknown;
+        std::string keys, padButtons; // [controls]: PS2X_KEYS and PS2X_PAD_BUTTONS, gathered over the file
     };
+
+    // The PS2 buttons [controls] can bind (keys by these names, controller buttons by pad_<name>).
+    bool isPadButton(const std::string &name)
+    {
+        static const char *kButtons[] = {"cross", "circle", "square", "triangle", "l1", "r1", "l2", "r2", "start", "select",
+                                         "l3", "r3", "up", "down", "left", "right"};
+        for (const char *b : kButtons)
+            if (name == b)
+                return true;
+        return false;
+    }
 
     // One `key = value`: the variable(s) it stands for, unless the environment has them already.
     void apply(const std::string &key, const std::string &value, Applied &out)
@@ -106,6 +118,8 @@ namespace mmpc_settings
             put("MMPC_RENDER_SCALE", v);
         else if (k == "msaa")
             put("MMPC_RENDER_MSAA", v);
+        else if (k == "smaa")
+            onOff("MMPC_RENDER_SMAA", "1", "0");
         else if (k == "anisotropic")
             put("MMPC_RENDER_ANISO", v == "off" ? std::string("1") : v);
         else if (k == "view_distance")
@@ -147,6 +161,10 @@ namespace mmpc_settings
             onOff("PS2X_SPU2", nullptr, "0");
         else if (k == "skip_movies")
             onOff("MMPC_SKIP_MOVIES", "1", nullptr);
+        else if (isPadButton(k)) // [controls]: cross = X, Space
+            out.keys += k + "=" + value + ";";
+        else if (k.rfind("pad_", 0) == 0 && isPadButton(k.substr(4))) // [controls]: pad_cross = south
+            out.padButtons += k.substr(4) + "=" + value + ";";
         else if (k.rfind("ps2x_", 0) == 0 || k.rfind("mmpc_", 0) == 0) // any switch by its variable's name
         {
             std::string name = key;
@@ -188,6 +206,20 @@ namespace mmpc_settings
             const std::string key = trim(line.substr(0, eq));
             if (!value.empty())
                 apply(key, value, applied);
+        }
+        // The control bindings gathered from [controls] (an environment variable of the same name wins).
+        for (const auto &[name, value] : {std::pair<const char *, const std::string &>{"PS2X_KEYS", applied.keys},
+                                          std::pair<const char *, const std::string &>{"PS2X_PAD_BUTTONS", applied.padButtons}})
+        {
+            if (value.empty())
+                continue;
+            if (std::getenv(name) != nullptr)
+                applied.kept.push_back(name);
+            else
+            {
+                setVariable(name, value);
+                applied.set.push_back(std::string(name) + "=" + value);
+            }
         }
         // The native renderer unless the file or the environment says otherwise (renderer = emulated).
         if (std::getenv("MMPC_RENDERER") == nullptr)

@@ -1,0 +1,398 @@
+Rebindable controls. PS2X_KEYS="cross=X,Space;circle=C,Escape;..." binds PS2 buttons to keyboard keys by name on Windows' direct keyboard read (a button not named keeps its default keys), and PS2X_PAD_BUTTONS="cross=east;circle=south;..." binds PS2 buttons to controller buttons by place (south, east, west, north, the d-pad, shoulders, triggers, start, back, the stick clicks), for the XInput pad and any controller SDL reads alike: both now produce the buttons by place (ps2xHostMapPadButtons maps them). The defaults are the previous fixed maps; unknown names are reported once.
+
+diff --git a/ps2xRuntime/include/runtime/ps2_host_input.h b/ps2xRuntime/include/runtime/ps2_host_input.h
+index fbf0e32..b3500f6 100644
+--- a/ps2xRuntime/include/runtime/ps2_host_input.h
++++ b/ps2xRuntime/include/runtime/ps2_host_input.h
+@@ -19,8 +19,39 @@ bool ps2xHostReadXInputPad(PS2HostPadState &out);
+ 
+ // The keyboard's pad keys (the same keys ps2_pad.cpp maps), read now, while `window` (the game's native window) has focus.
+ // False when the keyboard cannot be read this way (not on Windows); `held` is 0 when the window is not in front.
++// PS2X_KEYS="cross=X,Space;circle=C,Escape;..." rebinds PS2 buttons (cross circle square triangle l1 r1 l2 r2 start select
++// l3 r3 up down left right) to keys by name (A-Z, 0-9, F1-F12, Up Down Left Right, Space Enter Escape Tab Backspace,
++// Shift LShift RShift Ctrl LCtrl RCtrl Alt LAlt RAlt, Num0-Num9, Insert Delete Home End PageUp PageDown); a PS2 button not
++// named keeps its default keys.
+ bool ps2xHostReadKeyboard(void *window, uint16_t &held);
+ 
++// A controller's buttons by place (as SDL names them: south is Xbox A or PlayStation Cross), as one bit each.
++enum PS2HostPadButton : uint16_t
++{
++    kHostPadSouth = 0x0001u,
++    kHostPadEast = 0x0002u,
++    kHostPadWest = 0x0004u,
++    kHostPadNorth = 0x0008u,
++    kHostPadDpadUp = 0x0010u,
++    kHostPadDpadDown = 0x0020u,
++    kHostPadDpadLeft = 0x0040u,
++    kHostPadDpadRight = 0x0080u,
++    kHostPadLeftShoulder = 0x0100u,
++    kHostPadRightShoulder = 0x0200u,
++    kHostPadLeftTrigger = 0x0400u,
++    kHostPadRightTrigger = 0x0800u,
++    kHostPadStart = 0x1000u,
++    kHostPadBack = 0x2000u,
++    kHostPadLeftStick = 0x4000u,
++    kHostPadRightStick = 0x8000u,
++};
++
++// The PS2 buttons the held controller buttons stand for. The default is the usual layout (south Cross, east Circle,
++// west Square, north Triangle, shoulders L1/R1, triggers L2/R2, Start, Back Select, the sticks' clicks L3/R3);
++// PS2X_PAD_BUTTONS="cross=east;circle=south;..." rebinds PS2 buttons to the named places (south east west north up down
++// left right l1 r1 l2 r2 start back l3 r3), several with commas; a PS2 button not named keeps its default.
++uint16_t ps2xHostMapPadButtons(uint16_t heldPlaces);
++
+ // PS2X_LATENCY_STATS=1: the window loop notes when it polled host events; pad reads record how old their input was.
+ void ps2xNoteHostEventPoll();
+ void ps2xNotePadRead(bool freshInput);
+diff --git a/ps2xRuntime/src/lib/ps2_host_input.cpp b/ps2xRuntime/src/lib/ps2_host_input.cpp
+index 5e06242..b6f8f52 100644
+--- a/ps2xRuntime/src/lib/ps2_host_input.cpp
++++ b/ps2xRuntime/src/lib/ps2_host_input.cpp
+@@ -5,8 +5,15 @@
+ 
+ #include <algorithm>
+ #include <atomic>
++#include <cctype>
+ #include <chrono>
++#include <cstdlib>
++#include <cstring>
++#include <iostream>
+ #include <mutex>
++#include <string>
++#include <utility>
++#include <vector>
+ 
+ #if defined(_WIN32)
+ #define NOMINMAX
+@@ -22,6 +29,180 @@ namespace
+                        kDown = 0x0040u, kLeft = 0x0080u, kL2 = 0x0100u, kR2 = 0x0200u, kL1 = 0x0400u, kR1 = 0x0800u,
+                        kTriangle = 0x1000u, kCircle = 0x2000u, kCross = 0x4000u, kSquare = 0x8000u;
+ 
++    std::string lowerCase(std::string text)
++    {
++        for (char &c : text)
++            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
++        return text;
++    }
++
++    std::string trimmed(const std::string &text)
++    {
++        const size_t first = text.find_first_not_of(" \t");
++        const size_t last = text.find_last_not_of(" \t");
++        return first == std::string::npos ? std::string() : text.substr(first, last - first + 1);
++    }
++
++    // "a=x,y;b=z" -> {(a, [x, y]), (b, [z])}, names lower case.
++    std::vector<std::pair<std::string, std::vector<std::string>>> parseBindings(const char *text)
++    {
++        std::vector<std::pair<std::string, std::vector<std::string>>> out;
++        std::string all = text != nullptr ? text : "";
++        size_t start = 0;
++        while (start <= all.size())
++        {
++            const size_t end = std::min(all.find(';', start), all.size());
++            const std::string item = all.substr(start, end - start);
++            start = end + 1;
++            const size_t eq = item.find('=');
++            if (eq == std::string::npos)
++                continue;
++            std::vector<std::string> values;
++            size_t at = eq + 1;
++            while (at <= item.size())
++            {
++                const size_t comma = std::min(item.find(',', at), item.size());
++                const std::string value = lowerCase(trimmed(item.substr(at, comma - at)));
++                if (!value.empty())
++                    values.push_back(value);
++                at = comma + 1;
++            }
++            out.emplace_back(lowerCase(trimmed(item.substr(0, eq))), values);
++        }
++        return out;
++    }
++
++    uint16_t ps2Button(const std::string &name)
++    {
++        static const std::pair<const char *, uint16_t> kNames[] = {
++            {"select", kSelect}, {"l3", kL3}, {"r3", kR3}, {"start", kStart}, {"up", kUp}, {"right", kRight}, {"down", kDown},
++            {"left", kLeft}, {"l2", kL2}, {"r2", kR2}, {"l1", kL1}, {"r1", kR1}, {"triangle", kTriangle}, {"circle", kCircle},
++            {"cross", kCross}, {"square", kSquare}};
++        for (const auto &[n, bit] : kNames)
++            if (name == n)
++                return bit;
++        return 0;
++    }
++
++    // ---- controller buttons by place -> PS2 buttons (PS2X_PAD_BUTTONS)
++
++    struct PlaceBinding
++    {
++        uint16_t place;
++        uint16_t pad;
++    };
++
++    const std::vector<PlaceBinding> &placeBindings()
++    {
++        static const std::vector<PlaceBinding> bindings = [] {
++            std::vector<PlaceBinding> out = {
++                {kHostPadSouth, kCross}, {kHostPadEast, kCircle}, {kHostPadWest, kSquare}, {kHostPadNorth, kTriangle},
++                {kHostPadDpadUp, kUp}, {kHostPadDpadDown, kDown}, {kHostPadDpadLeft, kLeft}, {kHostPadDpadRight, kRight},
++                {kHostPadLeftShoulder, kL1}, {kHostPadRightShoulder, kR1}, {kHostPadLeftTrigger, kL2},
++                {kHostPadRightTrigger, kR2}, {kHostPadStart, kStart}, {kHostPadBack, kSelect}, {kHostPadLeftStick, kL3},
++                {kHostPadRightStick, kR3}};
++            static const std::pair<const char *, uint16_t> kPlaces[] = {
++                {"south", kHostPadSouth}, {"east", kHostPadEast}, {"west", kHostPadWest}, {"north", kHostPadNorth},
++                {"up", kHostPadDpadUp}, {"down", kHostPadDpadDown}, {"left", kHostPadDpadLeft}, {"right", kHostPadDpadRight},
++                {"l1", kHostPadLeftShoulder}, {"r1", kHostPadRightShoulder}, {"l2", kHostPadLeftTrigger},
++                {"r2", kHostPadRightTrigger}, {"start", kHostPadStart}, {"back", kHostPadBack}, {"select", kHostPadBack},
++                {"l3", kHostPadLeftStick}, {"r3", kHostPadRightStick}};
++            for (const auto &[button, places] : parseBindings(std::getenv("PS2X_PAD_BUTTONS")))
++            {
++                const uint16_t pad = ps2Button(button);
++                if (pad == 0)
++                {
++                    std::cerr << "[input] PS2X_PAD_BUTTONS: no PS2 button \"" << button << "\"" << std::endl;
++                    continue;
++                }
++                out.erase(std::remove_if(out.begin(), out.end(), [pad](const PlaceBinding &b) { return b.pad == pad; }), out.end());
++                for (const std::string &name : places)
++                {
++                    uint16_t place = 0;
++                    for (const auto &[n, bit] : kPlaces)
++                        if (name == n)
++                            place = bit;
++                    if (place == 0)
++                        std::cerr << "[input] PS2X_PAD_BUTTONS: no controller button \"" << name << "\"" << std::endl;
++                    else
++                        out.push_back({place, pad});
++                }
++            }
++            return out;
++        }();
++        return bindings;
++    }
++
++#if defined(_WIN32)
++    // ---- keys -> PS2 buttons (PS2X_KEYS)
++
++    int virtualKey(const std::string &name)
++    {
++        if (name.size() == 1 && std::isalnum(static_cast<unsigned char>(name[0])))
++            return std::toupper(static_cast<unsigned char>(name[0]));
++        if (name.size() >= 2 && name[0] == 'f' && std::isdigit(static_cast<unsigned char>(name[1])))
++        {
++            const int n = std::atoi(name.c_str() + 1);
++            if (n >= 1 && n <= 24)
++                return VK_F1 + n - 1;
++        }
++        if (name.size() == 4 && name.rfind("num", 0) == 0 && std::isdigit(static_cast<unsigned char>(name[3])))
++            return VK_NUMPAD0 + (name[3] - '0');
++        static const std::pair<const char *, int> kNames[] = {
++            {"up", VK_UP}, {"down", VK_DOWN}, {"left", VK_LEFT}, {"right", VK_RIGHT}, {"space", VK_SPACE}, {"enter", VK_RETURN},
++            {"return", VK_RETURN}, {"escape", VK_ESCAPE}, {"esc", VK_ESCAPE}, {"tab", VK_TAB}, {"backspace", VK_BACK},
++            {"shift", VK_SHIFT}, {"lshift", VK_LSHIFT}, {"rshift", VK_RSHIFT}, {"ctrl", VK_CONTROL}, {"lctrl", VK_LCONTROL},
++            {"rctrl", VK_RCONTROL}, {"alt", VK_MENU}, {"lalt", VK_LMENU}, {"ralt", VK_RMENU}, {"insert", VK_INSERT},
++            {"delete", VK_DELETE}, {"home", VK_HOME}, {"end", VK_END}, {"pageup", VK_PRIOR}, {"pagedown", VK_NEXT}};
++        for (const auto &[n, vk] : kNames)
++            if (name == n)
++                return vk;
++        return 0;
++    }
++
++    struct KeyBinding
++    {
++        int key;
++        uint16_t pad;
++    };
++
++    // The same keys as ps2_pad.cpp's raylib mapping by default.
++    const std::vector<KeyBinding> &keyBindings()
++    {
++        static const std::vector<KeyBinding> bindings = [] {
++            std::vector<KeyBinding> out = {
++                {VK_UP, kUp},       {'W', kUp},          {VK_DOWN, kDown},      {'S', kDown},          {VK_LEFT, kLeft},
++                {'A', kLeft},       {VK_RIGHT, kRight},  {'D', kRight},         {'X', kCross},         {VK_SPACE, kCross},
++                {'C', kCircle},     {VK_ESCAPE, kCircle}, {'Z', kSquare},       {VK_NUMPAD0, kSquare}, {'V', kTriangle},
++                {VK_NUMPAD1, kTriangle}, {'Q', kL1},     {'E', kR1},            {VK_LSHIFT, kL2},      {VK_RSHIFT, kR2},
++                {VK_RETURN, kStart}, {VK_TAB, kSelect}};
++            const char *setting = std::getenv("PS2X_KEYS");
++            for (const auto &[button, keys] : parseBindings(setting))
++            {
++                const uint16_t pad = ps2Button(button);
++                if (pad == 0)
++                {
++                    std::cerr << "[input] PS2X_KEYS: no PS2 button \"" << button << "\"" << std::endl;
++                    continue;
++                }
++                out.erase(std::remove_if(out.begin(), out.end(), [pad](const KeyBinding &b) { return b.pad == pad; }), out.end());
++                for (const std::string &name : keys)
++                {
++                    const int key = virtualKey(name);
++                    if (key == 0)
++                        std::cerr << "[input] PS2X_KEYS: no key \"" << name << "\"" << std::endl;
++                    else
++                        out.push_back({key, pad});
++                }
++            }
++            if (setting != nullptr)
++                std::cerr << "[input] keyboard: " << out.size() << " key bindings (PS2X_KEYS)" << std::endl;
++            return out;
++        }();
++        return bindings;
++    }
++#endif
++
+     std::mutex g_statsMutex;
+     std::chrono::steady_clock::time_point g_lastPoll{};
+     double g_ageSumMs = 0.0, g_ageWorstMs = 0.0;
+@@ -40,6 +221,16 @@ namespace
+ 
+ bool ps2xHostReadXInputPad(PS2HostPadState &out)
+ {
++    // The bindings are read at the first pad read, so a mistake in them is reported whether or not a pad or the window
++    // is there to use them.
++    static const bool loaded = [] {
++        (void)placeBindings();
++#if defined(_WIN32)
++        (void)keyBindings();
++#endif
++        return true;
++    }();
++    (void)loaded;
+ #if defined(_WIN32)
+     // The first connected XInput slot. Microsoft advises against asking about empty slots every frame (each call looks for
+     // a device), so while none is connected the slots are tried once a second.
+@@ -65,24 +256,26 @@ bool ps2xHostReadXInputPad(PS2HostPadState &out)
+         }
+     }
+     const WORD b = state.Gamepad.wButtons;
+-    uint16_t held = 0;
++    uint16_t places = 0;
+     const struct
+     {
+         WORD xinput;
+-        uint16_t pad;
+-    } kMap[] = {{XINPUT_GAMEPAD_DPAD_UP, kUp},           {XINPUT_GAMEPAD_DPAD_DOWN, kDown},      {XINPUT_GAMEPAD_DPAD_LEFT, kLeft},
+-                {XINPUT_GAMEPAD_DPAD_RIGHT, kRight},     {XINPUT_GAMEPAD_A, kCross},             {XINPUT_GAMEPAD_B, kCircle},
+-                {XINPUT_GAMEPAD_X, kSquare},             {XINPUT_GAMEPAD_Y, kTriangle},          {XINPUT_GAMEPAD_LEFT_SHOULDER, kL1},
+-                {XINPUT_GAMEPAD_RIGHT_SHOULDER, kR1},    {XINPUT_GAMEPAD_START, kStart},         {XINPUT_GAMEPAD_BACK, kSelect},
+-                {XINPUT_GAMEPAD_LEFT_THUMB, kL3},        {XINPUT_GAMEPAD_RIGHT_THUMB, kR3}};
++        uint16_t place;
++    } kMap[] = {{XINPUT_GAMEPAD_DPAD_UP, kHostPadDpadUp},         {XINPUT_GAMEPAD_DPAD_DOWN, kHostPadDpadDown},
++                {XINPUT_GAMEPAD_DPAD_LEFT, kHostPadDpadLeft},     {XINPUT_GAMEPAD_DPAD_RIGHT, kHostPadDpadRight},
++                {XINPUT_GAMEPAD_A, kHostPadSouth},                {XINPUT_GAMEPAD_B, kHostPadEast},
++                {XINPUT_GAMEPAD_X, kHostPadWest},                 {XINPUT_GAMEPAD_Y, kHostPadNorth},
++                {XINPUT_GAMEPAD_LEFT_SHOULDER, kHostPadLeftShoulder}, {XINPUT_GAMEPAD_RIGHT_SHOULDER, kHostPadRightShoulder},
++                {XINPUT_GAMEPAD_START, kHostPadStart},            {XINPUT_GAMEPAD_BACK, kHostPadBack},
++                {XINPUT_GAMEPAD_LEFT_THUMB, kHostPadLeftStick},   {XINPUT_GAMEPAD_RIGHT_THUMB, kHostPadRightStick}};
+     for (const auto &m : kMap)
+         if ((b & m.xinput) != 0)
+-            held |= m.pad;
++            places |= m.place;
+     if (state.Gamepad.bLeftTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD)
+-        held |= kL2;
++        places |= kHostPadLeftTrigger;
+     if (state.Gamepad.bRightTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD)
+-        held |= kR2;
+-    out.held = held;
++        places |= kHostPadRightTrigger;
++    out.held = ps2xHostMapPadButtons(places);
+     // XInput's Y axes point up; the pad's point down.
+     out.lx = stick(state.Gamepad.sThumbLX, false);
+     out.ly = stick(state.Gamepad.sThumbLY, true);
+@@ -101,17 +294,7 @@ bool ps2xHostReadKeyboard(void *window, uint16_t &held)
+     held = 0;
+     if (window == nullptr || GetForegroundWindow() != static_cast<HWND>(window))
+         return true;
+-    // The same keys as ps2_pad.cpp's raylib mapping.
+-    const struct
+-    {
+-        int key;
+-        uint16_t pad;
+-    } kMap[] = {{VK_UP, kUp},       {'W', kUp},          {VK_DOWN, kDown},      {'S', kDown},          {VK_LEFT, kLeft},
+-                {'A', kLeft},       {VK_RIGHT, kRight},  {'D', kRight},         {'X', kCross},         {VK_SPACE, kCross},
+-                {'C', kCircle},     {VK_ESCAPE, kCircle}, {'Z', kSquare},       {VK_NUMPAD0, kSquare}, {'V', kTriangle},
+-                {VK_NUMPAD1, kTriangle}, {'Q', kL1},     {'E', kR1},            {VK_LSHIFT, kL2},      {VK_RSHIFT, kR2},
+-                {VK_RETURN, kStart}, {VK_TAB, kSelect}};
+-    for (const auto &m : kMap)
++    for (const KeyBinding &m : keyBindings())
+         if ((GetAsyncKeyState(m.key) & 0x8000) != 0)
+             held |= m.pad;
+     return true;
+@@ -122,6 +305,15 @@ bool ps2xHostReadKeyboard(void *window, uint16_t &held)
+ #endif
+ }
+ 
++uint16_t ps2xHostMapPadButtons(uint16_t heldPlaces)
++{
++    uint16_t held = 0;
++    for (const PlaceBinding &b : placeBindings())
++        if ((heldPlaces & b.place) != 0)
++            held |= b.pad;
++    return held;
++}
++
+ void ps2xNoteHostEventPoll()
+ {
+     std::lock_guard<std::mutex> lock(g_statsMutex);
+diff --git a/ps2xRuntime/src/lib/ps2_pad.cpp b/ps2xRuntime/src/lib/ps2_pad.cpp
+index 3138fde..0d40125 100644
+--- a/ps2xRuntime/src/lib/ps2_pad.cpp
++++ b/ps2xRuntime/src/lib/ps2_pad.cpp
+@@ -185,38 +185,24 @@ bool PSPadBackend::readState(int /*port*/, int /*slot*/, uint8_t *data, size_t s
+     }
+     else if (useGamepad)
+     {
+-        if (IsGamepadButtonDown(kGamepad, GAMEPAD_BUTTON_LEFT_FACE_UP))
+-            clearBit(PAD_UP);
+-        if (IsGamepadButtonDown(kGamepad, GAMEPAD_BUTTON_LEFT_FACE_DOWN))
+-            clearBit(PAD_DOWN);
+-        if (IsGamepadButtonDown(kGamepad, GAMEPAD_BUTTON_LEFT_FACE_LEFT))
+-            clearBit(PAD_LEFT);
+-        if (IsGamepadButtonDown(kGamepad, GAMEPAD_BUTTON_LEFT_FACE_RIGHT))
+-            clearBit(PAD_RIGHT);
+-        if (IsGamepadButtonDown(kGamepad, GAMEPAD_BUTTON_RIGHT_FACE_DOWN))
+-            clearBit(PAD_CROSS);
+-        if (IsGamepadButtonDown(kGamepad, GAMEPAD_BUTTON_RIGHT_FACE_RIGHT))
+-            clearBit(PAD_CIRCLE);
+-        if (IsGamepadButtonDown(kGamepad, GAMEPAD_BUTTON_RIGHT_FACE_LEFT))
+-            clearBit(PAD_SQUARE);
+-        if (IsGamepadButtonDown(kGamepad, GAMEPAD_BUTTON_RIGHT_FACE_UP))
+-            clearBit(PAD_TRIANGLE);
+-        if (IsGamepadButtonDown(kGamepad, GAMEPAD_BUTTON_LEFT_TRIGGER_1))
+-            clearBit(PAD_L1);
+-        if (IsGamepadButtonDown(kGamepad, GAMEPAD_BUTTON_RIGHT_TRIGGER_1))
+-            clearBit(PAD_R1);
+-        if (IsGamepadButtonDown(kGamepad, GAMEPAD_BUTTON_LEFT_TRIGGER_2))
+-            clearBit(PAD_L2);
+-        if (IsGamepadButtonDown(kGamepad, GAMEPAD_BUTTON_RIGHT_TRIGGER_2))
+-            clearBit(PAD_R2);
+-        if (IsGamepadButtonDown(kGamepad, GAMEPAD_BUTTON_MIDDLE_RIGHT))
+-            clearBit(PAD_START);
+-        if (IsGamepadButtonDown(kGamepad, GAMEPAD_BUTTON_MIDDLE_LEFT))
+-            clearBit(PAD_SELECT);
+-        if (IsGamepadButtonDown(kGamepad, GAMEPAD_BUTTON_LEFT_THUMB))
+-            clearBit(PAD_L3);
+-        if (IsGamepadButtonDown(kGamepad, GAMEPAD_BUTTON_RIGHT_THUMB))
+-            clearBit(PAD_R3);
++        // The controller's buttons by place, then the PS2 buttons they stand for (PS2X_PAD_BUTTONS, ps2_host_input.h).
++        const struct
++        {
++            int button;
++            uint16_t place;
++        } kPlaces[] = {{GAMEPAD_BUTTON_LEFT_FACE_UP, kHostPadDpadUp},       {GAMEPAD_BUTTON_LEFT_FACE_DOWN, kHostPadDpadDown},
++                       {GAMEPAD_BUTTON_LEFT_FACE_LEFT, kHostPadDpadLeft},   {GAMEPAD_BUTTON_LEFT_FACE_RIGHT, kHostPadDpadRight},
++                       {GAMEPAD_BUTTON_RIGHT_FACE_DOWN, kHostPadSouth},     {GAMEPAD_BUTTON_RIGHT_FACE_RIGHT, kHostPadEast},
++                       {GAMEPAD_BUTTON_RIGHT_FACE_LEFT, kHostPadWest},      {GAMEPAD_BUTTON_RIGHT_FACE_UP, kHostPadNorth},
++                       {GAMEPAD_BUTTON_LEFT_TRIGGER_1, kHostPadLeftShoulder}, {GAMEPAD_BUTTON_RIGHT_TRIGGER_1, kHostPadRightShoulder},
++                       {GAMEPAD_BUTTON_LEFT_TRIGGER_2, kHostPadLeftTrigger}, {GAMEPAD_BUTTON_RIGHT_TRIGGER_2, kHostPadRightTrigger},
++                       {GAMEPAD_BUTTON_MIDDLE_RIGHT, kHostPadStart},        {GAMEPAD_BUTTON_MIDDLE_LEFT, kHostPadBack},
++                       {GAMEPAD_BUTTON_LEFT_THUMB, kHostPadLeftStick},      {GAMEPAD_BUTTON_RIGHT_THUMB, kHostPadRightStick}};
++        uint16_t places = 0;
++        for (const auto &p : kPlaces)
++            if (IsGamepadButtonDown(kGamepad, p.button))
++                places |= p.place;
++        btns &= static_cast<uint16_t>(~ps2xHostMapPadButtons(places));
+ 
+         float lx = GetGamepadAxisMovement(kGamepad, GAMEPAD_AXIS_LEFT_X);
+         float ly = GetGamepadAxisMovement(kGamepad, GAMEPAD_AXIS_LEFT_Y);

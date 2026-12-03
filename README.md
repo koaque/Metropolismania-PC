@@ -134,7 +134,7 @@ Once the port is complete these are the changes it is meant to make possible. Hi
 - **View distance.** The city drawn farther than the PS2 could, with the game's logic unchanged. Done (opt-in): with the native renderer, `view_distance = 2` in settings.ini ([docs/RENDERER.md](docs/RENDERER.md#view-distance-and-the-extras-pass-n6)).
 - **High refresh rates (120 Hz).** The game logic steps once per frame at the PS2's field rate (59.94 Hz), so it must stay at that rate to keep its speed; the proposal is to draw in-between frames for 120 Hz and faster displays without changing the logic.
 - **Higher resolution.** Render the city at a multiple of the PS2's 640x448 instead of the fixed output size. Done: the native renderer (the default) draws the whole picture at any multiple, 4K and above, with optional MSAA ([docs/RENDERER.md](docs/RENDERER.md)).
-- **Native PC controls.** Keyboard and mouse, any gamepad, and rebinding, instead of a mapped PS2 pad.
+- **Native PC controls.** Keyboard and mouse, any gamepad, and rebinding, instead of a mapped PS2 pad. Rebinding done: the keys and the controller buttons for every PS2 button in settings.ini's `[controls]`, and any controller SDL3 knows ([docs/SETTINGS.md](docs/SETTINGS.md)); mouse support not yet.
 - **And more:** a Linux build, saves in a normal folder instead of a memory card image, and fixes for the remaining rendering glitches. The display options (borderless fullscreen, window size, vsync, the graphics API) are in settings.ini already ([docs/SETTINGS.md](docs/SETTINGS.md)).
 
 ## Support the project
@@ -161,6 +161,7 @@ If this project is useful to you, you can support its development:
 - Open PS2Recomp pull requests carried in `patches/` until they are merged: VU0/VU1, VIF and GIF fixes by @VariableDeclared, @yanm1103, @Fiztba, @luisbraganca and @drakolordx7 (see each patch header).
 - [psx-spx](https://psx-spx.consoledev.net/) (SPU voice pipeline, envelope and interpolation details) for the SPU2 emulation.
 - [ghidra-emotionengine-reloaded](https://github.com/chaoticgd/ghidra-emotionengine-reloaded) by chaoticgd.
+- [SMAA](https://github.com/iryoku/smaa) by Jorge Jimenez, Jose I. Echevarria, Belen Masia, Fernando Navarro and Diego Gutierrez (MIT): its reference shader and precomputed tables, in `src/render/`, for the `smaa` setting.
 - [PCSX2](https://github.com/PCSX2/pcsx2), the reference for how the hardware behaves, and Arapapa's widescreen patch for the known FOV addresses.
 - [rootlm/metropolismaniaresearch](https://github.com/rootlm/metropolismaniaresearch) for early notes on the texture format.
 - [OpenRCT2](https://github.com/OpenRCT2/OpenRCT2), whose function-by-function approach this port follows.
@@ -307,7 +308,7 @@ PCSX2からセーブデータをコピーするには `python tools/mc_extract.p
 - **描画距離。** PS2版より遠くまで街を描画します。ゲームのロジックは変わりません。実現済み(オプトイン):ネイティブレンダラーで settings.ini の `view_distance = 2`([docs/RENDERER.md](docs/RENDERER.md#view-distance-and-the-extras-pass-n6))。
 - **高リフレッシュレート(120 Hz)。** ゲームのロジックはPS2のフィールドレート(59.94 Hz)で1フレームごとに進むため、速度を保つにはこのレートのままにする必要があります。ロジックを変えずに中間フレームを描き、120 Hz以上のディスプレイでなめらかに表示することを目指します。
 - **高解像度。** 固定の出力サイズではなく、PS2の640x448の整数倍で街を描画します。実現済み:ネイティブレンダラー(既定)は画面全体を任意の整数倍(4K以上も可)で描画し、MSAAも使えます([docs/RENDERER.md](docs/RENDERER.md))。
-- **PCネイティブの操作。** PS2パッドに割り当てる方式ではなく、キーボードとマウス、あらゆるゲームパッド、キー割り当ての変更に対応します。
+- **PCネイティブの操作。** PS2パッドに割り当てる方式ではなく、キーボードとマウス、あらゆるゲームパッド、キー割り当ての変更に対応します。割り当ての変更は完了:settings.iniの `[controls]` でPS2の各ボタンのキーとコントローラーのボタンを変更でき、SDL3が対応するコントローラーはすべて使えます([docs/SETTINGS.md](docs/SETTINGS.md))。マウスはまだです。
 - **その他:** Linux版、メモリーカードイメージではなく通常のフォルダへのセーブ、残っている描画の不具合の修正。表示オプション(ボーダーレスのフルスクリーン、ウィンドウサイズ、垂直同期、グラフィックスAPI)は既に settings.ini にあります([docs/SETTINGS.md](docs/SETTINGS.md))。
 
 ### プロジェクトを支援する
@@ -334,6 +335,7 @@ PCSX2からセーブデータをコピーするには `python tools/mc_extract.p
 - マージされるまで `patches/` に取り込んでいるPS2Recompのオープンなプルリクエスト。@VariableDeclared、@yanm1103、@Fiztba、@luisbraganca、@drakolordx7 によるVU0/VU1、VIF、GIFの修正(各パッチのヘッダを参照)。
 - [psx-spx](https://psx-spx.consoledev.net/)(SPUのボイスパイプライン、エンベロープ、補間の詳細)。SPU2エミュレーションに使用。
 - [ghidra-emotionengine-reloaded](https://github.com/chaoticgd/ghidra-emotionengine-reloaded)(chaoticgd)。
+- [SMAA](https://github.com/iryoku/smaa)(Jorge Jimenez、Jose I. Echevarria、Belen Masia、Fernando Navarro、Diego Gutierrez、MIT)。`smaa` 設定のための参照シェーダーと事前計算テーブル(`src/render/`)。
 - [PCSX2](https://github.com/PCSX2/pcsx2)。ハードウェアの挙動の基準。また、既知の視野角アドレスについてはArapapaさんのワイドスクリーンパッチ。
 - [rootlm/metropolismaniaresearch](https://github.com/rootlm/metropolismaniaresearch)。テクスチャ形式についての初期のメモ。
 - [OpenRCT2](https://github.com/OpenRCT2/OpenRCT2)。この移植が従っている、関数ごとのアプローチの手本。

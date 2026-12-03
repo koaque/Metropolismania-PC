@@ -15,6 +15,8 @@
 #include "render_gs.h"
 #include "render_vif.h"
 #include "render_shaders.h"
+#include "smaa_area_tex.h"   // SMAA's precomputed tables (iryoku/smaa, MIT)
+#include "smaa_search_tex.h"
 
 #include "ps2_runtime.h"
 #include "ps2_syscalls.h"
@@ -246,6 +248,14 @@ namespace mm::render
             SDL_GPUShader *vertexShader = nullptr, *pixelShader = nullptr;
             std::unordered_map<uint32_t, SDL_GPUGraphicsPipeline *> pipelines;
             SDL_GPUSampler *sampler = nullptr; // bound with each texture; the shader reads texels itself
+            // SMAA 1x (MMPC_RENDER_SMAA=1, settings `smaa`): three passes on the finished picture (shaders render_smaa_*.hlsl)
+            // into smaaOut, which is shown instead; the render targets, which the next frame reads back, stay as drawn.
+            bool smaa = false, smaaReady = false, smaaTablesUploaded = false, smaaShown = false;
+            SDL_GPUShader *smaaShaders[6] = {};
+            SDL_GPUGraphicsPipeline *smaaPipes[3] = {};
+            SDL_GPUSampler *linearSampler = nullptr;
+            SDL_GPUTexture *smaaEdges = nullptr, *smaaBlend = nullptr, *smaaOut = nullptr, *smaaArea = nullptr, *smaaSearch = nullptr;
+            uint32_t smaaWidth = 0, smaaHeight = 0;
             SDL_GPUTexture *colors[2] = {}, *depth = nullptr, *white = nullptr;
             int target = 0; // the colour target drawn last; the other holds the frame before it
             SDL_GPUBuffer *vertexBuffer = nullptr;
@@ -1018,6 +1028,33 @@ namespace mm::render
             return SDL_CreateGPUShader(device, &info);
         }
 
+        // A shader from compiled bytecode (render_shaders.h), DXIL or SPIR-V as the device takes.
+        SDL_GPUShader *makeShaderFrom(SDL_GPUDevice *device, SDL_GPUShaderStage stage, const unsigned char *dxil, size_t dxilSize,
+                                      const unsigned char *spirv, size_t spirvSize, uint32_t samplers, uint32_t uniforms)
+        {
+            const SDL_GPUShaderFormat formats = SDL_GetGPUShaderFormats(device);
+            SDL_GPUShaderCreateInfo info{};
+            if (formats & SDL_GPU_SHADERFORMAT_DXIL)
+            {
+                info.format = SDL_GPU_SHADERFORMAT_DXIL;
+                info.code = dxil;
+                info.code_size = dxilSize;
+            }
+            else if (formats & SDL_GPU_SHADERFORMAT_SPIRV)
+            {
+                info.format = SDL_GPU_SHADERFORMAT_SPIRV;
+                info.code = spirv;
+                info.code_size = spirvSize;
+            }
+            else
+                return nullptr;
+            info.entrypoint = stage == SDL_GPU_SHADERSTAGE_VERTEX ? "VSMain" : "PSMain";
+            info.stage = stage;
+            info.num_samplers = samplers;
+            info.num_uniform_buffers = uniforms;
+            return SDL_CreateGPUShader(device, &info);
+        }
+
         SDL_GPUSampleCount sampleCount(uint32_t samples)
         {
             return samples >= 8 ? SDL_GPU_SAMPLECOUNT_8 : samples >= 4 ? SDL_GPU_SAMPLECOUNT_4 : samples >= 2 ? SDL_GPU_SAMPLECOUNT_2 : SDL_GPU_SAMPLECOUNT_1;
@@ -1182,6 +1219,155 @@ namespace mm::render
             std::cerr << "[render] native renderer at " << w << " x " << h << (r.msaa > 1 ? ", MSAA " : "")
                       << (r.msaa > 1 ? std::to_string(r.msaa) + "x" : std::string()) << std::endl;
             return true;
+        }
+
+        // ---- SMAA 1x on the finished picture (smaa = on): edges (luma), blending weights, neighbourhood blending.
+
+        // A fullscreen pass's pipeline: no vertex buffer (the triangle comes from the vertex ids), no blending, no depth.
+        SDL_GPUGraphicsPipeline *smaaPipeline(Renderer &r, SDL_GPUShader *vs, SDL_GPUShader *ps, SDL_GPUTextureFormat format)
+        {
+            SDL_GPUColorTargetDescription target{};
+            target.format = format;
+            SDL_GPUGraphicsPipelineCreateInfo info{};
+            info.vertex_shader = vs;
+            info.fragment_shader = ps;
+            info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+            info.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+            info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+            info.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
+            info.target_info.color_target_descriptions = &target;
+            info.target_info.num_color_targets = 1;
+            return SDL_CreateGPUGraphicsPipeline(r.device, &info);
+        }
+
+        // The shaders, pipelines, the linear sampler and the two precomputed tables' textures, once; SMAA stays off when any
+        // of it fails.
+        void smaaInit(Renderer &r)
+        {
+            const SDL_GPUShaderStage vs = SDL_GPU_SHADERSTAGE_VERTEX, ps = SDL_GPU_SHADERSTAGE_FRAGMENT;
+            r.smaaShaders[0] = makeShaderFrom(r.device, vs, kSmaaEdgeVsDxil, sizeof(kSmaaEdgeVsDxil), kSmaaEdgeVsSpirv, sizeof(kSmaaEdgeVsSpirv), 0, 1);
+            r.smaaShaders[1] = makeShaderFrom(r.device, ps, kSmaaEdgePsDxil, sizeof(kSmaaEdgePsDxil), kSmaaEdgePsSpirv, sizeof(kSmaaEdgePsSpirv), 1, 1);
+            r.smaaShaders[2] = makeShaderFrom(r.device, vs, kSmaaWeightVsDxil, sizeof(kSmaaWeightVsDxil), kSmaaWeightVsSpirv, sizeof(kSmaaWeightVsSpirv), 0, 1);
+            r.smaaShaders[3] = makeShaderFrom(r.device, ps, kSmaaWeightPsDxil, sizeof(kSmaaWeightPsDxil), kSmaaWeightPsSpirv, sizeof(kSmaaWeightPsSpirv), 3, 1);
+            r.smaaShaders[4] = makeShaderFrom(r.device, vs, kSmaaBlendVsDxil, sizeof(kSmaaBlendVsDxil), kSmaaBlendVsSpirv, sizeof(kSmaaBlendVsSpirv), 0, 1);
+            r.smaaShaders[5] = makeShaderFrom(r.device, ps, kSmaaBlendPsDxil, sizeof(kSmaaBlendPsDxil), kSmaaBlendPsSpirv, sizeof(kSmaaBlendPsSpirv), 2, 1);
+            for (SDL_GPUShader *shader : r.smaaShaders)
+                if (shader == nullptr)
+                {
+                    std::cerr << "[render] SMAA shaders failed: " << SDL_GetError() << "; drawn without" << std::endl;
+                    r.smaa = false;
+                    return;
+                }
+            const SDL_GPUTextureFormat rgba = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+            for (int pass = 0; pass < 3; ++pass)
+                r.smaaPipes[pass] = smaaPipeline(r, r.smaaShaders[2 * pass], r.smaaShaders[2 * pass + 1], rgba);
+            SDL_GPUSamplerCreateInfo linear{};
+            linear.min_filter = linear.mag_filter = SDL_GPU_FILTER_LINEAR;
+            linear.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
+            linear.address_mode_u = linear.address_mode_v = linear.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+            r.linearSampler = SDL_CreateGPUSampler(r.device, &linear);
+            r.smaaArea = makeTexture(r.device, SDL_GPU_TEXTUREFORMAT_R8G8_UNORM, SDL_GPU_TEXTUREUSAGE_SAMPLER, AREATEX_WIDTH, AREATEX_HEIGHT);
+            r.smaaSearch = makeTexture(r.device, SDL_GPU_TEXTUREFORMAT_R8_UNORM, SDL_GPU_TEXTUREUSAGE_SAMPLER, SEARCHTEX_WIDTH, SEARCHTEX_HEIGHT);
+            if (r.smaaPipes[0] == nullptr || r.smaaPipes[1] == nullptr || r.smaaPipes[2] == nullptr || r.linearSampler == nullptr ||
+                r.smaaArea == nullptr || r.smaaSearch == nullptr)
+            {
+                std::cerr << "[render] SMAA setup failed: " << SDL_GetError() << "; drawn without" << std::endl;
+                r.smaa = false;
+                return;
+            }
+            std::cerr << "[render] SMAA 1x on the finished picture (high preset)" << std::endl;
+        }
+
+        // The edges, weights and output textures at the render target's size (made again when it changes).
+        bool smaaTargets(Renderer &r)
+        {
+            if (r.smaaWidth == r.targetWidth && r.smaaHeight == r.targetHeight && r.smaaOut != nullptr)
+                return true;
+            for (SDL_GPUTexture **t : {&r.smaaEdges, &r.smaaBlend, &r.smaaOut})
+                if (*t != nullptr)
+                    SDL_ReleaseGPUTexture(r.device, *t), *t = nullptr;
+            const SDL_GPUTextureUsageFlags usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+            r.smaaEdges = makeTexture(r.device, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, usage, r.targetWidth, r.targetHeight);
+            r.smaaBlend = makeTexture(r.device, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, usage, r.targetWidth, r.targetHeight);
+            r.smaaOut = makeTexture(r.device, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, usage, r.targetWidth, r.targetHeight);
+            r.smaaWidth = r.targetWidth;
+            r.smaaHeight = r.targetHeight;
+            return r.smaaEdges != nullptr && r.smaaBlend != nullptr && r.smaaOut != nullptr;
+        }
+
+        // The precomputed area (160 x 560, two channels) and search (64 x 16, one) tables, uploaded once.
+        void smaaUploadTables(Renderer &r, SDL_GPUCommandBuffer *commands)
+        {
+            if (r.smaaTablesUploaded)
+                return;
+            SDL_GPUTransferBufferCreateInfo up{};
+            up.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+            up.size = static_cast<Uint32>(sizeof(areaTexBytes) + sizeof(searchTexBytes));
+            SDL_GPUTransferBuffer *buffer = SDL_CreateGPUTransferBuffer(r.device, &up);
+            uint8_t *mapped = buffer != nullptr ? static_cast<uint8_t *>(SDL_MapGPUTransferBuffer(r.device, buffer, false)) : nullptr;
+            if (mapped == nullptr)
+                return;
+            std::memcpy(mapped, areaTexBytes, sizeof(areaTexBytes));
+            std::memcpy(mapped + sizeof(areaTexBytes), searchTexBytes, sizeof(searchTexBytes));
+            SDL_UnmapGPUTransferBuffer(r.device, buffer);
+            SDL_GPUCopyPass *copy = SDL_BeginGPUCopyPass(commands);
+            SDL_GPUTextureTransferInfo source{};
+            source.transfer_buffer = buffer;
+            SDL_GPUTextureRegion region{};
+            region.texture = r.smaaArea;
+            region.w = AREATEX_WIDTH;
+            region.h = AREATEX_HEIGHT;
+            region.d = 1;
+            SDL_UploadToGPUTexture(copy, &source, &region, false);
+            source.offset = static_cast<Uint32>(sizeof(areaTexBytes));
+            region.texture = r.smaaSearch;
+            region.w = SEARCHTEX_WIDTH;
+            region.h = SEARCHTEX_HEIGHT;
+            SDL_UploadToGPUTexture(copy, &source, &region, false);
+            SDL_EndGPUCopyPass(copy);
+            SDL_ReleaseGPUTransferBuffer(r.device, buffer);
+            r.smaaTablesUploaded = true;
+        }
+
+        // The three passes over the picture just drawn (colors[target]) into smaaOut; smaaShown says whether show() takes it.
+        void smaaApply(Renderer &r, SDL_GPUCommandBuffer *commands)
+        {
+            r.smaaShown = false;
+            if (!r.smaa || r.colors[r.target] == nullptr)
+                return;
+            if (!r.smaaReady)
+            {
+                r.smaaReady = true;
+                smaaInit(r);
+                if (!r.smaa)
+                    return;
+            }
+            if (!smaaTargets(r))
+                return;
+            smaaUploadTables(r, commands);
+            if (!r.smaaTablesUploaded)
+                return;
+            const float metrics[4] = {1.0f / static_cast<float>(r.targetWidth), 1.0f / static_cast<float>(r.targetHeight),
+                                      static_cast<float>(r.targetWidth), static_cast<float>(r.targetHeight)};
+            const auto pass = [&](int index, SDL_GPUTexture *target, bool clear, std::initializer_list<SDL_GPUTextureSamplerBinding> inputs) {
+                SDL_GPUColorTargetInfo color{};
+                color.texture = target;
+                color.load_op = clear ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_DONT_CARE;
+                color.store_op = SDL_GPU_STOREOP_STORE;
+                color.clear_color = SDL_FColor{0, 0, 0, 0};
+                SDL_GPURenderPass *render = SDL_BeginGPURenderPass(commands, &color, 1, nullptr);
+                SDL_BindGPUGraphicsPipeline(render, r.smaaPipes[index]);
+                SDL_BindGPUFragmentSamplers(render, 0, inputs.begin(), static_cast<Uint32>(inputs.size()));
+                SDL_PushGPUVertexUniformData(commands, 0, metrics, sizeof(metrics));
+                SDL_PushGPUFragmentUniformData(commands, 0, metrics, sizeof(metrics));
+                SDL_DrawGPUPrimitives(render, 3, 1, 0, 0);
+                SDL_EndGPURenderPass(render);
+            };
+            SDL_GPUTexture *picture = r.colors[r.target];
+            pass(0, r.smaaEdges, true, {{picture, r.sampler}});
+            pass(1, r.smaaBlend, true, {{r.smaaEdges, r.linearSampler}, {r.smaaArea, r.linearSampler}, {r.smaaSearch, r.linearSampler}});
+            pass(2, r.smaaOut, false, {{picture, r.linearSampler}, {r.smaaBlend, r.linearSampler}});
+            r.smaaShown = true;
         }
 
         // The scale for a picture `height` pixels high on the window: enough that the target is at least that tall.
@@ -1773,7 +1959,7 @@ namespace mm::render
             blit.clear_color = SDL_FColor{0, 0, 0, 1};
             if (native)
             {
-                blit.source.texture = r.colors[r.target];
+                blit.source.texture = r.smaaShown ? r.smaaOut : r.colors[r.target];
                 blit.source.w = r.targetWidth;
                 blit.source.h = r.targetHeight;
                 blit.filter = SDL_GPU_FILTER_LINEAR;
@@ -1896,6 +2082,8 @@ namespace mm::render
                     updateNative(r, commands, newTextures);
                 }
             }
+            if (gpu && r.smaa)
+                smaaApply(r, commands);
             if (r.mode == Mode::Split && gpu)
             {
                 // emulated on the left, native on the right, each fitted at 4:3 into its half
@@ -1967,6 +2155,9 @@ namespace mm::render
             const int n = std::atoi(aniso);
             r.anisotropy = n >= 16 ? 16u : n >= 8 ? 8u : n >= 4 ? 4u : n >= 2 ? 2u : 1u;
         }
+        // MMPC_RENDER_SMAA=1 (settings `smaa = on`): SMAA 1x on the picture shown (not on the render targets, nor the shots).
+        if (const char *smaa = std::getenv("MMPC_RENDER_SMAA"))
+            r.smaa = smaa[0] == '1';
         if (const char *filter = std::getenv("MMPC_RENDER_FILTER_2D"))
             r.filter2d = std::strcmp(filter, "smooth") == 0 ? 1u : std::strcmp(filter, "ps2") == 0 ? 2u : 0u;
         // MMPC_GS_THREAD=1: the GS model on a thread of its own; =inline: through the same stream on the render thread.
