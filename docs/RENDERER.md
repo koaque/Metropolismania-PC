@@ -117,7 +117,10 @@ The records and the inventory's output are game-derived and stay in `work/`.
   `MMPC_RENDER_STATS=1` then gives each thread's time a frame. Checked with the deterministic timer at view distance 4:
   the street-level bench and the explore autoplay give the same draw list frame for frame in all three modes as with
   one thread (6,302 to 7,108 frames a run, 0 differ) and the same five bench shots
-  (`LOCAL-AI/tools/gs_thread_check.sh`). Off until its timings are taken.
+  (`LOCAL-AI/tools/gs_thread_check.sh`). Timed in borderless fullscreen at 2560x1440, focused, view distance 4: the
+  street-level bench zoomed in runs at 56.7 frames a second on average instead of 47.0 (lowest 54.1 instead of 46.2),
+  holding there 59.5 instead of 55.2, walking 59.8 instead of 57.8; the explore autoplay's lowest two-second window is
+  59.8 instead of 51.7. At view distance 3 both hold about 60. Still off by default.
 * Textures are decoded from that memory into RGBA8 and kept by content: a texture whose pages were written but whose texels
   did not change keeps its GPU copy, so the city uploads no textures in a steady frame although the game uploads its
   glyphs and palettes again every frame. Telling that needs no decode: the bytes of each memory page are hashed once after

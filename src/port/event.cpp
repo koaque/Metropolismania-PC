@@ -1003,7 +1003,7 @@ namespace mm
             Frame_Draw(GuestPtr<Frame>{port::load<uint32_t>(static_cast<uint32_t>(popup) + 4u)}); // the popup's frame
     }
 
-    // Shows notice 1 and closes on Circle (0x40).
+    // Shows notice 1 and closes on Cross (0x40).
     void PartyPopup_Update(int, GuestPtr<CityScene> city)
     {
         Notice_Show(city->notice, 1);
