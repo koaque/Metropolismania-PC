@@ -26,6 +26,7 @@
 #include "ps2_runtime.h"
 #include "runtime/ps2_frame_skip.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdlib>
@@ -44,7 +45,20 @@ namespace mm::bot
     {
         // Raw pad bits as the runtime takes them (the game sees them byte-swapped).
         constexpr uint16_t kSelect = 0x0001u, kStart = 0x0008u, kUp = 0x0010u, kRight = 0x0020u, kDown = 0x0040u,
-                           kLeft = 0x0080u, kTriangle = 0x1000u, kCircle = 0x2000u, kCross = 0x4000u;
+                           kLeft = 0x0080u, kTriangle = 0x1000u, kCircle = 0x2000u, kCross = 0x4000u, kSquare = 0x8000u;
+
+        // The laptop's entries (Laptop_RunEntry): 12 is the resignation letter the boss's Mission Cleared call adds
+        // (EvMsg_Answer 2); running it starts the farewell party and the stage ends.
+        constexpr int32_t kLaptopResign = 12;
+
+        bool laptopHas(int32_t entry)
+        {
+            const int32_t count = static_cast<int32_t>(globals::laptopEntryCount.get());
+            for (int32_t i = 0; i < count && i < 14; ++i)
+                if (port::load<int32_t>(globals::kLaptopEntries + 4u * static_cast<uint32_t>(i)) == entry)
+                    return true;
+            return false;
+        }
 
         // City modes (CityScene.modeStack[0]).
         constexpr int32_t kModeCity = 1, kModeLaptop = 2, kModeApplicantsA = 3, kModeApplicantsB = 4, kModeTalk = 5,
@@ -53,8 +67,10 @@ namespace mm::bot
         struct Config
         {
             std::string report = "bot_report.json";
-            bool teleport = true, money = true, devmode = false, tour = false;
-            uint32_t tourFrames = 900, hangFrames = 3600, maxFrames = 0, seed = 0x13572468u;
+            bool teleport = true, money = true, devmode = false, approval = false, tour = false;
+            bool place = true; // MMPC_BOT_PLACE=0: leave the applicants to place themselves (the game picks roadside plots)
+            bool roads = true; // MMPC_BOT_ROADS=0: lay no roads
+            uint32_t tourFrames = 900, hangFrames = 3600, maxFrames = 0, seed = 0x13572468u, talkGap = 600;
             int32_t stopStage = -1;
         };
 
@@ -76,6 +92,8 @@ namespace mm::bot
                     out.teleport = list.find("teleport") != std::string::npos;
                     out.money = list.find("money") != std::string::npos;
                     out.devmode = list.find("devmode") != std::string::npos;
+                    out.approval = list.find("approval") != std::string::npos; // needs devmode (stage flag 2)
+                    out.devmode = out.devmode || out.approval;
                 }
                 if (const char *v = env("MMPC_BOT_TOUR"))
                     out.tour = v[0] == '1';
@@ -87,6 +105,12 @@ namespace mm::bot
                     out.maxFrames = static_cast<uint32_t>(std::strtoul(v, nullptr, 10));
                 if (const char *v = env("MMPC_BOT_STOP_STAGE"))
                     out.stopStage = static_cast<int32_t>(std::strtol(v, nullptr, 10));
+                if (const char *v = env("MMPC_BOT_PLACE"))
+                    out.place = v[0] != '0';
+                if (const char *v = env("MMPC_BOT_ROADS"))
+                    out.roads = v[0] != '0';
+                if (const char *v = env("MMPC_BOT_TALK_GAP"))
+                    out.talkGap = static_cast<uint32_t>(std::strtoul(v, nullptr, 10));
                 if (const char *v = env("MMPC_BOT_SEED"))
                     out.seed = static_cast<uint32_t>(std::strtoul(v, nullptr, 0));
                 std::cerr << "[bot] report " << out.report << ", cheats" << (out.teleport ? " teleport" : "")
@@ -147,8 +171,19 @@ namespace mm::bot
             uint32_t talks = 0, buildingTalks = 0, calls = 0, placed = 0, placeFails = 0, aimFails = 0;
             int32_t modeDepth = 0;
             bool talkDone = false;      // the talk's conversation reached its end
+            bool answerDecided = false; // the talk's typed answer: right or a few keys, chosen once
+            uint32_t rightAnswers = 0;
             uint32_t menuPicks = 0, menuDowns = 0; // menu choices made in this talk, Down presses towards the last entry
             uint32_t lastApplicantsFrame = 0;      // city frame the applicants list was last opened
+            uint32_t lastLaptopFrame = 0;          // city frame the laptop was last opened for an entry
+            int32_t wantLaptop = -1;               // the laptop entry the bot opened it for
+            uint32_t resignations = 0;
+            uint32_t viewFrames = 0, lastTalkView = 0; // city frames in the city view (the clock runs), at the last own talk
+            // the town plan
+            int32_t centreX = -1, centreZ = -1;        // where the player stood when the stage started
+            std::vector<std::pair<int32_t, int32_t>> roadJob, roadTiles; // blocks being laid; road tiles seen (for placing)
+            size_t roadJobNext = 0;
+            uint32_t roadPhase = 0, roadFrames = 0, lastRoadView = 0, roadsLaid = 0;
             std::set<uint32_t> placedTypes;
             int32_t population = 0, approval = 0, money = 0;
             // the bot's own plan
@@ -188,7 +223,8 @@ namespace mm::bot
             out << "{\n  \"why\": \"" << why << "\",\n  \"city_frames\": " << s.cityFrames << ",\n  \"frames\": " << s.totalFrames
                 << ",\n  \"stage\": " << s.stage << ",\n  \"month\": " << s.month << ",\n  \"population\": " << s.population
                 << ",\n  \"approval\": " << s.approval << ",\n  \"money\": " << s.money << ",\n  \"talks\": " << s.talks
-                << ",\n  \"calls\": " << s.calls << ",\n  \"building_talks\": " << s.buildingTalks << ",\n  \"aim_fails\": " << s.aimFails << ",\n  \"placed\": " << s.placed << ",\n  \"place_fails\": " << s.placeFails
+                << ",\n  \"calls\": " << s.calls << ",\n  \"resignations\": " << s.resignations << ",\n  \"right_answers\": " << s.rightAnswers
+                << ",\n  \"roads_laid\": " << s.roadsLaid << ",\n  \"building_talks\": " << s.buildingTalks << ",\n  \"aim_fails\": " << s.aimFails << ",\n  \"placed\": " << s.placed << ",\n  \"place_fails\": " << s.placeFails
                 << ",\n  \"placed_types\": [";
             bool first = true;
             for (uint32_t t : s.placedTypes)
@@ -219,6 +255,47 @@ namespace mm::bot
                 first = false;
             }
             out << "\n  ]\n}\n";
+        }
+
+        // MMPC_BOT_MAPDUMP=<file>: the city as text once a game day (appended): # road, H housing, M my home, S business,
+        // O office, F field, P port, A amusement park, R ranch, G pig farm, g small goods, _ leveled land, ~ water,
+        // . open ground, @ the player. North (z rows) runs down the page.
+        void dumpMap(GuestPtr<CityScene> city, const std::string &title)
+        {
+            static const char *path = env("MMPC_BOT_MAPDUMP");
+            if (!path)
+                return;
+            std::ofstream out(path, std::ios::binary | std::ios::app);
+            if (!out)
+                return;
+            static const char kCategory[16] = {' ', '.', '_', '#', 'F', ' ', 'S', 'O', 'H', 'P', 'M', 'A', 'R', 'G', 'g', 'x'};
+            const GuestPtr<CityMap> map = city->map;
+            const int32_t px = static_cast<int32_t>(std::floor(64.0f + static_cast<float>(city->player->position.x)));
+            const int32_t pz = static_cast<int32_t>(std::floor(64.0f - static_cast<float>(city->player->position.z)));
+            out << "== " << title << "\n";
+            for (int32_t z = 0; z < 128; ++z)
+            {
+                std::string row(128, '.');
+                for (int32_t x = 0; x < 128; ++x)
+                {
+                    const MapTile &tile = map->tiles[x + z * 128];
+                    char c = static_cast<float>(tile.height) > 0.5f ? '~' : '.';
+                    if ((tile.flags & 0x10u) != 0)
+                        c = '#';
+                    for (uint16_t o = tile.firstObject; o != kNoObject; o = map->objects[o].nextOnTile)
+                    {
+                        const uint8_t category = globals::buildingType(map->objects[o].type)->category;
+                        if (category >= 4 && category < 16 && category != 5)
+                            c = kCategory[category];
+                        else if (category == 2 && c == '.')
+                            c = '_';
+                    }
+                    if (x == px && z == pz)
+                        c = '@';
+                    row[static_cast<size_t>(x)] = c;
+                }
+                out << row << "\n";
+            }
         }
 
         void milestone(const std::string &text)
@@ -284,6 +361,10 @@ namespace mm::bot
             {
                 s.stage = stage->stage;
                 s.tourFramesInStage = 0;
+                s.centreX = s.centreZ = -1; // a new town: a new plan
+                s.roadTiles.clear();
+                s.roadPhase = 0;
+                s.lastRoadView = 0;
                 std::ostringstream o;
                 o << "stage " << s.stage << " starts: quota " << stage->quota << ", mission kind " << stage->missionKind << " target "
                   << stage->missionTarget << " (city frame " << s.cityFrames << ")";
@@ -300,6 +381,7 @@ namespace mm::bot
                   << " (city frame " << s.cityFrames << ")";
                 milestone(o.str());
                 writeReport("month");
+                dumpMap(city, o.str());
             }
             // The clock stands still only while a mode other than the city view runs (talks, menus); a long stretch of that
             // is worth a look, and in the city view itself it should never happen.
@@ -463,12 +545,99 @@ namespace mm::bot
             return best;
         }
 
-        // A spot to try for the applicant's home: around the town's buildings first (a resident's home, chosen at random),
-        // then anywhere on the map. The game's own placement code looks for a free spot near the cursor (Placement_FindSpot).
+        // ---- the town plan: a grid of roads every 8 tiles around where the player starts the stage, laid outward ring by
+        // ring (so it stays connected) in batches, in walk mode with Cross held: the game's own Map_PlaceRoad puts a 2 x 2
+        // road piece under the player each frame and refuses water and buildings by itself (Map_CheckPlacement).
+
+        bool tileIsRoad(GuestPtr<CityMap> map, int32_t x, int32_t z)
+        {
+            return x >= 0 && x < 128 && z >= 0 && z < 128 && (map->tiles[x + z * 128].flags & 0x10u) != 0;
+        }
+
+        // Whether a 2 x 2 block could take a road: land (not under water, not sea) and no building or field on it.
+        bool blockOpen(GuestPtr<CityMap> map, int32_t bx, int32_t bz)
+        {
+            for (int32_t dz = 0; dz < 2; ++dz)
+                for (int32_t dx = 0; dx < 2; ++dx)
+                {
+                    const int32_t x = 2 * bx + dx, z = 2 * bz + dz;
+                    if (x < 1 || x > 126 || z < 1 || z > 126)
+                        return false;
+                    const MapTile &tile = map->tiles[x + z * 128];
+                    if (static_cast<float>(tile.height) > 0.45f || (tile.flags & 0x20u) != 0)
+                        return false;
+                    for (uint16_t o = tile.firstObject; o != kNoObject; o = map->objects[o].nextOnTile)
+                        if (globals::buildingType(map->objects[o].type)->category >= 4)
+                            return false;
+                }
+            return true;
+        }
+
+        // The planned road blocks still to lay, nearest the centre first.
+        std::vector<std::pair<int32_t, int32_t>> plannedRoads(GuestPtr<CityMap> map, int32_t cx, int32_t cz, size_t limit)
+        {
+            std::vector<std::pair<int32_t, int32_t>> out;
+            for (int32_t ring = 0; ring < 40 && out.size() < limit; ++ring)
+                for (int32_t bz = cz / 2 - ring; bz <= cz / 2 + ring; ++bz)
+                    for (int32_t bx = cx / 2 - ring; bx <= cx / 2 + ring; ++bx)
+                    {
+                        if (std::max(std::abs(bx - cx / 2), std::abs(bz - cz / 2)) != ring)
+                            continue;
+                        const bool onLine = ((2 * bx - cx) % 8 + 8) % 8 == 0 || ((2 * bz - cz) % 8 + 8) % 8 == 0;
+                        if (!onLine || tileIsRoad(map, 2 * bx, 2 * bz) || !blockOpen(map, bx, bz))
+                            continue;
+                        out.emplace_back(bx, bz);
+                        if (out.size() >= limit)
+                            return out;
+                    }
+            return out;
+        }
+
+        // A spot to try for the applicant's home: beside a road when there are roads (a road tile at random, two or three
+        // tiles off it), else around the town's buildings, else anywhere. The game's own placement code looks for a free spot
+        // near the cursor (Placement_FindSpot).
         void moveToPlacementSpot(GuestPtr<CityScene> city)
         {
             State &s = state();
             const GuestPtr<CityMap> map = city->map;
+            if (!s.roadTiles.empty() && s.placeTries < 30)
+            {
+                // The footprint (the family's building size) right beside a road piece, all of it open land and none of it
+                // road; the cursor where Player_PlaceForApplicant centres that footprint (x0 = x - (size - 1) / 2).
+                const GuestPtr<Applicants> applicants = city->applicants;
+                const int32_t cursor = applicants->cursor >= 0 && applicants->cursor < 32 ? applicants->cursor : 0;
+                const int32_t size = std::max<int32_t>(1, globals::buildingType(applicants->entries[cursor].type)->size);
+                const int32_t before = (size - 1) / 2;
+                for (int attempt = 0; attempt < 48; ++attempt)
+                {
+                    const auto [rx, rz] = s.roadTiles[nextRandom(static_cast<uint32_t>(s.roadTiles.size()))];
+                    const int32_t bx = rx & ~1, bz = rz & ~1; // the road piece's corner
+                    int32_t x0 = bx, z0 = bz;
+                    switch (nextRandom(4))
+                    {
+                    case 0: x0 = bx + 2; break;        // east of the piece
+                    case 1: x0 = bx - size; break;     // west
+                    case 2: z0 = bz + 2; break;        // south (rows grow downward)
+                    default: z0 = bz - size; break;    // north
+                    }
+                    bool open = x0 >= 1 && z0 >= 1 && x0 + size < 127 && z0 + size < 127;
+                    for (int32_t dz = 0; dz < size && open; ++dz)
+                        for (int32_t dx = 0; dx < size && open; ++dx)
+                        {
+                            const MapTile &tile = map->tiles[(x0 + dx) + (z0 + dz) * 128];
+                            if ((tile.flags & 0x30u) != 0 || static_cast<float>(tile.height) > 0.45f)
+                                open = false;
+                            for (uint16_t o = tile.firstObject; o != kNoObject && open; o = map->objects[o].nextOnTile)
+                                if (globals::buildingType(map->objects[o].type)->category >= 3)
+                                    open = false;
+                        }
+                    if (!open)
+                        continue;
+                    const float half = static_cast<float>(size & 1) * 0.5f;
+                    moveTo(city->player, worldX(x0 + before) - half, worldZ(z0 + before) + half);
+                    return;
+                }
+            }
             if (s.placeTries < 20)
             {
                 for (int attempt = 0; attempt < 64; ++attempt)
@@ -488,6 +657,80 @@ namespace mm::bot
             moveTo(city->player, worldX(8 + static_cast<int32_t>(nextRandom(112))), worldZ(8 + static_cast<int32_t>(nextRandom(112))));
         }
 
+        void refreshRoadTiles(GuestPtr<CityMap> map)
+        {
+            State &s = state();
+            s.roadTiles.clear();
+            for (int32_t z = 0; z < 128; ++z)
+                for (int32_t x = 0; x < 128; ++x)
+                    if (tileIsRoad(map, x, z))
+                        s.roadTiles.emplace_back(x, z);
+        }
+
+        // Laying a batch of the planned roads: walk mode (Circle + Left), then for each block the player stands on its middle
+        // with Cross held (two frames a block, Cross held throughout), then back to the turning mode (Circle + Up).
+        uint16_t layRoads(GuestPtr<CityScene> city)
+        {
+            State &s = state();
+            const GuestPtr<Player> player = city->player;
+            ++s.roadFrames;
+            if (s.roadFrames > 2000u) // something went wrong: give up this batch
+            {
+                s.roadPhase = 3;
+                s.roadFrames = 0;
+            }
+            switch (s.roadPhase)
+            {
+            case 1:
+                if (player->mode == 1)
+                {
+                    s.roadPhase = 2;
+                    s.roadJobNext = 0;
+                    return 0;
+                }
+                return press(static_cast<uint16_t>(kCircle | kLeft), 3, 6);
+            case 2:
+            {
+                if (s.roadJobNext >= s.roadJob.size())
+                {
+                    s.roadPhase = 3;
+                    return 0;
+                }
+                const auto [bx, bz] = s.roadJob[s.roadJobNext++];
+                moveTo(player, worldX(2 * bx) + 0.5f, worldZ(2 * bz) - 0.5f);
+                return press(kCross, 2, 0);
+            }
+            default:
+                if (player->mode == 0)
+                {
+                    s.roadPhase = 0;
+                    s.roadFrames = 0;
+                    const size_t before = s.roadTiles.size();
+                    refreshRoadTiles(city->map);
+                    const size_t added = s.roadTiles.size() > before ? (s.roadTiles.size() - before) / 4u : 0u;
+                    s.roadsLaid += static_cast<uint32_t>(added);
+                    if (debug())
+                    {
+                        std::cerr << "[bot] roads: " << added << " of " << s.roadJob.size() << " planned blocks laid, "
+                                  << s.roadTiles.size() << " road tiles, " << when(city);
+                        int shown = 0;
+                        for (const auto &[bx, bz] : s.roadJob)
+                        {
+                            if (tileIsRoad(city->map, 2 * bx, 2 * bz) || shown >= 4)
+                                continue;
+                            ++shown;
+                            std::cerr << "; no road at (" << 2 * bx << "," << 2 * bz << ") heights";
+                            for (int32_t d = 0; d < 4; ++d)
+                                std::cerr << " " << static_cast<float>(city->map->tiles[(2 * bx + (d & 1)) + (2 * bz + (d >> 1)) * 128].height);
+                        }
+                        std::cerr << std::endl;
+                    }
+                    return 0;
+                }
+                return press(static_cast<uint16_t>(kCircle | kUp), 3, 6);
+            }
+        }
+
         // The city view: phone calls, applicants, then a resident to talk to.
         uint16_t cityView(GuestPtr<CityScene> city)
         {
@@ -500,6 +743,30 @@ namespace mm::bot
                 ++s.calls;
                 return press(kCircle, 3, 40);
             }
+            // The town plan: the centre is where the player stands when the stage starts; a batch of 24 road blocks now, then
+            // another every 3000 frames of the city view while the plan has blocks left.
+            if (config().roads && !config().tour)
+            {
+                if (s.centreX < 0)
+                {
+                    s.centreX = tileOfX(static_cast<float>(player->position.x)) & ~1;
+                    s.centreZ = tileOfZ(static_cast<float>(player->position.z)) & ~1;
+                    refreshRoadTiles(city->map);
+                }
+                if (s.roadPhase != 0)
+                    return layRoads(city);
+                if (s.step == 0 && (s.lastRoadView == 0 || s.viewFrames - s.lastRoadView > 3000u))
+                {
+                    s.lastRoadView = s.viewFrames | 1u;
+                    s.roadJob = plannedRoads(city->map, s.centreX, s.centreZ, 24);
+                    if (!s.roadJob.empty())
+                    {
+                        s.roadPhase = 1;
+                        s.roadFrames = 0;
+                        return layRoads(city);
+                    }
+                }
+            }
             if (config().tour)
             {
                 if (++s.tourFramesInStage >= config().tourFrames)
@@ -509,8 +776,20 @@ namespace mm::bot
                 }
                 return 0;
             }
+            // The resignation letter (laptop entry 12, after the boss's Mission Cleared call): once no family waits for a spot
+            // (pending applications block resigning), open the laptop (Square) to run it.
+            if (laptopHas(kLaptopResign) && chooseApplicant(city) < 0 && s.cityFrames - s.lastLaptopFrame > 600u)
+            {
+                s.lastLaptopFrame = s.cityFrames;
+                s.wantLaptop = kLaptopResign;
+                return press(kSquare, 3, 30);
+            }
+            // The approval cheat (with devmode's stage flag 2, the game's own keys: Start held + Up adds 10) up to the
+            // popular rating (118), where families call to apply.
+            if (config().approval && city->approval < 118 && s.cityFrames % 240u == 0u)
+                return press(static_cast<uint16_t>(kStart | kUp), 3, 10);
             // Applicants waiting: open the list (Circle + Down).
-            if (s.step != 1 && chooseApplicant(city) >= 0 && s.cityFrames - s.lastApplicantsFrame > 600u)
+            if (config().place && s.step != 1 && chooseApplicant(city) >= 0 && s.cityFrames - s.lastApplicantsFrame > 600u)
             {
                 s.lastApplicantsFrame = s.cityFrames;
                 s.stepFrames = 0;
@@ -562,9 +841,14 @@ namespace mm::bot
                 }
                 return 0;
             }
+            // The clock stands still in talks, so a talk the bot starts itself waits for MMPC_BOT_TALK_GAP frames of the city
+            // view since the last one (600 by default: half a game hour by day); calls are answered whenever they ring.
+            if (s.viewFrames - s.lastTalkView < config().talkGap)
+                return 0;
             const int32_t person = choosePerson(city);
             if (person < 0)
                 return 0;
+            s.lastTalkView = s.viewFrames;
             s.aimPerson = static_cast<uint32_t>(person);
             s.step = 1;
             s.stepFrames = 0;
@@ -627,6 +911,67 @@ namespace mm::bot
         GuestPtr<CityScene> g_city{0u};
         GuestPtr<CityScene> currentCity() { return g_city; }
 
+        // The first answer a typed-answer entry accepts: the entry's strings after its first (the default), as
+        // Words_MatchTypedAnswer compares them (the lookups of currentCode, answerRecord and bankString in words.cpp).
+        std::string expectedAnswer()
+        {
+            const GuestPtr<Words> words = globals::words();
+            const int lineCode = words->scriptWords[words->scriptPos] - 5000;
+            const int lineBank = lineCode / 1000, lineIndex = lineCode % 1000;
+            const auto typeBase = [] {
+                return globals::wordsTables()->typeBases + static_cast<int32_t>(Words_GetBuildingTypeB(globals::words()));
+            };
+            const uint32_t line = lineBank == 2 ? globals::wordsTables()->lineRemap[lineIndex + typeBase()->line]
+                                                : globals::wordsBank(lineBank)->lineOffsets[lineIndex];
+            const int code = globals::wordsBank(lineBank)->lineCodes[static_cast<int32_t>(words->column + line)];
+            if (code < 5000)
+                return {};
+            const int bank = (code - 5000) / 1000, index = (code - 5000) % 1000;
+            const GuestPtr<WordsAnswer> record =
+                bank == 2 ? globals::wordsBank(2)->answers + static_cast<int32_t>(globals::wordsTables()->answerRemap[index + typeBase()->answer])
+                          : globals::wordsBank(bank)->answers + index;
+            if ((record + 1)->first - record->first < 2)
+                return {};
+            const GuestPtr<WordsBank> strings = globals::wordsBank(bank);
+            const uint32_t at = strings->strings.address + strings->stringOffsets[static_cast<int32_t>(record->first + 1u)];
+            std::string out;
+            for (uint32_t i = 0; i < 24; ++i)
+            {
+                const char ch = static_cast<char>(port::load<uint8_t>(at + i));
+                if (ch == '\0')
+                    break;
+                out.push_back(ch);
+            }
+            return out;
+        }
+
+        // The laptop (city mode 2): in its waiting state (2) turn the carousel (Right) to the entry the bot wants and run it
+        // (Cross); with nothing wanted, or after 20 s, leave (Triangle).
+        uint16_t laptopMenu(GuestPtr<CityScene> city)
+        {
+            State &s = state();
+            const GuestPtr<Laptop> laptop = city->laptop;
+            if (laptop->state != 2)
+                return 0;
+            if (s.wantLaptop < 0 || s.modeFrames > 1200u)
+            {
+                s.wantLaptop = -1;
+                return press(kTriangle, 3, 20);
+            }
+            const int32_t at = port::load<int32_t>(globals::kLaptopEntries + 4u * static_cast<uint32_t>(laptop->selected));
+            if (at == s.wantLaptop)
+            {
+                if (at == kLaptopResign)
+                {
+                    ++s.resignations;
+                    milestone("resigning (laptop entry 12) at " + when(city) + ", population " + std::to_string(city->map->population));
+                }
+                s.wantLaptop = -1;
+                return press(kCross, 3, 30);
+            }
+            return press(kRight, 3, 10);
+        }
+
         uint16_t talk()
         {
             State &s = state();
@@ -663,6 +1008,24 @@ namespace mm::bot
                     const GuestPtr<NameEntry> entry = conv->nameEntry;
                     if (entry->state != 1)
                         return 0;
+                    // Every other typed answer is the one the script accepts (a riddle's right answer), written into the
+                    // entry as typing it would leave it; the rest are a few keys (the wrong-answer branch).
+                    if (entry->length == 0 && !s.answerDecided)
+                    {
+                        s.answerDecided = true;
+                        const std::string answer = expectedAnswer();
+                        if (!answer.empty() && nextRandom(2) == 0)
+                        {
+                            const size_t length = std::min<size_t>(answer.size(), std::min<size_t>(entry->maxLength, 23));
+                            std::memcpy(entry->name, answer.data(), length);
+                            entry->name[length] = '\0';
+                            entry->length = static_cast<int32_t>(length);
+                            ++s.rightAnswers;
+                            if (debug())
+                                std::cerr << "[bot] typed answer: the accepted one (" << answer << ")" << std::endl;
+                            return press(kTriangle, 2, 20);
+                        }
+                    }
                     if (entry->length >= 3)
                         return press(kTriangle, 2, 20);
                     return press(nextRandom(3) == 0 ? kRight : kCross, 2, 4);
@@ -670,7 +1033,14 @@ namespace mm::bot
                 if (s.talkDone)
                 {
                     const int32_t window = conv->base.base.state;
-                    return press(window == 3 || window == 6 ? kCross : kTriangle, 2, 10);
+                    if (window == 3 || window == 6)
+                        return press(kCross, 2, 10);
+                    // A menu or a typed answer after the end (a phone call's follow-up question, a tutorial's choice): handled
+                    // as any other; a menu that cannot be cancelled would hold Triangle forever (the stuck tutorial call).
+                    if (window == 7 || window == 8)
+                        s.talkDone = false;
+                    else
+                        return press(kTriangle, 2, 10);
                 }
                 // A menu (state 7): a few choices at random, then the last entry (the list stops there; it is the "no" or
                 // "leave" the cancel takes too), so a shop or a question that leads back to itself ends.
@@ -741,9 +1111,12 @@ namespace mm::bot
                 s.stepFrames = 0;
                 s.modeFrames = 0;
                 s.talkDone = false;
+                s.answerDecided = false;
                 s.menuPicks = 0;
                 s.menuDowns = 0;
             }
+            if (mode == kModeCity)
+                ++s.viewFrames;
             if (city->player->mode == 2)
                 return placing(city);
             if (s.step == 3)
@@ -761,8 +1134,9 @@ namespace mm::bot
                 return applicantsPanel(city);
             case kModeTalk:
                 return talk();
-            case kModePause:
             case kModeLaptop:
+                return laptopMenu(city);
+            case kModePause:
             default:
                 if (++s.stepFrames > 30)
                 {
