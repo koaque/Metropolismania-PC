@@ -240,7 +240,20 @@ The difftest checks each function on recorded calls; whether the game as a whole
   (what each building misses within its reach, `docs/GAME_NOTES.md`): a business or workplace only when it meets one (or
   the stage's mission theme is short), homes while few homes have open claims. Every new family building raises every
   unmet claim meter in town once more, so placing everyone brings the town down (`MMPC_BOT_SELECTIVE=0` does it anyway;
-  `MMPC_BOT_CLAIM_WEIGHTS` sets how much meeting a business's, a workplace's and a home's claim counts).
+  `MMPC_BOT_CLAIM_WEIGHTS` sets how much meeting a business's, a workplace's and a home's claim counts). Public services
+  are always wanted (every building's needs come down to them, and they come only through introductions). While three
+  or more buildings are close to falling it places only what meets their claims. Waiting families also settle by
+  themselves on leveled ground, so this slows a collapse but cannot stop one.
+- It buys the Town's Pages (laptop entry 4) at the Book Shop, the only shop that sells it, and wants a Book Shop family
+  until then.
+- It grows the town through introductions, as the guides describe: a resident or a contact asked "Introduce me!"
+  offers one of their acquaintances (the first free to apply; a resident's offer is `MapPerson.introduces`), and the
+  bot takes the offer only when it would place that family's building now. It seeks out residents whose offer it
+  would take, and it calls known families from the Town's Pages (laptop entry 4, the book walked with the pad) while
+  the applicant list has room: a full list (32) takes nobody, so families the bot will not place can block the ones
+  the town needs. With `MMPC_BOT_RESERVE=n` (from stage `MMPC_BOT_RESERVE_STAGE`, 1) it answers No to a family
+  phoning to move in once fewer than n places are free, unless it would place them, and lets their repeat calls ring
+  off (Square).
 - It answers phone calls, talks to residents all day (preferring the ones who fit an event type that has not started yet:
   character types, home types, the home's claim meter, where they stand), and stays beside the person a story event waits
   for in the phases whose Update needs the player within a tile of them.
@@ -248,6 +261,8 @@ The difftest checks each function on recorded calls; whether the game as a whole
   question that leads back to itself ends), types into a typed answer (the accepted answer half the time), and leaves
   once the conversation ends.
 - After the boss's Mission Cleared call it resigns with the laptop's letter and goes through the farewell party.
+  With `MMPC_BOT_STAGE_MONTHS=n`, a stage still not cleared after n game months is ended with the game's own developer
+  combination (stage flag 2, Start + Select), so a long run reaches every stage and still plays each one for real.
 
 Its report (`MMPC_BOT_REPORT`, JSON) lists the stages, the months, every event type that started and ended, the talks
 and the placements, and anything that looks stuck (the city clock standing still for `MMPC_BOT_HANG` frames);

@@ -24,6 +24,15 @@
 //   MMPC_BOT_SELECTIVE=0        place every applicant; by default only what meets an open claim (or the mission's
 //                               theme while it is short), and homes while few homes have open claims: every new
 //                               family building raises the unmet claim meters of the whole town once more
+//   MMPC_BOT_INTRODUCE=0        do not seek out residents whose introduction (the family "Introduce me!" offers) the bot
+//                               would place, nor ask them for it
+//   MMPC_BOT_RESERVE=<n>        answer No to a family phoning to move in while fewer than n of the list's 32 places are
+//                               free, unless the bot would place it now (off by default; a full list takes nobody), from
+//                               stage MMPC_BOT_RESERVE_STAGE on (1)
+//   MMPC_BOT_STAGE_MONTHS=<n>   end a stage not cleared after n game months with the developer combination (off by default)
+//   MMPC_BOT_INVITE=0           make no calls from the Town's Pages; by default the bot calls a known family every
+//                               MMPC_BOT_INVITE_GAP city frames (1200) while the applicant list has room, asks for an
+//                               introduction and takes the offer when it would place that family (in every talk)
 // Run it headless and fast: PS2X_HEADLESS=1 PS2X_TURBO=1 MMPC_SKIP_MOVIES=1 (headless runs skip the emulated drawing).
 
 #include "game_functions.h"
@@ -56,6 +65,9 @@ namespace mm::bot
         // The laptop's entries (Laptop_RunEntry): 12 is the resignation letter the boss's Mission Cleared call adds
         // (EvMsg_Answer 2); running it starts the farewell party and the stage ends.
         constexpr int32_t kLaptopResign = 12;
+        // Entry 4 opens the Town's Pages (city mode 7): the families the player knows, by family type; choosing one closes
+        // the book and calls them (TownPages_Update state 4), which is how a player invites the families a town needs.
+        constexpr int32_t kLaptopPages = 4;
 
         bool laptopHas(int32_t entry)
         {
@@ -66,9 +78,14 @@ namespace mm::bot
             return false;
         }
 
+        // The Book Shop (building and family type 0xCD) is the only shop that sells the Town's Pages (goods kind 4, $20;
+        // GOODS.BIN): while the laptop lacks entry 4, a Book Shop family is wanted whatever the claims say.
+        constexpr uint32_t kBookShop = 0xCD;
+        bool wantBookShop(uint32_t type) { return type == kBookShop && !laptopHas(kLaptopPages); }
+
         // City modes (CityScene.modeStack[0]).
         constexpr int32_t kModeCity = 1, kModeLaptop = 2, kModeApplicantsA = 3, kModeApplicantsB = 4, kModeTalk = 5,
-                          kModePause = 6, kModeParty = 12;
+                          kModePause = 6, kModePages = 7, kModeParty = 12;
 
         struct Config
         {
@@ -79,6 +96,12 @@ namespace mm::bot
             uint32_t tourFrames = 900, hangFrames = 3600, maxFrames = 0, seed = 0x13572468u, talkGap = 600;
             int32_t claimWeights[3] = {10, 4, 0}; // businesses (categories 6-10), workplaces (1-4), homes (5)
             bool selective = true;
+            bool invite = true; // MMPC_BOT_INVITE=0: never call families from the Town's Pages
+            bool introduce = true; // MMPC_BOT_INTRODUCE=0: residents are not sought out for their introductions
+            int32_t reserve = 0;   // MMPC_BOT_RESERVE=n: free applicant places kept for families the bot would place
+            int32_t reserveStage = 1; // MMPC_BOT_RESERVE_STAGE: the first stage it applies to (stage 0 grows slower with it)
+            uint32_t inviteGap = 1200;
+            int32_t stageMonths = 0; // MMPC_BOT_STAGE_MONTHS=n: a stage not cleared after n game months is ended
             int32_t stopStage = -1;
         };
 
@@ -131,6 +154,18 @@ namespace mm::bot
                 }
                 if (const char *v = env("MMPC_BOT_SELECTIVE"))
                     out.selective = v[0] != '0';
+                if (const char *v = env("MMPC_BOT_INVITE"))
+                    out.invite = v[0] != '0';
+                if (const char *v = env("MMPC_BOT_INTRODUCE"))
+                    out.introduce = v[0] != '0';
+                if (const char *v = env("MMPC_BOT_RESERVE"))
+                    out.reserve = static_cast<int32_t>(std::strtol(v, nullptr, 10));
+                if (const char *v = env("MMPC_BOT_RESERVE_STAGE"))
+                    out.reserveStage = static_cast<int32_t>(std::strtol(v, nullptr, 10));
+                if (const char *v = env("MMPC_BOT_INVITE_GAP"))
+                    out.inviteGap = static_cast<uint32_t>(std::strtoul(v, nullptr, 10));
+                if (const char *v = env("MMPC_BOT_STAGE_MONTHS"))
+                    out.stageMonths = static_cast<int32_t>(std::strtol(v, nullptr, 10));
                 if (const char *v = env("MMPC_BOT_SEED"))
                     out.seed = static_cast<uint32_t>(std::strtoul(v, nullptr, 0));
                 std::cerr << "[bot] report " << out.report << ", cheats" << (out.teleport ? " teleport" : "")
@@ -139,6 +174,12 @@ namespace mm::bot
                 return out;
             }();
             return c;
+        }
+
+        // MMPC_BOT_RESERVE in force: set, and the stage reached MMPC_BOT_RESERVE_STAGE.
+        int32_t reserveNow()
+        {
+            return config().reserve > 0 && globals::stageState()->stage >= config().reserveStage ? config().reserve : 0;
         }
 
         bool debug()
@@ -180,9 +221,12 @@ namespace mm::bot
             uint16_t id = 0;
             int32_t x0 = 0, z0 = 0, size = 0, reach = 0;
             uint8_t category = 0; // the claimant's
+            uint8_t level = 0;    // its meter's level (ClaimMeter_Level: 1 showing, 2 above the high threshold, close to falling)
         };
 
         std::vector<OpenClaim> openClaims(GuestPtr<CityScene> city);
+        bool wouldPlace(GuestPtr<CityScene> city, uint32_t type, const std::vector<OpenClaim> *known = nullptr);
+        bool typeSupplies(uint32_t type, uint16_t id);
 
         struct EventSeen
         {
@@ -214,6 +258,23 @@ namespace mm::bot
             uint32_t nameEntries = 0;                  // name entries opened in this talk
             int32_t entryStart = 0;                    // the entry's length when it opened
             uint32_t follows = 0;                      // frames spent beside a story event's actor (followTarget)
+            uint32_t inviteFamily = 0;                 // the family the Town's Pages are opened for (chooseInvite), 0 none
+            uint32_t lastInviteFrame = 0;              // city frame of the last invitation attempt
+            uint32_t invitesTried = 0, invitesCalled = 0;
+            bool inviteTalk = false;                   // the running talk is the call to inviteFamily (talk origin 1)
+            std::map<uint32_t, uint32_t> lastCalled;   // family -> city frame the bot last chose to call them
+            uint32_t offered = 0, accepted = 0;        // the family this talk's introduction offers, and the one taken
+            uint32_t introOffers = 0, introAccepted = 0, introApplied = 0;
+            uint32_t moveInAsked = 0, moveInDeclined = 0; // families phoning to move in, and the bot's Noes (MMPC_BOT_RESERVE)
+            std::set<uint32_t> declined;               // families the bot said No to (their calls are let go while that holds)
+            uint32_t ringsDeclined = 0;
+            // shopping (the Town's Pages): the shop aimed at, the side tried, the goods' name, the talk being with it
+            int32_t shopTarget = -1;
+            uint32_t shopSide = 0, lastShopTry = 0, shopTalks = 0;
+            std::string shopItem;
+            bool shopTalk = false;
+            bool gossiped = false;                     // "Gossip" picked in this call (it raises the friendship)
+            uint32_t knownFamilies = 0, invitable = 0; // at the last month line
             uint32_t viewFrames = 0, lastTalkView = 0; // city frames in the city view (the clock runs), at the last own talk
             // the town plan
             int32_t centreX = -1, centreZ = -1;        // where the player stood when the stage started
@@ -236,6 +297,9 @@ namespace mm::bot
             uint32_t holdFrames = 0, gapFrames = 0;
             std::map<uint32_t, uint32_t> lastTalkFrame; // person -> city frame of the bot's last talk with them
             uint32_t tourFramesInStage = 0;
+            int32_t stageStartMonth = -1;              // the month of the stage's first month line
+            bool skipping = false;                     // ending the stage with the developer combination
+            uint32_t stagesSkipped = 0;
             bool reported = false;
         };
 
@@ -264,7 +328,12 @@ namespace mm::bot
                 << ",\n  \"stage\": " << s.stage << ",\n  \"month\": " << s.month << ",\n  \"population\": " << s.population
                 << ",\n  \"approval\": " << s.approval << ",\n  \"money\": " << s.money << ",\n  \"talks\": " << s.talks
                 << ",\n  \"calls\": " << s.calls << ",\n  \"resignations\": " << s.resignations << ",\n  \"right_answers\": " << s.rightAnswers
-                << ",\n  \"follow_frames\": " << s.follows << ",\n  \"roads_laid\": " << s.roadsLaid << ",\n  \"building_talks\": " << s.buildingTalks << ",\n  \"aim_fails\": " << s.aimFails << ",\n  \"placed\": " << s.placed << ",\n  \"place_fails\": " << s.placeFails
+                << ",\n  \"follow_frames\": " << s.follows << ",\n  \"invites_tried\": " << s.invitesTried
+                << ",\n  \"move_in_asked\": " << s.moveInAsked << ",\n  \"move_in_declined\": " << s.moveInDeclined
+                << ",\n  \"rings_declined\": " << s.ringsDeclined
+                << ",\n  \"shop_talks\": " << s.shopTalks << ",\n  \"stages_skipped\": " << s.stagesSkipped << ",\n  \"invites_called\": " << s.invitesCalled << ",\n  \"introductions_offered\": " << s.introOffers
+                << ",\n  \"introductions_accepted\": " << s.introAccepted << ",\n  \"introductions_applied\": " << s.introApplied
+                << ",\n  \"known_families\": " << s.knownFamilies << ",\n  \"invitable\": " << s.invitable << ",\n  \"roads_laid\": " << s.roadsLaid << ",\n  \"building_talks\": " << s.buildingTalks << ",\n  \"aim_fails\": " << s.aimFails << ",\n  \"placed\": " << s.placed << ",\n  \"place_fails\": " << s.placeFails
                 << ",\n  \"placed_types\": [";
             bool first = true;
             for (uint32_t t : s.placedTypes)
@@ -430,6 +499,12 @@ namespace mm::bot
             {
                 s.stage = stage->stage;
                 s.tourFramesInStage = 0;
+                s.stageStartMonth = -1;
+                // The stage before was ended with the developer combination: its stage flag 2 goes again (the game keeps
+                // the stage flags until a new game, Stage_Reset), unless the devmode cheat wants it.
+                if (s.skipping && !config().devmode)
+                    stage->flags = static_cast<uint16_t>(stage->flags & ~2u);
+                s.skipping = false;
                 s.centreX = s.centreZ = -1; // a new town: a new plan
                 s.roadTiles.clear();
                 s.roadPhase = 0;
@@ -446,14 +521,58 @@ namespace mm::bot
             if (city->monthCount != s.month)
             {
                 s.month = city->monthCount;
+                if (s.stageStartMonth < 0)
+                    s.stageStartMonth = s.month;
+                // The families the Town's Pages list (known) and those of them that could be called to apply now.
+                s.knownFamilies = s.invitable = 0;
+                for (uint32_t family = 1; family < 10000u; ++family)
+                    if (Family_IsKnown(family) != 0)
+                    {
+                        ++s.knownFamilies;
+                        if (Family_CanApply(family, city) != 0)
+                            ++s.invitable;
+                    }
                 std::ostringstream o;
                 o << when(city) << ": population " << s.population << " (quota " << stage->quota << "), approval " << s.approval
                   << ", money " << s.money << ", applicants " << city->applicants->count << ", open claims "
-                  << openClaims(city).size() << ", events seen " << s.events.size();
+                  << openClaims(city).size() << ", events seen " << s.events.size() << ", known families " << s.knownFamilies
+                  << " (" << s.invitable << " could apply), calls " << s.invitesCalled << ", introductions " << s.introApplied << " applied of " << s.introAccepted << " accepted, "
+                  << s.introOffers << " offered, move-ins declined " << s.moveInDeclined << " of " << s.moveInAsked << " (" << s.ringsDeclined << " calls let go)";
                 if (stage->missionKind != 0)
                     o << ", mission " << CityScene_MissionProgress(city) << "% of " << stage->missionTarget << "%";
                 o << " (city frame " << s.cityFrames << ")";
                 milestone(o.str());
+                // What the town misses (MMPC_BOT_DEBUG): the open claims by the claimant's category and item, each with the
+                // waiting applicants (states 1 and 2) whose building would supply it, and the rubble heaps on the map
+                // (buildings that fell). An item nobody waiting supplies is what the town cannot get by itself.
+                if (debug())
+                {
+                    std::map<std::pair<uint32_t, uint32_t>, int32_t> byItem;
+                    int32_t atRisk = 0;
+                    for (const OpenClaim &c : openClaims(city))
+                    {
+                        ++byItem[{c.category, c.id}];
+                        atRisk += c.level >= 2 ? 1 : 0;
+                    }
+                    int32_t rubble = 0;
+                    for (int32_t i = 0; i < kObjectSlots; ++i)
+                        rubble += city->map->objects[i].type == 10 ? 1 : 0;
+                    std::ostringstream claimsLine;
+                    claimsLine << "[bot] claims " << when(city) << ": rubble heaps " << rubble << ", close to falling " << atRisk << "; open (category/item x count +suppliers waiting):";
+                    for (const auto &[key, n] : byItem)
+                    {
+                        int32_t suppliers = 0;
+                        for (int32_t i = 0; i < city->applicants->count && i < 32; ++i)
+                        {
+                            const ApplicantEntry &entry = city->applicants->entries[i];
+                            const int32_t kind = static_cast<uint16_t>(entry.state);
+                            if ((kind == 1 || kind == 2) && typeSupplies(entry.type, static_cast<uint16_t>(key.second)))
+                                ++suppliers;
+                        }
+                        claimsLine << " " << key.first << "/0x" << std::hex << key.second << std::dec << "x" << n << "+" << suppliers;
+                    }
+                    std::cerr << claimsLine.str() << std::endl;
+                }
                 writeReport("month");
                 dumpMap(city, o.str());
             }
@@ -567,6 +686,23 @@ namespace mm::bot
             const GuestPtr<Player> player = city->player;
             int32_t best = -1, bestScore = 0;
             float bestDistance = 1e9f;
+            // A resident whose introduction (MapPerson.introduces, what "Introduce me!" offers) the bot would take now, with
+            // the friendship the entry needs (24, Words_LoadForPerson): worth a talk, most for a building that is not a home.
+            const std::vector<OpenClaim> claims = config().introduce ? openClaims(city) : std::vector<OpenClaim>{};
+            std::map<uint32_t, int32_t> introBonus; // family type -> bonus
+            const auto introductionBonus = [&](const MapPerson &person) {
+                if (!config().introduce || person.introduces == 0 || Family_GetFriendship(person.family, person.member) < 24 ||
+                    Family_CanApply(person.introduces, city) == 0)
+                    return 0;
+                const uint32_t type = static_cast<uint32_t>(Family_GetTypeIndex(static_cast<int>(person.introduces)));
+                auto known = introBonus.find(type);
+                if (known == introBonus.end())
+                {
+                    const bool take = wouldPlace(city, type, &claims);
+                    known = introBonus.emplace(type, !take ? 0 : globals::buildingType(type)->category == 5 ? 3 : 15).first;
+                }
+                return known->second;
+            };
             for (uint32_t i = 0; i < kNoPerson; ++i)
             {
                 const MapPerson &person = *(map->people + static_cast<int32_t>(i));
@@ -578,7 +714,7 @@ namespace mm::bot
                 if (last != s.lastTalkFrame.end() && s.cityFrames - last->second < 1200u)
                     continue;
                 const bool onBuilding = onBuildingTile(city, person, i);
-                const int32_t score = personScore(city, person, onBuilding);
+                const int32_t score = personScore(city, person, onBuilding) + introductionBonus(person);
                 const float dx = static_cast<float>(person.x) - static_cast<float>(player->position.x);
                 const float dz = static_cast<float>(person.z) - static_cast<float>(player->position.z);
                 const float distance = dx * dx + dz * dz;
@@ -651,7 +787,8 @@ namespace mm::bot
                 const GuestPtr<ClaimEntry> entry = Claim_GetList(btype->claimB) + obj.claimSlot;
                 if (entry->id == 0 || entry->id == 0x32 || entry->wish != 0)
                     continue;
-                out.push_back({entry->id, obj.tile & 0x7F, obj.tile >> 7, btype->size, entry->reach, btype->category});
+                out.push_back({entry->id, obj.tile & 0x7F, obj.tile >> 7, btype->size, entry->reach, btype->category,
+                               static_cast<uint8_t>(ClaimMeter_Level(obj.claimMeter))});
             }
             return out;
         }
@@ -679,6 +816,12 @@ namespace mm::bot
             constexpr size_t kHomeClaimsOpen = 6;
             const size_t homeClaims = static_cast<size_t>(
                 std::count_if(claims.begin(), claims.end(), [](const OpenClaim &c) { return c.category == 5; }));
+            // The brake: with kRiskBrake or more claims close to falling (meter level 2: about nine more new family buildings
+            // and they fall, together, as the runs' collapses showed), only an applicant that meets one of them is placed,
+            // ranked by how many it meets: every other placement only brings the fall nearer.
+            constexpr size_t kRiskBrake = 3;
+            const size_t atRisk = static_cast<size_t>(
+                std::count_if(claims.begin(), claims.end(), [](const OpenClaim &c) { return c.level >= 2; }));
             int32_t best = -1, bestScore = -1;
             for (int32_t i = 0; i < applicants->count && i < 32; ++i)
             {
@@ -693,6 +836,8 @@ namespace mm::bot
                 const GuestPtr<BuildingType> btype = globals::buildingType(entry.type);
                 if (wanted >= 0 && btype->category == wanted && (mission != 5 || btype->size >= 3))
                     score += missionShort ? 40 : 5;
+                if (wantBookShop(entry.type))
+                    score += 30;
                 for (size_t c = 0; c < claims.size(); ++c)
                 {
                     const int32_t kind = claims[c].category >= 6 ? 0 : claims[c].category == 5 ? 2 : 1;
@@ -708,6 +853,15 @@ namespace mm::bot
                 for (int kind = 0; kind < 3; ++kind)
                     if (meets[kind])
                         score += config().claimWeights[kind];
+                if (config().selective && atRisk >= kRiskBrake)
+                {
+                    int32_t riskMet = 0;
+                    for (const OpenClaim &c : claims)
+                        riskMet += c.level >= 2 && typeSupplies(entry.type, c.id) ? 1 : 0;
+                    if (riskMet == 0 && !wantBookShop(entry.type))
+                        continue;
+                    score += 20 * riskMet;
+                }
                 if (config().selective)
                 {
                     bool meetsAny = meets[0] || meets[1] || meets[2];
@@ -715,7 +869,7 @@ namespace mm::bot
                         meetsAny = typeSupplies(entry.type, claims[c].id);
                     const bool theme = missionShort && btype->category == wanted;
                     const bool take = btype->category == 5 ? meets[0] || meets[1] || homeClaims <= kHomeClaimsOpen
-                                                           : meetsAny || theme;
+                                                           : meetsAny || theme || wantBookShop(entry.type);
                     if (!take)
                         continue;
                     if (firstClaim < 0) // it meets a claim the weights leave out: still go for it
@@ -730,6 +884,69 @@ namespace mm::bot
                     s.targetClaim = firstClaim;
                     if (firstClaim >= 0)
                         s.claimTarget = claims[static_cast<size_t>(firstClaim)];
+                }
+            }
+            return best;
+        }
+
+        // Whether the selective bot would place a family of building type `type` now (the rule chooseApplicant applies):
+        // a home while it meets a business's or workplace's open claim or few homes have open claims (or big homes for a
+        // mission about them); anything else when it meets an open claim or is the mission's theme while that is short.
+        // Without MMPC_BOT_SELECTIVE, always.
+        bool wouldPlace(GuestPtr<CityScene> city, uint32_t type, const std::vector<OpenClaim> *known)
+        {
+            if (!config().selective || wantBookShop(type))
+                return true;
+            // Public services (category 10: hospital, police, schools, playgrounds) are what every building's needs come
+            // down to (the run's claim lines: everyone waits for a hospital and the police, no applicant supplies them),
+            // and they come only through introductions, often a chain (a school teacher who knows the hospital): always
+            // taken, so a chain is not cut at a link no claim asks for yet.
+            if (globals::buildingType(type)->category == 10)
+                return true;
+            const std::vector<OpenClaim> claims = known ? *known : openClaims(city);
+            size_t homeClaims = 0;
+            bool meetsOther = false, meetsAny = false;
+            for (const OpenClaim &c : claims)
+            {
+                homeClaims += c.category == 5 ? 1u : 0u;
+                if (!typeSupplies(type, c.id))
+                    continue;
+                meetsAny = true;
+                meetsOther = meetsOther || c.category != 5;
+            }
+            static const int32_t kMissionCategory[] = {-1, 1, 7, 3, 4, 5};
+            const GuestPtr<StageState> stage = globals::stageState();
+            const int32_t mission = stage->missionKind;
+            const int32_t wanted = mission >= 1 && mission < 6 ? kMissionCategory[mission] : -1;
+            const GuestPtr<BuildingType> btype = globals::buildingType(type);
+            const bool theme = wanted >= 0 && btype->category == wanted && (mission != 5 || btype->size >= 3) &&
+                               CityScene_MissionProgress(city) < stage->missionTarget;
+            if (btype->category == 5)
+                return meetsOther || homeClaims <= 6 || theme;
+            return meetsAny || theme;
+        }
+
+        // A family to call from the Town's Pages: a known one (Family_IsKnown, what the book lists; in the city or not), the
+        // one called longest ago (never first, then the lowest id), none called within MMPC_BOT_INVITE_GAP x 20 city
+        // frames. A call is a chat; what it is for is "Introduce me!": the family offers one of its acquaintances
+        // (Family_PickIntroduction: the first free to apply), and the bot takes the offer when it would place that family.
+        uint32_t chooseInvite(GuestPtr<CityScene> city)
+        {
+            (void)city;
+            const State &s = state();
+            uint32_t best = 0, bestFrame = ~0u;
+            for (uint32_t family = 1; family < 10000u; ++family)
+            {
+                if (Family_IsKnown(family) == 0)
+                    continue;
+                const auto last = s.lastCalled.find(family);
+                const uint32_t at = last == s.lastCalled.end() ? 0u : last->second;
+                if (last != s.lastCalled.end() && s.cityFrames - at < 20u * config().inviteGap)
+                    continue;
+                if (best == 0 || at < bestFrame)
+                {
+                    best = family;
+                    bestFrame = at;
                 }
             }
             return best;
@@ -983,6 +1200,113 @@ namespace mm::bot
             return -1;
         }
 
+        // ---- shopping: a shop sells four goods at a time (Goods_GetRecordOffset): records of its type's group (GOODS.BIN
+        // section A), picked by the shop family's variant and, for groups with perVariant 2 and up, the season.
+        GuestPtr<GoodsRecord> shopGoods(GuestPtr<CityScene> city, const MapObject &obj, uint32_t i)
+        {
+            const GuestPtr<GoodsGroup> group = globals::goodsGroup(obj.type);
+            if (group->variants == 0)
+                return GuestPtr<GoodsRecord>{0u};
+            uint32_t offset = i + group->perVariant * (static_cast<uint32_t>(obj.family) % group->variants) * 4u;
+            if (group->perVariant >= 2)
+                offset += static_cast<uint32_t>((city->monthCount % 12) / 4) * 4u;
+            return GuestPtr<GoodsRecord>{globals::goodsSectionB.get() + 0x88u * (offset + group->first)};
+        }
+
+        std::string goodsName(GuestPtr<GoodsRecord> record)
+        {
+            std::string out;
+            const uint32_t at = globals::goodsSectionC.get() + record->name;
+            for (uint32_t i = 0; i < 0x20; ++i)
+            {
+                const char ch = static_cast<char>(port::load<uint8_t>(at + i));
+                if (ch == '\0')
+                    break;
+                out.push_back(ch);
+            }
+            return out;
+        }
+
+        // A built building (flag 0x20) with people inside (type flag 0x40) that sells goods of `kind` now, nearest the
+        // player; -1 for none. The goods' name goes to s.shopItem.
+        int32_t findShop(GuestPtr<CityScene> city, uint8_t kind)
+        {
+            State &s = state();
+            const GuestPtr<CityMap> map = city->map;
+            const float px = static_cast<float>(city->player->position.x), pz = static_cast<float>(city->player->position.z);
+            int32_t best = -1;
+            float bestDistance = 1e9f;
+            for (int32_t i = 0; i < kObjectSlots; ++i)
+            {
+                const MapObject &obj = map->objects[i];
+                if (obj.type == 0 || (obj.flags & 0x20u) == 0 || (globals::buildingType(obj.type)->flags & 0x40u) == 0)
+                    continue;
+                for (uint32_t g = 0; g < 4; ++g)
+                {
+                    const GuestPtr<GoodsRecord> record = shopGoods(city, obj, g);
+                    if (!record || record->kind != kind)
+                        continue;
+                    const float dx = worldX(obj.tile & 0x7F) - px, dz = worldZ(obj.tile >> 7) - pz;
+                    if (dx * dx + dz * dz < bestDistance)
+                    {
+                        best = i;
+                        bestDistance = dx * dx + dz * dz;
+                        s.shopItem = goodsName(record);
+                    }
+                }
+            }
+            return best;
+        }
+
+        // Talking to the shop: the player beside the middle of one side of its footprint (a side a try, four tries),
+        // facing it; Cross once the pick ray has the building (Player_PickTarget: target, not a person).
+        uint16_t aimShop(GuestPtr<CityScene> city)
+        {
+            State &s = state();
+            const GuestPtr<Player> player = city->player;
+            const MapObject &obj = city->map->objects[s.shopTarget];
+            if (obj.type == 0 || s.shopSide >= 4u)
+            {
+                s.step = 0;
+                s.shopTarget = -1;
+                return 0;
+            }
+            if (player->target == static_cast<int32_t>(obj.id) && player->targetIsPerson == 0)
+            {
+                s.step = 0;
+                s.shopTalk = true;
+                ++s.shopTalks;
+                if (debug())
+                    std::cerr << "[bot] shopping for " << s.shopItem << " at building " << obj.id << " (type 0x" << std::hex << obj.type
+                              << std::dec << "), " << when(city) << std::endl;
+                return press(kCross, 3, 20);
+            }
+            if (s.stepFrames > 12)
+            {
+                ++s.shopSide;
+                s.stepFrames = 0;
+            }
+            if (player->step == 0 && s.stepFrames == 1)
+            {
+                const int32_t size = std::max<int32_t>(1, globals::buildingType(obj.type)->size);
+                const int32_t x0 = obj.tile & 0x7F, z0 = obj.tile >> 7;
+                int32_t tx = x0 + size / 2, tz = z0 + size / 2;
+                switch (s.shopSide)
+                {
+                case 0: tz = z0 + size; break; // south of it (rows grow downward)
+                case 1: tz = z0 - 1; break;    // north
+                case 2: tx = x0 + size; break; // east
+                default: tx = x0 - 1; break;   // west
+                }
+                const float x = worldX(tx), z = worldZ(tz);
+                const float cx = static_cast<float>(x0) - 64.0f + static_cast<float>(size) * 0.5f;
+                const float cz = 64.0f - static_cast<float>(z0) - static_cast<float>(size) * 0.5f;
+                moveTo(player, x, z);
+                player->heading = headingTowards(cx - x, cz - z);
+            }
+            return 0;
+        }
+
         // The city view: phone calls, applicants, then a resident to talk to.
         uint16_t cityView(GuestPtr<CityScene> city)
         {
@@ -992,6 +1316,20 @@ namespace mm::bot
             // A call is ringing (PhoneCall_Update state 1): Circle takes it.
             if (city->phoneCalls->state == 1)
             {
+                // A family the bot has told No calls again and again (base game): while the same No would still be the
+                // answer, Square lets the call go (PhoneCall_Update) instead of a talk each time. Never the boss (0xB2).
+                const GuestPtr<PhoneCalls> phone = city->phoneCalls;
+                const uint32_t family = phone->calls[std::clamp(phone->shown, 0, 3)].family;
+                if (reserveNow() > 0 && family != 0 && s.declined.count(family) != 0 &&
+                    city->applicants->count >= 32 - reserveNow())
+                {
+                    const uint32_t type = static_cast<uint32_t>(Family_GetTypeIndex(static_cast<int>(family)));
+                    if (type != 0xB2u && !wouldPlace(city, type))
+                    {
+                        ++s.ringsDeclined;
+                        return press(kSquare, 3, 40);
+                    }
+                }
                 ++s.calls;
                 return press(kCircle, 3, 40);
             }
@@ -1018,6 +1356,22 @@ namespace mm::bot
                         return layRoads(city);
                     }
                 }
+            }
+            // A stage not cleared after MMPC_BOT_STAGE_MONTHS game months (and no Mission Cleared letter waiting) is ended
+            // with the game's own developer combination, so a long run reaches every stage and still plays each for real.
+            if (config().stageMonths > 0 && s.stageStartMonth >= 0 && city->monthCount - s.stageStartMonth >= config().stageMonths &&
+                !laptopHas(kLaptopResign))
+            {
+                if (!s.skipping)
+                {
+                    s.skipping = true;
+                    ++s.stagesSkipped;
+                    milestone("stage " + std::to_string(globals::stageState()->stage) + " not cleared after " +
+                              std::to_string(config().stageMonths) + " months: ended with the developer combination at " + when(city) +
+                              ", population " + std::to_string(city->map->population));
+                }
+                globals::stageState()->flags = static_cast<uint16_t>(globals::stageState()->flags | 2u);
+                return press(static_cast<uint16_t>(kCircle | kStart | kSelect), 30, 30);
             }
             if (config().tour)
             {
@@ -1055,12 +1409,57 @@ namespace mm::bot
                 }
                 return 0;
             }
+            // A shopping trip for the Town's Pages (goods kind 4: laptop entry 4), every 3000 city frames while the laptop
+            // lacks it and some shop in town sells it now (with the teleport cheat).
+            if (s.step == 4)
+            {
+                ++s.stepFrames;
+                return aimShop(city);
+            }
+            if (config().teleport && s.step == 0 && !laptopHas(kLaptopPages) && s.cityFrames - s.lastShopTry > 3000u)
+            {
+                s.lastShopTry = s.cityFrames;
+                if (const int32_t shop = findShop(city, 4); shop >= 0)
+                {
+                    s.shopTarget = shop;
+                    s.shopSide = 0;
+                    s.step = 4;
+                    s.stepFrames = 0;
+                    return 0;
+                }
+            }
             // Applicants waiting: open the list (Circle + Down).
             if (config().place && s.step != 1 && chooseApplicant(city) >= 0 && s.cityFrames - s.lastApplicantsFrame > 600u)
             {
                 s.lastApplicantsFrame = s.cityFrames;
                 s.stepFrames = 0;
                 return press(static_cast<uint16_t>(kCircle | kDown), 3, 30);
+            }
+            // A family the town needs, called from the Town's Pages (laptop entry 4), every MMPC_BOT_INVITE_GAP city frames
+            // at most while few families wait for a spot.
+            if (config().invite && s.step == 0 && laptopHas(kLaptopPages) && s.cityFrames - s.lastInviteFrame > config().inviteGap &&
+                s.cityFrames - s.lastLaptopFrame > 600u)
+            {
+                s.lastInviteFrame = s.cityFrames;
+                int32_t waiting = 0;
+                for (int32_t i = 0; i < city->applicants->count && i < 32; ++i)
+                {
+                    const int32_t kind = static_cast<uint16_t>(city->applicants->entries[i].state);
+                    waiting += kind == 1 || kind == 2 ? 1 : 0;
+                }
+                if (city->applicants->count < 32) // a full list takes nobody (Applicants_Add)
+                    if (const uint32_t family = chooseInvite(city); family != 0)
+                    {
+                        s.inviteFamily = family;
+                        s.lastCalled[family] = s.cityFrames;
+                        ++s.invitesTried;
+                        s.lastLaptopFrame = s.cityFrames;
+                        s.wantLaptop = kLaptopPages;
+                        if (debug())
+                            std::cerr << "[bot] inviting family " << family << " (type 0x" << std::hex << Family_GetTypeIndex(static_cast<int>(family))
+                                      << std::dec << "), " << waiting << " waiting, " << when(city) << std::endl;
+                        return press(kSquare, 3, 30);
+                    }
             }
             // A resident to talk to.
             if (s.step == 1)
@@ -1239,6 +1638,72 @@ namespace mm::bot
             return press(kRight, 3, 10);
         }
 
+        // The Town's Pages (city mode 7) in its waiting state (2): to the row of the family to call and Cross. The contents
+        // (the first pages) list the family types with known families in type order, ten a page (rows 0-4 left, 5-9 right,
+        // 10 CLOSE); Cross on one flips to its first page, where its known families follow in id order (family types are
+        // runs of ids, TownPages_SelectedEntry), ten a page. Right from the left column goes to the right one and from
+        // there turns the page (the cursor table at 0x1B1A70: x 0 on the left), Left the other way; Up and Down step rows.
+        // Square goes back to the contents; Triangle closes the book (also when nothing is wanted or it takes too long).
+        uint16_t townPages(GuestPtr<CityScene> city)
+        {
+            State &s = state();
+            const GuestPtr<TownPages> pages = city->townPages;
+            if (pages->mode != 2)
+                return 0;
+            // inviteTalk still set here: the book opened again without the call starting (Talk_Start refused it)
+            if (s.inviteFamily == 0 || s.inviteTalk || s.modeFrames > 2400u || !pages->index)
+            {
+                s.inviteFamily = 0;
+                s.inviteTalk = false;
+                return press(kTriangle, 3, 20);
+            }
+            const GuestPtr<TownPagesIndex> index = pages->index;
+            const int32_t types = globals::familyTypeCount.get();
+            const int32_t type = Family_GetTypeIndex(static_cast<int>(s.inviteFamily));
+            if (type < 0 || type >= types || index[type].count == 0)
+            {
+                s.inviteFamily = 0;
+                return press(kTriangle, 3, 20);
+            }
+            int32_t targetPage = 0, targetRow = 0;
+            if (pages->page < pages->contentsPages)
+            {
+                int32_t before = 0;
+                for (int32_t t = 0; t < type; ++t)
+                    before += index[t].count != 0 ? 1 : 0;
+                targetPage = before / 10;
+                targetRow = before % 10;
+            }
+            else
+            {
+                int32_t listing = -1; // the type whose listing this page belongs to
+                for (int32_t t = 0; t < types; ++t)
+                    if (index[t].count != 0 && index[t].startPage <= pages->page)
+                        listing = t;
+                if (listing != type)
+                    return press(kSquare, 3, 10);
+                int32_t before = 0;
+                for (uint32_t f = index[type].firstFamily; f < s.inviteFamily; ++f)
+                    before += Family_IsKnown(f) != 0 ? 1 : 0;
+                targetPage = index[type].startPage + before / 10;
+                targetRow = before % 10;
+            }
+            if (pages->page < targetPage)
+                return press(kRight, 2, 4);
+            if (pages->page > targetPage)
+                return press(kLeft, 2, 4);
+            if (pages->row == 10 || pages->row > targetRow)
+                return press(kUp, 2, 4);
+            if (pages->row < targetRow)
+                return press(kDown, 2, 4);
+            if (pages->page >= pages->contentsPages)
+            {
+                ++s.invitesCalled;
+                s.inviteTalk = true; // the talk that starts once the book has closed
+            }
+            return press(kCross, 3, 20);
+        }
+
         // A text box's text, read back from its cells (each holds the glyph pointer fontData + character * 0x90 at +0x54,
         // mm_TextBox_AppendText; the blank glyph is character 0). Rows are joined with a space, trailing blanks dropped.
         std::string textOf(GuestPtr<TextBox> box)
@@ -1369,7 +1834,8 @@ namespace mm::bot
                         if (list && list->itemCount > 0 && s.menuLogged != s.menuPicks + 1u)
                         {
                             s.menuLogged = s.menuPicks + 1u;
-                            std::cerr << "[bot] menu (code " << conv->code << ", pick " << s.menuPicks << "):";
+                            std::cerr << "[bot] menu (code " << conv->code << ", talk origin " << city->talk->origin << ", pick "
+                                      << s.menuPicks << "):";
                             for (int32_t i = 0; i < list->itemCount && i < 31; ++i)
                                 std::cerr << (i ? " |" : "") << " " << textOf(GuestPtr<TextBox>{list->items[i].text.address});
                             // the lines it answers (the message window's four lines as shown, MsgWin.lines)
@@ -1378,6 +1844,139 @@ namespace mm::bot
                                 if (static_cast<unsigned char>(ch) < 0x20u || static_cast<unsigned char>(ch) >= 0x7Fu)
                                     ch = ' ';
                             std::cerr << "  <- \"" << line.substr(0, 160) << "\"" << std::endl;
+                        }
+                    }
+                    // Introductions, chosen on purpose (by the entries' words): an offer ("Please introduce me! | I'm not
+                    // interested", the offered family in the script's result, WordsFn_GetIntroduction) is taken when the
+                    // bot would place that family's building now (wouldPlace), in any talk; in a call the bot made from the
+                    // Town's Pages, "Introduce me!" is asked for, else "Gossip" once (it raises the friendship the entry
+                    // needs, Words_LoadForFamily), else the call ends ("See you later").
+                    if (conv->menu && s.menuPicks < 8)
+                    {
+                        const GuestPtr<ListMenu> list = conv->menu.as<MenuWin>()->list;
+                        const int32_t count = list ? std::min<int32_t>(list->itemCount, 31) : 0;
+                        std::vector<std::string> items;
+                        for (int32_t i = 0; i < count; ++i)
+                            items.push_back(textOf(GuestPtr<TextBox>{list->items[i].text.address}));
+                        const auto find = [&](const char *words) {
+                            for (int32_t i = 0; i < count; ++i)
+                                if (items[static_cast<size_t>(i)] == words)
+                                    return i;
+                            return -1;
+                        };
+                        int32_t target = -1;
+                        if (const int32_t yes = find("Please introduce me!"); yes >= 0 && count == 2)
+                        {
+                            const uint32_t family = globals::words()->ctx->result;
+                            const bool take = family != 0 && wouldPlace(city, static_cast<uint32_t>(Family_GetTypeIndex(static_cast<int>(family))));
+                            target = take ? yes : 1 - yes;
+                            if (s.offered != family)
+                            {
+                                s.offered = family;
+                                ++s.introOffers;
+                                if (take)
+                                {
+                                    s.accepted = family;
+                                    ++s.introAccepted;
+                                }
+                                if (debug())
+                                    std::cerr << "[bot] introduction offered: family " << family << " (type 0x" << std::hex
+                                              << Family_GetTypeIndex(static_cast<int>(family)) << std::dec << "), "
+                                              << (take ? "taken" : "declined") << std::endl;
+                            }
+                        }
+                        else if (s.inviteTalk && count == 2 && items[0] == "Yes" && items[1] == "No")
+                        {
+                            // an old contact offering to move in themselves ("In that case, I will move to your town.")
+                            const std::string shown(conv->base.lines, sizeof(conv->base.lines));
+                            if (shown.find("move to your") != std::string::npos)
+                            {
+                                target = wouldPlace(city, static_cast<uint32_t>(Family_GetTypeIndex(static_cast<int>(s.inviteFamily)))) ? 0 : 1;
+                                if (s.offered != s.inviteFamily)
+                                {
+                                    s.offered = s.inviteFamily;
+                                    ++s.introOffers;
+                                    if (target == 0)
+                                    {
+                                        s.accepted = s.inviteFamily;
+                                        ++s.introAccepted;
+                                    }
+                                    if (debug())
+                                        std::cerr << "[bot] contact " << s.inviteFamily << " offers to move in, "
+                                                  << (target == 0 ? "taken" : "declined") << std::endl;
+                                }
+                            }
+                        }
+                        else if (s.shopTalk && !laptopHas(kLaptopPages) && !s.shopItem.empty())
+                        {
+                            // "Talk | Shop", then the goods ("<name>   $<price>" ... "Don't buy"), then "I'll take it"
+                            target = find("Shop");
+                            for (int32_t i = 0; i < count && target < 0; ++i)
+                                if (items[static_cast<size_t>(i)].rfind(s.shopItem, 0) == 0)
+                                    target = i;
+                            if (target < 0)
+                                target = find("I'll take it");
+                        }
+                        else if (reserveNow() > 0 && count == 2 && items[0] == "Yes" && items[1] == "No")
+                        {
+                            // A family phoning to move in ("Can I move to your town?"): Yes, unless the list (32 places, a
+                            // full one takes nobody: Applicants_Add) is down to MMPC_BOT_RESERVE free places and the bot
+                            // would not place this family now. The free places are kept for what the town needs.
+                            const std::string shown(conv->base.lines, sizeof(conv->base.lines));
+                            const uint32_t family = static_cast<uint32_t>(city->talk->family);
+                            if (family != 0 && (shown.find("move to your town") != std::string::npos ||
+                                                shown.find("Can I move") != std::string::npos))
+                            {
+                                const bool room = city->applicants->count < 32 - reserveNow();
+                                const bool take = room || wouldPlace(city, static_cast<uint32_t>(Family_GetTypeIndex(static_cast<int>(family))));
+                                target = take ? 0 : 1;
+                                if (s.offered != family)
+                                {
+                                    s.offered = family;
+                                    ++s.moveInAsked;
+                                    s.moveInDeclined += take ? 0u : 1u;
+                                    if (!take)
+                                        s.declined.insert(family);
+                                    if (debug())
+                                        std::cerr << "[bot] family " << family << " asks to move in, " << (take ? "yes" : "no")
+                                                  << " (" << city->applicants->count << " listed)" << std::endl;
+                                }
+                            }
+                        }
+                        else if (!s.inviteTalk && config().introduce && find("Introduce me!") >= 0 && city->talk->person >= 0 &&
+                                 city->talk->person < static_cast<int32_t>(kNoPerson))
+                        {
+                            const MapPerson &person = *(city->map->people + city->talk->person);
+                            if (person.introduces != 0 && Family_CanApply(person.introduces, city) != 0 &&
+                                wouldPlace(city, static_cast<uint32_t>(Family_GetTypeIndex(static_cast<int>(person.introduces)))))
+                                target = find("Introduce me!");
+                        }
+                        else if (s.inviteTalk)
+                        {
+                            target = find("Introduce me!");
+                            if (target < 0 && !s.gossiped)
+                                target = find("Gossip");
+                            if (target < 0)
+                                target = find("See you later");
+                        }
+                        if (target >= 0)
+                        {
+                            if (s.menuDowns < static_cast<uint32_t>(count) + 2u) // to the top first (the list stops there)
+                            {
+                                ++s.menuDowns;
+                                return press(kUp, 2, 3);
+                            }
+                            if (s.menuDowns < static_cast<uint32_t>(count + 2 + target))
+                            {
+                                ++s.menuDowns;
+                                return press(kDown, 2, 3);
+                            }
+                            if (debug())
+                                std::cerr << "[bot] picked \"" << items[static_cast<size_t>(target)] << "\"" << std::endl;
+                            s.gossiped = s.gossiped || items[static_cast<size_t>(target)] == "Gossip";
+                            s.menuDowns = 0;
+                            ++s.menuPicks;
+                            return press(kCross, 2, 12);
                         }
                     }
                     // After four picks the last entry (the list stops there: a shop's "leave"), after eight the first (a
@@ -1455,6 +2054,28 @@ namespace mm::bot
             const int32_t mode = city->modeStack[0];
             if (mode != lastMode)
             {
+                // A talk ended: did the introduction it took bring an application (WordsFn_InviteIntroduced adds it)?
+                if (lastMode == kModeTalk)
+                {
+                    if (s.accepted != 0)
+                    {
+                        const bool applied = Applicants_Find(city->applicants, s.accepted) != 0;
+                        s.introApplied += applied ? 1u : 0u;
+                        if (debug())
+                            std::cerr << "[bot] introduced family " << s.accepted << (applied ? " applied" : " did not apply") << ", "
+                                      << when(city) << std::endl;
+                    }
+                    s.offered = s.accepted = 0;
+                    if (s.shopTalk && laptopHas(kLaptopPages))
+                        milestone("bought the Town's Pages (" + s.shopItem + ") at " + when(city));
+                    s.shopTalk = false;
+                    if (s.inviteTalk)
+                    {
+                        s.inviteTalk = false;
+                        s.inviteFamily = 0;
+                    }
+                }
+                s.gossiped = false;
                 lastMode = mode;
                 s.stepFrames = 0;
                 s.modeFrames = 0;
@@ -1487,6 +2108,8 @@ namespace mm::bot
                 return talk();
             case kModeLaptop:
                 return laptopMenu(city);
+            case kModePages:
+                return townPages(city);
             case kModeParty:
                 // The farewell party's popup (PartyPopup_Update) closes on Cross.
                 if (++s.stepFrames > 30)

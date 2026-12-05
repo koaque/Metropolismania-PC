@@ -7055,7 +7055,7 @@ namespace mm
     // The Town's Pages book for one frame. The state (mode): 0 starts (the open time openTime at 0, the city's update flags off, the applicants
     // panel off, sound 7); 1 slides the book model's matrix (bookMatrix) in over 10 frames, plays it, and after 25 frames makes the six text boxes
     // (the three lines and the page numbers), builds the index, fills the page and puts the cursor on its row; 2 waits for input: Triangle
-    // closes the book (state 4, time 25, the boxes and the index freed, sound 8), Start goes back from a family page to the contents (state 6
+    // closes the book (state 4, time 25, the boxes and the index freed, sound 8), Square goes back from a family page to the contents (state 6
     // with the page and row it came from), Cross picks the entry under the cursor (a contents entry opens its first page, a family page entry
     // closes the book with the family kept in chosenFamily; the last row, 10, closes it from the contents or goes back from a family page), and the
     // d-pad moves the cursor (state 5) or turns the page (state 3, direction in turnBack); 3 turns the page (the time moves by 6; when its whole

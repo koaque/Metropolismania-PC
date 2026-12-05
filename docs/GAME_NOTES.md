@@ -91,6 +91,24 @@ player's home, 1 office, 2 factory, 3 fishing port, 4 field, 5 home, 6 inn, 7 le
   falls (`mm_MapObjects_Tick` lays rubble in its place) and the city's pending approval drops.
 - Ground that can be built over (wasteland, leveled land, road, rubble, keep out) has building type flag 4.
 
+## Applicants and introductions (from the port)
+
+- The applicant list holds 32 families. `mm_Applicants_Add` drops a family when it is full, so an introduction taken
+  then is lost. The panel has no way to turn an application down.
+- A waiting applicant (state 2, at most three at a time) settles by itself only on leveled ground of its building's
+  size (`mm_BldgLeveled_Tick`); otherwise it waits for the player to place it.
+- Each family member has up to 16 acquaintances. "Introduce me!" offers the first of them that can apply
+  (`mm_Family_PickIntroduction`; `mm_Family_CanApply`: its type's stage reached, not in the city, never left it, not
+  applying). A resident on the map carries their offer (`MapPerson.introduces`). Accepting ("Please introduce me!")
+  makes it an applicant (`mm_WordsFn_InviteIntroduced`). The entry is hidden while the member is under 13 or their
+  friendship is below 24.
+- A family whose building fell and who left (`mm_Family_HasLeft`) never applies again.
+- A call from the Town's Pages (laptop entry 4) is a chat with a known family, not an invitation: the introduction
+  comes from "Introduce me!", and an old contact outside the city may offer to move in themselves.
+- A family told No calls again and again. A ringing call ends with Circle (answer), Square (let it go) or after 600
+  frames (`mm_PhoneCall_Update`).
+- Stage flag 2 (the game's own debug unlock, laptop entry 13) stays set until a new game (`mm_Stage_Reset`).
+
 ## Hand-identified functions (config/symbols.csv, source = manual)
 
 | Address | Name | Evidence |
