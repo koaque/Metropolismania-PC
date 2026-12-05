@@ -32,7 +32,7 @@
 //   MMPC_BOT_PLAY_FROM=<n>      pass the stages before n as the tour does and play from stage n (to reach a stage's story fast)
 //   MMPC_BOT_STAGE_MONTHS=<n>   end a stage not cleared after n game months with the developer combination (off by default)
 //   MMPC_BOT_INVITE=0           make no calls from the Town's Pages; by default the bot calls a known family every
-//                               MMPC_BOT_INVITE_GAP city frames (1200) while the applicant list has room, asks for an
+//                               MMPC_BOT_INVITE_GAP city view frames (3000) while the applicant list has room, asks for an
 //                               introduction and takes the offer when it would place that family (in every talk)
 // Run it headless and fast: PS2X_HEADLESS=1 PS2X_TURBO=1 MMPC_SKIP_MOVIES=1 (headless runs skip the emulated drawing).
 
@@ -101,7 +101,7 @@ namespace mm::bot
             bool introduce = true; // MMPC_BOT_INTRODUCE=0: residents are not sought out for their introductions
             int32_t reserve = 0;   // MMPC_BOT_RESERVE=n: free applicant places kept for families the bot would place
             int32_t reserveStage = 1; // MMPC_BOT_RESERVE_STAGE: the first stage it applies to (stage 0 grows slower with it)
-            uint32_t inviteGap = 1200;
+            uint32_t inviteGap = 3000; // city view frames (the clock running) between calls
             int32_t stageMonths = 0; // MMPC_BOT_STAGE_MONTHS=n: a stage not cleared after n game months is ended
             int32_t playFrom = 0;    // MMPC_BOT_PLAY_FROM=n: stages before n pass as in the tour, play starts at n
             int32_t stopStage = -1;
@@ -305,6 +305,8 @@ namespace mm::bot
             uint16_t held = 0;
             uint32_t holdFrames = 0, gapFrames = 0;
             std::map<uint32_t, uint32_t> lastTalkFrame; // person -> city frame of the bot's last talk with them
+            std::map<uint32_t, uint32_t> talksWith;     // person -> the bot's own talks with them this stage
+            uint32_t lastPlacedFrame = 0;              // city frame of the last home the bot placed (or of the stage start)
             uint32_t tourFramesInStage = 0;
             int32_t stageStartMonth = -1;              // the month of the stage's first month line
             bool skipping = false;                     // ending the stage with the developer combination
@@ -520,6 +522,8 @@ namespace mm::bot
                 s.lastRoadView = 0;
                 s.refusedSpots.clear();
                 s.lastSpot = ~0u;
+                s.talksWith.clear();
+                s.lastPlacedFrame = s.cityFrames;
                 std::ostringstream o;
                 o << "stage " << s.stage << " starts: quota " << stage->quota << ", mission kind " << stage->missionKind << " target "
                   << stage->missionTarget << " (city frame " << s.cityFrames << ")";
@@ -737,7 +741,11 @@ namespace mm::bot
                         if ((GuestPtr<ActorRef>::of(talk->actor) + a)->person == i)
                             story = 30;
                 }
-                const int32_t score = personScore(city, person, onBuilding) + introductionBonus(person) + story;
+                // The story and introduction bonuses fade with the bot's talks with the person this stage (a long run
+                // spent months talking to the same two residents, the bonus keeping them on top while nothing came of it).
+                const auto talked = s.talksWith.find(i);
+                const int32_t fade = 1 + (talked == s.talksWith.end() ? 0 : static_cast<int32_t>(talked->second) / 3);
+                const int32_t score = personScore(city, person, onBuilding) + (introductionBonus(person) + story) / fade;
                 const float dx = static_cast<float>(person.x) - static_cast<float>(player->position.x);
                 const float dz = static_cast<float>(person.z) - static_cast<float>(player->position.z);
                 const float distance = dx * dx + dz * dz;
@@ -905,7 +913,11 @@ namespace mm::bot
                 for (int kind = 0; kind < 3; ++kind)
                     if (meets[kind])
                         score += config().claimWeights[kind];
-                if (config().selective && atRisk >= kRiskBrake)
+                // A full list nobody on it passes the gates for: nothing is placed, no family can apply and no
+                // introduction lands (Applicants_Add), and the panel cannot turn anyone down, so the town stands still
+                // (a long run's stage 5 for eight months). After 20000 city frames like that the gates are lifted.
+                const bool deadlocked = applicants->count >= 32 && s.cityFrames - s.lastPlacedFrame > 20000u;
+                if (config().selective && atRisk >= kRiskBrake && !deadlocked)
                 {
                     int32_t riskMet = 0;
                     for (const OpenClaim &c : claims)
@@ -914,7 +926,7 @@ namespace mm::bot
                         continue;
                     score += 20 * riskMet;
                 }
-                if (config().selective)
+                if (config().selective && !deadlocked)
                 {
                     bool meetsAny = meets[0] || meets[1] || meets[2];
                     for (size_t c = 0; c < claims.size() && !meetsAny; ++c)
@@ -979,7 +991,7 @@ namespace mm::bot
         }
 
         // A family to call from the Town's Pages: a known one (Family_IsKnown, what the book lists; in the city or not), the
-        // one called longest ago (never first, then the lowest id), none called within MMPC_BOT_INVITE_GAP x 20 city
+        // one called longest ago (never first, then the lowest id), none called within MMPC_BOT_INVITE_GAP x 20 city view
         // frames. A call is a chat; what it is for is "Introduce me!": the family offers one of its acquaintances
         // (Family_PickIntroduction: the first free to apply), and the bot takes the offer when it would place that family.
         uint32_t chooseInvite(GuestPtr<CityScene> city)
@@ -993,7 +1005,7 @@ namespace mm::bot
                     continue;
                 const auto last = s.lastCalled.find(family);
                 const uint32_t at = last == s.lastCalled.end() ? 0u : last->second;
-                if (last != s.lastCalled.end() && s.cityFrames - at < 20u * config().inviteGap)
+                if (last != s.lastCalled.end() && s.viewFrames - at < 20u * config().inviteGap)
                     continue;
                 if (best == 0 || at < bestFrame)
                 {
@@ -1492,10 +1504,10 @@ namespace mm::bot
             }
             // A family the town needs, called from the Town's Pages (laptop entry 4), every MMPC_BOT_INVITE_GAP city frames
             // at most while few families wait for a spot.
-            if (config().invite && s.step == 0 && laptopHas(kLaptopPages) && s.cityFrames - s.lastInviteFrame > config().inviteGap &&
+            if (config().invite && s.step == 0 && laptopHas(kLaptopPages) && s.viewFrames - s.lastInviteFrame > config().inviteGap &&
                 s.cityFrames - s.lastLaptopFrame > 600u)
             {
-                s.lastInviteFrame = s.cityFrames;
+                s.lastInviteFrame = s.viewFrames; // the clock stands still in talks: a gap of talk frames would be no gap
                 int32_t waiting = 0;
                 for (int32_t i = 0; i < city->applicants->count && i < 32; ++i)
                 {
@@ -1506,7 +1518,7 @@ namespace mm::bot
                     if (const uint32_t family = chooseInvite(city); family != 0)
                     {
                         s.inviteFamily = family;
-                        s.lastCalled[family] = s.cityFrames;
+                        s.lastCalled[family] = s.viewFrames;
                         ++s.invitesTried;
                         s.lastLaptopFrame = s.cityFrames;
                         s.wantLaptop = kLaptopPages;
@@ -1527,6 +1539,7 @@ namespace mm::bot
                 {
                     s.step = 0;
                     s.lastTalkFrame[s.aimPerson] = s.cityFrames;
+                    ++s.talksWith[s.aimPerson];
                     ++s.talks;
                     if (!onPerson)
                         ++s.buildingTalks;
@@ -2158,6 +2171,7 @@ namespace mm::bot
             if (s.step == 3)
             {
                 ++s.placed; // placement mode ended without the bot giving up: the home has its spot
+                s.lastPlacedFrame = s.cityFrames;
                 s.step = 0;
                 std::cerr << "[bot] placed a home after " << s.placeTries << " spot(s), " << when(city) << std::endl;
             }
