@@ -29,6 +29,7 @@
 //   MMPC_BOT_RESERVE=<n>        answer No to a family phoning to move in while fewer than n of the list's 32 places are
 //                               free, unless the bot would place it now (off by default; a full list takes nobody), from
 //                               stage MMPC_BOT_RESERVE_STAGE on (1)
+//   MMPC_BOT_PLAY_FROM=<n>      pass the stages before n as the tour does and play from stage n (to reach a stage's story fast)
 //   MMPC_BOT_STAGE_MONTHS=<n>   end a stage not cleared after n game months with the developer combination (off by default)
 //   MMPC_BOT_INVITE=0           make no calls from the Town's Pages; by default the bot calls a known family every
 //                               MMPC_BOT_INVITE_GAP city frames (1200) while the applicant list has room, asks for an
@@ -102,6 +103,7 @@ namespace mm::bot
             int32_t reserveStage = 1; // MMPC_BOT_RESERVE_STAGE: the first stage it applies to (stage 0 grows slower with it)
             uint32_t inviteGap = 1200;
             int32_t stageMonths = 0; // MMPC_BOT_STAGE_MONTHS=n: a stage not cleared after n game months is ended
+            int32_t playFrom = 0;    // MMPC_BOT_PLAY_FROM=n: stages before n pass as in the tour, play starts at n
             int32_t stopStage = -1;
         };
 
@@ -164,6 +166,8 @@ namespace mm::bot
                     out.reserveStage = static_cast<int32_t>(std::strtol(v, nullptr, 10));
                 if (const char *v = env("MMPC_BOT_INVITE_GAP"))
                     out.inviteGap = static_cast<uint32_t>(std::strtoul(v, nullptr, 10));
+                if (const char *v = env("MMPC_BOT_PLAY_FROM"))
+                    out.playFrom = static_cast<int32_t>(std::strtol(v, nullptr, 10));
                 if (const char *v = env("MMPC_BOT_STAGE_MONTHS"))
                     out.stageMonths = static_cast<int32_t>(std::strtol(v, nullptr, 10));
                 if (const char *v = env("MMPC_BOT_SEED"))
@@ -175,6 +179,11 @@ namespace mm::bot
             }();
             return c;
         }
+
+        // While the reserve is on, the last three places on the list are only for story families: the Crazy Cult adds its
+        // families straight to the list from its talks (EvCrazyCult_Answer; a full list drops them and the chain waits
+        // forever) and asks for three free places before its last three.
+        constexpr int32_t kStoryPlaces = 3;
 
         // MMPC_BOT_RESERVE in force: set, and the stage reached MMPC_BOT_RESERVE_STAGE.
         int32_t reserveNow()
@@ -691,9 +700,11 @@ namespace mm::bot
             const std::vector<OpenClaim> claims = config().introduce ? openClaims(city) : std::vector<OpenClaim>{};
             std::map<uint32_t, int32_t> introBonus; // family type -> bonus
             const auto introductionBonus = [&](const MapPerson &person) {
-                if (!config().introduce || person.introduces == 0 || Family_GetFriendship(person.family, person.member) < 24 ||
-                    Family_CanApply(person.introduces, city) == 0)
+                if (!config().introduce || person.introduces == 0 || Family_CanApply(person.introduces, city) == 0)
                     return 0;
+                // Below friendship 24 "Introduce me!" is hidden (Words_LoadForPerson); talks raise the friendship (the
+                // talk status, then points per talk), so such a resident is still worth going back to, a little.
+                const bool friendly = Family_GetFriendship(person.family, person.member) >= 24;
                 const uint32_t type = static_cast<uint32_t>(Family_GetTypeIndex(static_cast<int>(person.introduces)));
                 auto known = introBonus.find(type);
                 if (known == introBonus.end())
@@ -701,7 +712,7 @@ namespace mm::bot
                     const bool take = wouldPlace(city, type, &claims);
                     known = introBonus.emplace(type, !take ? 0 : globals::buildingType(type)->category == 5 ? 3 : 15).first;
                 }
-                return known->second;
+                return friendly ? known->second : known->second / 3;
             };
             for (uint32_t i = 0; i < kNoPerson; ++i)
             {
@@ -765,6 +776,25 @@ namespace mm::bot
                 }
                 for (GuestPtr<uint16_t> item = Claim_GetGroup(id); *item != 0; ++item)
                     if (*item == supply->id)
+                        return true;
+            }
+            return false;
+        }
+
+        // A family a running story event names among its actors (the two talk events' actor lists; the Crazy Cult names
+        // the Zen Monk's, the Shadow Monk's and its first four families at its start and waits for their homes,
+        // Map_FindFamilyHome): always let in and placed, whatever the claims, so a chain never waits on the bot.
+        bool storyFamily(GuestPtr<CityScene> city, uint32_t family)
+        {
+            if (family == 0)
+                return false;
+            for (int slot = 0; slot < 2; ++slot)
+            {
+                const GuestPtr<EventData> talk = city->events->talks[slot];
+                if (!talk || talk->kind == 0)
+                    continue;
+                for (int a = 0; a < 6; ++a)
+                    if ((GuestPtr<ActorRef>::of(talk->actor) + a)->family == family)
                         return true;
             }
             return false;
@@ -838,6 +868,16 @@ namespace mm::bot
                     score += missionShort ? 40 : 5;
                 if (wantBookShop(entry.type))
                     score += 30;
+                if (storyFamily(city, entry.family))
+                {
+                    if (100 > bestScore)
+                    {
+                        best = i;
+                        bestScore = 100;
+                        s.targetClaim = -1;
+                    }
+                    continue;
+                }
                 for (size_t c = 0; c < claims.size(); ++c)
                 {
                     const int32_t kind = claims[c].category >= 6 ? 0 : claims[c].category == 5 ? 2 : 1;
@@ -1320,7 +1360,7 @@ namespace mm::bot
                 // answer, Square lets the call go (PhoneCall_Update) instead of a talk each time. Never the boss (0xB2).
                 const GuestPtr<PhoneCalls> phone = city->phoneCalls;
                 const uint32_t family = phone->calls[std::clamp(phone->shown, 0, 3)].family;
-                if (reserveNow() > 0 && family != 0 && s.declined.count(family) != 0 &&
+                if (reserveNow() > 0 && family != 0 && s.declined.count(family) != 0 && !storyFamily(city, family) &&
                     city->applicants->count >= 32 - reserveNow())
                 {
                     const uint32_t type = static_cast<uint32_t>(Family_GetTypeIndex(static_cast<int>(family)));
@@ -1335,7 +1375,9 @@ namespace mm::bot
             }
             // The town plan: the centre is where the player stands when the stage starts; a batch of 24 road blocks now, then
             // another every 3000 frames of the city view while the plan has blocks left.
-            if (config().roads && !config().tour)
+            // The tour (MMPC_BOT_TOUR, or a stage before MMPC_BOT_PLAY_FROM): no town, the stage ends after tourFrames.
+            const bool touring = config().tour || globals::stageState()->stage < config().playFrom;
+            if (config().roads && !touring)
             {
                 if (s.centreX < 0)
                 {
@@ -1373,8 +1415,9 @@ namespace mm::bot
                 globals::stageState()->flags = static_cast<uint16_t>(globals::stageState()->flags | 2u);
                 return press(static_cast<uint16_t>(kCircle | kStart | kSelect), 30, 30);
             }
-            if (config().tour)
+            if (touring)
             {
+                s.skipping = !config().tour; // its stage flag 2 goes again when play starts (watchCity)
                 if (++s.tourFramesInStage >= config().tourFrames)
                 {
                     globals::stageState()->flags = static_cast<uint16_t>(globals::stageState()->flags | 2u);
@@ -1868,7 +1911,11 @@ namespace mm::bot
                         if (const int32_t yes = find("Please introduce me!"); yes >= 0 && count == 2)
                         {
                             const uint32_t family = globals::words()->ctx->result;
-                            const bool take = family != 0 && wouldPlace(city, static_cast<uint32_t>(Family_GetTypeIndex(static_cast<int>(family))));
+                            // An offer without a family in the script's result is a story event's own (the Crazy Cult's
+                            // "I want you to meet someone called Asuka": the script asks again until it is taken): taken.
+                            const bool spare = reserveNow() == 0 || city->applicants->count < 32 - kStoryPlaces;
+                            const bool take = family == 0 || storyFamily(city, family) ||
+                                              (spare && wouldPlace(city, static_cast<uint32_t>(Family_GetTypeIndex(static_cast<int>(family)))));
                             target = take ? yes : 1 - yes;
                             if (s.offered != family)
                             {
@@ -1891,7 +1938,10 @@ namespace mm::bot
                             const std::string shown(conv->base.lines, sizeof(conv->base.lines));
                             if (shown.find("move to your") != std::string::npos)
                             {
-                                target = wouldPlace(city, static_cast<uint32_t>(Family_GetTypeIndex(static_cast<int>(s.inviteFamily)))) ? 0 : 1;
+                                target = storyFamily(city, s.inviteFamily) ||
+                                                 wouldPlace(city, static_cast<uint32_t>(Family_GetTypeIndex(static_cast<int>(s.inviteFamily))))
+                                             ? 0
+                                             : 1;
                                 if (s.offered != s.inviteFamily)
                                 {
                                     s.offered = s.inviteFamily;
@@ -1928,7 +1978,9 @@ namespace mm::bot
                                                 shown.find("Can I move") != std::string::npos))
                             {
                                 const bool room = city->applicants->count < 32 - reserveNow();
-                                const bool take = room || wouldPlace(city, static_cast<uint32_t>(Family_GetTypeIndex(static_cast<int>(family))));
+                                const bool spare = city->applicants->count < 32 - kStoryPlaces;
+                                const bool take = storyFamily(city, family) ||
+                                                  (spare && (room || wouldPlace(city, static_cast<uint32_t>(Family_GetTypeIndex(static_cast<int>(family))))));
                                 target = take ? 0 : 1;
                                 if (s.offered != family)
                                 {
