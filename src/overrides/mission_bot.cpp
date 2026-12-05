@@ -1801,6 +1801,10 @@ namespace mm::bot
         {
             State &s = state();
             ++s.stepFrames;
+            // A very long talk (three game hours of frames): back out, whatever the window (checked first, so no branch
+            // below can keep the bot in a talk for ever).
+            if (s.modeFrames > 3u * 3600u && s.modeFrames % 600u == 0u)
+                return press(kTriangle, 3, 10);
             if (debug() && s.modeFrames % 300u == 0u)
             {
                 const GuestPtr<Words> words = globals::words();
@@ -1874,7 +1878,9 @@ namespace mm::bot
                             return press(kTriangle, 2, 20);
                         }
                     }
-                    if (entry->length >= 3)
+                    // Done at three keys, or at the entry's limit (maxLength - 1: a riddle's three-letter box takes two,
+                    // and a key typed at the limit only replaces the last one, so waiting for three never ended).
+                    if (entry->length >= std::max(1, std::min(3, static_cast<int32_t>(entry->maxLength) - 1)))
                         return press(kTriangle, 2, 20);
                     return press(nextRandom(3) == 0 ? kRight : kCross, 2, 4);
                 }
@@ -2090,8 +2096,6 @@ namespace mm::bot
                     return press(roll < 9 ? kDown : kUp, 2, 3);
                 }
             }
-            if (s.modeFrames > 3u * 3600u && s.modeFrames % 600u == 0u)
-                return press(kTriangle, 3, 10); // a very long talk: try to back out
             const uint32_t roll = nextRandom(100);
             if (roll < 80)
                 return press(kCross, 2, 3);
