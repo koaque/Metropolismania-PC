@@ -725,7 +725,19 @@ namespace mm::bot
                 if (last != s.lastTalkFrame.end() && s.cityFrames - last->second < 1200u)
                     continue;
                 const bool onBuilding = onBuildingTile(city, person, i);
-                const int32_t score = personScore(city, person, onBuilding) + introductionBonus(person);
+                // A person a running story event names among its actors (the Crazy Cult's members, whom the player must
+                // ask in turn, EvCrazyCult_Answer 5; the Cave Man's talk chain): sought out.
+                int32_t story = 0;
+                for (int slot = 0; slot < 2 && story == 0; ++slot)
+                {
+                    const GuestPtr<EventData> talk = city->events->talks[slot];
+                    if (!talk || talk->kind == 0)
+                        continue;
+                    for (int a = 0; a < 6; ++a)
+                        if ((GuestPtr<ActorRef>::of(talk->actor) + a)->person == i)
+                            story = 30;
+                }
+                const int32_t score = personScore(city, person, onBuilding) + introductionBonus(person) + story;
                 const float dx = static_cast<float>(person.x) - static_cast<float>(player->position.x);
                 const float dz = static_cast<float>(person.z) - static_cast<float>(player->position.z);
                 const float distance = dx * dx + dz * dz;
