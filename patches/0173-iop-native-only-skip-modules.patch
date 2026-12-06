@@ -1,0 +1,58 @@
+IOP without its processor, part 2 (plan A6): with PS2X_IOP_NATIVE_ONLY a module loaded by path that has no registered replacements is placed in IOP memory (so the modules after it load where they always do, which their replacements check) but neither armed nor started: nothing of it could run without the processor. The load answers as a resident module would (its id, start result 0) and the log names it. In this game: SIO2MAN, PADMAN, MCMAN and MCSERV, which nothing talks to (the pad and memory card are runtime handlers on the EE side).
+
+diff --git a/ps2xIOP/src/emulator/iop_emulator.cpp b/ps2xIOP/src/emulator/iop_emulator.cpp
+index a1eef08..372db3a 100644
+--- a/ps2xIOP/src/emulator/iop_emulator.cpp
++++ b/ps2xIOP/src/emulator/iop_emulator.cpp
+@@ -1354,7 +1354,8 @@ namespace ps2x::iop::detail
+ 
+         static constexpr int kSpu2Irq = 9;
+ 
+-        ModuleLoadResult loadImage(std::string path, std::span<const uint8_t> image, const void *arguments, uint32_t argumentSize)
++        // `run` false places the module (so the modules after it load where they always do) but neither arms nor starts it.
++        ModuleLoadResult loadImage(std::string path, std::span<const uint8_t> image, const void *arguments, uint32_t argumentSize, bool run = true)
+         {
+             ModuleLoadResult result{true, -1, -1};
+             const IopImageLoadResult loaded = IopModuleLoader::load(image, memory, moduleCursor);
+@@ -1380,6 +1381,18 @@ namespace ps2x::iop::detail
+             module.entry = loaded.entry;
+             module.gp = loaded.gp;
+ 
++            if (!run)
++            {
++                result.moduleId = module.id;
++                result.startResult = 0;
++                module.resident = true;
++                std::ostringstream out;
++                out << "[IOP] native-only: " << module.name << " has no replacements: placed at 0x" << std::hex << module.base
++                    << " but not started (id " << std::dec << module.id << ")";
++                modules[module.id] = std::move(module);
++                log(LogLevel::Info, out.str());
++                return result;
++            }
+             armNatives(module);
+             armAot(module);
+ 
+@@ -1418,7 +1431,21 @@ namespace ps2x::iop::detail
+                 log(LogLevel::Warning, std::string("[IOP] failed to open IRX '") + std::string(path) + "'");
+                 return {true, -1, -1};
+             }
+-            return loadImage(std::string(path), image, arguments, argumentSize);
++            // without the processor a module runs only through its replacements: one with none is placed but not started (nothing of
++            // it could run), and the load answers as a resident module would
++            bool run = true;
++            if (nativeOnly != 0u)
++            {
++                std::string name(path);
++                if (const size_t slash = name.find_last_of("/\\:"); slash != std::string::npos)
++                    name = name.substr(slash + 1u);
++                if (const size_t version = name.find(';'); version != std::string::npos)
++                    name.resize(version);
++                run = false;
++                for (const auto &spec : nativeModules)
++                    run = run || iequals(spec.name, name);
++            }
++            return loadImage(std::string(path), image, arguments, argumentSize, run);
+         }
+ 
+         ModuleLoadResult loadModuleBuffer(uint32_t guestAddress, const void *arguments, uint32_t argumentSize)

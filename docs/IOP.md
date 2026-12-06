@@ -4,8 +4,9 @@ The PS2's I/O processor runs ten modules from `SYS/` on this disc (`SIO2MAN`, `M
 `MODMIDI`, `MODHSYN`, `MODSEIN`, `YYSOUND`). In this port they run on `ps2xIOP`'s R3000A interpreter, with the IOP kernel
 (interrupts, threads, timers, file access, SIF) provided by the runtime's own imports and an SPU2 core. Plan P5 replaces that:
 `YYSOUND.IRX`, the game's own sound driver, becomes readable C++ (`src/port/iop/`), and all ten modules are translated ahead of time
-into generated C++ that stays in `work/iop_aot/` (game-derived, never committed). This page records what the modules are and how
-the work is verified; the plan and its progress are in the repository history.
+into generated C++ that stays in `work/iop_aot/` (game-derived, never committed). Plan Z-A4 rewrote the five Sony sound modules as
+readable C++ as well, and the play build runs the IOP without its processor ([IOP_SOUND.md](IOP_SOUND.md)). This page records what
+the modules are and how the work is verified; the plan and its progress are in the repository history.
 
 ## The ten modules
 

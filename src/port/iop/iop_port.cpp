@@ -41,10 +41,10 @@ namespace iop
         if (subsystem == nullptr)
             return;
         subsystem->registerNativeModule(yysound::kModule, yysound::kImageHash, yysound::kImageSize);
-        // the Sony sound modules rewritten from what they do (plan Z-A4): each module's replacements arm only with its own image
-        // (until they pass a verify round they are used only with MMPC_IOP_SONY=1)
+        // the Sony sound modules rewritten from what they do (plan Z-A4, docs/IOP_SOUND.md): each module's replacements arm only with
+        // its own image; MMPC_IOP_SONY=0 runs the originals instead
         const char *sonyValue = std::getenv("MMPC_IOP_SONY");
-        const bool sony = sonyValue != nullptr && std::strcmp(sonyValue, "1") == 0;
+        const bool sony = sonyValue == nullptr || std::strcmp(sonyValue, "0") != 0;
         const auto isSony = [](const char *module)
         {
             return std::strcmp(module, libsd::kModule) == 0 || std::strcmp(module, sdrdrv::kModule) == 0 || std::strcmp(module, modsein::kModule) == 0 ||

@@ -605,7 +605,7 @@ def write_play_bindings(path: Path) -> None:
     out = ["// Written by tools/pipeline.py stage from config/play_bindings.csv. Do not edit.",
            "// The play build's function table: the runtime's own handlers at their game addresses. The ported functions put",
            "// themselves into it at startup (src/port/port.cpp, install).",
-           '#include "ps2_runtime.h"', '#include "ps2_stubs.h"', '#include "ps2_syscalls.h"', "",
+           '#include "ps2_runtime.h"', '#include "ps2_stubs.h"', '#include "ps2_syscalls.h"', "#include <cstdlib>", "",
            f"extern const uint32_t g_ps2RecompiledFunctionTableBase = 0x{base:x}u;",
            f"extern const uint32_t g_ps2RecompiledFunctionTableEnd = 0x{end:x}u;",
            f"extern const uint32_t g_ps2RecompiledFunctionTableSlotCount = {slots}u;",
@@ -613,6 +613,11 @@ def write_play_bindings(path: Path) -> None:
     for address, name, handler in rows:
         out += [f"    void bind_{address}_{name}(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)", "    {",
                 "        ctx->pc = getRegU32(ctx, 31);", f"        {handler}(rdram, ctx, runtime);", "    }"]
+    # The play build runs the IOP without its processor (plan A6, docs/IOP_SOUND.md): PS2X_IOP_NATIVE_ONLY=1 unless set.
+    out += ["", "    struct PlayDefaults", "    {", "        PlayDefaults()", "        {",
+            '            if (std::getenv("PS2X_IOP_NATIVE_ONLY") == nullptr)', "#ifdef _WIN32",
+            '                _putenv_s("PS2X_IOP_NATIVE_ONLY", "1");', "#else", '                setenv("PS2X_IOP_NATIVE_ONLY", "1", 0);', "#endif",
+            "        }", "    };", "    const PlayDefaults g_playDefaults;"]
     out += ["", "    struct PlayBindings", "    {", "        PlayBindings()", "        {"]
     for address, name, _ in rows:
         slot = (int(address, 16) - base) // 4
@@ -670,11 +675,13 @@ def cmd_stage(args: argparse.Namespace) -> None:
         elif src.suffix == ".h":
             shutil.copy2(src, staging / src.name)
     compile_render_shaders(staging / "render_shaders.h")
-    # The play build (build --play): the same sources without the generated code, its table from config/play_bindings.csv.
+    # The play build (build --play): the same sources without the generated code, its table from config/play_bindings.csv,
+    # and without the translated IOP modules (it runs the IOP without its processor, plan A6).
     play_staging = WORK / "runner_play_stage"
     if play_staging.exists():
         shutil.rmtree(play_staging)
-    shutil.copytree(staging, play_staging, ignore=lambda _, names: [n for n in names if n in generated_names])
+    shutil.copytree(staging, play_staging,
+                    ignore=lambda _, names: [n for n in names if n in generated_names or n.startswith("zz_port_iop_aot_")])
     write_play_bindings(play_staging / "play_bindings.cpp")
     changed_play = sync_tree(play_staging, PLAY_RUNNER)
     shutil.rmtree(play_staging)

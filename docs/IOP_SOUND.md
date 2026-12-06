@@ -18,6 +18,7 @@ against the original, and then the whole sound stack moves out of the IOP in one
 | `patches/0170-iop-coverage-ram.patch` | `PS2X_IOP_COVERAGE_RAM=<file>`: every IOP instruction that runs (with `PS2X_IOP_AOT=0`) |
 | `patches/0171-iop-native-hardware.patch` | Hardware access for replacements, and the verifier's hardware log |
 | `patches/0172-iop-native-only.patch` | `PS2X_IOP_NATIVE_ONLY`: the IOP without its processor (any guest instruction is an error) |
+| `patches/0173-iop-native-only-skip-modules.patch` | With it, modules with no replacements are placed but not started |
 | `tools/iop_probe.py --voices`, `tools/sq_test_song.py` | A probe script and a test song for the rare paths (voice stealing, what a song may contain) |
 
 Only the functions the game reaches are rewritten: those that ran with the coverage option over a new game, a city month and the
@@ -27,10 +28,19 @@ registered and non-registered parameters, all sound off). The game's 24 songs us
 modulation, volume, pan, expression and sustain only), so they are checked with a test song (`tools/sq_test_song.py`). What this
 game cannot reach at all stays the original's code: LIBSD's manual voice transfer, block reads and SPU2 interrupt, the sequencer's
 extended tick, streamed voices, the synthesizer's own system messages (0xF9, 0xFD), and the sound effect commands 0xB0 and 0xC0 with their sweeps (YYSOUND only sends note messages, and sets
-no custom LFO or velocity tables). The rewrites run only with `MMPC_IOP_SONY=1`; without it nothing changes.
+no custom LFO or velocity tables). The rewrites are used by default; `MMPC_IOP_SONY=0` runs the originals instead.
+
+## The play build: the IOP without its processor
 
 `PS2X_IOP_NATIVE_ONLY=1` (patch 0172) runs the IOP without its processor: any instruction of the modules' own code stops the
-program, naming the module and the offset. `PS2X_IOP_NATIVE_ONLY=log` notes where such code is entered instead, and lets it run.
+program, naming the module and the offset (`PS2X_IOP_NATIVE_ONLY=log` notes where such code is entered instead, and lets it run).
+A module with no replacements is placed in IOP memory, so the others load where they always do, but never started (patch 0173):
+in this game SIO2MAN, PADMAN, MCMAN and MCSERV, which nothing talks to, since the pad and the memory card are the runtime's own
+handlers on the EE side. The play build (`pipeline.py build --play`) runs this way by default and leaves out the modules translated
+ahead of time; the modules' images are still read from the disc, as data: their tables and their state live there. What runs is
+the kernel, SIF, DMA and the SPU2 of the runtime, and the readable code of the six sound modules. A bot run from a new game to
+the third month of the city ran no instruction of the disc's IOP code. The full build keeps the processor: the verifier needs the
+originals, and the four unused modules run there as before.
 
 ## How they are checked
 
@@ -41,7 +51,7 @@ controller, is checked like any other module. Accesses and imports made by code 
 belong to that import. To check the Sony modules on their own, leave YYSOUND as its original code:
 
 ```
-MMPC_IOP_SONY=1 PS2X_IOP_VERIFY=1 PS2X_IOP_NATIVE=<the five modules' function names>
+PS2X_IOP_VERIFY=1 PS2X_IOP_NATIVE=<the five modules' function names>
 ```
 
 The paths the game rarely or never takes are reached with a probe script: `python tools/sq_test_song.py` (writes the test song
