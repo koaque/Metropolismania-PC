@@ -1,0 +1,37 @@
+Whole-RAM instruction coverage for the IOP interpreter: PS2X_IOP_COVERAGE_RAM=<file> writes one byte per word of all 2 MB of IOP RAM (base 0, the PS2X_IOP_COVERAGE_ALL format), 1 where an instruction ran, every module at once. Translated code does not mark it, so use it with PS2X_IOP_AOT=0. Used to see which code of the Sony sound modules the game runs.
+
+diff --git a/ps2xIOP/src/emulator/iop_emulator.cpp b/ps2xIOP/src/emulator/iop_emulator.cpp
+index f58052c..9b3fa98 100644
+--- a/ps2xIOP/src/emulator/iop_emulator.cpp
++++ b/ps2xIOP/src/emulator/iop_emulator.cpp
+@@ -1598,6 +1598,13 @@ namespace ps2x::iop::detail
+                 traceNative = std::string(",") + value + ",";
+             if (const char *value = std::getenv("PS2X_IOP_COVERAGE_ALL"))
+                 coverageAllPath = value;
++            if (const char *value = std::getenv("PS2X_IOP_COVERAGE_RAM"))
++            {
++                coverageAllPath = value;
++                coverageWholeRam = true;
++                allCoverageBase = 0u;
++                allCoverage.assign(kRamSize / 4u, 0u);
++            }
+         }
+ 
+         bool nativeSelected(const std::string &name) const
+@@ -1659,7 +1666,7 @@ namespace ps2x::iop::detail
+                 }
+                 spec.base = module.base;
+                 spec.armed = true;
+-                if (!coverageAllPath.empty())
++                if (!coverageAllPath.empty() && !coverageWholeRam)
+                 {
+                     allCoverageBase = module.base;
+                     allCoverage.assign(spec.size / 4u, 0u);
+@@ -2311,6 +2318,7 @@ namespace ps2x::iop::detail
+         std::string coverageAllPath; // PS2X_IOP_COVERAGE_ALL: the words of the module that run at all, original or replacement (for a run with PS2X_IOP_NATIVE=0)
+         std::vector<uint8_t> allCoverage;
+         uint32_t allCoverageBase = 0u;
++        bool coverageWholeRam = false; // PS2X_IOP_COVERAGE_RAM: the same for all of IOP RAM (base 0), every module at once
+         uint64_t lastCoverageCycle = 0u;
+         uint32_t replayArgumentCount = 4u;
+         std::vector<uint32_t> pendingStackArguments;

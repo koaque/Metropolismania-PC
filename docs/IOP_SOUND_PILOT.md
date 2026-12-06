@@ -161,3 +161,8 @@ would be incomplete. Preserve the original implementation as the comparison
 reference until the queue contract and timing are verified. Synthesis and
 hardware-effect record/replay remain further work; this pilot does not depend
 on taking ownership of the renderer, save drift or native-control roadmap.
+
+## Later: the whole module
+
+The full MODMIDI rewrite of plan Z-A4 (`src/port/iop/modmidi.cpp`, see `docs/IOP_SOUND.md`) includes the absolute tempo getter;
+with `MMPC_IOP_SONY=1` the pilot is not registered.

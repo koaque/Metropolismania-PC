@@ -759,6 +759,45 @@ def c_types_header(types, reached):
         types.style = "cxx"
 
 
+def library_names(directory):
+    """{(library, ordinal): name} from ps2sdk export tables (exports_*.tab, DECLARE_EXPORT_TABLE(name, ...) then one DECLARE_EXPORT per
+    ordinal from 0): the open-source API names of the IOP libraries, for naming the stripped modules' imports and exports."""
+    names = {}
+    if directory is None:
+        return names
+    for path in sorted(Path(directory).glob("exports_*.tab")):
+        library, ordinal = None, 0
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            m = re.match(r"\s*DECLARE_EXPORT_TABLE\((\w+)", line)
+            if m:
+                library, ordinal = m.group(1), 0
+                continue
+            m = re.match(r"\s*DECLARE_EXPORT\((\w+)\)", line)
+            if m and library:
+                if m.group(1) not in ("_retonly", "_start"):
+                    names[(library, ordinal)] = m.group(1)
+                ordinal += 1
+    return names
+
+
+def cmd_ghidra_stripped(irx, base, stem, out, image, names):
+    """The same for a module without debug info (the Sony modules): the flat image and names for import stubs and exported functions
+    (from --names, else <library>_<ordinal>)."""
+    symbols = ["# Names for " + irx.path.name + " at its load base (written by tools/irx_inspect.py ghidra; no debug info)."]
+    for lib in irx.libraries():
+        for offset, ordinal in lib["stubs"]:
+            name = names.get((lib["name"], ordinal), f"{lib['name']}_{ordinal}")
+            if lib["kind"] == "import":
+                symbols.append(f"0x{base + offset:08X},{name},func,import")
+            else:
+                target = struct.unpack_from("<I", image, offset)[0]
+                symbols.append(f"0x{target:08X},{lib['name']}_{ordinal:02d}_{name},func,export")
+    info = irx.module_info()
+    symbols.append(f"0x{base + info['entry']:08X},{stem}_start,func,entry")
+    (out / "symbols.csv").write_text("\n".join(symbols) + "\n", encoding="utf-8")
+    print(f"{out}: flat image, {len(symbols) - 1} symbol(s), no debug info")
+
+
 def cmd_ghidra(args):
     """Everything the IRX needs for a Ghidra project: the relocated flat image, symbol names (functions, import stubs, data) at their
     absolute addresses, the types as plain C and one prototype per function. Written to work/iop/ghidra_<module>/ (game-derived)."""
@@ -769,6 +808,9 @@ def cmd_ghidra(args):
     (out / "types").mkdir(parents=True, exist_ok=True)
     image, _unresolved = relocated_image(irx, base)
     (out / f"{stem}.flat").write_bytes(image)
+    if irx.section(".mdebug") is None:
+        cmd_ghidra_stripped(irx, base, stem, out, image, library_names(args.names))
+        return
     ecoff, types, functions = parse_debug_info(irx)
     text_index = irx.sections.index(irx.section(".text"))
     elf_names = {s["value"]: s["name"] for s in irx.symbols() if s["name"] and s["type"] == 1 and s["shndx"] == text_index}
@@ -953,8 +995,80 @@ def globals_header_text(irx, types, base):
     return "\n".join(lines) + "\n"
 
 
+def library_names_csv():
+    """{(library, ordinal): name} from config/iop/library_names.csv."""
+    names = {}
+    path = CONFIG_IOP / "library_names.csv"
+    if path.exists():
+        with open(path, newline="", encoding="utf-8") as fh:
+            for row in csv.DictReader(line for line in fh if not line.startswith("#")):
+                names[(row["library"], int(row["ordinal"]))] = row["name"]
+    return names
+
+
+def cmd_export_stripped(irx, base, stem):
+    """The functions header of a module without debug info (the Sony sound modules): our names for its functions from
+    config/iop/<module>_names.csv (offset,name), each function's frame size read from its prologue, the import stubs named from
+    config/iop/library_names.csv, and the exports the module registers (by ordinal). No strings: the port names the few it needs."""
+    min_v, _span = irx.load_span()
+    loads = [p for p in irx.phdrs if p["type"] == PT_LOAD and p["memsz"]]
+    image_size = max(p["vaddr"] + p["memsz"] for p in loads) - min_v
+    image, _unresolved = relocated_image(irx, base)
+    functions = []
+    names_path = CONFIG_IOP / f"{stem}_names.csv"
+    with open(names_path, newline="", encoding="utf-8") as fh:
+        for row in csv.DictReader(line for line in fh if not line.startswith("#")):
+            offset = int(row["offset"], 16)
+            # the stack adjustment (addiu sp, sp, -N) among the first instructions (a few loads may come before it)
+            frame = 0
+            for i in range(8):
+                word = struct.unpack_from("<I", image, offset + i * 4)[0]
+                if (word >> 16) == 0x27BD and (word & 0x8000):
+                    frame = -(((word & 0xFFFF) ^ 0x8000) - 0x8000)
+                    break
+                if word == 0x03E00008:  # jr ra: a leaf without a frame
+                    break
+            functions.append((offset, row["name"], frame))
+    functions.sort()
+    libnames = library_names_csv()
+    lines = [f"// Generated by tools/irx_inspect.py export --base 0x{base:X} from {irx.path.name} and config/iop/{stem}_names.csv. Do not edit.",
+             "#pragma once", "", "#include <cstdint>", "", "namespace iop::" + stem, "{",
+             f'    inline constexpr const char *kModule = "{irx.path.name}";',
+             f"    inline constexpr uint32_t kBase = 0x{base:X};",
+             f"    inline constexpr uint32_t kImageSize = {image_size};",
+             f"    inline constexpr uint64_t kImageHash = 0x{fnv1a64(image[:image_size]):016X}ull;  // FNV-1a over the relocated image before the module starts",
+             "", "    // offsets of the module's functions (our names)", "    namespace offset", "    {"]
+    lines += [f"        inline constexpr uint32_t {name} = 0x{offset:X};" for offset, name, _frame in functions]
+    lines += ["    }", "", "    // size of each function's stack frame (the original moves sp down by this much)", "    namespace frame", "    {"]
+    lines += [f"        inline constexpr uint32_t {name} = {frame};" for _offset, name, frame in functions]
+    lines += ["    }", "", "    // offsets of the module's import stubs (jr ra; the emulator answers the import when the IOP reaches the stub)", "    namespace stub", "    {"]
+    for lib in irx.libraries():
+        if lib["kind"] != "import":
+            continue
+        lines.append(f"        // {lib['name']}")
+        for offset, ordinal in lib["stubs"]:
+            lines.append(f"        inline constexpr uint32_t {libnames.get((lib['name'], ordinal), lib['name'] + '_' + str(ordinal))} = 0x{offset:X};")
+    lines += ["    }", "", "    // the module's export table: the offset of each exported function by ordinal", "    namespace exported", "    {"]
+    for lib in irx.libraries():
+        if lib["kind"] != "export":
+            continue
+        for offset, ordinal in lib["stubs"]:
+            target = struct.unpack_from("<I", image, offset)[0] - base
+            name = libnames.get((lib["name"], ordinal), f"ordinal{ordinal}")
+            lines.append(f"        inline constexpr uint32_t {name} = 0x{target:X};  // {lib['name']} {ordinal}")
+    lines += ["    }", "}"]
+    header_path = CONFIG_IOP / f"{stem}_functions.h"
+    header_path.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
+    print(f"{header_path}: {len(functions)} function(s), the import stubs, the exports, the image hash")
+
+
 def cmd_export(args):
     irx = Irx(args.file)
+    if irx.section(".mdebug") is None:
+        if args.base is None:
+            sys.exit("a module without debug info needs --base")
+        cmd_export_stripped(irx, int(args.base, 0), Path(args.file).stem.lower())
+        return
     ecoff, types, functions = parse_debug_info(irx)
     stem = Path(args.file).stem.lower()
     CONFIG_IOP.mkdir(parents=True, exist_ok=True)
@@ -1091,6 +1205,7 @@ def main():
     p = sub.add_parser("ghidra")
     p.add_argument("file")
     p.add_argument("--base", required=True)
+    p.add_argument("--names", help="a folder of ps2sdk exports_<library>.tab files naming a stripped module's imports and exports")
     p.set_defaults(func=cmd_ghidra)
     p = sub.add_parser("export")
     p.add_argument("file")

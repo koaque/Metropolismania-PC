@@ -1,0 +1,13 @@
+# Our names for SDRDRV.IRX's functions (the module has no symbols), by offset in its image. tools/irx_inspect.py export reads it.
+offset,name
+0x000,SdrdrvStart
+0x27C,sceSdrChangeThreadPriority
+0x380,RpcThread
+0x410,RpcDispatch
+0xA10,sceSdrSetUserCommandFunction
+0xA60,CallbackLoop
+0xAC0,CallbackLoop_resume
+0xAC8,TransferDoneCore0
+0xB00,TransferDoneCore1
+0xB38,SdrSpu2Interrupt
+0xB74,CallbackThread

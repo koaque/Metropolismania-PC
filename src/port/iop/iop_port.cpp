@@ -2,7 +2,13 @@
 
 #include "iop_port.h"
 #include "modmidi_tempo.h"
+#include "libsd_functions.h"
+#include "modhsyn_functions.h"
+#include "modmidi_functions.h"
+#include "modsein_functions.h"
+#include "sdrdrv_functions.h"
 
+#include "sony_costs.h"
 #include "yysound_costs.h"
 #include "yysound_functions.h"
 #include "yysound_globals.h"
@@ -34,16 +40,47 @@ namespace iop
         ps2x::iop::IopSubsystem *subsystem = runtime.iopSubsystem();
         if (subsystem == nullptr)
             return;
-        midi::installTempoPilot(*subsystem);
         subsystem->registerNativeModule(yysound::kModule, yysound::kImageHash, yysound::kImageSize);
+        // the Sony sound modules rewritten from what they do (plan Z-A4): each module's replacements arm only with its own image
+        // (until they pass a verify round they are used only with MMPC_IOP_SONY=1)
+        const char *sonyValue = std::getenv("MMPC_IOP_SONY");
+        const bool sony = sonyValue != nullptr && std::strcmp(sonyValue, "1") == 0;
+        const auto isSony = [](const char *module)
+        {
+            return std::strcmp(module, libsd::kModule) == 0 || std::strcmp(module, sdrdrv::kModule) == 0 || std::strcmp(module, modsein::kModule) == 0 ||
+                   std::strcmp(module, modmidi::kModule) == 0 || std::strcmp(module, modhsyn::kModule) == 0;
+        };
+        if (!sony)
+            midi::installTempoPilot(*subsystem); // the MIDI tempo pilot (MMPC_IOP_MIDI_TEMPO=1); the full MODMIDI port replaces it
+        if (sony)
+        {
+            subsystem->registerNativeModule(libsd::kModule, libsd::kImageHash, libsd::kImageSize);
+            subsystem->registerNativeModule(sdrdrv::kModule, sdrdrv::kImageHash, sdrdrv::kImageSize);
+            subsystem->registerNativeModule(modsein::kModule, modsein::kImageHash, modsein::kImageSize);
+            subsystem->registerNativeModule(modmidi::kModule, modmidi::kImageHash, modmidi::kImageSize);
+            subsystem->registerNativeModule(modhsyn::kModule, modhsyn::kImageHash, modhsyn::kImageSize);
+        }
         for (const Registration &registration : registry())
         {
+            if (!sony && isSony(registration.module))
+                continue;
             // the instructions the original takes (tools/iop_costs.py, measured by the verifier), charged as IOP time
             uint32_t cost = registration.cost;
-            for (const yysound::FunctionCost *entry = yysound::kCosts; entry->name != nullptr; ++entry)
+            if (isSony(registration.module))
             {
-                if (std::strcmp(entry->name, registration.name) == 0)
-                    cost = entry->cost;
+                for (const sony::FunctionCost *entry = sony::kCosts; entry->name != nullptr; ++entry)
+                {
+                    if (std::strcmp(entry->name, registration.name) == 0)
+                        cost = entry->cost;
+                }
+            }
+            else
+            {
+                for (const yysound::FunctionCost *entry = yysound::kCosts; entry->name != nullptr; ++entry)
+                {
+                    if (std::strcmp(entry->name, registration.name) == 0)
+                        cost = entry->cost;
+                }
             }
             subsystem->registerNative(registration.module, registration.offset, registration.function, registration.name, cost, registration.hasResult, registration.parkStub, registration.mayBlock);
         }

@@ -49,7 +49,20 @@ namespace iop
     }
 
     inline uint32_t reg(unsigned index) { return g_context->reg(index); }
+
+    // An argument after the fourth, as the caller passed it on its stack (`index` 0 is the fifth). Read it before a Frame moves sp.
+    inline uint32_t stackArgument(unsigned index) { return load<uint32_t>(g_context->reg(29) + 0x10u + index * 4u); }
     inline void setReg(unsigned index, uint32_t value) { g_context->setReg(index, value); }
+
+    // Hardware registers (the SPU2, the DMA controller): one load or store each, as the original's lh/sh/lw/sw. While the verifier checks a
+    // replacement they are compared with the original's instead of reaching the hardware.
+    inline uint16_t hwRead16(uint32_t address) { return static_cast<uint16_t>(g_context->hardwareRead(address, 2)); }
+    inline uint32_t hwRead32(uint32_t address) { return g_context->hardwareRead(address, 4); }
+    inline void hwWrite16(uint32_t address, uint32_t value) { g_context->hardwareWrite(address, value & 0xFFFFu, 2); }
+    inline void hwWrite32(uint32_t address, uint32_t value) { g_context->hardwareWrite(address, value, 4); }
+
+    // A wait of the original (a countdown or a polling loop): IOP time moves on and what falls due meanwhile happens.
+    inline void passTime(uint32_t instructions) { g_context->passTime(instructions); }
 
     // A stack frame like the original function's: the stack pointer moves down by `size` for the call, so locals whose address goes to guest
     // code sit where the original's would (the same stale bytes, which the original's code may read, are there).
@@ -152,6 +165,8 @@ namespace iop
 
             static void entry(ps2x::iop::NativeContext &context)
             {
+                // a0 to a3 only: a function with more arguments is registered through a wrapper that reads the rest (stackArgument)
+                static_assert(sizeof...(Args) <= 4, "IOP_FN functions take at most four arguments; use IOP_FN_ENTRY with a wrapper");
                 g_ram = context.ram();
                 unsigned index = 4;
                 std::tuple<Args...> arguments{argument<Args>(context, index)...};
@@ -178,6 +193,21 @@ namespace iop
     namespace                                       \
     {                                               \
         const ::iop::Registrar iop_registrar_##name{::iop::module::kModule, ::iop::module::offset::name, &::iop::detail::Trampoline<&::iop::module::name>::entry, #name, ::iop::detail::Trampoline<&::iop::module::name>::kHasResult, blocking, ::iop::module::stub}; \
+    }
+
+// Registers `wrapper` (a function of namespace iop::<module>, at most four arguments) as the replacement of the module function `name`
+// (a wrapper of a function with more arguments: it reads the rest with stackArgument).
+#define IOP_FN_ENTRY(module, name, wrapper) \
+    namespace                             \
+    {                                     \
+        const ::iop::Registrar iop_registrar_##name{::iop::module::kModule, ::iop::module::offset::name, &::iop::detail::Trampoline<&::iop::module::wrapper>::entry, #name, ::iop::detail::Trampoline<&::iop::module::wrapper>::kHasResult}; \
+    }
+
+// The same for a function that may put its thread to sleep.
+#define IOP_FN_ENTRY_BLOCKING(module, name, wrapper) \
+    namespace                                      \
+    {                                              \
+        const ::iop::Registrar iop_registrar_##name{::iop::module::kModule, ::iop::module::offset::name, &::iop::detail::Trampoline<&::iop::module::wrapper>::entry, #name, ::iop::detail::Trampoline<&::iop::module::wrapper>::kHasResult, true}; \
     }
 
 // Registers `name` (a function of namespace iop::<module>) as the replacement of the module function of the same name.

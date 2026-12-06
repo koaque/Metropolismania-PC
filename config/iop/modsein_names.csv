@@ -1,0 +1,8 @@
+# Our names for MODSEIN.IRX's functions (the module has no symbols), by offset in its image; the exports YYSOUND imports keep the
+# names YYSOUND's debug symbols give them. tools/irx_inspect.py export reads it.
+offset,name
+0x000,SeinStart
+0x070,sceSEIn_Init
+0x200,sceSEIn_ATick
+0x3F0,SeinWrite
+0x664,sceSEIn_PutMsg

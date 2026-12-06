@@ -1,0 +1,362 @@
+Hardware access for native replacements of IOP functions (plan Z-A4: the Sony sound modules rewritten inside the emulated IOP, LIBSD first). NativeContext::hardwareRead and hardwareWrite load and store 1, 2 or 4 bytes at a hardware address as the original's instructions do (a store that starts a DMA schedules its completion). IopMemory::HardwareTap sees every load and store that reaches a hardware address, once per access as the CPU made it. The verifier (PS2X_IOP_VERIFY) logs the hardware accesses the original makes from the verified module's own code; while the replacement runs nothing reaches the hardware: its accesses are compared with the log in order (kind, width, address, the value of a store), a load gives the original's value, and a missing or extra access is a mismatch. So a function that drives the SPU2 is checked call by call like any other. NativeContext::passTime is a wait inside a replacement: IOP time moves on and what falls due happens (the SPU2 catches up, DMA completions and their handlers, scheduled callbacks), as between the original's instructions of a polling loop. Guest code an import runs before it returns (an interrupt handler a wait lets run) is part of that import's effect: its imports and hardware accesses are not logged as the verified function's own (counted from the imports already running when the verified call began). Verifications do not nest: a replacement reached while an original runs for the verifier (an interrupt handler during its wait) runs unverified.
+
+diff --git a/ps2xIOP/include/ps2x/iop/iop_native.h b/ps2xIOP/include/ps2x/iop/iop_native.h
+index 2df8fd6..9ec3d8a 100644
+--- a/ps2xIOP/include/ps2x/iop/iop_native.h
++++ b/ps2xIOP/include/ps2x/iop/iop_native.h
+@@ -34,6 +34,17 @@ namespace ps2x::iop
+ 
+         // Instructions the original would have run; the IOP's time moves on by this much, so timers and DMA completions keep their schedule.
+         virtual void charge(uint32_t instructions) = 0;
++
++        // A load or store of `bytes` (1, 2 or 4) at a hardware address (the SPU2's registers, the DMA controller...), as the original's lh/sh
++        // and friends do it: a store that starts a DMA schedules its completion. While the verifier checks a replacement (PS2X_IOP_VERIFY)
++        // nothing reaches the hardware: the accesses are compared with the ones the original made, and a load gives the original's value.
++        virtual uint32_t hardwareRead(uint32_t address, unsigned bytes) = 0;
++        virtual void hardwareWrite(uint32_t address, uint32_t value, unsigned bytes) = 0;
++
++        // A wait inside the function (the original polls a register or counts down): the IOP's time moves on by `instructions`, and what falls
++        // due meanwhile happens, as between the original's instructions (the SPU2 catches up, DMA completions and their interrupt handlers,
++        // scheduled callbacks). Nothing happens while the verifier replays a replacement.
++        virtual void passTime(uint32_t instructions) = 0;
+     };
+ 
+     using NativeFunction = void (*)(NativeContext &);
+diff --git a/ps2xIOP/src/emulator/core/iop_memory.h b/ps2xIOP/src/emulator/core/iop_memory.h
+index 91802d4..a24b3a8 100644
+--- a/ps2xIOP/src/emulator/core/iop_memory.h
++++ b/ps2xIOP/src/emulator/core/iop_memory.h
+@@ -39,10 +39,20 @@ namespace ps2x::iop::detail
+             uint64_t delayCycles = 0;
+         };
+ 
++        // Sees every load and store that reaches a hardware address (not RAM, not the scratchpad), once per access as the CPU made it.
++        struct HardwareTap
++        {
++            virtual ~HardwareTap() = default;
++            virtual void hardwareAccess(bool store, unsigned bytes, uint32_t address, uint32_t value) = 0;
++        };
++
+         IopMemory();
+ 
+         void reset();
+ 
++        // The verifier's tap while it runs an original (null: none).
++        void setHardwareTap(HardwareTap *tap) noexcept { m_tap = tap; }
++
+         [[nodiscard]] uint8_t read8(uint32_t address) const;
+         [[nodiscard]] uint16_t read16(uint32_t address) const;
+         [[nodiscard]] uint32_t read32(uint32_t address) const;
+@@ -99,5 +109,26 @@ namespace ps2x::iop::detail
+         uint32_t m_interruptControl = 1;
+         std::optional<DmaStart> m_dmaStart;
+         mutable Spu2 m_spu2; // register reads have side effects (live voice state)
++        HardwareTap *m_tap = nullptr;
++        mutable bool m_tapInside = false; // an access made of smaller ones is reported once, as a whole
++
++        // Reports an access to the tap unless it is part of a larger one.
++        class TapScope
++        {
++        public:
++            explicit TapScope(const IopMemory &memory) : owner(memory), outer(memory.m_tapInside) { memory.m_tapInside = true; }
++            ~TapScope() { owner.m_tapInside = outer; }
++            TapScope(const TapScope &) = delete;
++            TapScope &operator=(const TapScope &) = delete;
++            void report(bool store, unsigned bytes, uint32_t address, uint32_t value) const
++            {
++                if (!outer && owner.m_tap != nullptr && address >= RamSize && !(address >= ScratchBase && address < ScratchBase + ScratchSize))
++                    owner.m_tap->hardwareAccess(store, bytes, address, value);
++            }
++
++        private:
++            const IopMemory &owner;
++            bool outer;
++        };
+     };
+ }
+diff --git a/ps2xIOP/src/emulator/core/iop_memory.cpp b/ps2xIOP/src/emulator/core/iop_memory.cpp
+index 225e550..992699b 100644
+--- a/ps2xIOP/src/emulator/core/iop_memory.cpp
++++ b/ps2xIOP/src/emulator/core/iop_memory.cpp
+@@ -71,10 +71,14 @@ namespace ps2x::iop::detail
+             return m_ram[phys];
+         if (phys >= ScratchBase && phys < ScratchBase + ScratchSize)
+             return m_scratch[phys - ScratchBase];
++        const TapScope tap(*this);
++        uint8_t value;
+         if (Spu2::isRegister(phys))
+-            return static_cast<uint8_t>(m_spu2.read16(phys & ~1u) >> ((phys & 1u) * 8u));
+-        const uint32_t value = readHardware32(phys & ~3u);
+-        return static_cast<uint8_t>(value >> ((phys & 3u) * 8u));
++            value = static_cast<uint8_t>(m_spu2.read16(phys & ~1u) >> ((phys & 1u) * 8u));
++        else
++            value = static_cast<uint8_t>(readHardware32(phys & ~3u) >> ((phys & 3u) * 8u));
++        tap.report(false, 1u, phys, value);
++        return value;
+     }
+ 
+     uint16_t IopMemory::read16(uint32_t address) const
+@@ -86,9 +90,14 @@ namespace ps2x::iop::detail
+             std::memcpy(&value, m_ram.data() + phys, sizeof(value));
+             return value;
+         }
++        const TapScope tap(*this);
++        uint16_t value;
+         if ((phys & 1u) == 0u && Spu2::isRegister(phys))
+-            return m_spu2.read16(phys);
+-        return static_cast<uint16_t>(read8(address) | (static_cast<uint16_t>(read8(address + 1u)) << 8u));
++            value = m_spu2.read16(phys);
++        else
++            value = static_cast<uint16_t>(read8(address) | (static_cast<uint16_t>(read8(address + 1u)) << 8u));
++        tap.report(false, 2u, phys, value);
++        return value;
+     }
+ 
+     uint32_t IopMemory::read32(uint32_t address) const
+@@ -106,16 +115,17 @@ namespace ps2x::iop::detail
+             std::memcpy(&value, m_scratch.data() + (phys - ScratchBase), sizeof(value));
+             return value;
+         }
++        const TapScope tap(*this);
++        uint32_t value;
+         if ((phys & 3u) == 0u && Spu2::isRegister(phys))
+-            return static_cast<uint32_t>(m_spu2.read16(phys)) |
+-                   (static_cast<uint32_t>(m_spu2.read16(phys + 2u)) << 16u);
+-        if ((phys & 3u) == 0u && isHardwareAddress(phys))
+-            return readHardware32(phys);
+-
+-        return static_cast<uint32_t>(read8(address)) |
+-               (static_cast<uint32_t>(read8(address + 1u)) << 8u) |
+-               (static_cast<uint32_t>(read8(address + 2u)) << 16u) |
+-               (static_cast<uint32_t>(read8(address + 3u)) << 24u);
++            value = static_cast<uint32_t>(m_spu2.read16(phys)) | (static_cast<uint32_t>(m_spu2.read16(phys + 2u)) << 16u);
++        else if ((phys & 3u) == 0u && isHardwareAddress(phys))
++            value = readHardware32(phys);
++        else
++            value = static_cast<uint32_t>(read8(address)) | (static_cast<uint32_t>(read8(address + 1u)) << 8u) |
++                    (static_cast<uint32_t>(read8(address + 2u)) << 16u) | (static_cast<uint32_t>(read8(address + 3u)) << 24u);
++        tap.report(false, 4u, phys, value);
++        return value;
+     }
+ 
+     void IopMemory::write8(uint32_t address, uint8_t value)
+@@ -132,6 +142,8 @@ namespace ps2x::iop::detail
+             m_scratch[phys - ScratchBase] = value;
+             return;
+         }
++        const TapScope tap(*this);
++        tap.report(true, 1u, phys, value);
+         if (Spu2::isRegister(phys))
+         {
+             const uint32_t shift = (phys & 1u) * 8u;
+@@ -155,6 +167,8 @@ namespace ps2x::iop::detail
+             markOwned(phys, sizeof(value));
+             return;
+         }
++        const TapScope tap(*this);
++        tap.report(true, 2u, phys, value);
+         if ((phys & 1u) == 0u && Spu2::isRegister(phys))
+         {
+             m_spu2.write16(phys, value);
+@@ -178,6 +192,8 @@ namespace ps2x::iop::detail
+             std::memcpy(m_scratch.data() + (phys - ScratchBase), &value, sizeof(value));
+             return;
+         }
++        const TapScope tap(*this);
++        tap.report(true, 4u, phys, value);
+         if ((phys & 3u) == 0u && Spu2::isRegister(phys))
+         {
+             m_spu2.write16(phys, static_cast<uint16_t>(value));
+diff --git a/ps2xIOP/src/emulator/iop_emulator.cpp b/ps2xIOP/src/emulator/iop_emulator.cpp
+index 9b3fa98..1f2624b 100644
+--- a/ps2xIOP/src/emulator/iop_emulator.cpp
++++ b/ps2xIOP/src/emulator/iop_emulator.cpp
+@@ -500,7 +500,8 @@ namespace ps2x::iop::detail
+                     return true;
+                 }
+                 OpenImport open;
+-                const bool logging = oracleActive && inVerifiedModule(cpu.pc);
++                // (guest code an import runs before it returns, an interrupt handler a wait lets run, is part of the import's effect)
++                const bool logging = oracleActive && importDispatchDepth == verifyDispatchBase && inVerifiedModule(cpu.pc);
+                 if (logging)
+                 {
+                     open.record.stub = cpu.pc;
+@@ -512,7 +513,18 @@ namespace ps2x::iop::detail
+                     open.instructionsAtOpen = totalInstructions;
+                     open.before.assign(memory.ramData(), memory.ramData() + kRamSize);
+                 }
+-                const ImportDisposition disposition = dispatchImport(*import, cpu);
++                ++importDispatchDepth;
++                ImportDisposition disposition;
++                try
++                {
++                    disposition = dispatchImport(*import, cpu);
++                }
++                catch (...)
++                {
++                    --importDispatchDepth;
++                    throw;
++                }
++                --importDispatchDepth;
+                 ++totalInstructions;
+                 ++totalCycles;
+                 if (disposition == ImportDisposition::JumpToGuest)
+@@ -1510,6 +1522,43 @@ namespace ps2x::iop::detail
+                 impl.totalInstructions += instructions;
+                 impl.totalCycles += instructions;
+             }
++            uint32_t hardwareRead(uint32_t address, unsigned bytes) override
++            {
++                if (impl.replayActive)
++                    return impl.replayHardware(false, bytes, address, 0u);
++                if (bytes == 1u)
++                    return impl.memory.read8(address);
++                if (bytes == 2u)
++                    return impl.memory.read16(address);
++                return impl.memory.read32(address);
++            }
++            void hardwareWrite(uint32_t address, uint32_t value, unsigned bytes) override
++            {
++                if (impl.replayActive)
++                {
++                    impl.replayHardware(true, bytes, address, value);
++                    return;
++                }
++                if (bytes == 1u)
++                    impl.memory.write8(address, static_cast<uint8_t>(value));
++                else if (bytes == 2u)
++                    impl.memory.write16(address, static_cast<uint16_t>(value));
++                else
++                    impl.memory.write32(address, value);
++                impl.schedulePendingDma();
++            }
++            void passTime(uint32_t instructions) override
++            {
++                impl.totalInstructions += instructions;
++                impl.totalCycles += instructions;
++                if (impl.replayActive)
++                    return;
++                impl.advanceSpu2();
++                if (!impl.servicingDmaInterrupts && !impl.pendingDmaInterrupts.empty())
++                    impl.servicePendingDmaInterrupts();
++                if (!impl.servicingGuestCallbacks && !impl.pendingGuestCallbacks.empty())
++                    impl.servicePendingGuestCallbacks();
++            }
+ 
+             Impl &impl;
+             CpuState &cpu;
+@@ -1903,7 +1952,8 @@ namespace ps2x::iop::detail
+                     out << (i % 16u == 0u ? " | " : " ") << std::setw(2) << std::setfill('0') << static_cast<unsigned>(memory.ramData()[pointer + i]);
+                 log(LogLevel::Info, out.str());
+             }
+-            if (verifyOn && nativeDepth == 0u && shouldVerify(entry))
++            // (never inside another verification: a handler that runs during an original's wait would overwrite its logs)
++            if (verifyOn && nativeDepth == 0u && !oracleActive && !replayActive && shouldVerify(entry))
+             {
+                 verifyNative(entry, cpu);
+                 logNativeStats(false);
+@@ -2079,6 +2129,10 @@ namespace ps2x::iop::detail
+             }
+             importLog.clear();
+             openImports.clear();
++            hardwareLog.clear();
++            verifyDispatchBase = importDispatchDepth;
++            verifyTap.owner = this;
++            memory.setHardwareTap(&verifyTap);
+             oracleImportInstructions = 0u;
+             oracleActive = true;
+             bool finished = false;
+@@ -2088,6 +2142,7 @@ namespace ps2x::iop::detail
+             {
+                 if (!oracleCoverage.empty() && inVerifiedModule(cpu.pc))
+                     oracleCoverage[(physicalAddress(cpu.pc) - verifyBase) >> 2] = 1u;
++                tapPc = cpu.pc;
+                 if (!step(cpu, true) || cpu.yielded || cpu.stopped)
+                     break;
+                 while (!openImports.empty() && cpu.pc == openImports.back().returnAddress && cpu.gpr[29] == openImports.back().stackPointer)
+@@ -2104,6 +2159,7 @@ namespace ps2x::iop::detail
+                 }
+             }
+             oracleActive = false;
++            memory.setHardwareTap(nullptr);
+             openImports.clear();
+             if (!finished)
+             {
+@@ -2121,6 +2177,7 @@ namespace ps2x::iop::detail
+             std::memcpy(ram, ramBefore.data(), kRamSize);
+             cpu = before;
+             replayPosition = 0u;
++            hardwareReplayPosition = 0u;
+             replayProblems.clear();
+             replayActive = true;
+             debugRamBefore = &ramBefore;
+@@ -2145,6 +2202,9 @@ namespace ps2x::iop::detail
+             replayProblems.clear();
+             if (replayPosition != importLog.size())
+                 problems.push_back("the replacement made " + std::to_string(replayPosition) + " import call(s), the original " + std::to_string(importLog.size()));
++            if (hardwareReplayPosition < hardwareLog.size())
++                problems.push_back("the replacement made " + std::to_string(hardwareReplayPosition) + " hardware access(es), the original " +
++                                   std::to_string(hardwareLog.size()));
+             const auto hex = [](uint32_t value)
+             {
+                 std::ostringstream out;
+@@ -2278,6 +2338,59 @@ namespace ps2x::iop::detail
+         std::vector<OpenImport> openImports;
+         size_t replayPosition = 0u;
+         std::vector<std::string> replayProblems;
++        // The hardware accesses the original made from the verified module's own code (the replacement's are compared with them, in order).
++        struct HardwareRecord
++        {
++            bool store = false;
++            unsigned bytes = 0u;
++            uint32_t address = 0u;
++            uint32_t value = 0u;
++        };
++        struct VerifyTap final : IopMemory::HardwareTap
++        {
++            Impl *owner = nullptr;
++            void hardwareAccess(bool store, unsigned bytes, uint32_t address, uint32_t value) override
++            {
++                if (owner->oracleActive && owner->importDispatchDepth == owner->verifyDispatchBase && owner->inVerifiedModule(owner->tapPc))
++                    owner->hardwareLog.push_back({store, bytes, address, value});
++            }
++        };
++        VerifyTap verifyTap;
++        std::vector<HardwareRecord> hardwareLog;
++        size_t hardwareReplayPosition = 0u;
++        uint32_t tapPc = 0u;
++        uint32_t importDispatchDepth = 0u; // imports running now (guest code an import runs meanwhile is not the verified function's own)
++        uint32_t verifyDispatchBase = 0u;  // importDispatchDepth when the verified call began (it may itself run inside an import)
++
++        uint32_t replayHardware(bool store, unsigned bytes, uint32_t address, uint32_t value)
++        {
++            const size_t position = hardwareReplayPosition++;
++            const auto describe = [](bool isStore, unsigned size, uint32_t where, uint32_t what)
++            {
++                std::ostringstream out;
++                out << (isStore ? "store" : "load") << size * 8u << " 0x" << std::hex << where;
++                if (isStore)
++                    out << " = 0x" << what;
++                return out.str();
++            };
++            if (position >= hardwareLog.size())
++            {
++                if (position == hardwareLog.size())
++                    replayProblems.push_back("hardware access " + std::to_string(position) + " (" + describe(store, bytes, address, value) +
++                                             ") the original did not make");
++                return 0u;
++            }
++            const HardwareRecord &record = hardwareLog[position];
++            const uint32_t physical = address & 0x1FFFFFFFu;
++            if (record.store != store || record.bytes != bytes || record.address != physical || (store && record.value != value))
++            {
++                if (replayProblems.size() < 16u)
++                    replayProblems.push_back("hardware access " + std::to_string(position) + " is " + describe(store, bytes, physical, value) +
++                                             ", the original's " + describe(record.store, record.bytes, record.address, record.value));
++                return record.address == physical && !record.store ? record.value : 0u;
++            }
++            return record.value;
++        }
+         uint64_t lastNativeStatsCycle = 0u;
+         uint64_t oracleImportInstructions = 0u;
+ 

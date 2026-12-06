@@ -1,0 +1,32 @@
+# Our names for MODMIDI.IRX's functions (the module has no symbols), by offset in its image; the exports YYSOUND imports keep the
+# names YYSOUND's debug symbols give them. tools/irx_inspect.py export reads it.
+offset,name
+0x0000,MidiStart
+0x0140,sceMidi_Init
+0x02AC,ChunkIdMatches
+0x03A8,sceMidi_Load
+0x0560,sceMidi_ATick
+0x0664,RegisteredParameter
+0x0958,UpdateTickStep
+0x0994,ReadVariableLength
+0x09C8,ReadDeltaTime
+0x0A20,SysExContinued
+0x0A64,MetaEvent
+0x0BF4,OutputBuffer
+0x0C1C,SysExEvent
+0x0DB4,SendChannelMessage
+0x0F40,ChannelVolume
+0x0F88,PlayEvents
+0x14CC,ReleaseChannels
+0x1580,TrackTick
+0x1630,RestoreControllers
+0x18D4,sceMidi_MidiPlaySwitch
+0x19A4,ResetPlayState
+0x1A5C,sceMidi_SelectMidi
+0x1C00,sceMidi_MidiSetLocation
+0x1CF0,SendChannelVolume
+0x1E64,sceMidi_MidiVolumeChange
+0x1F78,sceMidi_MidiSetAbsoluteTempo
+0x1FDC,sceMidi_MidiGetAbsoluteTempo
+0x2314,FindPort
+0x2DE4,ExtendedTick
