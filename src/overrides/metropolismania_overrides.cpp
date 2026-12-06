@@ -52,7 +52,7 @@ namespace
 
     // Addresses in SLUS_203.77 (see docs/GAME_NOTES.md).
     constexpr uint32_t kGameUpdate = 0x0012ABA0u;   // game object vtable +0xC, called once per frame
-    constexpr uint32_t kOpenDiscFile = 0x0019ED60u; // mm_Movie_StrFileOpen(path, ...)
+    constexpr uint32_t kOpenDiscFile = 0x0019ED60u; // mm_Movie_FileOpen(path, ...)
 
     // ------------------------------------------------------------------ trace mode (MMPC_TRACE=1)
     // Logs top-level game state changes and every file the game opens. Debug aid for boot triage;
@@ -605,15 +605,15 @@ namespace
         {0x0019C4C0u, "mm_Movie_VblankHandler", nullptr},
         {0x001040F0u, "sceDmaSend", nullptr},
         {0x0019C480u, "mm_Movie_DmaEndHandler", nullptr},
-        {0x001A0960u, "mm_Movie_VoBufDecCount", nullptr},
+        {0x001A0960u, "mm_Movie_PictureQueuePop", nullptr},
         {0x0010BF90u, "sceMpegGetPicture", nullptr},
-        {0x0019E060u, "mm_Movie_SwitchThread", nullptr},
+        {0x0019E060u, "mm_Movie_Yield", nullptr},
         {0x0010DC10u, "RotateThreadReadyQueue", nullptr},
-        {0x0019E450u, "mm_Movie_InitAll", nullptr},
-        {0x0019E780u, "mm_Movie_PcmCallback", nullptr},
-        {0x0019C140u, "mm_Movie_AudioDecStart", nullptr},
-        {0x0019BC90u, "mm_Movie_AudioDecSendToIop", nullptr},
-        {0x0019B940u, "mm_Movie_SendToIop2Area", nullptr},
+        {0x0019E450u, "mm_Movie_Open", nullptr},
+        {0x0019E780u, "mm_Movie_OnAudioPacket", nullptr},
+        {0x0019C140u, "mm_Movie_AudioStart", nullptr},
+        {0x0019BC90u, "mm_Movie_AudioSendToIop", nullptr},
+        {0x0019B940u, "mm_Movie_CopyToIop", nullptr},
     };
     constexpr size_t kTracedCallCount = sizeof(g_tracedCalls) / sizeof(g_tracedCalls[0]);
 

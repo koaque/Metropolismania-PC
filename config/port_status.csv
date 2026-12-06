@@ -2119,86 +2119,86 @@ address,name,size,origin,subsystem,status,blocking,callers,callees,notes
 0x0019B4F0,mm_EvAlien_FindBuilding,400,game,event,verified,no,1,3,the first available building of `type` in tile list `list` that overlaps the rectangle
 0x0019B680,mm_EvThief_FindBuilding,448,game,event,verified,no,2,3,the first available building of `category` in any of the 80 tile lists that overlaps the rectangle
 0x0019B840,mm_Building_GetFootprint,136,game,city,verified,no,10,0,"(building, margin, rect) the building's footprint widened by `margin` on each side into `rect`: x0, z0, x1, z1 (x1 and z1 past the last tile)"
-0x0019B8D0,mm_Movie_SetSpuMasterVolume,100,game,movie,verified,yes,1,1,sceSdRemote SetParam: master volume left/right (0x980/0xA80) of both cores to a0
-0x0019B940,mm_Movie_SendToIop2Area,840,game,movie,verified,no,1,3,(sendToIOP2area) copies up to two EE ring areas into up to two IOP ring areas with sceSifSetDma and waits for each
-0x0019BC90,mm_Movie_AudioDecSendToIop,476,game,movie,verified,yes,1,2,"(audioDecSendToIOP) in preset or play state, sends as much PCM as fits behind the SPU2 AutoDMA play position (sceSdRemote 0x8100) in 1 KB units"
-0x0019BE70,mm_Movie_AudioDecIsPreset,20,game,movie,verified,no,1,0,(audioDecIsPreset) true once the IOP buffer has been filled the first time
-0x0019BE90,mm_Movie_AudioDecEndPut,292,game,movie,verified,yes,1,1,(audioDecEndPut) commits a1 bytes; in header state collects the 0x28-byte SShd/SSbd header first and prints it
-0x0019BFC0,mm_Movie_AudioDecBeginPut,188,game,movie,verified,no,1,0,"(audioDecBeginPut) free space as up to two areas: the header area while parsing it, else the EE ring (0xC000 bytes)"
-0x0019C080,mm_Movie_AudioDecReset,192,game,movie,verified,yes,1,1,"(audioDecReset) stops AutoDMA, records the play position, plays the zero buffer, clears all counters"
-0x0019C140,mm_Movie_AudioDecStart,136,game,movie,verified,yes,1,1,"(audioDecStart) full volume and starts AutoDMA looping over the IOP buffer, state 2 (play)"
-0x0019C1D0,mm_Movie_AudioDecResume,136,game,movie,verified,yes,1,1,"same as mm_Movie_AudioDecStart, used after a pause"
-0x0019C260,mm_Movie_AudioDecDelete,52,game,movie,verified,yes,1,1,(audioDecDelete) frees the IOP buffers
-0x0019C2A0,mm_Movie_AudioDecCreate,376,game,movie,verified,yes,1,8,"(audioDecCreate) EE ring a1/a2, allocates the IOP buffer (a3 bytes) and a 0x800-byte zero buffer on the IOP"
+0x0019B8D0,mm_Movie_SetVolume,100,game,movie,verified,yes,1,1,"the sound driver's master volume (remote SetParam 0x980 and 0xA80, left and right) of both cores to volume"
+0x0019B940,mm_Movie_CopyToIop,840,game,movie,verified,no,1,3,"copies the EE's two pieces (ee0, ee1) into the IOP's two (iop0, iop1, a ring's two parts) with sceSifSetDma, one transfer at a time, waiting for each; returns the bytes sent"
+0x0019BC90,mm_Movie_AudioSendToIop,476,game,movie,verified,yes,1,2,"while filling or playing, sends as much PCM from the ring as the IOP buffer has room for (behind the driver's stream position, remote 0x8100) in 1 KB units; the three other arguments are only its working registers"
+0x0019BE70,mm_Movie_AudioIsPrimed,20,game,movie,verified,no,1,0,1 once the IOP buffer has been filled the first time
+0x0019BE90,mm_Movie_AudioAdd,292,game,movie,verified,yes,1,1,"counts size bytes put; while the header is read, its 0x28 bytes (SShd, SSbd) come first and are logged once complete"
+0x0019BFC0,mm_Movie_AudioSpace,188,game,movie,verified,no,1,0,"where PCM can be put, as up to two areas: the rest of the header while it is read, else the ring's free part"
+0x0019C080,mm_Movie_AudioStop,192,game,movie,verified,yes,1,1,"volume 0, the driver's position kept for a resume, the silence block played, the counters cleared"
+0x0019C140,mm_Movie_AudioStart,136,game,movie,verified,yes,1,1,"full volume and the stream started over the IOP buffer, round and round; state 2 (playing)"
+0x0019C1D0,mm_Movie_AudioResume,136,game,movie,verified,yes,1,1,"the same as mm_Movie_AudioStart, after a pause"
+0x0019C260,mm_Movie_AudioRelease,52,game,movie,verified,yes,1,1,frees the IOP buffer and the silence block
+0x0019C2A0,mm_Movie_AudioInit,376,game,movie,verified,yes,1,8,"the PCM ring, an IOP buffer of iopSize bytes and a 0x800-byte silence block on the IOP heap; both cores at a quarter volume"
 0x0019C420,mm_Movie_DisplayStop,12,game,movie,verified,no,1,0,"clears the display-running flags (0x1BDD68, 0x1BDD9C)"
-0x0019C430,mm_Movie_DisplayStart,76,game,movie,verified,yes,2,1,"waits for the field a0 to pass, then sets the display-running flag"
-0x0019C480,mm_Movie_DmaEndHandler,56,game,movie,verified,no,0,1,(handler_endimage) DMA interrupt handler: releases the shown picture (mm_Movie_VoBufDecCount)
-0x0019C4C0,mm_Movie_VblankHandler,1328,game,movie,verified,yes,0,8,"(vblankHandler) VSync interrupt handler: picks the buffer by the GS CSR field bit, swaps, sends the next decoded picture and subtitles"
-0x0019C9F0,mm_Movie_LayoutSubtitle,376,game,movie,verified,no,1,1,lays out a subtitle string into glyph indices at 0x215F00 using the font
-0x0019CB70,mm_Movie_BuildSubtitlePacket,1592,game,movie,verified,no,1,2,"builds the subtitle GS packet at 0x20C1A0 from the laid-out glyphs (font glyphs, positions)"
-0x0019D1B0,mm_Movie_SendFrame,596,game,movie,verified,yes,1,8,"sends the current picture and the subtitle packet to the GS (path 2 DMA, A+D setup)"
-0x0019D410,mm_Movie_BuildImagePacket,1240,game,movie,verified,no,1,10,"turns a decoded RGB32 picture into a textured-sprite GS packet (strips, A+D registers)"
+0x0019C430,mm_Movie_DisplayStart,76,game,movie,verified,yes,2,1,"waits for field to pass, then sets the display-running flag"
+0x0019C480,mm_Movie_DmaEndHandler,56,game,movie,verified,no,0,1,DMA end interrupt (channel 2): releases the picture whose second field was sent (mm_Movie_PictureQueuePop)
+0x0019C4C0,mm_Movie_VblankHandler,1328,game,movie,verified,yes,0,8,"vblank interrupt: by the GS field bit, sends the oldest decoded picture's packet for that field, then the fade overlay and the subtitles"
+0x0019C9F0,mm_Movie_LayoutSubtitle,376,game,movie,verified,no,1,1,lays text into the 3 x 52 characters at 0x215F00 and gives each glyph cell of the subtitle packet its glyph
+0x0019CB70,mm_Movie_BuildSubtitlePacket,1592,game,movie,verified,no,1,2,"builds the subtitle packet at 0x20C1A0 once: the glyph sheet's upload and set-up, 156 glyph cells, the closing part"
+0x0019D1B0,mm_Movie_SendFade,596,game,movie,verified,yes,1,8,"the fade overlay: moves the fade step by the fade speed and sends a black sprite over the picture with the step as its alpha (0x20C100); -1 with no fade, and with speed 0x4000, which ends the fade at once"
+0x0019D410,mm_Movie_BuildPicturePacket,1240,game,movie,verified,no,1,10,the GIF packet that uploads a decoded picture (16 x 16 macroblocks of 1 KB) as a texture and draws it as a sprite; drawOnly: the drawing part only
 0x0019D8F0,mm_Movie_ClearScreen,684,game,movie,verified,yes,1,16,"clears both display buffers to black, swapping on vsync, reading the pad meanwhile"
-0x0019DBA0,mm_Movie_PlayPss,624,game,movie,ported,yes,2,14,"(playPss) opens the PSS (cdrom0:), initialises, then pumps the demux and audio until the movie ends or a button skips it (""QuickView:%s""); live-checked, not replayable (two guest threads and the vblank interrupt interleave by time): every port off vs on decodes the same 11,608 pictures of the mission 1 movie (MMPC_MOVIE_CHECK=1, tools/movie_check_cmp.py)"
-0x0019DE10,mm_PlayMissionMovie,400,game,movie,verified,yes,1,10,"plays DATA\MPEG\MISSION<n>.PSS with its .BIN subtitles (n = a0), or ENDING.PSS for 6, once the sound driver is idle"
-0x0019DFA0,mm_PlayOpeningMovie,116,game,movie,ported,yes,1,3,"plays DATA\MPEG\OPENING.PSS at 640x448 once the sound driver is idle; unreachable in play (the title menu has at most two choices, so its third answer never comes); one Movie_PlayPss call, as the verified PlayMissionMovie makes"
-0x0019E020,mm_Movie_SetSubtitleState,8,game,movie,verified,no,1,0,0x1BDD80 = a0
-0x0019E030,mm_Movie_Error,16,game,movie,verified,yes,2,1,"(ErrMessage) prints ""[ Error ] %s"""
-0x0019E060,mm_Movie_SwitchThread,8,game,movie,verified,yes,2,1,(switchThread) RotateThreadReadyQueue syscall (0x2B)
-0x0019E070,mm_Movie_TermAll,348,game,movie,verified,yes,1,18,"(termAll) waits for the decoder to drain, stops audio, removes the handlers, deletes the threads and closes the stream"
+0x0019DBA0,mm_Movie_Play,624,game,movie,ported,yes,2,14,"opens the PSS file (cdrom0:), sets the player up, then pumps the reading, the demux and the sound until the movie ends; one of skipButtons, or the decoder reaching picture cutAt, starts the fade out; live-checked, not replayable (two guest threads and the vblank interrupt interleave by time): every port off vs on decodes the same 11,608 pictures of the mission 1 movie (MMPC_MOVIE_CHECK=1, tools/movie_check_cmp.py)"
+0x0019DE10,mm_PlayMissionMovie,400,game,movie,verified,yes,1,10,"plays DATA\MPEG\MISSION<n>.PSS with its .BIN subtitles (n = mission), or ENDING.PSS for 6 (no skipping, and cut at its picture 1716 of 1743), once the sound driver is idle"
+0x0019DFA0,mm_PlayOpeningMovie,116,game,movie,ported,yes,1,3,"plays DATA\MPEG\OPENING.PSS at 640x448 once the sound driver is idle; unreachable in play (the title menu has at most two choices, so its third answer never comes); one Movie_Play call, as the verified PlayMissionMovie makes"
+0x0019E020,mm_Movie_SetFadeSpeed,8,game,movie,verified,no,1,0,the fade overlay's speed (0x1BDD80) = speed
+0x0019E030,mm_Movie_Error,16,game,movie,verified,yes,2,1,logs an error message
+0x0019E060,mm_Movie_Yield,8,game,movie,verified,yes,2,1,RotateThreadReadyQueue: the other threads of the same priority run
+0x0019E070,mm_Movie_Close,348,game,movie,verified,yes,1,18,"ends the movie: the sequence end code queued and the decoder waited on, display and sound stopped, the threads and the handlers removed, the decoder, the sound and the file closed"
 0x0019E1D0,mm_Movie_Update,172,game,movie,verified,yes,1,3,"one step of playback: pumps the demux until the decoder reports the end, then terminates"
 0x0019E280,mm_Movie_ReadAndDemux,380,game,movie,verified,yes,2,12,"reads disc data into the read buffer (sceCdStRead), demuxes it (sceMpegDemuxPssRing), sends audio to the IOP and starts display and audio once both are preloaded"
-0x0019E400,mm_Movie_ResumeAll,80,game,movie,verified,yes,1,2,restarts display and audio after a pause
-0x0019E450,mm_Movie_InitAll,816,game,movie,ported,yes,1,18,"(initAll) display buffers, sceMpegInit, video decoder, audio decoder (when 0x1BD9E8 is set), stream callbacks, read and decode threads, VSync and DMA handlers; live-checked, not replayable (two guest threads and the vblank interrupt interleave by time): every port off vs on decodes the same 11,608 pictures of the mission 1 movie (MMPC_MOVIE_CHECK=1, tools/movie_check_cmp.py)"
-0x0019E780,mm_Movie_PcmCallback,432,game,movie,verified,yes,0,3,"(pcmCallback) stream callback for audio: skips the 4-byte sub-stream header, copies the packet into the audio decoder (ring-aware); returns 0 when there is no room"
-0x0019E930,mm_Movie_VideoCallback,504,game,movie,verified,yes,0,5,"(videoCallback) stream callback for video: copies the packet into the IPU input buffer, records its time stamp (""pts buffer overflow""); 0 when there is no room"
-0x0019EB30,mm_Movie_ReadBufEndGet,60,game,movie,verified,no,1,0,(readBufEndGet) releases a1 bytes
-0x0019EB70,mm_Movie_ReadBufBeginGet,96,game,movie,verified,no,1,0,(readBufBeginGet) start of the readable data and its size
-0x0019EBD0,mm_Movie_ReadBufEndPut,112,game,movie,verified,no,1,0,(readBufEndPut) commits a1 written bytes
-0x0019EC40,mm_Movie_ReadBufBeginPut,60,game,movie,verified,no,1,0,(readBufBeginPut) write position unless the ring is full
-0x0019EC80,mm_Movie_ReadBufDelete,8,game,movie,verified,no,1,0,(readBufDelete) empty
-0x0019EC90,mm_Movie_ReadBufCreate,44,game,movie,verified,no,1,0,(readBufCreate) empty ring of 0x50000 bytes
-0x0019ECC0,mm_Movie_StrFileRead,80,game,movie,verified,yes,1,2,(strFileRead) sceCdStRead of a1/2048 sectors (or sceRead for host files); flags a read error
-0x0019ED10,mm_Movie_StrFileClose,76,game,movie,verified,yes,2,3,(strFileClose) sceCdStStop and frees the stream buffer (or sceClose)
-0x0019ED60,mm_Movie_StrFileOpen,756,game,movie,verified,yes,1,18,"(strFileOpen, was mm_OpenDiscFile) cdrom0: files via sceCdSearchFile and CD streaming, host0: files via sceOpen"
-0x0019F060,mm_Movie_ViBufGetTs,436,game,movie,verified,yes,1,2,(viBufGetTs) time stamp of the data the IPU is reading now
-0x0019F220,mm_Movie_ViBufPutTs,300,game,movie,verified,yes,1,3,(viBufPutTs) records a time stamp for the data just written
-0x0019F350,mm_Movie_ViBufModifyPts,324,game,movie,verified,no,1,0,drops time stamps whose data the IPU has consumed
-0x0019F4A0,mm_Movie_ViBufFlush,80,game,movie,verified,yes,1,2,(viBufFlush) rounds the write offset up to 2 KB
-0x0019F4F0,mm_Movie_ViBufCount,68,game,movie,verified,yes,1,2,(viBufCount) bytes waiting for the IPU
-0x0019F540,mm_Movie_ViBufDelete,144,game,movie,verified,no,1,3,"(viBufDelete) stops IPU DMA, deletes the semaphore"
-0x0019F5D0,mm_Movie_ViBufRestartDma,944,game,movie,verified,yes,1,4,(viBufRestartDMA) restarts the toIPU DMA where it stopped
-0x0019F980,mm_Movie_ViBufStopDma,352,game,movie,verified,yes,1,4,(viBufStopDMA) stops the toIPU DMA and remembers its position
-0x0019FAE0,mm_Movie_ViBufAddDma,756,game,movie,verified,yes,1,5,"(viBufAddDMA) queues more ring data on the toIPU DMA chain (""DMA ADD not active"")"
-0x0019FDE0,mm_Movie_ViBufEndPut,92,game,movie,verified,yes,2,2,(viBufEndPut) commits a1 bytes
-0x0019FE40,mm_Movie_ViBufBeginPut,244,game,movie,verified,yes,2,2,(viBufBeginPut) free space as up to two areas
-0x0019FF40,mm_Movie_ViBufReset,404,game,movie,verified,no,2,2,"(viBufReset) empties the ring and the time stamp table, builds the DMA tags"
-0x001A00E0,mm_Movie_ViBufCreate,116,game,movie,verified,no,1,2,"(viBufCreate) ring a1 (uncached), DMA tag area, time stamp table, semaphore"
-0x001A0160,mm_Movie_CbTimeStamp,68,game,movie,verified,yes,0,1,(mpegTS) libmpeg time stamp callback: mm_Movie_ViBufGetTs
-0x001A01B0,mm_Movie_CbRestartDma,36,game,movie,verified,yes,0,1,(mpegRestartDMA) libmpeg callback
-0x001A01E0,mm_Movie_CbStopDma,36,game,movie,verified,yes,0,1,(mpegStopDMA) libmpeg callback
-0x001A0210,mm_Movie_CbNoData,44,game,movie,verified,yes,0,2,"(mpegNodata) libmpeg callback: switch threads, then queue more input"
-0x001A0240,mm_Movie_CbError,40,game,movie,verified,yes,0,1,(mpegError) libmpeg callback: prints the message
-0x001A0270,mm_Movie_DecodeLoop,692,game,movie,ported,yes,1,10,"(decBs0) decode thread loop: sceMpegGetPicture into the picture queue, builds image and subtitle packets, ends on sceMpegIsEnd (""decode thread: aborted""); live-checked, not replayable (two guest threads and the vblank interrupt interleave by time): every port off vs on decodes the same 11,608 pictures of the mission 1 movie (MMPC_MOVIE_CHECK=1, tools/movie_check_cmp.py)"
-0x001A0530,mm_Movie_VideoDecMain,96,game,movie,ported,yes,0,3,"(videoDecMain) decode thread entry: resets the buffers, runs the loop, waits for the queue to drain, state 3 (done); live-checked, not replayable (two guest threads and the vblank interrupt interleave by time): every port off vs on decodes the same 11,608 pictures of the mission 1 movie (MMPC_MOVIE_CHECK=1, tools/movie_check_cmp.py)"
-0x001A0590,mm_Movie_VideoDecIsDone,84,game,movie,verified,yes,1,2,input buffer empty and libmpeg has no more pictures
-0x001A05F0,mm_Movie_VideoDecPutTerminator,400,game,movie,verified,yes,1,4,appends a sequence end code (0x1BD9F0) to the input once there is room; 0 until then
-0x001A0780,mm_Movie_VideoDecPutTs,60,game,movie,verified,yes,1,1,(videoDecPutTs) time stamp for input offset a3
-0x001A07C0,mm_Movie_VideoDecGetState,8,game,movie,verified,no,2,0,(videoDecGetState) +0xA8
-0x001A07D0,mm_Movie_VideoDecSetStateStart,12,game,movie,verified,no,1,0,+0xA8 = 1
-0x001A07E0,mm_Movie_VideoDecDelete,52,game,movie,verified,no,1,2,(videoDecDelete) deletes the input buffer and the sceMpeg (0x10BF60)
-0x001A0820,mm_Movie_VideoDecEndPut,8,game,movie,verified,yes,1,1,(videoDecEndPut) commits a1 bytes of input
-0x001A0830,mm_Movie_VideoDecBeginPut,8,game,movie,verified,yes,1,1,(videoDecBeginPut) input free space as up to two areas
-0x001A0840,mm_Movie_VideoDecAddStrCallback,32,game,movie,verified,no,1,1,wrapper around sceMpegAddStrCallback; returns 1
-0x001A0860,mm_Movie_VideoDecCreate,252,game,movie,verified,yes,1,3,"(videoDecCreate) sceMpegCreate, the five libmpeg callbacks, state 0, input buffer"
-0x001A0960,mm_Movie_VoBufDecCount,32,game,movie,verified,no,1,0,(voBufDecCount) one shown picture released
-0x001A0980,mm_Movie_VoBufGetTag,116,game,movie,verified,no,1,0,"(voBufGetTag) oldest decoded picture (0x39240-byte slots), 0 if none"
-0x001A0A00,mm_Movie_VoBufGetData,72,game,movie,verified,no,1,0,"(voBufGetData) next free picture slot (0x12C000 bytes each), 0 if full"
-0x001A0A50,mm_Movie_VoBufIncCount,140,game,movie,verified,no,1,2,(voBufIncCount) marks the slot decoded and advances
-0x001A0AE0,mm_Movie_VoBufIsFull,20,game,movie,verified,no,1,0,(voBufIsFull) count == size
-0x001A0B00,mm_Movie_VoBufReset,12,game,movie,verified,no,1,0,(voBufReset) empties the queue
-0x001A0B10,mm_Movie_VoBufDelete,8,game,movie,verified,no,1,0,(voBufDelete) empty
-0x001A0B20,mm_Movie_VoBufCreate,280,game,movie,verified,no,1,0,"(voBufCreate) picture data a1, tag area a2, a3 slots"
+0x0019E400,mm_Movie_Resume,80,game,movie,verified,yes,1,2,restarts the display and the sound after a pause
+0x0019E450,mm_Movie_Open,816,game,movie,ported,yes,1,18,"sets the player up: display buffers, the MPEG library and decoder, the sound (when 0x1BD9E8 is set), the stream callbacks, the idle and decode threads, the vblank and DMA end handlers; live-checked, not replayable (two guest threads and the vblank interrupt interleave by time): every port off vs on decodes the same 11,608 pictures of the mission 1 movie (MMPC_MOVIE_CHECK=1, tools/movie_check_cmp.py)"
+0x0019E780,mm_Movie_OnAudioPacket,432,game,movie,verified,yes,0,3,stream callback for audio: skips the 4-byte sub-stream header and copies the packet into the audio ring (either may wrap); 0 when there is no room
+0x0019E930,mm_Movie_OnVideoPacket,504,game,movie,verified,yes,0,5,stream callback for video: copies the packet into the video ring and records its time stamps (an error is logged when the stamp list is full); 0 when there is no room
+0x0019EB30,mm_Movie_ReadRingTake,60,game,movie,verified,no,1,0,takes size bytes (at most the fill) off the front
+0x0019EB70,mm_Movie_ReadRingData,96,game,movie,verified,no,1,0,where the filled bytes start and how many there are
+0x0019EBD0,mm_Movie_ReadRingAdd,112,game,movie,verified,no,1,0,counts size bytes written (at most the room)
+0x0019EC40,mm_Movie_ReadRingSpace,60,game,movie,verified,no,1,0,where the next bytes go (unless full) and the room
+0x0019EC80,mm_Movie_ReadRingRelease,8,game,movie,verified,no,1,0,empty
+0x0019EC90,mm_Movie_ReadRingInit,44,game,movie,verified,no,1,0,an empty ring of 0x50000 bytes
+0x0019ECC0,mm_Movie_FileRead,80,game,movie,verified,yes,1,2,"reads size bytes: from the disc stream in sectors (a read error flagged at 0x1BDDCC), or with sceRead"
+0x0019ED10,mm_Movie_FileClose,76,game,movie,verified,yes,2,3,"stops the disc stream and frees its buffer, or sceClose"
+0x0019ED60,mm_Movie_FileOpen,756,game,movie,verified,yes,1,18,"cdrom0: files through sceCdSearchFile and CD streaming, other devices through sceOpen (was mm_OpenDiscFile)"
+0x0019F060,mm_Movie_VideoRingTakeStamp,436,game,movie,verified,yes,1,2,"the time stamps of the data the IPU reads now (from its DMA position), taken off the list; all ones when none"
+0x0019F220,mm_Movie_VideoRingAddStamp,300,game,movie,verified,yes,1,3,"adds a time stamp record for data just put, unless the list is full"
+0x0019F350,mm_Movie_VideoRingTrimStamps,324,game,movie,verified,no,1,0,shortens or drops the oldest records that the new stamp's data overlaps
+0x0019F4A0,mm_Movie_VideoRingPadBlock,80,game,movie,verified,yes,1,2,rounds the pending bytes up to a whole 2 KB block
+0x0019F4F0,mm_Movie_VideoRingBytes,68,game,movie,verified,yes,1,2,bytes waiting for the decoder
+0x0019F540,mm_Movie_VideoRingRelease,144,game,movie,verified,no,1,3,"stops the IPU input DMA, deletes the semaphore"
+0x0019F5D0,mm_Movie_VideoRingRestartDma,944,game,movie,verified,yes,1,4,restarts the IPU DMA channels where they stopped
+0x0019F980,mm_Movie_VideoRingStopDma,352,game,movie,verified,yes,1,4,stops the IPU DMA channels and keeps their registers
+0x0019FAE0,mm_Movie_VideoRingQueueDma,756,game,movie,verified,yes,1,5,puts the blocks written since the last call on the IPU input DMA chain (an error is logged when it is stopped)
+0x0019FDE0,mm_Movie_VideoRingAdd,92,game,movie,verified,yes,2,2,counts size bytes put
+0x0019FE40,mm_Movie_VideoRingSpace,244,game,movie,verified,yes,2,2,the free space as up to two areas
+0x0019FF40,mm_Movie_VideoRingClear,404,game,movie,verified,no,2,2,"empties the ring and the stamp list, builds the DMA tags"
+0x001A00E0,mm_Movie_VideoRingInit,116,game,movie,verified,no,1,2,"the blocks, the DMA tag area, the stamp list, the semaphore"
+0x001A0160,mm_Movie_OnTimeStamp,68,game,movie,verified,yes,0,1,MPEG library callback: the time stamps of the data being decoded (mm_Movie_VideoRingTakeStamp)
+0x001A01B0,mm_Movie_OnRestartDma,36,game,movie,verified,yes,0,1,MPEG library callback: mm_Movie_VideoRingRestartDma
+0x001A01E0,mm_Movie_OnStopDma,36,game,movie,verified,yes,0,1,MPEG library callback: mm_Movie_VideoRingStopDma
+0x001A0210,mm_Movie_OnNoData,44,game,movie,verified,yes,0,2,"MPEG library callback: the other threads run, then more input is queued"
+0x001A0240,mm_Movie_OnError,40,game,movie,verified,yes,0,1,MPEG library callback: logs the error
+0x001A0270,mm_Movie_DecodeLoop,692,game,movie,ported,yes,1,10,"decode thread loop: each picture into a free slot of the picture queue, the slots' packets built on the first, the subtitles laid out on time, the fade started at the cut picture; ends with the stream or when asked to stop; live-checked, not replayable (two guest threads and the vblank interrupt interleave by time): every port off vs on decodes the same 11,608 pictures of the mission 1 movie (MMPC_MOVIE_CHECK=1, tools/movie_check_cmp.py)"
+0x001A0530,mm_Movie_DecodeThread,96,game,movie,ported,yes,0,3,"decode thread entry: empties the rings, runs the loop, waits for the queue to drain, state 3 (finished); live-checked, not replayable (two guest threads and the vblank interrupt interleave by time): every port off vs on decodes the same 11,608 pictures of the mission 1 movie (MMPC_MOVIE_CHECK=1, tools/movie_check_cmp.py)"
+0x001A0590,mm_Movie_DecoderIsDrained,84,game,movie,verified,yes,1,2,the video ring is empty and the decoder holds no reference picture
+0x001A05F0,mm_Movie_DecoderEndStream,400,game,movie,verified,yes,1,4,appends a sequence end code (0x1BD9F0) to the input once there is room; 0 until then
+0x001A0780,mm_Movie_DecoderAddStamp,60,game,movie,verified,yes,1,1,a time stamp record for length bytes at start
+0x001A07C0,mm_Movie_DecoderState,8,game,movie,verified,no,2,0,+0xA8
+0x001A07D0,mm_Movie_DecoderStop,12,game,movie,verified,no,1,0,state 1: the decode loop stops at its next picture
+0x001A07E0,mm_Movie_DecoderRelease,52,game,movie,verified,no,1,2,releases the video ring and the MPEG decoder (0x10BF60)
+0x001A0820,mm_Movie_DecoderInputAdd,8,game,movie,verified,yes,1,1,counts size bytes of input
+0x001A0830,mm_Movie_DecoderInputSpace,8,game,movie,verified,yes,1,1,the input's free space as up to two areas
+0x001A0840,mm_Movie_DecoderAddStreamCallback,32,game,movie,verified,no,1,1,sceMpegAddStrCallback with the same arguments; returns 1
+0x001A0860,mm_Movie_DecoderInit,252,game,movie,verified,yes,1,3,"sceMpegCreate, the five MPEG library callbacks, state 0, the video ring"
+0x001A0960,mm_Movie_PictureQueuePop,32,game,movie,verified,no,1,0,one shown picture released
+0x001A0980,mm_Movie_PictureQueueFront,116,game,movie,verified,no,1,0,"the oldest decoded picture's record (0x39240 bytes each), 0 if none"
+0x001A0A00,mm_Movie_PictureQueueFreeSlot,72,game,movie,verified,no,1,0,"the slot the next picture is decoded into (0x12C000 bytes each), 0 if full"
+0x001A0A50,mm_Movie_PictureQueuePush,140,game,movie,verified,no,1,2,marks the slot decoded and moves on
+0x001A0AE0,mm_Movie_PictureQueueIsFull,20,game,movie,verified,no,1,0,count == slots
+0x001A0B00,mm_Movie_PictureQueueClear,12,game,movie,verified,no,1,0,empties the queue
+0x001A0B10,mm_Movie_PictureQueueRelease,8,game,movie,verified,no,1,0,empty
+0x001A0B20,mm_Movie_PictureQueueInit,280,game,movie,verified,no,1,0,"the slots' pixels, their records, slots of them"
 0x001A0C40,mm_Words_MatchTypedAnswer,840,game,talk,verified,no,1,2,which answer of the current question matches the typed text (strcmp)
 0x001A0F90,mm_Words_GetEntryDefault,580,game,talk,verified,no,1,1,default text for a name entry question
 0x001A11E0,mm_Words_GetEntryMode,504,game,talk,verified,no,1,1,the answer mode of the current entry

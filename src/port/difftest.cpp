@@ -590,7 +590,7 @@ namespace port
 
         const std::set<std::string> &scriptedWaits()
         {
-            static const std::set<std::string> names = {"Movie_DisplayStart", "Movie_ClearScreen", "Movie_ResumeAll", "MainLoop", "Main"};
+            static const std::set<std::string> names = {"Movie_DisplayStart", "Movie_ClearScreen", "Movie_Resume", "MainLoop", "Main"};
             return names;
         }
 
@@ -820,23 +820,23 @@ namespace port
             if (vu0Compared && std::memcmp(&a.ctx.vu0_q, &b.ctx.vu0_q, sizeof(a.ctx.vu0_q)) != 0)
                 diffs.push_back("Q differs");
 
-            // The semaphore id Movie_ViBufCreate stores at +0x40 of its buffer counts up in the kernel, which the replay does not
+            // The semaphore id Movie_VideoRingInit stores at +0x40 of its buffer counts up in the kernel, which the replay does not
             // reset between the generated run and the ported one: the ported run always gets the next id.
             // The same for the IOP memory addresses (allocated through the SIF) that the movie's audio and disc stream objects keep:
             // the IOP's allocator is not reset between the two runs either.
             uint32_t ignoreLow = 0, ignoreHigh = 0, ignoreLow2 = 0, ignoreHigh2 = 0, ignoreLow3 = 0, ignoreHigh3 = 0;
             const uint32_t object = static_cast<uint32_t>(gpr64(&rec.ctx, 4));
-            if (fn == "Movie_ViBufCreate")
+            if (fn == "Movie_VideoRingInit")
                 ignoreLow = (object + 0x40u) & PS2_RAM_MASK;
-            else if (fn == "Movie_VideoDecCreate")
+            else if (fn == "Movie_DecoderInit")
                 ignoreLow = (object + 0x88u) & PS2_RAM_MASK;
-            else if (fn == "Movie_AudioDecCreate")
+            else if (fn == "Movie_AudioInit")
             {
                 ignoreLow = (object + 0x44u) & PS2_RAM_MASK;
                 ignoreLow2 = (object + 0x58u) & PS2_RAM_MASK;
                 ignoreHigh2 = ignoreLow2 + 4u;
             }
-            else if (fn == "Movie_StrFileOpen")
+            else if (fn == "Movie_FileOpen")
                 ignoreLow = (object + 0x2Cu) & PS2_RAM_MASK;
             // Sound_Init (and App_ctor, which calls it) binds the sound driver's RPC client: the runtime numbers the binds (the client's
             // id at +4) and keeps the server descriptor it made on the first bind (its sid at 0x1F10000) outside the replay's reset, so the
@@ -1760,7 +1760,7 @@ namespace port
     }
 
     // ---------------------------------------------------------------- movie picture check
-    // MMPC_MOVIE_CHECK=1: a live check of the movie decoder group (Movie_PlayPss, Movie_InitAll, Movie_VideoDecMain,
+    // MMPC_MOVIE_CHECK=1: a live check of the movie decoder group (Movie_Play, Movie_Open, Movie_DecodeThread,
     // Movie_DecodeLoop, PlayOpeningMovie), which the difftest cannot replay: two guest threads and the vblank interrupt interleave
     // by time, and native code charges other cycles than the recompiled code, so two runs interleave differently. The decode loop
     // hands each picture's slot to sceMpegGetPicture and then, once it has counted the picture into the output queue, calls
@@ -1798,9 +1798,9 @@ namespace port
             constexpr uint32_t kSubtitleNext = 0x001BD9ECu, kSubtitlePacket = 0x0020C1A0u, kSubtitleEnd = 0x00215F01u;
             if (g_moviePendingSlot != 0u)
             {
-                const uint32_t videoDec = static_cast<uint32_t>(gpr64(ctx, 4));
+                const uint32_t decoder = static_cast<uint32_t>(gpr64(ctx, 4));
                 int32_t frame = 0, subtitle = 0;
-                std::memcpy(&frame, rdram + ((videoDec + 8u) & PS2_RAM_MASK), 4);
+                std::memcpy(&frame, rdram + ((decoder + 8u) & PS2_RAM_MASK), 4);
                 std::memcpy(&subtitle, rdram + (kSubtitleNext & PS2_RAM_MASK), 4);
                 const uint64_t image = hashGuest(rdram, g_moviePendingSlot, std::min(g_moviePendingBlocks, 0x2000u) * 0x400u);
                 const uint64_t packet = hashGuest(rdram, kSubtitlePacket, kSubtitleEnd - kSubtitlePacket);

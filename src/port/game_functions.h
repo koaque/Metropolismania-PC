@@ -1389,86 +1389,86 @@ inline constexpr uint32_t Person_Distance = 0x0019B490u;
 inline constexpr uint32_t EvAlien_FindBuilding = 0x0019B4F0u;
 inline constexpr uint32_t EvThief_FindBuilding = 0x0019B680u;
 inline constexpr uint32_t Building_GetFootprint = 0x0019B840u;
-inline constexpr uint32_t Movie_SetSpuMasterVolume = 0x0019B8D0u;
-inline constexpr uint32_t Movie_SendToIop2Area = 0x0019B940u;
-inline constexpr uint32_t Movie_AudioDecSendToIop = 0x0019BC90u;
-inline constexpr uint32_t Movie_AudioDecIsPreset = 0x0019BE70u;
-inline constexpr uint32_t Movie_AudioDecEndPut = 0x0019BE90u;
-inline constexpr uint32_t Movie_AudioDecBeginPut = 0x0019BFC0u;
-inline constexpr uint32_t Movie_AudioDecReset = 0x0019C080u;
-inline constexpr uint32_t Movie_AudioDecStart = 0x0019C140u;
-inline constexpr uint32_t Movie_AudioDecResume = 0x0019C1D0u;
-inline constexpr uint32_t Movie_AudioDecDelete = 0x0019C260u;
-inline constexpr uint32_t Movie_AudioDecCreate = 0x0019C2A0u;
+inline constexpr uint32_t Movie_SetVolume = 0x0019B8D0u;
+inline constexpr uint32_t Movie_CopyToIop = 0x0019B940u;
+inline constexpr uint32_t Movie_AudioSendToIop = 0x0019BC90u;
+inline constexpr uint32_t Movie_AudioIsPrimed = 0x0019BE70u;
+inline constexpr uint32_t Movie_AudioAdd = 0x0019BE90u;
+inline constexpr uint32_t Movie_AudioSpace = 0x0019BFC0u;
+inline constexpr uint32_t Movie_AudioStop = 0x0019C080u;
+inline constexpr uint32_t Movie_AudioStart = 0x0019C140u;
+inline constexpr uint32_t Movie_AudioResume = 0x0019C1D0u;
+inline constexpr uint32_t Movie_AudioRelease = 0x0019C260u;
+inline constexpr uint32_t Movie_AudioInit = 0x0019C2A0u;
 inline constexpr uint32_t Movie_DisplayStop = 0x0019C420u;
 inline constexpr uint32_t Movie_DisplayStart = 0x0019C430u;
 inline constexpr uint32_t Movie_DmaEndHandler = 0x0019C480u;
 inline constexpr uint32_t Movie_VblankHandler = 0x0019C4C0u;
 inline constexpr uint32_t Movie_LayoutSubtitle = 0x0019C9F0u;
 inline constexpr uint32_t Movie_BuildSubtitlePacket = 0x0019CB70u;
-inline constexpr uint32_t Movie_SendFrame = 0x0019D1B0u;
-inline constexpr uint32_t Movie_BuildImagePacket = 0x0019D410u;
+inline constexpr uint32_t Movie_SendFade = 0x0019D1B0u;
+inline constexpr uint32_t Movie_BuildPicturePacket = 0x0019D410u;
 inline constexpr uint32_t Movie_ClearScreen = 0x0019D8F0u;
-inline constexpr uint32_t Movie_PlayPss = 0x0019DBA0u;
+inline constexpr uint32_t Movie_Play = 0x0019DBA0u;
 inline constexpr uint32_t PlayMissionMovie = 0x0019DE10u;
 inline constexpr uint32_t PlayOpeningMovie = 0x0019DFA0u;
-inline constexpr uint32_t Movie_SetSubtitleState = 0x0019E020u;
+inline constexpr uint32_t Movie_SetFadeSpeed = 0x0019E020u;
 inline constexpr uint32_t Movie_Error = 0x0019E030u;
-inline constexpr uint32_t Movie_SwitchThread = 0x0019E060u;
-inline constexpr uint32_t Movie_TermAll = 0x0019E070u;
+inline constexpr uint32_t Movie_Yield = 0x0019E060u;
+inline constexpr uint32_t Movie_Close = 0x0019E070u;
 inline constexpr uint32_t Movie_Update = 0x0019E1D0u;
 inline constexpr uint32_t Movie_ReadAndDemux = 0x0019E280u;
-inline constexpr uint32_t Movie_ResumeAll = 0x0019E400u;
-inline constexpr uint32_t Movie_InitAll = 0x0019E450u;
-inline constexpr uint32_t Movie_PcmCallback = 0x0019E780u;
-inline constexpr uint32_t Movie_VideoCallback = 0x0019E930u;
-inline constexpr uint32_t Movie_ReadBufEndGet = 0x0019EB30u;
-inline constexpr uint32_t Movie_ReadBufBeginGet = 0x0019EB70u;
-inline constexpr uint32_t Movie_ReadBufEndPut = 0x0019EBD0u;
-inline constexpr uint32_t Movie_ReadBufBeginPut = 0x0019EC40u;
-inline constexpr uint32_t Movie_ReadBufDelete = 0x0019EC80u;
-inline constexpr uint32_t Movie_ReadBufCreate = 0x0019EC90u;
-inline constexpr uint32_t Movie_StrFileRead = 0x0019ECC0u;
-inline constexpr uint32_t Movie_StrFileClose = 0x0019ED10u;
-inline constexpr uint32_t Movie_StrFileOpen = 0x0019ED60u;
-inline constexpr uint32_t Movie_ViBufGetTs = 0x0019F060u;
-inline constexpr uint32_t Movie_ViBufPutTs = 0x0019F220u;
-inline constexpr uint32_t Movie_ViBufModifyPts = 0x0019F350u;
-inline constexpr uint32_t Movie_ViBufFlush = 0x0019F4A0u;
-inline constexpr uint32_t Movie_ViBufCount = 0x0019F4F0u;
-inline constexpr uint32_t Movie_ViBufDelete = 0x0019F540u;
-inline constexpr uint32_t Movie_ViBufRestartDma = 0x0019F5D0u;
-inline constexpr uint32_t Movie_ViBufStopDma = 0x0019F980u;
-inline constexpr uint32_t Movie_ViBufAddDma = 0x0019FAE0u;
-inline constexpr uint32_t Movie_ViBufEndPut = 0x0019FDE0u;
-inline constexpr uint32_t Movie_ViBufBeginPut = 0x0019FE40u;
-inline constexpr uint32_t Movie_ViBufReset = 0x0019FF40u;
-inline constexpr uint32_t Movie_ViBufCreate = 0x001A00E0u;
-inline constexpr uint32_t Movie_CbTimeStamp = 0x001A0160u;
-inline constexpr uint32_t Movie_CbRestartDma = 0x001A01B0u;
-inline constexpr uint32_t Movie_CbStopDma = 0x001A01E0u;
-inline constexpr uint32_t Movie_CbNoData = 0x001A0210u;
-inline constexpr uint32_t Movie_CbError = 0x001A0240u;
+inline constexpr uint32_t Movie_Resume = 0x0019E400u;
+inline constexpr uint32_t Movie_Open = 0x0019E450u;
+inline constexpr uint32_t Movie_OnAudioPacket = 0x0019E780u;
+inline constexpr uint32_t Movie_OnVideoPacket = 0x0019E930u;
+inline constexpr uint32_t Movie_ReadRingTake = 0x0019EB30u;
+inline constexpr uint32_t Movie_ReadRingData = 0x0019EB70u;
+inline constexpr uint32_t Movie_ReadRingAdd = 0x0019EBD0u;
+inline constexpr uint32_t Movie_ReadRingSpace = 0x0019EC40u;
+inline constexpr uint32_t Movie_ReadRingRelease = 0x0019EC80u;
+inline constexpr uint32_t Movie_ReadRingInit = 0x0019EC90u;
+inline constexpr uint32_t Movie_FileRead = 0x0019ECC0u;
+inline constexpr uint32_t Movie_FileClose = 0x0019ED10u;
+inline constexpr uint32_t Movie_FileOpen = 0x0019ED60u;
+inline constexpr uint32_t Movie_VideoRingTakeStamp = 0x0019F060u;
+inline constexpr uint32_t Movie_VideoRingAddStamp = 0x0019F220u;
+inline constexpr uint32_t Movie_VideoRingTrimStamps = 0x0019F350u;
+inline constexpr uint32_t Movie_VideoRingPadBlock = 0x0019F4A0u;
+inline constexpr uint32_t Movie_VideoRingBytes = 0x0019F4F0u;
+inline constexpr uint32_t Movie_VideoRingRelease = 0x0019F540u;
+inline constexpr uint32_t Movie_VideoRingRestartDma = 0x0019F5D0u;
+inline constexpr uint32_t Movie_VideoRingStopDma = 0x0019F980u;
+inline constexpr uint32_t Movie_VideoRingQueueDma = 0x0019FAE0u;
+inline constexpr uint32_t Movie_VideoRingAdd = 0x0019FDE0u;
+inline constexpr uint32_t Movie_VideoRingSpace = 0x0019FE40u;
+inline constexpr uint32_t Movie_VideoRingClear = 0x0019FF40u;
+inline constexpr uint32_t Movie_VideoRingInit = 0x001A00E0u;
+inline constexpr uint32_t Movie_OnTimeStamp = 0x001A0160u;
+inline constexpr uint32_t Movie_OnRestartDma = 0x001A01B0u;
+inline constexpr uint32_t Movie_OnStopDma = 0x001A01E0u;
+inline constexpr uint32_t Movie_OnNoData = 0x001A0210u;
+inline constexpr uint32_t Movie_OnError = 0x001A0240u;
 inline constexpr uint32_t Movie_DecodeLoop = 0x001A0270u;
-inline constexpr uint32_t Movie_VideoDecMain = 0x001A0530u;
-inline constexpr uint32_t Movie_VideoDecIsDone = 0x001A0590u;
-inline constexpr uint32_t Movie_VideoDecPutTerminator = 0x001A05F0u;
-inline constexpr uint32_t Movie_VideoDecPutTs = 0x001A0780u;
-inline constexpr uint32_t Movie_VideoDecGetState = 0x001A07C0u;
-inline constexpr uint32_t Movie_VideoDecSetStateStart = 0x001A07D0u;
-inline constexpr uint32_t Movie_VideoDecDelete = 0x001A07E0u;
-inline constexpr uint32_t Movie_VideoDecEndPut = 0x001A0820u;
-inline constexpr uint32_t Movie_VideoDecBeginPut = 0x001A0830u;
-inline constexpr uint32_t Movie_VideoDecAddStrCallback = 0x001A0840u;
-inline constexpr uint32_t Movie_VideoDecCreate = 0x001A0860u;
-inline constexpr uint32_t Movie_VoBufDecCount = 0x001A0960u;
-inline constexpr uint32_t Movie_VoBufGetTag = 0x001A0980u;
-inline constexpr uint32_t Movie_VoBufGetData = 0x001A0A00u;
-inline constexpr uint32_t Movie_VoBufIncCount = 0x001A0A50u;
-inline constexpr uint32_t Movie_VoBufIsFull = 0x001A0AE0u;
-inline constexpr uint32_t Movie_VoBufReset = 0x001A0B00u;
-inline constexpr uint32_t Movie_VoBufDelete = 0x001A0B10u;
-inline constexpr uint32_t Movie_VoBufCreate = 0x001A0B20u;
+inline constexpr uint32_t Movie_DecodeThread = 0x001A0530u;
+inline constexpr uint32_t Movie_DecoderIsDrained = 0x001A0590u;
+inline constexpr uint32_t Movie_DecoderEndStream = 0x001A05F0u;
+inline constexpr uint32_t Movie_DecoderAddStamp = 0x001A0780u;
+inline constexpr uint32_t Movie_DecoderState = 0x001A07C0u;
+inline constexpr uint32_t Movie_DecoderStop = 0x001A07D0u;
+inline constexpr uint32_t Movie_DecoderRelease = 0x001A07E0u;
+inline constexpr uint32_t Movie_DecoderInputAdd = 0x001A0820u;
+inline constexpr uint32_t Movie_DecoderInputSpace = 0x001A0830u;
+inline constexpr uint32_t Movie_DecoderAddStreamCallback = 0x001A0840u;
+inline constexpr uint32_t Movie_DecoderInit = 0x001A0860u;
+inline constexpr uint32_t Movie_PictureQueuePop = 0x001A0960u;
+inline constexpr uint32_t Movie_PictureQueueFront = 0x001A0980u;
+inline constexpr uint32_t Movie_PictureQueueFreeSlot = 0x001A0A00u;
+inline constexpr uint32_t Movie_PictureQueuePush = 0x001A0A50u;
+inline constexpr uint32_t Movie_PictureQueueIsFull = 0x001A0AE0u;
+inline constexpr uint32_t Movie_PictureQueueClear = 0x001A0B00u;
+inline constexpr uint32_t Movie_PictureQueueRelease = 0x001A0B10u;
+inline constexpr uint32_t Movie_PictureQueueInit = 0x001A0B20u;
 inline constexpr uint32_t Words_MatchTypedAnswer = 0x001A0C40u;
 inline constexpr uint32_t Words_GetEntryDefault = 0x001A0F90u;
 inline constexpr uint32_t Words_GetEntryMode = 0x001A11E0u;
@@ -1997,56 +1997,56 @@ template <> inline constexpr bool at<0x001970F0u> = true; // EvNoodles_Update
 template <> inline constexpr bool at<0x00198D40u> = true; // EvThief_Update
 template <> inline constexpr bool at<0x0019A050u> = true; // EvActor_PointCursor
 template <> inline constexpr bool at<0x0019A140u> = true; // EvActor_PointAtBuilding
-template <> inline constexpr bool at<0x0019B8D0u> = true; // Movie_SetSpuMasterVolume
-template <> inline constexpr bool at<0x0019BC90u> = true; // Movie_AudioDecSendToIop
-template <> inline constexpr bool at<0x0019BE90u> = true; // Movie_AudioDecEndPut
-template <> inline constexpr bool at<0x0019C080u> = true; // Movie_AudioDecReset
-template <> inline constexpr bool at<0x0019C140u> = true; // Movie_AudioDecStart
-template <> inline constexpr bool at<0x0019C1D0u> = true; // Movie_AudioDecResume
-template <> inline constexpr bool at<0x0019C260u> = true; // Movie_AudioDecDelete
-template <> inline constexpr bool at<0x0019C2A0u> = true; // Movie_AudioDecCreate
+template <> inline constexpr bool at<0x0019B8D0u> = true; // Movie_SetVolume
+template <> inline constexpr bool at<0x0019BC90u> = true; // Movie_AudioSendToIop
+template <> inline constexpr bool at<0x0019BE90u> = true; // Movie_AudioAdd
+template <> inline constexpr bool at<0x0019C080u> = true; // Movie_AudioStop
+template <> inline constexpr bool at<0x0019C140u> = true; // Movie_AudioStart
+template <> inline constexpr bool at<0x0019C1D0u> = true; // Movie_AudioResume
+template <> inline constexpr bool at<0x0019C260u> = true; // Movie_AudioRelease
+template <> inline constexpr bool at<0x0019C2A0u> = true; // Movie_AudioInit
 template <> inline constexpr bool at<0x0019C430u> = true; // Movie_DisplayStart
 template <> inline constexpr bool at<0x0019C4C0u> = true; // Movie_VblankHandler
-template <> inline constexpr bool at<0x0019D1B0u> = true; // Movie_SendFrame
+template <> inline constexpr bool at<0x0019D1B0u> = true; // Movie_SendFade
 template <> inline constexpr bool at<0x0019D8F0u> = true; // Movie_ClearScreen
-template <> inline constexpr bool at<0x0019DBA0u> = true; // Movie_PlayPss
+template <> inline constexpr bool at<0x0019DBA0u> = true; // Movie_Play
 template <> inline constexpr bool at<0x0019DE10u> = true; // PlayMissionMovie
 template <> inline constexpr bool at<0x0019DFA0u> = true; // PlayOpeningMovie
 template <> inline constexpr bool at<0x0019E030u> = true; // Movie_Error
 template <> inline constexpr bool at<0x0019E040u> = true; // Movie_IdleThread
-template <> inline constexpr bool at<0x0019E060u> = true; // Movie_SwitchThread
-template <> inline constexpr bool at<0x0019E070u> = true; // Movie_TermAll
+template <> inline constexpr bool at<0x0019E060u> = true; // Movie_Yield
+template <> inline constexpr bool at<0x0019E070u> = true; // Movie_Close
 template <> inline constexpr bool at<0x0019E1D0u> = true; // Movie_Update
 template <> inline constexpr bool at<0x0019E280u> = true; // Movie_ReadAndDemux
-template <> inline constexpr bool at<0x0019E400u> = true; // Movie_ResumeAll
-template <> inline constexpr bool at<0x0019E450u> = true; // Movie_InitAll
-template <> inline constexpr bool at<0x0019E780u> = true; // Movie_PcmCallback
-template <> inline constexpr bool at<0x0019E930u> = true; // Movie_VideoCallback
-template <> inline constexpr bool at<0x0019ECC0u> = true; // Movie_StrFileRead
-template <> inline constexpr bool at<0x0019ED10u> = true; // Movie_StrFileClose
-template <> inline constexpr bool at<0x0019ED60u> = true; // Movie_StrFileOpen
-template <> inline constexpr bool at<0x0019F060u> = true; // Movie_ViBufGetTs
-template <> inline constexpr bool at<0x0019F220u> = true; // Movie_ViBufPutTs
-template <> inline constexpr bool at<0x0019F4A0u> = true; // Movie_ViBufFlush
-template <> inline constexpr bool at<0x0019F4F0u> = true; // Movie_ViBufCount
-template <> inline constexpr bool at<0x0019F5D0u> = true; // Movie_ViBufRestartDma
-template <> inline constexpr bool at<0x0019F980u> = true; // Movie_ViBufStopDma
-template <> inline constexpr bool at<0x0019FAE0u> = true; // Movie_ViBufAddDma
-template <> inline constexpr bool at<0x0019FDE0u> = true; // Movie_ViBufEndPut
-template <> inline constexpr bool at<0x0019FE40u> = true; // Movie_ViBufBeginPut
-template <> inline constexpr bool at<0x001A0160u> = true; // Movie_CbTimeStamp
-template <> inline constexpr bool at<0x001A01B0u> = true; // Movie_CbRestartDma
-template <> inline constexpr bool at<0x001A01E0u> = true; // Movie_CbStopDma
-template <> inline constexpr bool at<0x001A0210u> = true; // Movie_CbNoData
-template <> inline constexpr bool at<0x001A0240u> = true; // Movie_CbError
+template <> inline constexpr bool at<0x0019E400u> = true; // Movie_Resume
+template <> inline constexpr bool at<0x0019E450u> = true; // Movie_Open
+template <> inline constexpr bool at<0x0019E780u> = true; // Movie_OnAudioPacket
+template <> inline constexpr bool at<0x0019E930u> = true; // Movie_OnVideoPacket
+template <> inline constexpr bool at<0x0019ECC0u> = true; // Movie_FileRead
+template <> inline constexpr bool at<0x0019ED10u> = true; // Movie_FileClose
+template <> inline constexpr bool at<0x0019ED60u> = true; // Movie_FileOpen
+template <> inline constexpr bool at<0x0019F060u> = true; // Movie_VideoRingTakeStamp
+template <> inline constexpr bool at<0x0019F220u> = true; // Movie_VideoRingAddStamp
+template <> inline constexpr bool at<0x0019F4A0u> = true; // Movie_VideoRingPadBlock
+template <> inline constexpr bool at<0x0019F4F0u> = true; // Movie_VideoRingBytes
+template <> inline constexpr bool at<0x0019F5D0u> = true; // Movie_VideoRingRestartDma
+template <> inline constexpr bool at<0x0019F980u> = true; // Movie_VideoRingStopDma
+template <> inline constexpr bool at<0x0019FAE0u> = true; // Movie_VideoRingQueueDma
+template <> inline constexpr bool at<0x0019FDE0u> = true; // Movie_VideoRingAdd
+template <> inline constexpr bool at<0x0019FE40u> = true; // Movie_VideoRingSpace
+template <> inline constexpr bool at<0x001A0160u> = true; // Movie_OnTimeStamp
+template <> inline constexpr bool at<0x001A01B0u> = true; // Movie_OnRestartDma
+template <> inline constexpr bool at<0x001A01E0u> = true; // Movie_OnStopDma
+template <> inline constexpr bool at<0x001A0210u> = true; // Movie_OnNoData
+template <> inline constexpr bool at<0x001A0240u> = true; // Movie_OnError
 template <> inline constexpr bool at<0x001A0270u> = true; // Movie_DecodeLoop
-template <> inline constexpr bool at<0x001A0530u> = true; // Movie_VideoDecMain
-template <> inline constexpr bool at<0x001A0590u> = true; // Movie_VideoDecIsDone
-template <> inline constexpr bool at<0x001A05F0u> = true; // Movie_VideoDecPutTerminator
-template <> inline constexpr bool at<0x001A0780u> = true; // Movie_VideoDecPutTs
-template <> inline constexpr bool at<0x001A0820u> = true; // Movie_VideoDecEndPut
-template <> inline constexpr bool at<0x001A0830u> = true; // Movie_VideoDecBeginPut
-template <> inline constexpr bool at<0x001A0860u> = true; // Movie_VideoDecCreate
+template <> inline constexpr bool at<0x001A0530u> = true; // Movie_DecodeThread
+template <> inline constexpr bool at<0x001A0590u> = true; // Movie_DecoderIsDrained
+template <> inline constexpr bool at<0x001A05F0u> = true; // Movie_DecoderEndStream
+template <> inline constexpr bool at<0x001A0780u> = true; // Movie_DecoderAddStamp
+template <> inline constexpr bool at<0x001A0820u> = true; // Movie_DecoderInputAdd
+template <> inline constexpr bool at<0x001A0830u> = true; // Movie_DecoderInputSpace
+template <> inline constexpr bool at<0x001A0860u> = true; // Movie_DecoderInit
 template <> inline constexpr bool at<0x001A13E0u> = true; // Words_GetChoiceText
 template <> inline constexpr bool at<0x001A17F0u> = true; // Words_ApplyChoice
 template <> inline constexpr bool at<0x001A2620u> = true; // Words_StepImpl
@@ -2763,85 +2763,85 @@ inline constexpr GameFunction kGameFunctions[] = {
     {"Minimap_Plot", addr::Minimap_Plot},
     {"Minimap_SetView", addr::Minimap_SetView},
     {"Minimap_ctor", addr::Minimap_ctor},
-    {"Movie_AudioDecBeginPut", addr::Movie_AudioDecBeginPut},
-    {"Movie_AudioDecCreate", addr::Movie_AudioDecCreate},
-    {"Movie_AudioDecDelete", addr::Movie_AudioDecDelete},
-    {"Movie_AudioDecEndPut", addr::Movie_AudioDecEndPut},
-    {"Movie_AudioDecIsPreset", addr::Movie_AudioDecIsPreset},
-    {"Movie_AudioDecReset", addr::Movie_AudioDecReset},
-    {"Movie_AudioDecResume", addr::Movie_AudioDecResume},
-    {"Movie_AudioDecSendToIop", addr::Movie_AudioDecSendToIop},
-    {"Movie_AudioDecStart", addr::Movie_AudioDecStart},
-    {"Movie_BuildImagePacket", addr::Movie_BuildImagePacket},
+    {"Movie_AudioAdd", addr::Movie_AudioAdd},
+    {"Movie_AudioInit", addr::Movie_AudioInit},
+    {"Movie_AudioIsPrimed", addr::Movie_AudioIsPrimed},
+    {"Movie_AudioRelease", addr::Movie_AudioRelease},
+    {"Movie_AudioResume", addr::Movie_AudioResume},
+    {"Movie_AudioSendToIop", addr::Movie_AudioSendToIop},
+    {"Movie_AudioSpace", addr::Movie_AudioSpace},
+    {"Movie_AudioStart", addr::Movie_AudioStart},
+    {"Movie_AudioStop", addr::Movie_AudioStop},
+    {"Movie_BuildPicturePacket", addr::Movie_BuildPicturePacket},
     {"Movie_BuildSubtitlePacket", addr::Movie_BuildSubtitlePacket},
-    {"Movie_CbError", addr::Movie_CbError},
-    {"Movie_CbNoData", addr::Movie_CbNoData},
-    {"Movie_CbRestartDma", addr::Movie_CbRestartDma},
-    {"Movie_CbStopDma", addr::Movie_CbStopDma},
-    {"Movie_CbTimeStamp", addr::Movie_CbTimeStamp},
     {"Movie_ClearScreen", addr::Movie_ClearScreen},
+    {"Movie_Close", addr::Movie_Close},
+    {"Movie_CopyToIop", addr::Movie_CopyToIop},
     {"Movie_DecodeLoop", addr::Movie_DecodeLoop},
+    {"Movie_DecodeThread", addr::Movie_DecodeThread},
+    {"Movie_DecoderAddStamp", addr::Movie_DecoderAddStamp},
+    {"Movie_DecoderAddStreamCallback", addr::Movie_DecoderAddStreamCallback},
+    {"Movie_DecoderEndStream", addr::Movie_DecoderEndStream},
+    {"Movie_DecoderInit", addr::Movie_DecoderInit},
+    {"Movie_DecoderInputAdd", addr::Movie_DecoderInputAdd},
+    {"Movie_DecoderInputSpace", addr::Movie_DecoderInputSpace},
+    {"Movie_DecoderIsDrained", addr::Movie_DecoderIsDrained},
+    {"Movie_DecoderRelease", addr::Movie_DecoderRelease},
+    {"Movie_DecoderState", addr::Movie_DecoderState},
+    {"Movie_DecoderStop", addr::Movie_DecoderStop},
     {"Movie_DisplayStart", addr::Movie_DisplayStart},
     {"Movie_DisplayStop", addr::Movie_DisplayStop},
     {"Movie_DmaEndHandler", addr::Movie_DmaEndHandler},
     {"Movie_Error", addr::Movie_Error},
+    {"Movie_FileClose", addr::Movie_FileClose},
+    {"Movie_FileOpen", addr::Movie_FileOpen},
+    {"Movie_FileRead", addr::Movie_FileRead},
     {"Movie_IdleThread", addr::Movie_IdleThread},
-    {"Movie_InitAll", addr::Movie_InitAll},
     {"Movie_LayoutSubtitle", addr::Movie_LayoutSubtitle},
-    {"Movie_PcmCallback", addr::Movie_PcmCallback},
-    {"Movie_PlayPss", addr::Movie_PlayPss},
+    {"Movie_OnAudioPacket", addr::Movie_OnAudioPacket},
+    {"Movie_OnError", addr::Movie_OnError},
+    {"Movie_OnNoData", addr::Movie_OnNoData},
+    {"Movie_OnRestartDma", addr::Movie_OnRestartDma},
+    {"Movie_OnStopDma", addr::Movie_OnStopDma},
+    {"Movie_OnTimeStamp", addr::Movie_OnTimeStamp},
+    {"Movie_OnVideoPacket", addr::Movie_OnVideoPacket},
+    {"Movie_Open", addr::Movie_Open},
+    {"Movie_PictureQueueClear", addr::Movie_PictureQueueClear},
+    {"Movie_PictureQueueFreeSlot", addr::Movie_PictureQueueFreeSlot},
+    {"Movie_PictureQueueFront", addr::Movie_PictureQueueFront},
+    {"Movie_PictureQueueInit", addr::Movie_PictureQueueInit},
+    {"Movie_PictureQueueIsFull", addr::Movie_PictureQueueIsFull},
+    {"Movie_PictureQueuePop", addr::Movie_PictureQueuePop},
+    {"Movie_PictureQueuePush", addr::Movie_PictureQueuePush},
+    {"Movie_PictureQueueRelease", addr::Movie_PictureQueueRelease},
+    {"Movie_Play", addr::Movie_Play},
     {"Movie_ReadAndDemux", addr::Movie_ReadAndDemux},
-    {"Movie_ReadBufBeginGet", addr::Movie_ReadBufBeginGet},
-    {"Movie_ReadBufBeginPut", addr::Movie_ReadBufBeginPut},
-    {"Movie_ReadBufCreate", addr::Movie_ReadBufCreate},
-    {"Movie_ReadBufDelete", addr::Movie_ReadBufDelete},
-    {"Movie_ReadBufEndGet", addr::Movie_ReadBufEndGet},
-    {"Movie_ReadBufEndPut", addr::Movie_ReadBufEndPut},
-    {"Movie_ResumeAll", addr::Movie_ResumeAll},
-    {"Movie_SendFrame", addr::Movie_SendFrame},
-    {"Movie_SendToIop2Area", addr::Movie_SendToIop2Area},
-    {"Movie_SetSpuMasterVolume", addr::Movie_SetSpuMasterVolume},
-    {"Movie_SetSubtitleState", addr::Movie_SetSubtitleState},
-    {"Movie_StrFileClose", addr::Movie_StrFileClose},
-    {"Movie_StrFileOpen", addr::Movie_StrFileOpen},
-    {"Movie_StrFileRead", addr::Movie_StrFileRead},
-    {"Movie_SwitchThread", addr::Movie_SwitchThread},
-    {"Movie_TermAll", addr::Movie_TermAll},
+    {"Movie_ReadRingAdd", addr::Movie_ReadRingAdd},
+    {"Movie_ReadRingData", addr::Movie_ReadRingData},
+    {"Movie_ReadRingInit", addr::Movie_ReadRingInit},
+    {"Movie_ReadRingRelease", addr::Movie_ReadRingRelease},
+    {"Movie_ReadRingSpace", addr::Movie_ReadRingSpace},
+    {"Movie_ReadRingTake", addr::Movie_ReadRingTake},
+    {"Movie_Resume", addr::Movie_Resume},
+    {"Movie_SendFade", addr::Movie_SendFade},
+    {"Movie_SetFadeSpeed", addr::Movie_SetFadeSpeed},
+    {"Movie_SetVolume", addr::Movie_SetVolume},
     {"Movie_Update", addr::Movie_Update},
     {"Movie_VblankHandler", addr::Movie_VblankHandler},
-    {"Movie_ViBufAddDma", addr::Movie_ViBufAddDma},
-    {"Movie_ViBufBeginPut", addr::Movie_ViBufBeginPut},
-    {"Movie_ViBufCount", addr::Movie_ViBufCount},
-    {"Movie_ViBufCreate", addr::Movie_ViBufCreate},
-    {"Movie_ViBufDelete", addr::Movie_ViBufDelete},
-    {"Movie_ViBufEndPut", addr::Movie_ViBufEndPut},
-    {"Movie_ViBufFlush", addr::Movie_ViBufFlush},
-    {"Movie_ViBufGetTs", addr::Movie_ViBufGetTs},
-    {"Movie_ViBufModifyPts", addr::Movie_ViBufModifyPts},
-    {"Movie_ViBufPutTs", addr::Movie_ViBufPutTs},
-    {"Movie_ViBufReset", addr::Movie_ViBufReset},
-    {"Movie_ViBufRestartDma", addr::Movie_ViBufRestartDma},
-    {"Movie_ViBufStopDma", addr::Movie_ViBufStopDma},
-    {"Movie_VideoCallback", addr::Movie_VideoCallback},
-    {"Movie_VideoDecAddStrCallback", addr::Movie_VideoDecAddStrCallback},
-    {"Movie_VideoDecBeginPut", addr::Movie_VideoDecBeginPut},
-    {"Movie_VideoDecCreate", addr::Movie_VideoDecCreate},
-    {"Movie_VideoDecDelete", addr::Movie_VideoDecDelete},
-    {"Movie_VideoDecEndPut", addr::Movie_VideoDecEndPut},
-    {"Movie_VideoDecGetState", addr::Movie_VideoDecGetState},
-    {"Movie_VideoDecIsDone", addr::Movie_VideoDecIsDone},
-    {"Movie_VideoDecMain", addr::Movie_VideoDecMain},
-    {"Movie_VideoDecPutTerminator", addr::Movie_VideoDecPutTerminator},
-    {"Movie_VideoDecPutTs", addr::Movie_VideoDecPutTs},
-    {"Movie_VideoDecSetStateStart", addr::Movie_VideoDecSetStateStart},
-    {"Movie_VoBufCreate", addr::Movie_VoBufCreate},
-    {"Movie_VoBufDecCount", addr::Movie_VoBufDecCount},
-    {"Movie_VoBufDelete", addr::Movie_VoBufDelete},
-    {"Movie_VoBufGetData", addr::Movie_VoBufGetData},
-    {"Movie_VoBufGetTag", addr::Movie_VoBufGetTag},
-    {"Movie_VoBufIncCount", addr::Movie_VoBufIncCount},
-    {"Movie_VoBufIsFull", addr::Movie_VoBufIsFull},
-    {"Movie_VoBufReset", addr::Movie_VoBufReset},
+    {"Movie_VideoRingAdd", addr::Movie_VideoRingAdd},
+    {"Movie_VideoRingAddStamp", addr::Movie_VideoRingAddStamp},
+    {"Movie_VideoRingBytes", addr::Movie_VideoRingBytes},
+    {"Movie_VideoRingClear", addr::Movie_VideoRingClear},
+    {"Movie_VideoRingInit", addr::Movie_VideoRingInit},
+    {"Movie_VideoRingPadBlock", addr::Movie_VideoRingPadBlock},
+    {"Movie_VideoRingQueueDma", addr::Movie_VideoRingQueueDma},
+    {"Movie_VideoRingRelease", addr::Movie_VideoRingRelease},
+    {"Movie_VideoRingRestartDma", addr::Movie_VideoRingRestartDma},
+    {"Movie_VideoRingSpace", addr::Movie_VideoRingSpace},
+    {"Movie_VideoRingStopDma", addr::Movie_VideoRingStopDma},
+    {"Movie_VideoRingTakeStamp", addr::Movie_VideoRingTakeStamp},
+    {"Movie_VideoRingTrimStamps", addr::Movie_VideoRingTrimStamps},
+    {"Movie_Yield", addr::Movie_Yield},
     {"MsgWin_Closing", addr::MsgWin_Closing},
     {"MsgWin_Draw", addr::MsgWin_Draw},
     {"MsgWin_NextLine", addr::MsgWin_NextLine},
@@ -5059,86 +5059,86 @@ ps2f Person_Distance(GuestPtr<CityScene> city, GuestPtr<ActorRef> actorA, GuestP
 GuestPtr<MapObject> EvAlien_FindBuilding(GuestPtr<CityScene> city, int list, uint32_t type, GuestPtr<TileRect> rect);
 GuestPtr<MapObject> EvThief_FindBuilding(GuestPtr<CityScene> city, uint32_t category, GuestPtr<TileRect> rect);
 void Building_GetFootprint(GuestPtr<MapObject> building, int margin, GuestPtr<TileRect> rect);
-void Movie_SetSpuMasterVolume(int volume);
-int Movie_SendToIop2Area(int iop0, int iopSize0, int iop1, int iopSize1, int ee0, int eeSize0, int ee1, int eeSize1);
-int Movie_AudioDecSendToIop(GuestPtr<int32_t> audio, int a1, int a2, int a3);
-int Movie_AudioDecIsPreset(int audio);
-void Movie_AudioDecEndPut(GuestPtr<int32_t> audio, uint32_t size);
-void Movie_AudioDecBeginPut(GuestPtr<int32_t> audio, GuestPtr<int32_t> ptr0, GuestPtr<int32_t> len0, GuestPtr<int32_t> ptr1, GuestPtr<int32_t> len1);
-void Movie_AudioDecReset(GuestPtr<uint32_t> audio);
-void Movie_AudioDecStart(GuestPtr<uint32_t> audio);
-void Movie_AudioDecResume(GuestPtr<uint32_t> audio);
-int Movie_AudioDecDelete(int audio);
-int Movie_AudioDecCreate(GuestPtr<uint32_t> audio, int ring, int ringSize, int iopSize);
+void Movie_SetVolume(int volume);
+int Movie_CopyToIop(int iop0, int iopSize0, int iop1, int iopSize1, int ee0, int eeSize0, int ee1, int eeSize1);
+int Movie_AudioSendToIop(GuestPtr<MovieAudioStream> audio, int iopSize0, int iop1, int iopSize1);
+int Movie_AudioIsPrimed(GuestPtr<MovieAudioStream> audio);
+void Movie_AudioAdd(GuestPtr<MovieAudioStream> audio, uint32_t size);
+void Movie_AudioSpace(GuestPtr<MovieAudioStream> audio, GuestPtr<int32_t> ptr0, GuestPtr<int32_t> len0, GuestPtr<int32_t> ptr1, GuestPtr<int32_t> len1);
+void Movie_AudioStop(GuestPtr<MovieAudioStream> audio);
+void Movie_AudioStart(GuestPtr<MovieAudioStream> audio);
+void Movie_AudioResume(GuestPtr<MovieAudioStream> audio);
+int Movie_AudioRelease(GuestPtr<MovieAudioStream> audio);
+int Movie_AudioInit(GuestPtr<MovieAudioStream> audio, GuestPtr<uint8_t> ring, int ringSize, int iopSize);
 void Movie_DisplayStop();
 int Movie_DisplayStart(int field);
 int Movie_DmaEndHandler();
 int Movie_VblankHandler();
 void Movie_LayoutSubtitle(GuestPtr<char> text);
 void Movie_BuildSubtitlePacket();
-int16_t Movie_SendFrame(int picture);
-void Movie_BuildImagePacket(uint32_t packet, uint32_t image, int half, int width, int height);
+int16_t Movie_SendFade(int channel);
+void Movie_BuildPicturePacket(uint32_t packet, uint32_t image, int drawOnly, int width, int height);
 void Movie_ClearScreen();
-void Movie_PlayPss(GuestPtr<char> name, int16_t a1, int16_t a2, int width, int16_t height, int fadeAudio, uint16_t skipButtons, int16_t fadeStep, int stack0, int stack8);
+void Movie_Play(GuestPtr<char> name, int16_t pictureWidth, int16_t pictureHeight, int screenWidth, int16_t screenHeight, int sound, uint16_t skipButtons, int16_t fadeSpeed, int cutAt, int clearAfter);
 int PlayMissionMovie(char mission);
 int PlayOpeningMovie();
-void Movie_SetSubtitleState(uint16_t state);
+void Movie_SetFadeSpeed(uint16_t speed);
 void Movie_Error(int message);
-void Movie_SwitchThread();
-void Movie_TermAll();
+void Movie_Yield();
+void Movie_Close();
 int Movie_Update();
 int Movie_ReadAndDemux();
-void Movie_ResumeAll();
-void Movie_InitAll(int16_t a0, int16_t a1, int width, int16_t height);
-int Movie_PcmCallback(int mpeg, int cbdata, int anyData);
-int Movie_VideoCallback(int mpeg, int cbdata, int anyData);
-int Movie_ReadBufEndGet(int readBuf, int size);
-int Movie_ReadBufBeginGet(int readBuf, GuestPtr<int32_t> ptr);
-int Movie_ReadBufEndPut(int readBuf, int size);
-int Movie_ReadBufBeginPut(int readBuf, GuestPtr<int32_t> ptr);
-void Movie_ReadBufDelete();
-void Movie_ReadBufCreate(int readBuf);
-int Movie_StrFileRead(GuestPtr<int32_t> file, int buffer, int size);
-int Movie_StrFileClose(GuestPtr<int32_t> file);
-int Movie_StrFileOpen(GuestPtr<int32_t> file, int name);
-int Movie_ViBufGetTs(GuestPtr<int32_t> vibuf, GuestPtr<uint64_t> ts);
-int Movie_ViBufPutTs(int vibuf, int ts);
-int Movie_ViBufModifyPts(int vibuf, int ts);
-void Movie_ViBufFlush(int vibuf);
-int Movie_ViBufCount(int vibuf);
-int Movie_ViBufDelete(int vibuf);
-int Movie_ViBufRestartDma(GuestPtr<uint32_t> vibuf);
-int Movie_ViBufStopDma(int vibuf);
-int Movie_ViBufAddDma(GuestPtr<int32_t> vibuf);
-void Movie_ViBufEndPut(int vibuf, int size);
-void Movie_ViBufBeginPut(GuestPtr<int32_t> vibuf, GuestPtr<int32_t> ptr0, GuestPtr<int32_t> len0, GuestPtr<int32_t> ptr1, GuestPtr<int32_t> len1);
-int Movie_ViBufReset(GuestPtr<int32_t> vibuf);
-int Movie_ViBufCreate(int vibuf, int data, int tags, int size, int ts, int tsCount);
-int Movie_CbTimeStamp(int mpeg, int cbdata);
-int Movie_CbRestartDma();
-int Movie_CbStopDma();
-int Movie_CbNoData();
-int Movie_CbError(int mpeg, int cbdata);
-int Movie_DecodeLoop(int videoDec);
-void Movie_VideoDecMain(int videoDec);
-int Movie_VideoDecIsDone(int videoDec);
-int Movie_VideoDecPutTerminator(int videoDec);
-int Movie_VideoDecPutTs(int videoDec, int64_t pts, int64_t dts, int start, int length);
-int Movie_VideoDecGetState(int videoDec);
-void Movie_VideoDecSetStateStart(int videoDec);
-int Movie_VideoDecDelete(int videoDec);
-void Movie_VideoDecEndPut(int videoDec, int size);
-void Movie_VideoDecBeginPut(int videoDec, GuestPtr<int32_t> ptr0, GuestPtr<int32_t> len0, GuestPtr<int32_t> ptr1, GuestPtr<int32_t> len1);
-int Movie_VideoDecAddStrCallback(int a0, int a1, int a2, int a3, int a4);
-int Movie_VideoDecCreate(int videoDec, int mpegWork, int mpegWorkSize, int data, int tags, int tagSize, int ts, int tsCount);
-void Movie_VoBufDecCount(int vobuf);
-int Movie_VoBufGetTag(int vobuf);
-int Movie_VoBufGetData(GuestPtr<int32_t> vobuf);
-void Movie_VoBufIncCount(int vobuf);
-int Movie_VoBufIsFull(int vobuf);
-void Movie_VoBufReset(int vobuf);
-void Movie_VoBufDelete();
-void Movie_VoBufCreate(GuestPtr<uint32_t> vobuf, int data, int tags, int size);
+void Movie_Resume();
+void Movie_Open(int16_t pictureWidth, int16_t pictureHeight, int screenWidth, int16_t screenHeight);
+int Movie_OnAudioPacket(int mpeg, GuestPtr<MovieStreamData> packet, GuestPtr<MovieReadRing> ring);
+int Movie_OnVideoPacket(int mpeg, GuestPtr<MovieStreamData> packet, GuestPtr<MovieReadRing> ring);
+int Movie_ReadRingTake(GuestPtr<MovieReadRing> ring, int size);
+int Movie_ReadRingData(GuestPtr<MovieReadRing> ring, GuestPtr<int32_t> start);
+int Movie_ReadRingAdd(GuestPtr<MovieReadRing> ring, int size);
+int Movie_ReadRingSpace(GuestPtr<MovieReadRing> ring, GuestPtr<int32_t> where);
+void Movie_ReadRingRelease();
+void Movie_ReadRingInit(GuestPtr<MovieReadRing> ring);
+int Movie_FileRead(GuestPtr<MovieFile> file, int buffer, int size);
+int Movie_FileClose(GuestPtr<MovieFile> file);
+int Movie_FileOpen(GuestPtr<MovieFile> file, GuestPtr<char> name);
+int Movie_VideoRingTakeStamp(GuestPtr<MovieVideoRing> ring, GuestPtr<MovieStamp> stamp);
+int Movie_VideoRingAddStamp(GuestPtr<MovieVideoRing> ring, GuestPtr<MovieStamp> stamp);
+int Movie_VideoRingTrimStamps(GuestPtr<MovieVideoRing> ring, GuestPtr<MovieStamp> stamp);
+void Movie_VideoRingPadBlock(GuestPtr<MovieVideoRing> ring);
+int Movie_VideoRingBytes(GuestPtr<MovieVideoRing> ring);
+int Movie_VideoRingRelease(GuestPtr<MovieVideoRing> ring);
+int Movie_VideoRingRestartDma(GuestPtr<MovieVideoRing> ring);
+int Movie_VideoRingStopDma(GuestPtr<MovieVideoRing> ring);
+int Movie_VideoRingQueueDma(GuestPtr<MovieVideoRing> ring);
+void Movie_VideoRingAdd(GuestPtr<MovieVideoRing> ring, int size);
+void Movie_VideoRingSpace(GuestPtr<MovieVideoRing> ring, GuestPtr<int32_t> ptr0, GuestPtr<int32_t> len0, GuestPtr<int32_t> ptr1, GuestPtr<int32_t> len1);
+int Movie_VideoRingClear(GuestPtr<MovieVideoRing> ring);
+int Movie_VideoRingInit(GuestPtr<MovieVideoRing> ring, GuestPtr<uint8_t> data, GuestPtr<MovieDmaTag> tags, int blocks, GuestPtr<MovieStamp> stamps, int stampSlots);
+int Movie_OnTimeStamp(int mpeg, GuestPtr<MovieStampRequest> request);
+int Movie_OnRestartDma();
+int Movie_OnStopDma();
+int Movie_OnNoData();
+int Movie_OnError(int mpeg, GuestPtr<MovieErrorData> error);
+int Movie_DecodeLoop(GuestPtr<MovieDecoder> decoder);
+void Movie_DecodeThread(GuestPtr<MovieDecoder> decoder);
+int Movie_DecoderIsDrained(GuestPtr<MovieDecoder> decoder);
+int Movie_DecoderEndStream(GuestPtr<MovieDecoder> decoder);
+int Movie_DecoderAddStamp(GuestPtr<MovieDecoder> decoder, int64_t pts, int64_t dts, int start, int length);
+int Movie_DecoderState(GuestPtr<MovieDecoder> decoder);
+void Movie_DecoderStop(GuestPtr<MovieDecoder> decoder);
+int Movie_DecoderRelease(GuestPtr<MovieDecoder> decoder);
+void Movie_DecoderInputAdd(GuestPtr<MovieDecoder> decoder, int size);
+void Movie_DecoderInputSpace(GuestPtr<MovieDecoder> decoder, GuestPtr<int32_t> ptr0, GuestPtr<int32_t> len0, GuestPtr<int32_t> ptr1, GuestPtr<int32_t> len1);
+int Movie_DecoderAddStreamCallback(GuestPtr<MovieDecoder> decoder, int stream, int channel, int callback, int data);
+int Movie_DecoderInit(GuestPtr<MovieDecoder> decoder, int work, int workSize, GuestPtr<uint8_t> data, GuestPtr<MovieDmaTag> tags, int blocks, GuestPtr<MovieStamp> stamps, int stampSlots);
+void Movie_PictureQueuePop(GuestPtr<MoviePictureQueue> queue);
+GuestPtr<MoviePicture> Movie_PictureQueueFront(GuestPtr<MoviePictureQueue> queue);
+GuestPtr<uint8_t> Movie_PictureQueueFreeSlot(GuestPtr<MoviePictureQueue> queue);
+void Movie_PictureQueuePush(GuestPtr<MoviePictureQueue> queue);
+int Movie_PictureQueueIsFull(GuestPtr<MoviePictureQueue> queue);
+void Movie_PictureQueueClear(GuestPtr<MoviePictureQueue> queue);
+void Movie_PictureQueueRelease();
+void Movie_PictureQueueInit(GuestPtr<MoviePictureQueue> queue, GuestPtr<uint8_t> pictures, GuestPtr<MoviePicture> records, int slots);
 void Words_MatchTypedAnswer(int script, GuestPtr<char> typed);
 GuestPtr<char> Words_GetEntryDefault();
 int16_t Words_GetEntryMode();

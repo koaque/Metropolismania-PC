@@ -986,4 +986,71 @@ namespace mm::globals
 
     // text: the powers of ten (nine int32_t).
     inline constexpr uint32_t kPowersOfTen = 0x001B9AB0u; // nine int32_t
+
+    // movie: the player's state (src/port/movie.cpp). The vblank handler shows pictures while movieDisplayOn is set.
+    inline constexpr GuestVar<int32_t> movieField{0x001BDD64u};       // the GS field at the last vblank (CSR bit 13)
+    inline constexpr GuestVar<int32_t> movieDisplayOn{0x001BDD68u};
+    inline constexpr GuestVar<int32_t> movieVblanks{0x001BDD6Cu};     // vblanks while the display ran
+    inline constexpr GuestVar<int32_t> moviePathBusy{0x001BDD70u};    // sceGsSyncPath(1) at the last vblank
+    inline constexpr GuestVar<int32_t> movieSending{0x001BDD74u};     // a picture's second field went out: the DMA end releases it
+    inline constexpr GuestVar<int32_t> movieHandoff{0x001BDD78u};     // set to 1 by each vblank; nothing sets the 2 its other branch waits for
+    inline constexpr GuestVar<int16_t> movieFadeStep{0x001BDD7Cu};    // the fade overlay's alpha in 1/16 (0x7F0: faded out)
+    inline constexpr GuestVar<int16_t> movieFadeSpeed{0x001BDD80u};   // added to the step each picture; 0 no fade, 0x4000 to the end at once
+    inline constexpr uint32_t kMovieFadeColour = 0x001BDD84u;          // the overlay's red, green and blue bytes
+    inline constexpr GuestVar<uint32_t> movieSubtitleCells{0x001BDD90u}; // the subtitle packet's first glyph cell (0x100 bytes each)
+    inline constexpr GuestVar<int32_t> movieDecodeThread{0x001BDD94u};
+    inline constexpr GuestVar<int32_t> movieIdleThread{0x001BDD98u};
+    inline constexpr GuestVar<int32_t> movieMisses{0x001BDD9Cu};      // vblanks that found no picture to show
+    inline constexpr GuestVar<int32_t> moviePlaying{0x001BDDA0u};
+    inline constexpr GuestVar<int32_t> movieStarted{0x001BDDA4u};     // the display and the sound have started (once the queue was full)
+    inline constexpr GuestVar<int32_t> moviePaused{0x001BDDA8u};
+    inline constexpr GuestVar<int32_t> movieBytesToRead{0x001BDDACu};
+    inline constexpr GuestVar<int32_t> movieBytesToDemux{0x001BDDB0u};
+    inline constexpr GuestVar<int16_t> moviePictureWidth{0x001BDDB4u};
+    inline constexpr GuestVar<int16_t> moviePictureHeight{0x001BDDB8u};
+    inline constexpr GuestVar<int16_t> movieScreenWidth{0x001BDDBCu};
+    inline constexpr GuestVar<int16_t> movieScreenHeight{0x001BDDC0u};
+    inline constexpr GuestVar<int32_t> movieCutAt{0x001BDDC4u};       // the picture at which the fade starts by itself (0 never)
+    inline constexpr GuestVar<int16_t> movieFadeSpeedSet{0x001BDDC8u}; // the fade speed a skip or the cut starts (0: to the end at once)
+    inline constexpr GuestVar<int32_t> movieReadError{0x001BDDCCu};
+    inline constexpr GuestVar<GuestPtr<TextBox>> movieTextBox{0x001BDDD0u}; // deleted when a movie closes; no code of the game sets it
+    inline constexpr GuestVar<GuestPtr<MovieSubtitle>> movieSubtitles{0x001BDDD4u}; // MISSION1.BIN, loaded whole
+    inline constexpr GuestVar<int32_t> movieDiscReady{0x001BDDD8u};   // the disc and its streaming were set up (once a run)
+    inline constexpr GuestVar<int32_t> movieSoundOn{0x001BD9E8u};
+    inline constexpr GuestVar<int32_t> movieSubtitleNext{0x001BD9ECu}; // the next subtitle's index; -1 none
+    inline constexpr uint32_t kMovieSequenceEnd = 0x001BD9F0u;         // the four bytes of the MPEG sequence end code
+    // movie: the player's objects and buffers.
+    inline constexpr GuestPtr<MovieFile> movieFile{0x00717C40u};
+    inline constexpr GuestPtr<MovieDecoder> movieDecoder{0x00717C80u};
+    inline constexpr GuestPtr<MovieVideoRing> movieVideoRing{0x00717CC8u}; // movieDecoder->input
+    inline constexpr GuestVar<int32_t> movieDmaHandler{0x00717D30u};
+    inline constexpr GuestVar<int32_t> movieVblankHandler{0x00717D34u};
+    inline constexpr GuestPtr<MovieAudioStream> movieAudio{0x00717D40u};
+    inline constexpr GuestPtr<MoviePictureQueue> moviePictures{0x00717DA0u};
+    inline constexpr GuestPtr<MovieReadRing> movieReadRing{0x00634C00u};
+    inline constexpr uint32_t kMovieDisplay = 0x00717DC0u;       // the display and draw environments (sceGsSetDefDBuffDc)
+    inline constexpr uint32_t kMovieHalfOffset0 = 0x00717E20u;   // the draw environments' half-pixel offsets: buffer 0's first and
+    inline constexpr uint32_t kMovieHalfOffset0b = 0x00717EA0u;  // second context, then buffer 1's
+    inline constexpr uint32_t kMovieHalfOffset1 = 0x00717F90u;
+    inline constexpr uint32_t kMovieHalfOffset1b = 0x00718010u;
+    inline constexpr uint32_t kMovieDecoderWork = 0x004E1480u;   // the MPEG library's work area
+    inline constexpr uint32_t kMovieVideoTags = 0x004E0440u;     // 0x100 blocks' DMA tags and the closing one
+    inline constexpr uint32_t kMovieVideoData = 0x00690C40u;     // 0x100 blocks of 2 KB
+    inline constexpr uint32_t kMovieStamps = 0x00714C40u;        // 0x200 time stamp records
+    inline constexpr uint32_t kMovieAudioRing = 0x00684C40u;     // 0xC000 bytes of PCM
+    inline constexpr uint32_t kMoviePictureData = 0x00215FC0u;   // two slots of 0x12C000 bytes
+    inline constexpr uint32_t kMoviePictureRecords = 0x0046DFC0u;
+    inline constexpr uint32_t kMovieIdleStack = 0x00634400u;     // 0x800 bytes
+    inline constexpr uint32_t kMovieDecodeStack = 0x00710C40u;   // 0x4000 bytes
+    inline constexpr uint32_t kMovieSilence = 0x0020B900u;       // 0x800 zero bytes, copied to the IOP
+    inline constexpr uint32_t kMovieFadePacket = 0x0020C100u;
+    inline constexpr uint32_t kMovieSubtitlePacket = 0x0020C1A0u;
+    inline constexpr uint32_t kMovieSubtitleText = 0x00215F00u;  // 3 x 52 characters and a zero
+    inline constexpr uint32_t kMovieClearPacket = 0x007180F0u;
+    // movie: the GIF tags its packets open with (the picture's upload and drawing, the fade, the clear).
+    inline constexpr uint32_t kMovieUploadTag = 0x001B3830u;
+    inline constexpr uint32_t kMovieDrawTag = 0x001B3840u;
+    inline constexpr uint32_t kMovieFadeTag = 0x001B3850u;
+    inline constexpr uint32_t kMovieClearTag = 0x001B38A0u;
+    inline constexpr uint32_t kMovieGlyphSheet = 0x001B3860u;    // the subtitle font's upload
 }

@@ -56,7 +56,7 @@ CD-ROM, Mode 2, 2352-byte sectors, ISO 9660 volume `1_02`, publisher `NATSUME IN
 
 `mm_Sound_Init` (`0x0018F4A0`) calls `mm_Sound_LoadModules` (`0x0018F280`), which loads `LIBSD`, `SDRDRV`, `MODHSYN`, `MODMIDI`, `MODSEIN` and `YYSOUND` with `sceSifLoadModule`, printing "loading xxx.irx failed" on error. It then binds the game's sound RPC with `sceSifBindRpc`.
 
-`mm_Movie_StrFileOpen` (`0x0019ED60`) resolves files with `sceCdSearchFile` and falls back to `sceOpen`/`sceLseek` ("Cannot open '%s'(sceCdSearchFile)").
+`mm_Movie_FileOpen` (`0x0019ED60`) resolves files with `sceCdSearchFile` and falls back to `sceOpen`/`sceLseek` ("Cannot open '%s'(sceCdSearchFile)").
 
 ## Game flow (from Ghidra decompilation)
 
@@ -64,7 +64,7 @@ CD-ROM, Mode 2, 2352-byte sectors, ISO 9660 volume `1_02`, publisher `NATSUME IN
 - `mm_MainLoop`, every frame: pad update, file pump (`mm_FileQueue_Pump`), memory card queue pump (`mm_McQueue_Pump`), the YYSound command flush (`mm_SoundCmd_Flush`), `sceGsSyncPath`, then the game object's `+0xC` method `mm_GameUpdate` (`0x0012ABA0`), then double-buffer swap of a 640x448 interlaced display (640x224 fields).
 - Display: interlaced, SMODE2 = 3 (one 640x224 buffer per field, read every line). Two double buffers exist:
   - `0x001F5790`, swapped by `mm_MainLoop` once per game frame (`sceGsSetHalfOffset` = `0x00103730` and `0x00103998` on the draw environments, then `sceGsSwapDBuffDc`).
-  - `0x00717DC0`, swapped by the VSync interrupt handler `0x0019C4C0` on every field, picking the buffer from the GS CSR FIELD bit. The handler then DMA-sends a prebuilt display list for that field: `mm_Movie_VoBufGetTag(0x00717DA0)` returns the current frame packet, and the two field packets sit `0x1C900` bytes apart (`+0x40` and `+0x1C940`). The city uses this path, so the same scene packet is re-sent (VIF1, VU1 and GS work included) on every field while the game logic runs much slower.
+  - `0x00717DC0`, swapped by the VSync interrupt handler `0x0019C4C0` on every field, picking the buffer from the GS CSR FIELD bit. The handler then DMA-sends a prebuilt display list for that field: `mm_Movie_PictureQueueFront(0x00717DA0)` returns the current frame packet, and the two field packets sit `0x1C900` bytes apart (`+0x40` and `+0x1C940`). The city uses this path, so the same scene packet is re-sent (VIF1, VU1 and GS work included) on every field while the game logic runs much slower.
   - Buffer layout from `sceGsSetDefDBuffDc` (HLE in the runtime): frame buffers at pages `0x0` and `0x46`, Z buffer at `0x8C`. The odd-field buffer is drawn with OFY `0x7908` (half a line lower than `0x7900`).
 - `mm_GameUpdate` is a state machine at `object+4`: 0/1 create the title scene, 2 run it, 3/7 create the stage scene, 4 run it, 5/6 create and run the city scene. Scene A is the boot/title flow; its sub-state lives at `sceneA+0xC0`:
   0 load title assets (`DATA\A3D\INTRO\*`, ground/water textures) and start `TITLE.SQ/HD/BD`; 1 memory card check; 2-5 logos and title; 6 title menu; 9/10 New Game / Continue (calls the city init functions, with a loading gauge); 11/12 hand over to scene B.
@@ -156,7 +156,7 @@ player's home, 1 office, 2 factory, 3 fishing port, 4 field, 5 home, 6 inn, 7 le
 | `0x0018E1B0` | `mm_SoundCmd_Flush` | Sends the queued YYSound commands; builds the `cdrom0:\DATA\SOUND\{,HD,BD,SQ}\` paths |
 | `0x0019DE10` | `mm_PlayMissionMovie` | References `DATA\MPEG\MISSION` and `ENDING.PSS` |
 | `0x0019DFA0` | `mm_PlayOpeningMovie` | References `DATA\MPEG\OPENING.PSS` |
-| `0x0019ED60` | `mm_Movie_StrFileOpen` | See boot sequence |
+| `0x0019ED60` | `mm_Movie_FileOpen` | See boot sequence |
 
 Independent check: the SDK functions found from their own diagnostic strings (`sceGsSyncPath`, `sceGsPutDrawEnv`, `sceGsSetDefDispEnv`, `sceDmaSend` and the rest of libdma, `sceCdSearchFile`, `sceCdInit`, `sceCdReadClock`, `sceCdSt*`, `scePadInit`, `scePadPortOpen`, `sceMcInit`, `sceSdRemoteInit`) match the PS2Recomp analyzer's signature names at the same addresses in every case.
 

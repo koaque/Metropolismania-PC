@@ -311,4 +311,39 @@ namespace mm::globals
 
     // gfx: the error mm_A3DObject_ChangeLuminosity prints for a node it cannot find.
     inline constexpr uint32_t kChangeLuminosityError = 0x001B5A90u;
+
+    // movie: the movie files and the pieces their paths are built from.
+    inline constexpr uint32_t kPathMissionMovie = 0x001BABA0u;  // DATA\MPEG\MISSION (then the number)
+    inline constexpr uint32_t kPathEndingPss = 0x001BABD0u;     // DATA\MPEG\ENDING.PSS
+    inline constexpr uint32_t kPathOpeningPss = 0x001BABF0u;    // DATA\MPEG\OPENING.PSS
+    inline constexpr uint32_t kMovieNumber = 0x001BAB98u;       // %d
+    inline constexpr uint32_t kMovieSubtitleExt = 0x001BABB8u;  // .BIN
+    inline constexpr uint32_t kMoviePssExt = 0x001BABC0u;       // .PSS
+    inline constexpr uint32_t kMovieDiscRoot = 0x001BAB70u;     // cdrom0: and a backslash
+    inline constexpr uint32_t kMovieDiscVersion = 0x001BAB80u;  // ;1
+    inline constexpr uint32_t kMovieDiscDevice = 0x001BAC38u;   // cdrom0
+    inline constexpr uint32_t kMovieHostDevice = 0x001BAC60u;   // host0
+    inline constexpr uint32_t kMovieNoVersion = 0x001BAC40u;    // (empty)
+    inline constexpr uint32_t kMovieVersion = 0x001BAC48u;      // ;1
+    inline constexpr uint32_t kMovieDiscPath = 0x001BAC50u;     // %s%s
+    inline constexpr uint32_t kMovieDevicePath = 0x001BAC58u;   // %s:%s
+    // movie: what the player logs: the movie played, the file opened and its failures, an error, a full stamp list, a stopped
+    // transfer, an aborted decode, the audio header (title, header and body lines) and the IOP allocations.
+    inline constexpr uint32_t kMovieLogPlay = 0x001BAB88u;
+    inline constexpr uint32_t kMovieLogFile = 0x001BAC68u;
+    inline constexpr uint32_t kMovieLogNotOnDisc = 0x001BAC80u;
+    inline constexpr uint32_t kMovieLogOpenFailed = 0x001BACB0u;
+    inline constexpr uint32_t kMovieLogSizeFailed = 0x001BACD0u;
+    inline constexpr uint32_t kMovieLogSeekFailed = 0x001BACF0u;
+    inline constexpr uint32_t kMovieLogOpened = 0x001BAD10u;
+    inline constexpr uint32_t kMovieLogError = 0x001BAC08u;
+    inline constexpr uint32_t kMovieLogMessage = 0x001BAD48u;
+    inline constexpr uint32_t kMovieLogStampsFull = 0x001BAC20u;
+    inline constexpr uint32_t kMovieLogDmaStopped = 0x001BAD30u;
+    inline constexpr uint32_t kMovieLogAborted = 0x001BAD50u;
+    inline constexpr uint32_t kMovieLogAudioTitle = 0x001BA960u;
+    inline constexpr uint32_t kMovieLogAudioHeader = 0x001BA9A0u;
+    inline constexpr uint32_t kMovieLogAudioBody = 0x001BAAE0u;
+    inline constexpr uint32_t kMovieLogNoIopMemory = 0x001BAB20u;
+    inline constexpr uint32_t kMovieLogIopMemory = 0x001BAB40u;
 }
