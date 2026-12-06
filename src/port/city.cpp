@@ -3265,7 +3265,7 @@ namespace mm
         const int next = stage + 1 < 6 ? stage + 1 : 0;
         const ps2f following = field->growingHeight[next];
         const ps2f current = field->growingHeight[stage];
-        port::store<float>(base + 0xA4u, static_cast<float>(progress * following + (ps2f(1.0f) - progress) * current));
+        scale[1].y = progress * following + (ps2f(1.0f) - progress) * current; // the growing mesh's height
         for (int row = 0; row < 4; ++row)
             vf(1 + row) = load(matrix + row);
         for (int row = 0; row < 4; ++row)
