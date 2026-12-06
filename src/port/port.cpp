@@ -257,8 +257,10 @@ namespace port
         size_t installed = 0, skipped = 0;
         for (Ported &p : registry())
         {
-            p.original = runtime.lookupFunction(p.address);
-            if (capture || disabled(p.address))
+            // The play build (pipeline.py build --play) has no generated code: no original, and the port is installed whatever
+            // a capture or MMPC_PORT_DISABLE asks, since nothing else could run at its address.
+            p.original = runtime.hasFunction(p.address) ? runtime.lookupFunction(p.address) : nullptr;
+            if ((capture || disabled(p.address)) && p.original != nullptr)
             {
                 ++skipped;
                 continue;

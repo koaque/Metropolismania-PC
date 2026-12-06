@@ -16,11 +16,11 @@ Steps, in order:
   script      run one Ghidra script from tools/ghidra against the project (read-only by default)
   recompile   render config/metropolismania.template.toml and run ps2_recomp into generated/
   stage       copy generated code, src/overrides and src/port (after tools/port_gen.py), work/iop_aot and work/vu1_aot/gen into
-              the runtime tree
-  iop-aot     translate the IOP modules in original/SYS into work/iop_aot (tools/iop_aot.py, plan P5.3); then stage and build
-  build       build ps2EntryRunner
-  play        play the game, set up by settings.ini (written with the defaults the first time)
-  run         start the runner with a timeout and capture a log in logs/
+              the runtime tree; also the play runner (the same without generated code, its table from config/play_bindings.csv)
+  iop-aot    translate the IOP modules in original/SYS into work/iop_aot (tools/iop_aot.py, plan P5.3); then stage and build
+  build       build ps2EntryRunner; --play builds the play build (build/play): the ported game with no generated code
+  play        play the game, set up by settings.ini (written with the defaults the first time); --play with the play build
+  run         start the runner with a timeout and capture a log in logs/; --play runs the play build
   capture     visible run that records calls of chosen functions into work/difftest/
   difftest    replay those records through ported and generated code, headless
   vu1-capture visible run that records VU1 program runs (PS2X_VU1_CAPTURE) into work/vu1_aot/records/
@@ -39,6 +39,7 @@ import datetime as dt
 import filecmp
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -51,6 +52,10 @@ WORK = ROOT / "work"
 STAGE = WORK / "stage"
 RUNTIME_TREE = WORK / "PS2Recomp"
 BUILD = ROOT / "build" / "ps2recomp"
+# The play build: the ported game alone, no generated code (its runner folder and build tree; plan Z-A1).
+BUILD_PLAY = ROOT / "build" / "play"
+PLAY_RUNNER = RUNTIME_TREE / "ps2xRuntime" / "src" / "runner_play"
+PLAY_BINDINGS = ROOT / "config" / "play_bindings.csv"
 ORIGINAL = ROOT / "original"
 GENERATED = ROOT / "generated"
 LOGS = ROOT / "logs"
@@ -177,7 +182,8 @@ def cmd_bootstrap(_: argparse.Namespace) -> None:
         run(cmd[:2] + ["--check"] + cmd[2:], cwd=ROOT)
         run(cmd, cwd=ROOT)
     # Generated code and overrides are owned by the stage step; keep them.
-    changed = sync_tree(STAGE, RUNTIME_TREE, keep={"ps2xRuntime/src/runner/", "ps2xRuntime/include/ps2_recompiled_"})
+    changed = sync_tree(STAGE, RUNTIME_TREE, keep={"ps2xRuntime/src/runner/", "ps2xRuntime/src/runner_play/",
+                                                   "ps2xRuntime/include/ps2_recompiled_"})
     shutil.rmtree(STAGE)
     log(f"upstream {head[:8]} + {len(patches)} patch(es) -> {RUNTIME_TREE} ({changed} file(s) changed)")
 
@@ -189,32 +195,37 @@ def cmd_bootstrap(_: argparse.Namespace) -> None:
 MSVC_FLAGS = "/Zi /O2 /Ob2 /Oi /DNDEBUG /arch:AVX2"
 
 
-def configure(env: dict[str, str]) -> None:
-    cache = BUILD / "CMakeCache.txt"
+def configure(env: dict[str, str], play: bool = False) -> None:
+    build = BUILD_PLAY if play else BUILD
+    cache = build / "CMakeCache.txt"
     text = cache.read_text(errors="replace") if cache.exists() else ""
+    # The play build reads its runner sources from runner_play (patches/0166): the same game without the generated code.
+    runner_dir = [f"-DPS2X_RUNNER_SOURCE_DIR={PLAY_RUNNER.as_posix()}"] if play else []
     if (f"CMAKE_CXX_FLAGS_RELWITHDEBINFO:STRING={MSVC_FLAGS}" in text
-            and "PS2X_ENABLE_AGRESSIVE_LOGS:BOOL=OFF" in text):
+            and "PS2X_ENABLE_AGRESSIVE_LOGS:BOOL=OFF" in text
+            and (not play or f"PS2X_RUNNER_SOURCE_DIR:PATH={PLAY_RUNNER.as_posix()}" in text)):
         return
     # The runtime's "aggressive" logs write several lines per frame and add a log hook to every
     # generated function; profiling showed ~20% of the game thread in NtWriteFile. Keep the normal
     # runtime log, drop the aggressive one and the per-RPC trace.
-    run(["cmake", "-S", str(RUNTIME_TREE), "-B", str(BUILD), "-G", "Ninja", f"-DCMAKE_BUILD_TYPE={BUILD_TYPE}",
+    run(["cmake", "-S", str(RUNTIME_TREE), "-B", str(build), "-G", "Ninja", f"-DCMAKE_BUILD_TYPE={BUILD_TYPE}",
          "-DPS2X_BUILD_TEST=OFF", "-DPS2X_BUILD_STUDIO=OFF",
-         "-DPS2X_ENABLE_AGRESSIVE_LOGS=OFF", "-DPS2X_ENABLE_IOP_RPC_TRACE=OFF",
+         "-DPS2X_ENABLE_AGRESSIVE_LOGS=OFF", "-DPS2X_ENABLE_IOP_RPC_TRACE=OFF", *runner_dir,
          f"-DCMAKE_CXX_FLAGS_RELWITHDEBINFO={MSVC_FLAGS}", f"-DCMAKE_C_FLAGS_RELWITHDEBINFO={MSVC_FLAGS}"], env=env)
 
 
-def build_targets(targets: list[str]) -> None:
+def build_targets(targets: list[str], play: bool = False) -> None:
     env = msvc_env()
-    configure(env)
-    run(["cmake", "--build", str(BUILD), "--target", *targets], env=env)
+    configure(env, play)
+    run(["cmake", "--build", str(BUILD_PLAY if play else BUILD), "--target", *targets], env=env)
 
 
-def tool(name: str) -> Path:
+def tool(name: str, play: bool = False) -> Path:
+    build = BUILD_PLAY if play else BUILD
     for sub in (f"ps2xRecomp/{name}.exe", f"ps2xAnalyzer/{name}.exe", f"ps2xRuntime/{name}.exe"):
-        if (BUILD / sub).exists():
-            return BUILD / sub
-    sys.exit(f"{name}.exe not built yet; run: pipeline.py tools")
+        if (build / sub).exists():
+            return build / sub
+    sys.exit(f"{name}.exe not built yet; run: pipeline.py {'build --play' if play else 'tools'}")
 
 
 def cmd_tools(_: argparse.Namespace) -> None:
@@ -581,15 +592,50 @@ def compile_render_shaders(header: Path) -> None:
     header.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def cmd_stage(_: argparse.Namespace) -> None:
+def write_play_bindings(path: Path) -> None:
+    """The play build's function table, from config/play_bindings.csv (tools/play_bindings.py): the runtime's own handlers at
+    their game addresses, each setting pc to ra and calling its handler as the recompiler's bindings do. The ported functions
+    put themselves into the table at startup (src/port/port.cpp, install)."""
+    lines = PLAY_BINDINGS.read_text(encoding="utf-8").splitlines()
+    table = next((re.match(r"# table (0x[0-9a-f]+) (0x[0-9a-f]+) (\d+)$", line) for line in lines if line.startswith("# table")), None)
+    if table is None:
+        sys.exit(f"{PLAY_BINDINGS.relative_to(ROOT)} has no '# table <base> <end> <slots>' line")
+    base, end, slots = int(table.group(1), 16), int(table.group(2), 16), int(table.group(3))
+    rows = [line.split(",") for line in lines if line.startswith("0x")]
+    out = ["// Written by tools/pipeline.py stage from config/play_bindings.csv. Do not edit.",
+           "// The play build's function table: the runtime's own handlers at their game addresses. The ported functions put",
+           "// themselves into it at startup (src/port/port.cpp, install).",
+           '#include "ps2_runtime.h"', '#include "ps2_stubs.h"', '#include "ps2_syscalls.h"', "",
+           f"extern const uint32_t g_ps2RecompiledFunctionTableBase = 0x{base:x}u;",
+           f"extern const uint32_t g_ps2RecompiledFunctionTableEnd = 0x{end:x}u;",
+           f"extern const uint32_t g_ps2RecompiledFunctionTableSlotCount = {slots}u;",
+           f"PS2Runtime::RecompiledFunction g_ps2RecompiledFunctionTable[{slots}u] = {{}};", "", "namespace", "{"]
+    for address, name, handler in rows:
+        out += [f"    void bind_{address}_{name}(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)", "    {",
+                "        ctx->pc = getRegU32(ctx, 31);", f"        {handler}(rdram, ctx, runtime);", "    }"]
+    out += ["", "    struct PlayBindings", "    {", "        PlayBindings()", "        {"]
+    for address, name, _ in rows:
+        slot = (int(address, 16) - base) // 4
+        if not 0 <= slot < slots or base + 4 * slot != int(address, 16):
+            sys.exit(f"{PLAY_BINDINGS.relative_to(ROOT)}: {address} is outside the table or not word aligned")
+        out.append(f"            g_ps2RecompiledFunctionTable[{slot}] = bind_{address}_{name};")
+    out += ["        }", "    };", "    const PlayBindings g_playBindings;", "}"]
+    path.write_bytes(("\n".join(out) + "\n").encode("utf-8"))
+
+
+def cmd_stage(args: argparse.Namespace) -> None:
+    # --play-only: stage the play build alone, without generated/ (a checkout with no recompile, e.g. a CI compile).
+    play_only = getattr(args, "play_only", False)
     runner = RUNTIME_TREE / "ps2xRuntime/src/runner"
     include = RUNTIME_TREE / "ps2xRuntime/include"
     staging = WORK / "runner_stage"
     if staging.exists():
         shutil.rmtree(staging)
     staging.mkdir(parents=True)
-    for cpp in GENERATED.rglob("*.cpp"):
+    generated_names = set()
+    for cpp in ([] if play_only else GENERATED.rglob("*.cpp")):
         shutil.copy2(cpp, staging / cpp.name)
+        generated_names.add(cpp.name)
     for cpp in (ROOT / "src/overrides").glob("*.cpp"):
         shutil.copy2(cpp, staging / f"game_{cpp.name}")
     # The readable port: headers regenerated from config/, sources named to sort after the generated
@@ -624,6 +670,18 @@ def cmd_stage(_: argparse.Namespace) -> None:
         elif src.suffix == ".h":
             shutil.copy2(src, staging / src.name)
     compile_render_shaders(staging / "render_shaders.h")
+    # The play build (build --play): the same sources without the generated code, its table from config/play_bindings.csv.
+    play_staging = WORK / "runner_play_stage"
+    if play_staging.exists():
+        shutil.rmtree(play_staging)
+    shutil.copytree(staging, play_staging, ignore=lambda _, names: [n for n in names if n in generated_names])
+    write_play_bindings(play_staging / "play_bindings.cpp")
+    changed_play = sync_tree(play_staging, PLAY_RUNNER)
+    shutil.rmtree(play_staging)
+    if play_only:
+        shutil.rmtree(staging)
+        log(f"play runner staged ({changed_play} file(s) changed)")
+        return
     if not (staging / "register_functions.cpp").exists():
         sys.exit("generated/register_functions.cpp missing; run: pipeline.py recompile")
     changed = sync_tree(staging, runner)
@@ -633,15 +691,15 @@ def cmd_stage(_: argparse.Namespace) -> None:
         if not dest.exists() or not filecmp.cmp(header, dest, shallow=False):
             shutil.copy2(header, dest)
             changed += 1
-    log(f"runtime tree staged ({changed} file(s) changed)")
+    log(f"runtime tree staged ({changed} file(s) changed; play runner {changed_play})")
 
 
 def cmd_iop_aot(_: argparse.Namespace) -> None:
     run([sys.executable, "-I", str(ROOT / "tools/iop_aot.py")])
 
 
-def cmd_build(_: argparse.Namespace) -> None:
-    build_targets(["ps2EntryRunner"])
+def cmd_build(args: argparse.Namespace) -> None:
+    build_targets(["ps2EntryRunner"], play=getattr(args, "play", False))
 
 
 BUILD_TESTS = ROOT / "build" / "ps2recomp-tests"
@@ -743,7 +801,7 @@ def cmd_run(args: argparse.Namespace) -> None:
     stamp = f"{dt.datetime.now():%Y%m%d-%H%M%S}"
     log_path = LOGS / f"run-{stamp}.log"
     shot_dir = LOGS / "shots" / stamp
-    exe = tool("ps2EntryRunner")
+    exe = tool("ps2EntryRunner", play=getattr(args, "play", False))
     env = dict(os.environ)
     # Test runs leave the player's settings file out (src/overrides/settings.cpp), so captures and comparisons do not change
     # with it; --env MMPC_SETTINGS=<file> brings one in.
@@ -857,7 +915,7 @@ def cmd_play(args: argparse.Namespace) -> None:
         SETTINGS_FILE.write_text(DEFAULT_SETTINGS, encoding="utf-8")
         log(f"wrote the default settings to {SETTINGS_FILE}")
     back_up_card()
-    exe = tool("ps2EntryRunner")
+    exe = tool("ps2EntryRunner", play=getattr(args, "play", False))
     env = dict(os.environ)
     env.setdefault("MMPC_SETTINGS", str(SETTINGS_FILE))
     for item in args.env or []:
@@ -875,8 +933,10 @@ def cmd_capture(args: argparse.Namespace) -> None:
     """A visible run to the city (a new game, or the newest save with --autoplay load) that records the
     entry state of chosen functions (MMPC_CAPTURE) into work/difftest/ for pipeline.py difftest.
     Ported functions stay unreplaced during a capture."""
+    # The play build has no original code to record, so its captures keep the ports (records of the ported game).
+    keep = ["MMPC_CAPTURE_KEEP_PORTS=1"] if getattr(args, "play", False) else []
     args.env = [f"MMPC_CAPTURE={args.functions}", f"MMPC_CAPTURE_DIR={DIFFTEST}", f"MMPC_CAPTURE_MAX={args.max}",
-                f"MMPC_CAPTURE_EVERY={args.every}", "MMPC_SKIP_MOVIES=1"] + autoplay_env(args) + (args.env or [])
+                f"MMPC_CAPTURE_EVERY={args.every}", "MMPC_SKIP_MOVIES=1", *keep] + autoplay_env(args) + (args.env or [])
     args.pad = None
     cmd_run(args)
 
@@ -1067,13 +1127,19 @@ def main() -> int:
     p.add_argument("script_args", nargs="*")
     p.set_defaults(func=cmd_script)
     sub.add_parser("recompile").set_defaults(func=cmd_recompile)
-    sub.add_parser("stage").set_defaults(func=cmd_stage)
-    sub.add_parser("build").set_defaults(func=cmd_build)
+    p = sub.add_parser("stage")
+    p.add_argument("--play-only", action="store_true", help="stage only the play build (no generated/ needed)")
+    p.set_defaults(func=cmd_stage)
+    p = sub.add_parser("build")
+    p.add_argument("--play", action="store_true", help="build the play build: the ported game without generated code (build/play)")
+    p.set_defaults(func=cmd_build)
     sub.add_parser("test", help="build and run the PS2Recomp test suite").set_defaults(func=cmd_test)
     p = sub.add_parser("play", help="play the game with the settings in settings.ini (no time limit)")
     p.add_argument("--env", action="append", help="extra environment variable KEY=VALUE (repeatable)")
+    p.add_argument("--play", action="store_true", help="use the play build (build --play)")
     p.set_defaults(func=cmd_play)
     p = sub.add_parser("run")
+    p.add_argument("--play", action="store_true", help="run the play build (build --play)")
     p.add_argument("--timeout", type=int, default=20)
     p.add_argument("--shots", type=int, default=0, help="number of window screenshots to take")
     p.add_argument("--shot-every", type=float, default=5.0, help="seconds between screenshots")
@@ -1090,6 +1156,7 @@ def main() -> int:
                    help="city: a new game; load: the newest save in original/mc0 (tools/mc_extract.py); "
                         "explore: that save, then random play in the city")
     p.add_argument("--script", help="a button script played in the city after loading the newest save (tools/autoplay/)")
+    p.add_argument("--play", action="store_true", help="capture with the play build (build --play), ports kept")
     p.add_argument("--timeout", type=int, default=200)
     p.add_argument("--shots", type=int, default=0)
     p.add_argument("--shot-every", type=float, default=45.0)

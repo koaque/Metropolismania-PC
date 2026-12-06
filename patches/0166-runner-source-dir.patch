@@ -1,0 +1,24 @@
+Runner sources from a chosen folder: PS2X_RUNNER_SOURCE_DIR (default src/runner) is the folder whose .cpp files make up ps2EntryRunner, so a second build tree can build the game's hand-written sources without the generated code.
+
+diff --git a/ps2xRuntime/CMakeLists.txt b/ps2xRuntime/CMakeLists.txt
+index 23067b1..5e77e32 100644
+--- a/ps2xRuntime/CMakeLists.txt
++++ b/ps2xRuntime/CMakeLists.txt
+@@ -451,11 +451,15 @@ target_sources(ps2_runtime PRIVATE
+     ${KERNEL_SRC_FILES}
+ )
+ 
++# The folder of the game's runner sources. A second build tree can point it at another folder, for example a build of
++# the game's hand-written sources without the generated code.
++set(PS2X_RUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/runner" CACHE PATH "Folder of the game's runner sources")
++
+ file(GLOB RUNNER_SRC_FILES CONFIGURE_DEPENDS
+-    "${CMAKE_CURRENT_SOURCE_DIR}/src/runner/*.cpp"
++    "${PS2X_RUNNER_SOURCE_DIR}/*.cpp"
+ )
+ 
+-set(RUNNER_MAIN_CPP "${CMAKE_CURRENT_SOURCE_DIR}/src/runner/main.cpp")
++set(RUNNER_MAIN_CPP "${PS2X_RUNNER_SOURCE_DIR}/main.cpp")
+ set(ROOT_MAIN_CPP "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp")
+ 
+ if(EXISTS "${RUNNER_MAIN_CPP}")

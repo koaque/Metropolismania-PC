@@ -48,7 +48,7 @@ Progress per subsystem is tracked in [docs/PORT_STATUS.md](docs/PORT_STATUS.md).
 | Movies, music, sound effects | Play, through a new SPU2 emulation (with reverb); a movie watched to its end hands over to the game (it froze there until 2026-11-12) |
 | Saves | Memory card check passes; loading a save from a PCSX2 memory card works |
 | Mapping (names, types, prototypes) | Done for every game function |
-| Readable source port | In progress: all 1,481 of the game's functions rewritten, 1,476 of them verified against the original (99.7%); the movie decoder's four thread functions are checked picture by picture in live runs instead ([details](docs/PORT_STATUS.md)) |
+| Readable source port | In progress: all 1,481 of the game's functions rewritten, 1,476 of them verified against the original (99.7%); the movie decoder's four thread functions are checked picture by picture in live runs instead ([details](docs/PORT_STATUS.md)). `pipeline.py build --play` builds the game from this port alone, with none of the recompiled code, and it plays the same as the full build |
 | Reverse-engineering pass | In progress: struct fields by name (raw memory offsets down from about 2,700 lines to about 150), global variables, tables and strings by name, placeholder names replaced, the city's render pipeline mapped down to each of its 13 VU1 programs ([details](docs/RENDER_PIPELINE.md)) |
 | Platform layer (SDK and C runtime) | In progress: 120 of the 768 SDK functions rewritten as plain C++ in `src/port/platform/`; 88 verified by replay, 25 numeric ones (soft float, libm) by random-input comparison, 7 not yet shown. No recompiled SDK function is reachable from the ported code, and the explore and new-game runs enter none ([details](docs/PLATFORM_FINDINGS.md)) |
 | VU1 microcode | The city's programs run natively, checked against the interpreter ([details](docs/VU1_PROGRAMS.md)) |
@@ -114,6 +114,7 @@ python tools/pipeline.py recompile          # -> generated/
 python tools/pipeline.py iop-aot            # the IOP sound and memory card modules -> C++ in work/iop_aot/
 python tools/pipeline.py stage              # generated code + overrides + src/port + work/iop_aot -> runtime tree
 python tools/pipeline.py build              # ps2EntryRunner
+python tools/pipeline.py build --play       # the same game from the readable port alone (build/play; run --play)
 python tools/pipeline.py run                # timed run, log in logs/
 python tools/pipeline.py play               # play, with the settings in settings.ini
 ```
@@ -222,7 +223,7 @@ This is a fan preservation project. It is not affiliated with or endorsed by Ind
 | ムービー、音楽、効果音 | 再生可能(新しく作ったSPU2エミュレーションによる、リバーブ付き)。ムービーを最後まで見るとゲームが続きます(2026-11-12まではそこで止まっていました) |
 | セーブ | メモリーカードの確認は通過。PCSX2のメモリーカードからのロードは動作 |
 | マッピング(名前、型、プロトタイプ) | ゲームの全関数で完了 |
-| 読みやすいソースへの移植 | 進行中。1,481関数すべてを書き直し済み、うち1,476関数を元のコードとの照合で検証済み(99.7%)。ムービーデコーダーのスレッド関数4つは、代わりに実際の実行でデコードした全フレームを比較して確認しています([詳細](docs/PORT_STATUS.md)) |
+| 読みやすいソースへの移植 | 進行中。1,481関数すべてを書き直し済み、うち1,476関数を元のコードとの照合で検証済み(99.7%)。ムービーデコーダーのスレッド関数4つは、代わりに実際の実行でデコードした全フレームを比較して確認しています([詳細](docs/PORT_STATUS.md))。`pipeline.py build --play` は再コンパイルしたコードを一切使わず、この移植だけでゲームをビルドします。完全なビルドと同じように動きます |
 | リバースエンジニアリングの見直し | 進行中。生のメモリオフセットを構造体のフィールド名に置き換え(約2,700行から約150行に)、グローバル変数、テーブル、文字列にも名前を付け、仮の名前を本当の名前に変更、街の描画パイプラインを13個のVU1プログラムそれぞれまで解析済み([詳細](docs/RENDER_PIPELINE.md)) |
 | プラットフォーム層(SDKとCランタイム) | 進行中。768個のSDK関数のうち120個を `src/port/platform/` に素のC++で書き直し済み。88個はリプレイで、25個の数値関数(ソフトフロート、libm)はランダム入力との比較で検証済み、7個は未検証。移植済みコードから到達できる再コンパイル済みSDK関数はなく、探索と新規ゲームの実行でも再コンパイル済み関数は実行されません([詳細](docs/PLATFORM_FINDINGS.md)) |
 | VU1マイクロコード | 街のプログラムはネイティブで動作し、インタプリタとの照合済み([詳細](docs/VU1_PROGRAMS.md)) |
@@ -288,6 +289,7 @@ python tools/pipeline.py recompile          # -> generated/
 python tools/pipeline.py iop-aot            # the IOP sound and memory card modules -> C++ in work/iop_aot/
 python tools/pipeline.py stage              # generated code + overrides + src/port + work/iop_aot -> runtime tree
 python tools/pipeline.py build              # ps2EntryRunner
+python tools/pipeline.py build --play       # 読みやすい移植だけで同じゲームをビルド(build/play、run --play で実行)
 python tools/pipeline.py run                # timed run, log in logs/
 python tools/pipeline.py play               # play, with the settings in settings.ini
 ```
