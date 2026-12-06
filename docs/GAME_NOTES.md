@@ -109,6 +109,40 @@ player's home, 1 office, 2 factory, 3 fishing port, 4 field, 5 home, 6 inn, 7 le
   frames (`mm_PhoneCall_Update`).
 - Stage flag 2 (the game's own debug unlock, laptop entry 13) stays set until a new game (`mm_Stage_Reset`).
 
+## The Crazy Cult (event 18, from the port)
+
+- **Start.** The city clock queues it (`mm_CityScene_TickClock`, every 110 ticks) only while approval is 100 to 117, the
+  city is not popular (flag 4, set at 118 and kept until approval falls below 100) and no farewell party is on (flag 8),
+  with at least 100 residents. It takes the first story slot when that is free or holds an event of lower priority
+  (`mm_Event_Trigger`), and happens once per town.
+- **Joining.** From the start, every 30 game minutes the next resident in the map's people table without person flag
+  0x400 takes it (`flagNextResident` in `src/port/event.cpp`): table order, not distance or contact, and not starting
+  from a cult member (none lives in town yet). Members are drawn with an extra model part, and the schedule step that
+  picks an outing sends them to the nearest building of claim item 0x24, "hall", whose only suppliers are the Shadow
+  Monk's Home and the Crazy Cult homes (`mm_Person_ChooseDestination`). Joining stops after phase 16; the event's end
+  clears the flag from everyone (`mm_EvCrazyCult_End`).
+- **Phases** (`EvCultData`, `mm_EvCrazyCult_*`). Actors: 0 the Zen Monk's family, 1 the Shadow Monk's, 2 to 5 the four
+  Crazy Cult families. A talk offers actor 2's family (answer mode 0); 2 and 3 wait for its home and person; 4 to 7:
+  from 7:00 the next day actor 2 calls (calls come back until answered) and brings actor 3 (mode 1); 8 and 9 wait for
+  that home and person; **10 waits until every resident has joined**; 11 to 14: actor 3 calls and brings actors 4, 5
+  and 1 at once, which needs three free places on the applicant list (modes 2 and 3); 15 and 16 wait for their homes and
+  persons; **17 waits until the player has talked to each of those three** (mode 5, metBits); 0x12 to 0x15: the Zen
+  Monk calls, moves in (mode 4) and is found; the steps after that run in the talk scripts, with the Zen Monk calling
+  from 7:00 the next day until answered (0x1B to 0x1D).
+- **The ending, from the talk scripts** (WORDSEVE.BIN kind 18, `tools/words_dump.py`). The phase picks each cult
+  character's line. The Zen Monk is Harapa, who wrote the "script" the cult abuses: his call (phase 0x13) asks to move
+  in; at 0x16 he teaches it, a "Mondo": chains of yes/no questions whose answers must not contradict each other (a
+  contradiction is "Wrong!" and the chain starts over). Then the player challenges Asuka (0x17), Uru, Rouran, Menphis and
+  last the Guru, Dora bieda (0x1B), each a Mondo where a contradiction loses ("You lose!", try again). Harapa then calls
+  ("You've saved the town!") and the event ends ("Town came back to reality!", `WordsFn_FinishTalkEvent`), which
+  clears everyone's flag.
+- Asuka, the first cult member, cannot be turned down: "I'm not interested" gets "Don't say that! Asuka is a lovely
+  man!" and the same question again. With 32 applicants already, accepting ends the talk without adding him, and the
+  offer comes back.
+- The flag lives on the town's people, not on the families: a town that ends with the event unfinished takes it with
+  it, and a later town can start its own (seen in the mission bot's runs: stage 2 left it at phase 10, stage 5 began a
+  new one from phase 0 with the same families).
+
 ## Hand-identified functions (config/symbols.csv, source = manual)
 
 | Address | Name | Evidence |
