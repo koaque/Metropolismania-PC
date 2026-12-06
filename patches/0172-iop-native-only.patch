@@ -1,0 +1,92 @@
+IOP without its processor (plan A6): PS2X_IOP_NATIVE_ONLY=1 stops the program, naming the module and offset, at the first instruction of guest code (every function that runs is meant to be a native replacement, and translated code is not used); PS2X_IOP_NATIVE_ONLY=log notes each place guest code is entered, once, and lets it run, to find what still needs a replacement.
+
+diff --git a/ps2xIOP/src/emulator/iop_emulator.cpp b/ps2xIOP/src/emulator/iop_emulator.cpp
+index f176d04..26cd2f2 100644
+--- a/ps2xIOP/src/emulator/iop_emulator.cpp
++++ b/ps2xIOP/src/emulator/iop_emulator.cpp
+@@ -34,6 +34,7 @@
+ #include <sstream>
+ #include <string>
+ #include <unordered_map>
++#include <unordered_set>
+ #include <utility>
+ #include <vector>
+ 
+@@ -542,6 +543,8 @@ namespace ps2x::iop::detail
+ 
+             if (aotStats && !plain)
+                 countInterpreted(cpu.pc);
++            if (nativeOnly != 0u && !plain && !guestCodeAllowed(cpu))
++                return false;
+             const bool running = cpuCore.executeInstruction(cpu);
+             schedulePendingDma();
+             ++totalInstructions;
+@@ -900,6 +903,40 @@ namespace ps2x::iop::detail
+             return true;
+         }
+ 
++        // PS2X_IOP_NATIVE_ONLY (plan A6: the IOP without its processor): every function that runs is a native replacement, so an
++        // instruction of guest code is an error. "1" stops the program there, naming the module and the offset; "log" notes each
++        // place guest code is entered (once) and lets it run, to find what still needs a replacement.
++        bool guestCodeAllowed(CpuState &cpu)
++        {
++            const uint32_t phys = physicalAddress(cpu.pc);
++            const bool entered = lastGuestInstruction + 1u != totalInstructions; // the step before was not guest code
++            lastGuestInstruction = totalInstructions;
++            if (nativeOnly == 2u && (!entered || !guestEntries.insert(phys).second))
++                return true;
++            std::string name = "no module";
++            uint32_t offset = phys;
++            for (const auto &range : moduleRanges)
++            {
++                if (phys >= range.base && phys < range.base + range.size)
++                {
++                    name = range.name;
++                    offset = phys - range.base;
++                    break;
++                }
++            }
++            std::ostringstream out;
++            out << "[IOP] native-only: guest code " << (nativeOnly == 2u ? "entered" : "would run") << " at 0x" << std::hex << cpu.pc << " (" << name
++                << " +0x" << offset << "), ra=0x" << cpu.gpr[31] << ", thread " << std::dec << (kernel.hasCurrentThread() ? kernel.currentThread()->id : -1);
++            if (nativeOnly == 2u)
++            {
++                log(LogLevel::Warning, out.str());
++                return true;
++            }
++            log(LogLevel::Error, out.str());
++            std::fflush(nullptr);
++            std::abort();
++        }
++
+         void countInterpreted(uint32_t pc)
+         {
+             const uint32_t phys = physicalAddress(pc);
+@@ -957,7 +994,7 @@ namespace ps2x::iop::detail
+             const uint64_t start = totalInstructions;
+             while (!cpu.stopped && !cpu.yielded && totalInstructions - start < instructionBudget)
+             {
+-                if (!aotArmed.empty() && tryAot(cpu, static_cast<uint32_t>(instructionBudget - (totalInstructions - start))))
++                if (!aotArmed.empty() && nativeOnly == 0u && tryAot(cpu, static_cast<uint32_t>(instructionBudget - (totalInstructions - start))))
+                 {
+                     if (!servicingDmaInterrupts && !pendingDmaInterrupts.empty())
+                         servicePendingDmaInterrupts();
+@@ -1647,6 +1684,8 @@ namespace ps2x::iop::detail
+                 traceNative = std::string(",") + value + ",";
+             if (const char *value = std::getenv("PS2X_IOP_COVERAGE_ALL"))
+                 coverageAllPath = value;
++            if (const char *value = std::getenv("PS2X_IOP_NATIVE_ONLY"))
++                nativeOnly = std::string_view(value) == "log" ? 2u : (std::string_view(value) != "0" && *value != '\0' ? 1u : 0u);
+             if (const char *value = std::getenv("PS2X_IOP_COVERAGE_RAM"))
+             {
+                 coverageAllPath = value;
+@@ -2398,6 +2437,9 @@ namespace ps2x::iop::detail
+         // what the interpreter still runs inside the modules.
+         std::deque<AotArmed> aotArmed;
+         std::vector<ModuleRange> moduleRanges;
++        uint32_t nativeOnly = 0u;                 // PS2X_IOP_NATIVE_ONLY: 1 stop at guest code, 2 log where it is entered
++        uint64_t lastGuestInstruction = ~0ull - 1u;
++        std::unordered_set<uint32_t> guestEntries;
+         bool aotOn = true;
+         bool aotStats = false;
+         uint64_t traceHashInterval = 0u;

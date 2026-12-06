@@ -36,6 +36,10 @@ namespace iop::modmidi
         // strings, passed by address
         constexpr uint32_t kTextChunkId = 0x3554, kTextTempoLength = 0x35EC, kTextTempo = 0x3614, kTextOverrun = 0x3640;
         constexpr uint32_t kTextRunningStatus = 0x365C, kTextUnknownStatus = 0x3684;
+        constexpr uint32_t kTextLoopDuplicate = 0x35A0, kTextLoopNotFound = 0x35D0, kTextSysExOverrun = 0x3620;
+        constexpr uint32_t kRepeatInfo = 0x3BD0;           // what the repeat callback is given: +1 the count, +2 the pass, +4 the loop
+        constexpr uint32_t kTrackLoops = 0x174;            // 8 loop points of 12 bytes: id (0xFF free), count, running status and
+                                                           // flag, the tick and the read position at the loop's start
 
         // ---- the environment (sceMidiEnv) and its track (the private part)
         constexpr uint32_t kEnvMidiNum = 0x04, kEnvPosition = 0x08, kEnvStatus = 0x0C, kEnvOutPort = 0x10, kEnvExcOutPort = 0x30;
@@ -215,6 +219,162 @@ namespace iop::modmidi
         return 1;
     }
 
+    // The loop point `id` among the track's 8 (0 if none).
+    uint32_t FindLoop(uint32_t loops, uint32_t id)
+    {
+        for (uint32_t i = 0; i < 8; ++i, loops += 12)
+        {
+            if (load<uint8_t>(loops) == (id & 0xFFu))
+                return loops;
+        }
+        return 0;
+    }
+
+    // Loop points in the sequence by non-registered parameter numbers: NRPN 99 (0x63) with value 0 opens the data entry for a loop's
+    // start (controller 6 names the loop: the position is remembered); with value 1, controller 38 (0x26) ends the loop: back to its
+    // start, `value` times (0 forever). The repeat callback may refuse a pass. Without output ports (a seek) nothing loops.
+    void RegisteredParameter(uint32_t env, uint32_t track, uint32_t number, uint32_t value, uint32_t outputs)
+    {
+        Frame stack(frame::RegisteredParameter);
+        number &= 0xFFu;
+        value &= 0xFFu;
+        if (number == 0x63)
+        {
+            store<uint8_t>(track + 0x33, static_cast<uint8_t>(value));
+            store<uint8_t>(track + 0x34, 0xFF);
+            return;
+        }
+        if (number == 6)
+        {
+            store<uint8_t>(track + 0x34, static_cast<uint8_t>(value));
+            if (load<uint8_t>(track + 0x33) != 0)
+                return;
+            uint32_t loop = FindLoop(track + kTrackLoops, value);
+            if (loop == 0)
+            {
+                // the first free slot (past the last when none is free, as the original)
+                loop = track + kTrackLoops;
+                for (uint32_t i = 0; i < 8; ++i)
+                {
+                    if (load<uint8_t>(loop) == 0xFF)
+                        break;
+                    loop += 12;
+                }
+            }
+            else if (load<uint8_t>(loop + 1) != 0xFF && errorMessages != 0)
+                imp(stub::printf, 2, at(kTextLoopDuplicate), value);
+            store<uint8_t>(loop + 0, static_cast<uint8_t>(value));
+            store<uint8_t>(loop + 1, 0xFF);
+            store<uint8_t>(loop + 2, load<uint8_t>(track + kTrackRunning));
+            store<uint8_t>(loop + 3, load<uint8_t>(track + kTrackRunningFlag));
+            store<uint32_t>(loop + 4, load<uint32_t>(track + kTrackNextTick));
+            store<uint32_t>(loop + 8, load<uint32_t>(track + kTrackCursor));
+            return;
+        }
+        if (number != 0x26)
+            return;
+        if (load<uint8_t>(track + 0x33) != 1 || load<uint8_t>(track + 0x34) == 0xFF || (load<uint32_t>(env + kEnvStatus) & 8u) != 0 ||
+            outputs == 0)
+            return;
+        const uint32_t loop = FindLoop(track + kTrackLoops, load<uint8_t>(track + 0x34));
+        if (loop == 0)
+        {
+            if (errorMessages != 0)
+                imp(stub::printf, 2, at(kTextLoopNotFound), load<uint8_t>(track + 0x34));
+            return;
+        }
+        if (load<uint8_t>(loop + 1) == 0xFF)
+            store<uint8_t>(loop + 1, static_cast<uint8_t>(value));
+        if (value != 0 && load<uint8_t>(loop + 1) == 0)
+        {
+            store<uint8_t>(loop + 1, 0xFF);
+            return;
+        }
+        const uint32_t callback = load<uint32_t>(env + kEnvRepeatCallBack);
+        if (callback != 0)
+        {
+            store<uint8_t>(at(kRepeatInfo) + 2, static_cast<uint8_t>(value - load<uint8_t>(loop + 1) + 1));
+            store<uint32_t>(at(kRepeatInfo) + 4, load<uint8_t>(loop));
+            store<uint8_t>(at(kRepeatInfo) + 1, static_cast<uint8_t>(value));
+            if (call(callback, at(kRepeatInfo), load<uint32_t>(env + kEnvRepeatCallBack + 4)) == 0)
+            {
+                store<uint8_t>(loop + 1, 0xFF);
+                return;
+            }
+        }
+        store<uint32_t>(track + kTrackCursor, load<uint32_t>(loop + 8));
+        const uint32_t tick = load<uint32_t>(loop + 4);
+        store<uint32_t>(env + kEnvPosition, tick);
+        store<uint32_t>(track + kTrackNextTick, tick);
+        store<uint8_t>(track + kTrackRunningFlag, load<uint8_t>(loop + 3));
+        store<uint8_t>(track + kTrackRunning, load<uint8_t>(loop + 2));
+        if (value != 0)
+            store<uint8_t>(loop + 1, static_cast<uint8_t>(load<uint8_t>(loop + 1) - 1));
+    }
+
+    void RegisteredParameterEntry(uint32_t env, uint32_t track, uint32_t number, uint32_t value)
+    {
+        RegisteredParameter(env, track, number, value, stackArgument(0));
+    }
+
+    // A continued system exclusive block (0xF7): skipped.
+    void SysExContinued(uint32_t track)
+    {
+        store<uint32_t>(track + kTrackCursor, load<uint32_t>(track + kTrackCursor) - 1);
+        const uint32_t length = ReadVariableLength(track);
+        store<uint32_t>(track + kTrackCursor, load<uint32_t>(track + kTrackCursor) + length);
+    }
+
+    // A system exclusive message (0xF0): the callback sees it first (0 drops it); then 0xF0 and its bytes go to each port of the
+    // exclusive output mask. (When port 0 is off the original skips four ports at once if any of ports 1 to 3 is on.)
+    void SysExEvent(uint32_t env, uint32_t track, uint32_t outputs)
+    {
+        Frame stack(frame::SysExEvent);
+        const uint32_t length = ReadVariableLength(track);
+        const uint32_t callback = load<uint32_t>(env + kEnvExcMsgCallBack);
+        if ((callback == 0 || call(callback, load<uint32_t>(track + kTrackCursor), length, load<uint32_t>(env + kEnvExcMsgCallBack + 4)) != 0) &&
+            outputs != 0)
+        {
+            uint32_t ports = load<uint16_t>(env + kEnvExcOutPort);
+            uint32_t index = 0;
+            while (ports != 0)
+            {
+                uint32_t step = 1;
+                if ((ports & 1u) == 0)
+                {
+                    if ((ports & 0xFu) != 0)
+                        step = 4;
+                }
+                else
+                {
+                    const uint32_t pair = OutputBuffer(index, outputs);
+                    if (pair != 0)
+                    {
+                        const uint32_t buffer = load<uint32_t>(pair + 4);
+                        const uint32_t used = load<uint32_t>(buffer + 4);
+                        if (load<uint32_t>(buffer) < used + length + 9u)
+                        {
+                            if (errorMessages != 0)
+                                imp(stub::printf, 1, at(kTextSysExOverrun));
+                        }
+                        else
+                        {
+                            uint32_t out = buffer + used + 8u;
+                            uint32_t in = load<uint32_t>(track + kTrackCursor);
+                            store<uint32_t>(buffer + 4, used + 1u + length);
+                            store<uint8_t>(out, 0xF0);
+                            for (uint32_t i = 0; i < length; ++i)
+                                store<uint8_t>(++out, load<uint8_t>(in++));
+                        }
+                    }
+                }
+                ports >>= step;
+                index += step;
+            }
+        }
+        store<uint32_t>(track + kTrackCursor, load<uint32_t>(track + kTrackCursor) + length);
+    }
+
     // The events up to the environment's position: channel messages (controllers and programs remembered per channel) go to the output
     // ports; system exclusive and meta events are handled. 0 when the reading stops (end of track, an error), 1 otherwise.
     uint32_t PlayEvents(uint32_t env, uint32_t track, uint32_t outputs)
@@ -246,9 +406,9 @@ namespace iop::modmidi
             {
                 store<uint8_t>(track + kTrackRunningFlag, 0);
                 if (status == 0xF7)
-                    call(at(offset::SysExContinued), track);
+                    SysExContinued(track);
                 else if (status == 0xF0)
-                    call(at(offset::SysExEvent), env, track, outputs);
+                    SysExEvent(env, track, outputs);
                 else if (status == 0xFF)
                 {
                     if (MetaEvent(env, track, data1) == 0)
@@ -292,8 +452,7 @@ namespace iop::modmidi
                 case 0x02: store<uint8_t>(ctl + kCtlBreath, value); break;
                 case 0x05: store<uint8_t>(ctl + kCtlPortamentoTime, value); break;
                 case 0x06: case 0x26: case 0x62: case 0x63:
-                    g_context->stackArguments(&outputs, 1);
-                    call(at(offset::RegisteredParameter), env, track, data1, data2 & 0x7Fu);
+                    RegisteredParameter(env, track, data1, data2 & 0x7Fu, outputs);
                     break;
                 case 0x07:
                 {
@@ -650,6 +809,20 @@ namespace iop::modmidi
         return bpm < 20 ? 20u : (bpm < 0x100 ? bpm : 0xFFu);
     }
 
+    // A new tempo in beats a minute (the low byte of `tempo`): the quarter note and the tick step change. -1 for a bad port.
+    int32_t sceMidi_MidiSetAbsoluteTempo(uint32_t context, int32_t port, uint32_t tempo)
+    {
+        Frame stack(frame::sceMidi_MidiSetAbsoluteTempo);
+        const uint32_t env = findEnvironment(context, port);
+        if (env == 0)
+            return -1;
+        if ((tempo & 0xFFu) == 0)
+            divisionByZero("MODMIDI: a tempo of zero beats a minute");
+        store<uint32_t>(env + kTrack + kTrackQuarterNote, 60000000u / (tempo & 0xFFu));
+        UpdateTickStep(env + kTrack);
+        return 0;
+    }
+
     // Whether a chunk's 8 bytes (`first`, `second`, read as words) spell the ids at `id1` and `id2` (stored backwards). With the debug
     // option the chunk's id is printed.
     uint32_t ChunkIdMatches(uint32_t first, uint32_t second, uint32_t id1, uint32_t id2)
@@ -821,3 +994,8 @@ IOP_FN(modmidi, SendChannelVolume)
 IOP_FN(modmidi, sceMidi_MidiVolumeChange)
 IOP_FN(modmidi, sceMidi_MidiGetAbsoluteTempo)
 IOP_FN(modmidi, FindPort)
+IOP_FN(modmidi, FindLoop)
+IOP_FN_ENTRY(modmidi, RegisteredParameter, RegisteredParameterEntry)
+IOP_FN(modmidi, SysExContinued)
+IOP_FN(modmidi, SysExEvent)
+IOP_FN(modmidi, sceMidi_MidiSetAbsoluteTempo)

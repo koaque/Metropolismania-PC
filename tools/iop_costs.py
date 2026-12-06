@@ -1,11 +1,12 @@
 """Builds config/iop/yysound_costs.h (or with --sony config/iop/sony_costs.h, the five Sony sound modules) from PS2X_IOP_VERIFY run logs.
 
-usage: python tools/iop_costs.py [--sony] LOG [LOG...]
+usage: python tools/iop_costs.py [--sony] LOG [LOG...] [--extra LOG...]
 
 Each log has, per replaced function, a line like
   [iop:native] atick_resume: 28160 call(s), 174 verified, 0 mismatch(es), 0 not verifiable, the original takes 4317 instruction(s) on average (120 in imports)
 The cost of a function is what the original takes minus what it spends inside its imports (a replacement runs the imports itself, so
 those instructions are counted when it does). For each function the line with the most verified calls over all the logs is used.
+Logs after --extra (probe runs, whose averages are not the game's) only add functions the other logs never verified.
 A replacement charges this much IOP time when the IOP enters it from guest code, which keeps timers and DMA completions on the
 schedule the original gave them (an average: the original's count depends on the data).
 """
@@ -35,7 +36,7 @@ def sony_names():
     return names
 
 
-def main(paths, sony=False):
+def main(paths, sony=False, extra=()):
     best = {}
     for path in paths:
         with open(path, "r", encoding="utf-8", errors="replace") as handle:
@@ -47,6 +48,18 @@ def main(paths, sony=False):
                 continue
             if name not in best or verified > best[name][0]:
                 best[name] = (verified, int(total), int(imports), int(mismatches))
+    if extra:
+        main_names = set(best)
+        for path in extra:
+            with open(path, "r", encoding="utf-8", errors="replace") as handle:
+                text = handle.read()
+            for match in LINE.finditer(text):
+                name, calls, verified, mismatches, _unverifiable, total, imports = match.groups()
+                verified = int(verified)
+                if verified == 0 or name in main_names:
+                    continue
+                if name not in best or verified > best[name][0]:
+                    best[name] = (verified, int(total), int(imports), int(mismatches))
     if sony:
         return write_sony(best)
     rows = []
@@ -118,7 +131,11 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     sony = "--sony" in args
     args = [a for a in args if a != "--sony"]
+    extra = []
+    if "--extra" in args:
+        extra = args[args.index("--extra") + 1:]
+        args = args[:args.index("--extra")]
     if not args:
         print(__doc__)
         sys.exit(1)
-    main(args, sony)
+    main(args, sony, extra)

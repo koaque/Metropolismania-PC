@@ -141,6 +141,23 @@ namespace iop::modhsyn
     int32_t KeyOnSpacingElapsed();
     int32_t SeVoiceOn(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
     void SeNoteOff(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
+    void SetPortamentoTime(uint32_t, uint32_t);
+    void SetPortamentoControl(uint32_t, uint32_t);
+    void SetRpnValue(uint32_t, uint32_t);
+    void SetNrpnValue(uint32_t, uint32_t);
+    void AllSoundOff(uint32_t);
+    void SysExMessage();
+    void SdSetCoreAttr(uint32_t, uint32_t);
+    uint32_t AdjustEnvelopeField(uint32_t, int32_t, int32_t, uint32_t, uint32_t);
+    void StartPortamento(uint32_t);
+    int32_t ReclaimVoices();
+    int32_t StealVoiceInRange(uint32_t, uint32_t);
+    uint32_t StealReleasingVoice(uint32_t, uint32_t);
+    uint32_t StealVoice(uint32_t, uint32_t);
+    uint32_t SeStealVoice(uint32_t, uint32_t, int32_t, int32_t);
+    uint32_t SeStealReleasingVoice(uint32_t, uint32_t);
+    uint32_t SeStealOldest(uint32_t, uint32_t);
+    void SeReleaseVoice(uint32_t);
 
     // ---- the libsd calls, each noted in the trace ring when there is one
 
@@ -705,16 +722,16 @@ namespace iop::modhsyn
         case 0x00: put<uint8_t>(channel, 0x2A, static_cast<uint8_t>(value)); break;
         case 0x01: SetModulation(channel, value); break;
         case 0x02: SetBreath(channel, value); break;
-        case 0x05: call(at(offset::SetPortamentoTime), channel, value); break;
+        case 0x05: SetPortamentoTime(channel, value); break;
         case 0x06:
             // data entry for the parameter number chosen with 0x62/0x63
             put<uint8_t>(channel, 0x37, static_cast<uint8_t>(value));
             if (u8(channel, 0x36) != 0xFF)
             {
                 if (u8(channel, 0x35) == 2)
-                    call(at(offset::SetRpnValue), u8(channel, 0x36), u8(channel, 0x37));
+                    SetRpnValue(u8(channel, 0x36), u8(channel, 0x37));
                 else if (u8(channel, 0x35) == 3)
-                    call(at(offset::SetNrpnValue), u8(channel, 0x36), u8(channel, 0x37));
+                    SetNrpnValue(u8(channel, 0x36), u8(channel, 0x37));
             }
             put<uint8_t>(channel, 0x37, 0xFF);
             put<uint8_t>(channel, 0x36, 0xFF);
@@ -725,14 +742,14 @@ namespace iop::modhsyn
         case 0x0B: SetChannelExpression(channel, value); break;
         case 0x40: SetSustain(channel, value); break;
         case 0x41: SetPortamento(channel, value); break;
-        case 0x54: call(at(offset::SetPortamentoControl), channel, value); break;
+        case 0x54: SetPortamentoControl(channel, value); break;
         case 0x62: put<uint8_t>(channel, 0x36, static_cast<uint8_t>(value)); break;
         case 0x63:
             put<uint8_t>(channel, 0x35, static_cast<uint8_t>(value));
             put<uint8_t>(channel, 0x37, 0xFF);
             put<uint8_t>(channel, 0x36, 0xFF);
             break;
-        case 0x78: call(at(offset::AllSoundOff), channel); break;
+        case 0x78: AllSoundOff(channel); break;
         case 0x79: ResetControllers(channel); break;
         case 0x7B: AllNotesOff(channel); break;
         default: break;
@@ -763,8 +780,9 @@ namespace iop::modhsyn
 
     void ChannelMessage(uint32_t port, uint32_t portIndex, uint32_t status, uint32_t data1)
     {
+        const uint32_t data2 = stackArgument(0) & 0xFFu; // (the caller's stack: read before this frame moves the stack pointer)
         Frame stack(frame::ChannelMessage);
-        ChannelMessageImpl(port, portIndex, status, data1, stackArgument(0) & 0xFFu);
+        ChannelMessageImpl(port, portIndex, status, data1, data2);
     }
 
     // The MIDI messages of a port's input buffer (from `start` to `end`), each to its channel; system exclusive and the few system
@@ -814,7 +832,7 @@ namespace iop::modhsyn
                         return;
                     byte = load<uint8_t>(cursor++);
                 }
-                call(at(offset::SysExMessage), port, next, static_cast<uint32_t>(length));
+                SysExMessage();
                 more = cursor < end;
             }
             else
@@ -832,7 +850,7 @@ namespace iop::modhsyn
                 more = cursor < end;
                 if (cursor <= end)
                 {
-                    call(at(offset::SystemMessage), port, portIndex, status, next);
+                    call(at(offset::SystemMessage), port, portIndex, status, next); // (not reachable in this game: nothing sends 0xF9 or 0xFD)
                     more = cursor < end;
                 }
             }
@@ -1665,7 +1683,7 @@ namespace iop::modhsyn
         auto adjust = [&value, key, sample](uint32_t amountAt, uint32_t centreAt, uint32_t mask, uint32_t shift)
         {
             if (s8(sample, amountAt) != 0)
-                value = callWith(at(offset::AdjustEnvelopeField), {value, static_cast<uint32_t>(s8(sample, amountAt)), key - u8(sample, centreAt), mask, shift});
+                value = AdjustEnvelopeField(value, s8(sample, amountAt), static_cast<int32_t>(key - u8(sample, centreAt)), mask, shift);
         };
         adjust(0x16, 0x17, 0x7F, 8);
         adjust(0x18, 0x19, 0xF, 4);
@@ -1678,9 +1696,9 @@ namespace iop::modhsyn
         Frame stack(frame::EnvelopeAdsr2);
         uint32_t value = u16(sample, 0x14);
         if (s8(sample, 0x1A) != 0)
-            value = callWith(at(offset::AdjustEnvelopeField), {value, static_cast<uint32_t>(s8(sample, 0x1A)), key - u8(sample, 0x1B), 0x7F, 6});
+            value = AdjustEnvelopeField(value, s8(sample, 0x1A), static_cast<int32_t>(key - u8(sample, 0x1B)), 0x7F, 6);
         if (s8(sample, 0x1C) != 0)
-            value = callWith(at(offset::AdjustEnvelopeField), {value, static_cast<uint32_t>(s8(sample, 0x1C)), key - u8(sample, 0x1D), 0x1F, 0});
+            value = AdjustEnvelopeField(value, s8(sample, 0x1C), static_cast<int32_t>(key - u8(sample, 0x1D)), 0x1F, 0);
         return value & 0xFFFFu;
     }
 
@@ -1764,7 +1782,7 @@ namespace iop::modhsyn
             uint32_t clock = u8(voice, 0x43);
             if (clock > 0x3F)
                 clock = 0x3F;
-            call(at(offset::SdSetCoreAttr), c | 8u, clock);
+            SdSetCoreAttr(c | 8u, clock);
             put<uint32_t>(keyOn, 0, u32(keyOn, 0) | mask);
         }
         else
@@ -2194,7 +2212,7 @@ namespace iop::modhsyn
             if (u8(sample, 0xE) != 0)
                 ExclusiveGroupOff(channel, u8(sample, 0xE));
             const uint32_t priority = (u8(sample, 0xF) + u8(port, 0)) & 0xFFFFu;
-            if (u8(port, 1) <= u8(port, 0x16) && call(at(offset::StealVoiceInRange), port + 0x14, static_cast<uint32_t>(static_cast<int16_t>(priority))) == 0)
+            if (u8(port, 1) <= u8(port, 0x16) && StealVoiceInRange(port + 0x14, static_cast<uint32_t>(static_cast<int16_t>(priority))) == 0)
                 return false;
             uint32_t voice = TakeFreeVoice(u8(sample, 0x29));
             if (voice == 0)
@@ -2202,13 +2220,13 @@ namespace iop::modhsyn
                 if (u32(at(kReclaimAllowed), 0) != 0)
                 {
                     put<uint32_t>(at(kReclaimAllowed), 0, 0);
-                    if (call(at(offset::ReclaimVoices)) != 0)
+                    if (ReclaimVoices() != 0)
                         voice = TakeFreeVoice(u8(sample, 0x29));
                 }
                 if (voice == 0)
-                    voice = call(at(offset::StealReleasingVoice), static_cast<uint32_t>(static_cast<int16_t>(priority)), u8(sample, 0x29));
+                    voice = StealReleasingVoice(static_cast<uint32_t>(static_cast<int16_t>(priority)), u8(sample, 0x29));
                 if (voice == 0)
-                    voice = call(at(offset::StealVoice), static_cast<uint32_t>(static_cast<int16_t>(priority)), u8(sample, 0x29));
+                    voice = StealVoice(static_cast<uint32_t>(static_cast<int16_t>(priority)), u8(sample, 0x29));
                 if (voice == 0)
                     return true;
             }
@@ -2242,7 +2260,7 @@ namespace iop::modhsyn
             ChannelListAdd(voice, channel);
             started = true;
             if ((u8(channel, 0x33) & 0x80u) == 0 && s16(channel, 0x24) != 0)
-                call(at(offset::StartPortamento), voice);
+                StartPortamento(voice);
             SetupVoice(voice);
             ListPushFront(voice, playingList(core(voice)));
             const uint32_t stats = u32(at(kVoiceStats), 0);
@@ -2308,17 +2326,17 @@ namespace iop::modhsyn
                     if (u32(at(kReclaimAllowed), 0) != 0)
                     {
                         put<uint32_t>(at(kReclaimAllowed), 0, 0);
-                        if (call(at(offset::ReclaimVoices)) != 0)
+                        if (ReclaimVoices() != 0)
                             voice = TakeFreeVoice(u8(sample, 0x29));
                     }
                     if (voice == 0)
-                        voice = call(at(offset::SeStealReleasingVoice), priority16, u8(sample, 0x29));
+                        voice = SeStealReleasingVoice(priority16, u8(sample, 0x29));
                     if (voice == 0)
-                        voice = call(at(offset::SeStealOldest), priority16, u8(sample, 0x29));
+                        voice = SeStealOldest(priority16, u8(sample, 0x29));
                 }
             }
             else
-                voice = call(at(offset::SeStealVoice), priority16, u8(sample, 0x29), 1, 1);
+                voice = SeStealVoice(priority16, u8(sample, 0x29), 1, 1);
             if (voice == 0)
                 return true;
             put<uint16_t>(voice, 0x10, (u8(port, 2) & 2u) != 0 ? 0x608 : 0x208);
@@ -2353,7 +2371,7 @@ namespace iop::modhsyn
             ChannelListAdd(voice, channel);
             started = true;
             if ((u8(port, 0x4B) & 0x80u) == 0 && s16(port, 0x3C) != 0)
-                call(at(offset::StartPortamento), voice);
+                StartPortamento(voice);
             SetupVoice(voice);
             ListPushFront(voice, playingList(core(voice)));
             const uint32_t stats = u32(at(kVoiceStats), 0);
@@ -2411,7 +2429,7 @@ namespace iop::modhsyn
                     markVoiceStatus(voice, 0x8F, 0x30);
                 }
                 else
-                    call(at(offset::SeReleaseVoice), voice);
+                    SeReleaseVoice(voice);
             }
             voice = u32(current, 0xC);
         }
@@ -2572,6 +2590,540 @@ namespace iop::modhsyn
         }
     }
 
+    // ---- batch 2: the paths the first coverage run did not reach (controllers, system messages, stealing, curves, LFO waves)
+
+    // Portamento time (controller 5): +0x24 of the channel, 20 a step.
+    void SetPortamentoTime(uint32_t channel, uint32_t value) { put<uint16_t>(channel, 0x24, static_cast<uint16_t>((value & 0xFFu) * 0x14u)); }
+
+    // Portamento control (controller 84): the note to glide from.
+    void SetPortamentoControl(uint32_t channel, uint32_t value) { put<uint8_t>(channel, 0x34, static_cast<uint8_t>(value)); }
+
+    uint32_t SdSetEffectAttr(uint32_t core, uint32_t attributes)
+    {
+        Frame stack(frame::SdSetEffectAttr);
+        const uint32_t slot = TraceSlot();
+        TraceBegin(slot, 0x13, core, attributes, 0, 0, 0);
+        const uint32_t result = imp(stub::sceSdSetEffectAttr, 2, core, attributes);
+        TraceEnd(slot, result);
+        return result;
+    }
+
+    void SdGetEffectAttr(uint32_t core, uint32_t attributes)
+    {
+        Frame stack(frame::SdGetEffectAttr);
+        const uint32_t slot = TraceSlot();
+        TraceBegin(slot, 0x14, core, attributes, 0, 0, 0);
+        imp(stub::sceSdGetEffectAttr, 2, core, attributes);
+        TraceEnd(slot, 0);
+    }
+
+    void SdSetCoreAttr(uint32_t attribute, uint32_t value)
+    {
+        Frame stack(frame::SdSetCoreAttr);
+        const uint32_t slot = TraceSlot();
+        TraceBegin(slot, 7, attribute & 0xFFFFu, value & 0xFFFFu, 0, 0, 0);
+        imp(stub::sceSdSetCoreAttr, 2, attribute & 0xFFFFu, value & 0xFFFFu);
+        TraceEnd(slot, 0);
+    }
+
+    // Registered parameter (MSB 0 or 0x10: the reverb of core 0 or 1): its mode, by the data entry value (0 to 9).
+    void SetRpnValue(uint32_t number, uint32_t value)
+    {
+        Frame stack(frame::SetRpnValue);
+        if ((value & 0xFFu) >= 10 || ((number & 0xFFu) != 0 && (number & 0xFFu) != 0x10))
+            return;
+        const uint32_t core = (number & 0x10u) != 0 ? 1u : 0u;
+        const uint32_t attributes = stack.address(0x10);
+        SdGetEffectAttr(core, attributes);
+        store<uint32_t>(attributes + 4, (value & 0xFFu) | 0x100u);
+        SdSetEffectAttr(core, attributes);
+    }
+
+    // Non-registered parameter (bits 5 to 7 clear; 0x10 the core): the reverb's depth (0 up, 1 down: both sides), delay (2) or
+    // feedback (3).
+    void SetNrpnValue(uint32_t number, uint32_t value)
+    {
+        Frame stack(frame::SetNrpnValue);
+        if ((number & 0xE0u) != 0)
+            return;
+        const uint32_t core = (number & 0x10u) != 0 ? 1u : 0u;
+        const uint32_t attributes = stack.address(0x10);
+        SdGetEffectAttr(core, attributes);
+        switch (number & 0xFu)
+        {
+        case 0:
+        case 1:
+        {
+            const int16_t depth = static_cast<int16_t>((number & 0xFu) == 0 ? (value & 0xFFu) << 8 : (value & 0xFFu) * 0xFF00u);
+            store<int16_t>(attributes + 8, depth);
+            store<int16_t>(attributes + 0xA, depth);
+            break;
+        }
+        case 2: store<uint32_t>(attributes + 0xC, value & 0xFFu); break;
+        case 3: store<uint32_t>(attributes + 0x10, value & 0xFFu); break;
+        default: break;
+        }
+        SdSetEffectAttr(core, attributes);
+    }
+
+    // A system exclusive message to the synthesizer: nothing.
+    void SysExMessage() {}
+
+    // The glide from the channel's last note: the offset in 1/128 semitones (+0x38) and its step a tick (+0x2A, from the
+    // portamento time), the direction in the voice's flags (2 down, 4 up).
+    void StartPortamento(uint32_t voice)
+    {
+        const uint32_t channel = u32(voice, 0x60);
+        const int32_t semitones = static_cast<int32_t>(u8(channel, 0x33)) - static_cast<int32_t>(u8(voice, 0x43));
+        int32_t distance = semitones * 0x80;
+        put<int32_t>(voice, 0x38, distance);
+        if (distance < 0)
+        {
+            distance = semitones * -0x80;
+            put<uint16_t>(voice, 0x10, static_cast<uint16_t>(u16(voice, 0x10) | 2u));
+        }
+        else
+            put<uint16_t>(voice, 0x10, static_cast<uint16_t>(u16(voice, 0x10) | 4u));
+        const uint32_t time = u16(channel, 0x24);
+        if (time == 0)
+            divisionByZero("MODHSYN: portamento with no time");
+        uint32_t step = (static_cast<uint32_t>(distance) * u32(at(kTicksPerTick), 0)) / time;
+        if (static_cast<int32_t>(step) < 0)
+            step += 0xFF;
+        put<uint16_t>(voice, 0x2A, static_cast<uint16_t>(step >> 8));
+    }
+
+    // Frees every starting voice that has ended (by ENDX and its envelope), as VoiceTick does, when no voice is free. 1 if any.
+    int32_t ReclaimVoices()
+    {
+        Frame stack(frame::ReclaimVoices);
+        int32_t freed = 0;
+        for (uint32_t c = 0; c < 2; ++c)
+        {
+            const uint32_t ended = SdGetSwitch(c | 0x1700u);
+            const uint32_t head = startingList(c);
+            for (uint32_t voice = u32(head, 4); voice != head; voice = u32(voice, 4))
+            {
+                const uint32_t flags = u16(voice, 0x10);
+                const int16_t level = static_cast<int16_t>(SdGetParam(c | u8(voice, 0x41) << 1 | 0x500u));
+                put<int16_t>(voice, 0x12, level);
+                bool free = false;
+                if ((flags & 0x300u) == 0)
+                    free = level == 0;
+                else if (u8(voice, 0x4B) == 0)
+                    free = (ended & bit(voice)) != 0 && level == 0;
+                else
+                {
+                    if ((ended & bit(voice)) == 0)
+                        put<uint8_t>(voice, 0x4B, 0);
+                    else
+                        put<uint8_t>(voice, 0x4B, static_cast<uint8_t>(u8(voice, 0x4B) - 1));
+                    put<uint16_t>(voice, 0x12, 0x7FFF);
+                }
+                if (free)
+                {
+                    const uint32_t next = u32(voice, 0);
+                    FreeVoice(voice);
+                    markVoiceStatus(voice, 0x8F, 0);
+                    freed = 1;
+                    voice = next;
+                }
+            }
+        }
+        return freed;
+    }
+
+    // A voice taken from another note: keyed off at once (release rate maximum) and freed.
+    static void cutVoice(uint32_t voice)
+    {
+        put<uint32_t>(at(kKeyOff), core(voice) * 4u, u32(at(kKeyOff), core(voice) * 4u) | bit(voice));
+        SdSetParam(corePair(voice) | 0x400u, 0xC021);
+        FreeVoice(voice);
+    }
+
+    // When the port's voice limit is reached: the port's released voice (then any playing one) of the lowest priority, at most
+    // `priority`, is cut. 0 when none qualifies.
+    int32_t StealVoiceInRange(uint32_t base, uint32_t priorityArgument)
+    {
+        Frame stack(frame::StealVoiceInRange);
+        uint32_t priority = priorityArgument & 0xFFFFu;
+        uint32_t victim = 0;
+        for (uint32_t channel = 0; channel < 16; ++channel)
+        {
+            const uint32_t head = base + 4 + channel * 0x38u + 8u;
+            for (uint32_t voice = u32(head, 8); voice != head; voice = u32(voice, 8))
+            {
+                if (u16(voice, 0x14) <= priority)
+                {
+                    victim = voice;
+                    priority = u16(voice, 0x14);
+                }
+            }
+        }
+        if (victim == 0)
+        {
+            for (uint32_t channel = 0; channel < 16; ++channel)
+            {
+                const uint32_t lists = base + 4 + channel * 0x38u;
+                for (const uint32_t head : {lists - 8u, lists})
+                {
+                    for (uint32_t voice = u32(head, 8); voice != head; voice = u32(voice, 8))
+                    {
+                        if (u16(voice, 0x14) <= priority)
+                        {
+                            victim = voice;
+                            priority = u16(voice, 0x14);
+                        }
+                    }
+                }
+            }
+            if (victim == 0)
+                return 0;
+        }
+        cutVoice(victim);
+        return 1;
+    }
+
+    // Which voices a steal may take, by their owner (+0x57: 0 MIDI, 1 sound effect, 0xFF none).
+    enum class Owner { Any, Midi, NotEffect, Effect };
+    static bool ownerMatches(uint32_t voice, Owner owner)
+    {
+        switch (owner)
+        {
+        case Owner::Midi: return u8(voice, 0x57) == 0;
+        case Owner::NotEffect: return u8(voice, 0x57) != 1;
+        case Owner::Effect: return u8(voice, 0x57) == 1;
+        default: return true;
+        }
+    }
+
+    // A voice taken from the starting lists (core order 1 then 0, as the sample allows): the voice with the least held keys, then
+    // the lowest priority (at most `priority`), then the lowest envelope level.
+    static uint32_t takeStartingVoice(uint32_t priorityArgument, uint32_t kind, Owner owner)
+    {
+        uint32_t limit = priorityArgument & 0xFFFFu;
+        uint32_t heldLimit = 0x300, levelLimit = 0xFFFF, best = limit;
+        uint32_t victim = 0;
+        if ((kind & 0x30u) == 0)
+            kind = 0x30;
+        for (int32_t c = 1; c >= 0; --c)
+        {
+            if ((kind & load<uint8_t>(at(0xB630) + static_cast<uint32_t>(c))) == 0)
+                continue;
+            const uint32_t head = startingList(static_cast<uint32_t>(c));
+            for (uint32_t voice = u32(head, 4); voice != head; voice = u32(voice, 4))
+            {
+                if (!ownerMatches(voice, owner))
+                    continue;
+                const uint32_t held = u16(voice, 0x10) & 0x300u;
+                const uint32_t priority = u16(voice, 0x14);
+                if (held < heldLimit)
+                {
+                    if (priority <= limit)
+                    {
+                        best = priority;
+                        heldLimit = held;
+                        levelLimit = u16(voice, 0x12);
+                        victim = voice;
+                    }
+                }
+                else if (held == heldLimit)
+                {
+                    if (priority == best)
+                    {
+                        if (u16(voice, 0x12) < levelLimit)
+                        {
+                            levelLimit = u16(voice, 0x12);
+                            victim = voice;
+                        }
+                    }
+                    else if (priority < best)
+                    {
+                        best = priority;
+                        heldLimit = held;
+                        levelLimit = u16(voice, 0x12);
+                        victim = voice;
+                    }
+                }
+            }
+        }
+        return victim;
+    }
+
+    // A voice taken from the playing lists: the lowest priority, at most `priority`.
+    static uint32_t takePlayingVoice(uint32_t priorityArgument, uint32_t kind, Owner owner)
+    {
+        uint32_t below = (priorityArgument + 1u) & 0xFFFFu;
+        uint32_t victim = 0;
+        if ((kind & 0x30u) == 0)
+            kind = 0x30;
+        for (int32_t c = 1; c >= 0; --c)
+        {
+            if ((kind & load<uint8_t>(at(0xB630) + static_cast<uint32_t>(c))) == 0)
+                continue;
+            const uint32_t head = playingList(static_cast<uint32_t>(c));
+            for (uint32_t voice = u32(head, 4); voice != head; voice = u32(voice, 4))
+            {
+                if (ownerMatches(voice, owner) && u16(voice, 0x14) < below)
+                {
+                    victim = voice;
+                    below = u16(voice, 0x14);
+                }
+            }
+        }
+        return victim;
+    }
+
+    // The taken voice leaves its lists and counts, keyed off when it came from the starting lists.
+    static void detachVoice(uint32_t voice, bool keyOff)
+    {
+        if (keyOff)
+            put<uint32_t>(at(kKeyOff), core(voice) * 4u, u32(at(kKeyOff), core(voice) * 4u) | bit(voice));
+        const uint32_t users = u32(voice, 0x5C) + 2;
+        if (load<uint8_t>(users) != 0)
+            store<uint8_t>(users, static_cast<uint8_t>(load<uint8_t>(users) - 1));
+        if (u8(voice, 0x57) == 0)
+        {
+            if (u8(at(kMidiVoices), 0) != 0)
+                put<uint8_t>(at(kMidiVoices), 0, static_cast<uint8_t>(u8(at(kMidiVoices), 0) - 1));
+        }
+        else if (u8(voice, 0x57) == 1 && u8(at(kSeVoices), 0) != 0)
+            put<uint8_t>(at(kSeVoices), 0, static_cast<uint8_t>(u8(at(kSeVoices), 0) - 1));
+        ChannelListRemove(voice);
+        ListRemove(voice);
+        put<uint16_t>(voice, 0x10, 0);
+        put<uint32_t>(voice, 0x44, 0xFF);
+        put<uint8_t>(voice, 0x57, 0xFF);
+        put<uint8_t>(voice, 0x58, 0xFF);
+    }
+
+    uint32_t StealReleasingVoice(uint32_t priority, uint32_t kind)
+    {
+        Frame stack(frame::StealReleasingVoice);
+        const uint32_t victim = takeStartingVoice(priority, kind, Owner::Midi);
+        if (victim != 0)
+            detachVoice(victim, true);
+        return victim;
+    }
+
+    uint32_t StealVoice(uint32_t priority, uint32_t kind)
+    {
+        Frame stack(frame::StealVoice);
+        const uint32_t victim = takePlayingVoice(priority, kind, Owner::Midi);
+        if (victim != 0)
+            detachVoice(victim, false);
+        return victim;
+    }
+
+    // Sound effects: the same; under a sound effect voice limit (`limited`) only sound effect voices when at it, else only others.
+    uint32_t SeStealVoice(uint32_t priority, uint32_t kind, int32_t limited, int32_t atLimit)
+    {
+        Frame stack(frame::SeStealVoice);
+        const uint32_t victim = takeStartingVoice(priority, kind, limited == 0 ? Owner::Any : atLimit != 0 ? Owner::Effect : Owner::NotEffect);
+        if (victim != 0)
+            detachVoice(victim, true);
+        return victim;
+    }
+
+    uint32_t SeStealReleasingVoice(uint32_t priority, uint32_t kind)
+    {
+        Frame stack(frame::SeStealReleasingVoice);
+        const uint32_t limit = u8(at(kSeVoiceLimit), 0);
+        const int32_t limited = limit == 0 ? 0 : 1;
+        const int32_t atLimit = limit != 0 && limit <= u8(at(kSeVoices), 0) ? 1 : 0;
+        return SeStealVoice(priority & 0xFFFFu, kind & 0xFFu, limited, atLimit);
+    }
+
+    uint32_t SeStealOldest(uint32_t priority, uint32_t kind)
+    {
+        Frame stack(frame::SeStealOldest);
+        const uint32_t victim = takePlayingVoice(priority, kind, Owner::Any);
+        if (victim != 0)
+            detachVoice(victim, false);
+        return victim;
+    }
+
+    void SeReleaseVoice(uint32_t voice)
+    {
+        Frame stack(frame::SeReleaseVoice);
+        ReleaseVoice(voice);
+    }
+
+    // All sound off (controller 120): every voice of the channel is cut.
+    void AllSoundOff(uint32_t channel)
+    {
+        Frame stack(frame::AllSoundOff);
+        for (const uint32_t head : {channel - 8u, channel, channel + 8u})
+        {
+            for (uint32_t voice = u32(head, 0xC); voice != head; voice = u32(head, 0xC))
+                cutVoice(voice);
+        }
+    }
+
+    // One field of an ADSR register (`mask` << `shift`) moved by the key's distance times the sensitivity / 12, kept in range.
+    uint32_t AdjustEnvelopeField(uint32_t value, int32_t sensitivity, int32_t distance, uint32_t mask, uint32_t shift)
+    {
+        const int32_t delta = (distance * static_cast<int8_t>(sensitivity)) / 12;
+        if (delta == 0)
+            return value & 0xFFFFu;
+        const uint32_t field = mask & 0xFFFFu;
+        int32_t moved = static_cast<int32_t>(((static_cast<int32_t>(value & 0xFFFFu) >> (shift & 31u)) & field)) + delta;
+        if (moved < 0)
+            moved = 0;
+        else if (static_cast<int32_t>(field) < moved)
+            moved = static_cast<int32_t>(field);
+        return ((value & ~((mask & 0xFFFFu) << (shift & 31u))) | (static_cast<uint32_t>(moved) << (shift & 31u))) & 0xFFFFu;
+    }
+
+    uint32_t AdjustEnvelopeFieldEntry(uint32_t value, int32_t sensitivity, int32_t distance, uint32_t mask)
+    {
+        return AdjustEnvelopeField(value, sensitivity, distance, mask, stackArgument(0));
+    }
+
+    // ---- the other velocity curves (two arguments: the velocity and the curve's centre, 0x10000 = full)
+
+    static int32_t scaled(uint32_t value) { return static_cast<int32_t>(((value & 0xFFu) - 1u) * 0x8000u) / 0x7E; }
+    static int32_t square14(int32_t value)
+    {
+        int32_t product = static_cast<int32_t>(static_cast<uint32_t>(value) * static_cast<uint32_t>(value));
+        if (product < 0)
+            product += 0x3FFF;
+        return product >> 14;
+    }
+
+    int32_t VelocityLinearReversed(uint32_t a, uint32_t b) { return static_cast<int32_t>(((b & 0xFFu) - (a & 0xFFu)) * 0x10000u) / 0x7E; }
+
+    int32_t VelocityQuadratic(uint32_t a, uint32_t b)
+    {
+        const int32_t x = scaled(a), y = scaled(b);
+        int32_t value = static_cast<int32_t>(static_cast<uint32_t>(x) * static_cast<uint32_t>(x) - static_cast<uint32_t>(y) * static_cast<uint32_t>(y));
+        if (value < 0)
+            value += 0x3FFF;
+        return value >> 14;
+    }
+
+    int32_t VelocityQuadraticInverse(uint32_t a, uint32_t b) { return (0x10000 - square14(scaled(a))) - (0x10000 - square14(scaled(b))); }
+
+    int32_t VelocityQuadraticMirror(uint32_t a, uint32_t b)
+    {
+        return (0x10000 - square14(0x10000 - scaled(a))) - (0x10000 - square14(0x10000 - scaled(b)));
+    }
+
+    int32_t VelocityQuadraticReversed(uint32_t a, uint32_t b) { return square14(0x10000 - scaled(a)) - square14(0x10000 - scaled(b)); }
+
+    static int32_t divideChecked(int32_t numerator, int32_t denominator)
+    {
+        if (denominator == 0)
+            divisionByZero("MODHSYN: velocity curve over an empty range");
+        return numerator / denominator;
+    }
+
+    int32_t VelocitySplitLinear(uint32_t aArgument, uint32_t bArgument)
+    {
+        const uint32_t a = aArgument & 0xFFu, b = bArgument & 0xFFu;
+        if (a == b)
+            return 0;
+        const int32_t range = b < a ? static_cast<int32_t>(0x7F - b) : static_cast<int32_t>(b - 1);
+        return divideChecked(static_cast<int32_t>((a - b) * 0x10000u), range);
+    }
+
+    int32_t VelocitySplitLinearReversed(uint32_t aArgument, uint32_t bArgument)
+    {
+        const uint32_t a = aArgument & 0xFFu, b = bArgument & 0xFFu;
+        if (a == b)
+            return 0;
+        const int32_t range = b < a ? static_cast<int32_t>(0x7F - b) : static_cast<int32_t>(b - 1);
+        return divideChecked(static_cast<int32_t>((b - a) * 0x10000u), range);
+    }
+
+    int32_t VelocitySplitQuadratic(uint32_t aArgument, uint32_t bArgument)
+    {
+        const uint32_t a = aArgument & 0xFFu, b = bArgument & 0xFFu;
+        if (a == b)
+            return 0;
+        const int32_t difference = static_cast<int32_t>((a - b) * 0x8000u);
+        if (b < a)
+        {
+            const int32_t step = divideChecked(difference, static_cast<int32_t>(0x7F - b));
+            return square14(step);
+        }
+        const int32_t step = divideChecked(difference, static_cast<int32_t>(b - 1));
+        return -square14(step);
+    }
+
+    int32_t VelocitySplitQuadraticMirror(uint32_t aArgument, uint32_t bArgument)
+    {
+        const uint32_t a = aArgument & 0xFFu, b = bArgument & 0xFFu;
+        if (a == b)
+            return 0;
+        const int32_t difference = static_cast<int32_t>((a - b) * 0x8000u);
+        if (b < a)
+            return 0x10000 - square14(0x8000 - divideChecked(difference, static_cast<int32_t>(0x7F - b)));
+        return square14(divideChecked(difference, static_cast<int32_t>(b - 1)) + 0x8000) - 0x10000;
+    }
+
+    // One-argument curves (the velocity as heard): as it is, inverted, squared and their mirrors.
+    uint32_t VelocityIdentity(uint32_t velocity) { return velocity & 0xFFu; }
+    uint32_t VelocityInverse(uint32_t velocity) { return (0x80u - velocity) & 0xFFu; }
+    uint32_t VelocitySquareInverse(uint32_t velocity)
+    {
+        Frame stack(frame::VelocitySquareInverse);
+        return (0x80u - VelocitySquare(velocity & 0xFFu)) & 0xFFu;
+    }
+    uint32_t VelocitySquareMirror(uint32_t velocity)
+    {
+        Frame stack(frame::VelocitySquareMirror);
+        return (0x80u - VelocitySquare((0x80u - velocity) & 0xFFu)) & 0xFFu;
+    }
+    uint32_t VelocitySquareReversed(uint32_t velocity)
+    {
+        Frame stack(frame::VelocitySquareReversed);
+        return VelocitySquare((0x80u - velocity) & 0xFFu) & 0xFFu;
+    }
+
+    // ---- LFO waves (an LFO's phase, +0x18, 0 to 0xFFFF)
+
+    int32_t LfoSawUp(uint32_t lfo) { return static_cast<int32_t>((u32(lfo, 0x18) - 0x8000u) << 15) >> 16; }
+    int32_t LfoSawDown(uint32_t lfo) { return static_cast<int32_t>((0xFFFFu - u32(lfo, 0x18) - 0x8000u) << 15) >> 16; }
+
+    int32_t LfoTriangle(uint32_t lfo)
+    {
+        int32_t value = s32(lfo, 0x18);
+        if (value > 0xBFFF)
+            value -= 0x10000;
+        else if (value >= 0x4001)
+            value = 0x8000 - value;
+        return static_cast<int16_t>(value);
+    }
+
+    int32_t LfoSquare(uint32_t lfo) { return s32(lfo, 0x18) > 0x7FFF ? 0x4000 : -0x4000; }
+
+    // A wave from a table of samples (+0x20, +0x24 long), interpolated.
+    int32_t LfoWaveTable(uint32_t lfo)
+    {
+        const uint32_t length = u16(lfo, 0x24);
+        const uint32_t position = u32(lfo, 0x18) * length;
+        uint32_t index = position >> 16;
+        const uint32_t table = u32(lfo, 0x20);
+        int32_t value = load<int16_t>(table + index * 2u);
+        uint32_t next = index + 1;
+        if (next >= length)
+            next = 0;
+        const int32_t following = load<int16_t>(table + next * 2u);
+        value += static_cast<int32_t>(static_cast<uint32_t>(following - value) * (position & 0xFFFFu)) >> 16;
+        const uint32_t rounded = static_cast<uint32_t>(value) + (static_cast<uint32_t>(value) >> 31);
+        return static_cast<int32_t>(rounded << 15) >> 16;
+    }
+
+    // Random steps: a new random value each time the phase wraps.
+    int32_t LfoRandom(uint32_t lfo, uint32_t wrapped)
+    {
+        Frame stack(frame::LfoRandom);
+        if (wrapped == 0)
+            return s16(lfo, 0x10);
+        return static_cast<int32_t>(static_cast<uint32_t>(Random()) << 16) >> 18;
+    }
+
     // ---- entries of functions with more than four arguments (the rest from the caller's stack)
 
     void TraceBeginEntry(uint32_t slot, uint32_t which, uint32_t a, uint32_t b)
@@ -2698,6 +3250,45 @@ IOP_FN(modhsyn, SdGetParam)
 IOP_FN(modhsyn, SdSetSwitch)
 IOP_FN(modhsyn, SdGetSwitch)
 IOP_FN(modhsyn, SdSetAddr)
+IOP_FN(modhsyn, SdSetEffectAttr)
+IOP_FN(modhsyn, SdGetEffectAttr)
+IOP_FN(modhsyn, SdSetCoreAttr)
+IOP_FN(modhsyn, SetPortamentoTime)
+IOP_FN(modhsyn, SetPortamentoControl)
+IOP_FN(modhsyn, SetRpnValue)
+IOP_FN(modhsyn, SetNrpnValue)
+IOP_FN(modhsyn, SysExMessage)
+IOP_FN(modhsyn, StartPortamento)
+IOP_FN(modhsyn, ReclaimVoices)
+IOP_FN(modhsyn, StealVoiceInRange)
+IOP_FN(modhsyn, StealReleasingVoice)
+IOP_FN(modhsyn, StealVoice)
+IOP_FN(modhsyn, SeStealVoice)
+IOP_FN(modhsyn, SeStealReleasingVoice)
+IOP_FN(modhsyn, SeStealOldest)
+IOP_FN(modhsyn, SeReleaseVoice)
+IOP_FN(modhsyn, AllSoundOff)
+IOP_FN_ENTRY(modhsyn, AdjustEnvelopeField, AdjustEnvelopeFieldEntry)
+IOP_FN(modhsyn, VelocityLinearReversed)
+IOP_FN(modhsyn, VelocityQuadratic)
+IOP_FN(modhsyn, VelocityQuadraticInverse)
+IOP_FN(modhsyn, VelocityQuadraticMirror)
+IOP_FN(modhsyn, VelocityQuadraticReversed)
+IOP_FN(modhsyn, VelocitySplitLinear)
+IOP_FN(modhsyn, VelocitySplitLinearReversed)
+IOP_FN(modhsyn, VelocitySplitQuadratic)
+IOP_FN(modhsyn, VelocitySplitQuadraticMirror)
+IOP_FN(modhsyn, VelocityIdentity)
+IOP_FN(modhsyn, VelocityInverse)
+IOP_FN(modhsyn, VelocitySquareInverse)
+IOP_FN(modhsyn, VelocitySquareMirror)
+IOP_FN(modhsyn, VelocitySquareReversed)
+IOP_FN(modhsyn, LfoSawUp)
+IOP_FN(modhsyn, LfoSawDown)
+IOP_FN(modhsyn, LfoTriangle)
+IOP_FN(modhsyn, LfoSquare)
+IOP_FN(modhsyn, LfoWaveTable)
+IOP_FN(modhsyn, LfoRandom)
 IOP_FN(modhsyn, SdNote2Pitch)
 IOP_FN_ENTRY_BLOCKING(modhsyn, SdVoiceTrans, SdVoiceTransEntry)
 IOP_FN_BLOCKING(modhsyn, SdVoiceTransStatus)

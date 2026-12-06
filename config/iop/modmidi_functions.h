@@ -18,6 +18,7 @@ namespace iop::modmidi
         inline constexpr uint32_t ChunkIdMatches = 0x2AC;
         inline constexpr uint32_t sceMidi_Load = 0x3A8;
         inline constexpr uint32_t sceMidi_ATick = 0x560;
+        inline constexpr uint32_t FindLoop = 0x630;
         inline constexpr uint32_t RegisteredParameter = 0x664;
         inline constexpr uint32_t UpdateTickStep = 0x958;
         inline constexpr uint32_t ReadVariableLength = 0x994;
@@ -52,6 +53,7 @@ namespace iop::modmidi
         inline constexpr uint32_t ChunkIdMatches = 64;
         inline constexpr uint32_t sceMidi_Load = 48;
         inline constexpr uint32_t sceMidi_ATick = 40;
+        inline constexpr uint32_t FindLoop = 0;
         inline constexpr uint32_t RegisteredParameter = 48;
         inline constexpr uint32_t UpdateTickStep = 0;
         inline constexpr uint32_t ReadVariableLength = 0;

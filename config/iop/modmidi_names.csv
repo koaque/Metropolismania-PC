@@ -6,6 +6,7 @@ offset,name
 0x02AC,ChunkIdMatches
 0x03A8,sceMidi_Load
 0x0560,sceMidi_ATick
+0x0630,FindLoop
 0x0664,RegisteredParameter
 0x0958,UpdateTickStep
 0x0994,ReadVariableLength
