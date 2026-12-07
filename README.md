@@ -90,7 +90,7 @@ The starting point is a static recompilation made with [PS2Recomp](https://githu
 - Your own Metropolismania disc dump (USA, SLUS-20377, disc VER 1.02), as BIN/CUE or ISO.
 - Visual Studio 2022 with the C++ x64 workload (MSVC, CMake and Ninja come with it).
 - CMake 3.21 or newer, Python 3.11 or newer, Git.
-- To work on the port only (the full build with the recompiled code, the tests that compare the two, re-analysis of the executable): Ghidra 12.1.4 with JDK 21, plus the [ghidra-emotionengine-reloaded](https://github.com/chaoticgd/ghidra-emotionengine-reloaded) extension (v2.1.38, Ghidra 12.1.4 build).
+- Only to re-analyse the executable (`analyze`, `pointers`, `map`; every build uses the analysis kept in `config/`): Ghidra 12.1.4 with JDK 21, plus the [ghidra-emotionengine-reloaded](https://github.com/chaoticgd/ghidra-emotionengine-reloaded) extension (v2.1.38, Ghidra 12.1.4 build).
 
 ## Building
 
@@ -114,13 +114,13 @@ python tools/pipeline.py play                            # play, with the settin
 
 ### To work on the port
 
-Tell the pipeline where Ghidra lives by creating `work/local.json`:
+The full build (the recompiled code beside the port, and the tests that compare the two) needs no Ghidra either. To re-analyse the executable, tell the pipeline where Ghidra lives by creating `work/local.json`:
 
 ```json
 { "ghidra_install_dir": "C:/path/to/ghidra_12.1.4_PUBLIC" }
 ```
 
-Then run the steps one by one, or bootstrap to build in one go with `python tools/pipeline.py all path/to/your/game.cue`:
+Then run the steps one by one, or bootstrap to build in one go with `python tools/pipeline.py all path/to/your/game.cue` (without Ghidra it leaves out `symbols`, `analyze` and `pointers`):
 
 ```sh
 python tools/pipeline.py doctor             # checks the prerequisites and says what is missing
@@ -285,7 +285,7 @@ This is a fan preservation project. It is not affiliated with or endorsed by Ind
 - ご自身のMetropolismaniaのディスクダンプ(北米版、SLUS-20377、ディスクVER 1.02)。BIN/CUEまたはISO。
 - C++ x64ワークロード入りのVisual Studio 2022(MSVC、CMake、Ninjaが付属)。
 - CMake 3.21以降、Python 3.11以降、Git。
-- 移植版の開発のみ(再コンパイルしたコードを含む完全なビルド、両者を比べるテスト、実行ファイルの再解析):Ghidra 12.1.4とJDK 21、および [ghidra-emotionengine-reloaded](https://github.com/chaoticgd/ghidra-emotionengine-reloaded) 拡張(v2.1.38、Ghidra 12.1.4用ビルド)。
+- 実行ファイルを再解析する場合のみ(`analyze`、`pointers`、`map`。どのビルドも `config/` にある解析結果を使います):Ghidra 12.1.4とJDK 21、および [ghidra-emotionengine-reloaded](https://github.com/chaoticgd/ghidra-emotionengine-reloaded) 拡張(v2.1.38、Ghidra 12.1.4用ビルド)。
 
 ### ビルド方法
 
@@ -309,13 +309,13 @@ python tools/pipeline.py play                            # play, with the settin
 
 ### 移植版の開発には
 
-Ghidraの場所を `work/local.json` に書いて知らせます。
+完全なビルド(移植版と並ぶ再コンパイルしたコードと、両者を比べるテスト)にもGhidraは不要です。実行ファイルを再解析する場合は、Ghidraの場所を `work/local.json` に書いて知らせます。
 
 ```json
 { "ghidra_install_dir": "C:/path/to/ghidra_12.1.4_PUBLIC" }
 ```
 
-続けて各ステップを実行します。`python tools/pipeline.py all path/to/your/game.cue` で bootstrap から build までを一括実行することもできます。
+続けて各ステップを実行します。`python tools/pipeline.py all path/to/your/game.cue` で bootstrap から build までを一括実行することもできます(Ghidraがない場合は `symbols`、`analyze`、`pointers` を省きます)。
 
 ```sh
 python tools/pipeline.py doctor             # checks the prerequisites and says what is missing
