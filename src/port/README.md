@@ -285,6 +285,13 @@ the field parity of two per-field packet bytes and two leftovers in freed heap m
 charges, the generated code charges far more a frame than the port, so the original misses vertical blanks the port
 makes, which moves the sound driver's time and the field count but not the game's frame-by-frame logic.
 
+The whole run of stages is checked the same way with the bot's tour (`MMPC_BOT_TOUR=1`: each stage ended with the game's own
+developer combination after 900 city frames): from a new game through all 25 stages, the ending and the first two of the
+endless stages after it, the port and the original start every stage at the same city frame, and their memory at 40 points
+differs only in the field parity bytes and in leftovers of freed heap memory (some inside building type names, past their
+end). The tour takes about two minutes with turbo; the movies, which turbo leaves out, are checked picture by picture on
+their own (`MMPC_MOVIE_CHECK=1`).
+
 ## The IOP port (`src/port/iop/`)
 
 `src/port/iop/` holds the IOP side: the sound driver `YYSOUND.IRX` as readable C++ (`yysound.cpp`) on a small runtime (`iop_port.h`,

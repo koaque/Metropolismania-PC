@@ -47,6 +47,7 @@ Progress per subsystem is tracked in [docs/PORT_STATUS.md](docs/PORT_STATUS.md).
 | The city | Reached: HUD, cursor and 3D terrain render, about 43 fps on average in the heavy views of the explore autoplay (lowest about 34), 60 (the display rate) on the title and in menus (CPU rendering, compiled VU1 programs, see docs/VU1_PROGRAMS.md). Frame skip keeps the game close to its speed there: 50 to 58 game frames a second, with the frames that cannot be drawn in time left undrawn (`PS2X_FRAMESKIP=0` turns it off). With the native renderer below, 60 with every frame drawn |
 | Movies, music, sound effects | Play, through a new SPU2 emulation (with reverb); a movie watched to its end hands over to the game (it froze there until 2026-11-12) |
 | Saves | Memory card check passes; loading a save from a PCSX2 memory card works |
+| Stages and the ending | Reached in test runs: the mission bot goes from a new game through all 25 stages and the ending, ending each stage with the game's own developer combination, and the readable port starts every stage at the same frame as the original code, with the same game state ([details](src/port/README.md#the-whole-game-the-mission-bot-and-lockstep-runs)). Not yet played through by hand |
 | Mapping (names, types, prototypes) | Done for every game function |
 | Readable source port | In progress: all 1,481 of the game's functions rewritten, 1,476 of them verified against the original (99.7%); the movie decoder's four thread functions are checked picture by picture in live runs instead ([details](docs/PORT_STATUS.md)). `pipeline.py build --play` builds the game from this port alone, with none of the recompiled code, and it plays the same as the full build |
 | Reverse-engineering pass | In progress: struct fields by name (raw memory offsets down from about 2,700 lines to about 45), global variables, tables and strings by name, placeholder names replaced, the city's render pipeline mapped down to each of its 13 VU1 programs ([details](docs/RENDER_PIPELINE.md)) |
@@ -226,6 +227,7 @@ This is a fan preservation project. It is not affiliated with or endorsed by Ind
 | 街 | 到達済み。HUD、カーソル、3D地形を描画。探索の自動操作の重い場面で平均約43 fps(最低約34 fps)、タイトルとメニューでは表示レートの60 fps。フレームスキップにより、重い場面でもゲームは毎秒50〜58フレーム進み、本来の速度に近づきます(間に合わないフレームは描画を省きます。`PS2X_FRAMESKIP=0`で無効)。下のネイティブレンダラーでは毎秒60フレームをすべて描画します |
 | ムービー、音楽、効果音 | 再生可能(新しく作ったSPU2エミュレーションによる、リバーブ付き)。ムービーを最後まで見るとゲームが続きます(2026-11-12まではそこで止まっていました) |
 | セーブ | メモリーカードの確認は通過。PCSX2のメモリーカードからのロードは動作 |
+| ステージとエンディング | テスト実行で到達済み。ミッションボットが新規ゲームから全25ステージとエンディングまで進みます(各ステージはゲーム自身の開発用ボタン操作で終了)。読みやすい移植版は、すべてのステージを元のコードと同じフレームで、同じゲーム状態で始めます([詳細](src/port/README.md#the-whole-game-the-mission-bot-and-lockstep-runs))。手で最後まで遊んだ確認はまだです |
 | マッピング(名前、型、プロトタイプ) | ゲームの全関数で完了 |
 | 読みやすいソースへの移植 | 進行中。1,481関数すべてを書き直し済み、うち1,476関数を元のコードとの照合で検証済み(99.7%)。ムービーデコーダーのスレッド関数4つは、代わりに実際の実行でデコードした全フレームを比較して確認しています([詳細](docs/PORT_STATUS.md))。`pipeline.py build --play` は再コンパイルしたコードを一切使わず、この移植だけでゲームをビルドします。完全なビルドと同じように動きます |
 | リバースエンジニアリングの見直し | 進行中。生のメモリオフセットを構造体のフィールド名に置き換え(約2,700行から約45行に)、グローバル変数、テーブル、文字列にも名前を付け、仮の名前を本当の名前に変更、街の描画パイプラインを13個のVU1プログラムそれぞれまで解析済み([詳細](docs/RENDER_PIPELINE.md)) |
@@ -368,7 +370,7 @@ Last updated: 2026-11-06.
 - **The game:** Metropolismania (Japanese title 街ingメーカー, *Machi-ing Maker*), a city-building game played on foot, developed by Indi. Published by Media Factory in Japan (27 September 2001) and by Natsume in North America (17 October 2002) and Europe (8 November 2002).
 - **Supported version:** the USA disc only (SLUS-20377, disc VER 1.02). Every address in the project is specific to that build.
 - **How:** a static recompilation made with PS2Recomp keeps the game running while a hand-written, readable C++ port replaces it function by function, and differential tests check that each rewritten function matches the original.
-- **State:** boots, plays its movies, music and sound, loads saves and reaches the city; all 1,481 game functions are rewritten and 1,476 of them verified. Not yet playable from start to finish.
+- **State:** boots, plays its movies, music and sound, loads saves and reaches the city; all 1,481 game functions are rewritten and 1,476 of them verified. Every stage and the ending have been reached in test runs (with the game's own developer stage skip), running the same as the original code; nobody has played it through by hand yet.
 - **Platform and license:** Windows (MSVC); the play build also compiles on Linux (gcc, clang), not played there yet; GNU GPL v3. No game files are included: you need your own disc.
 
 ### What is Metropolismania?
@@ -421,7 +423,7 @@ Indi developed it (Indi Software, as its title screen credits it). Media Factory
 - **ゲーム:** 街ingメーカー(英語版 Metropolismania)。Indiが開発した、自分の足で歩いて遊ぶ街づくりゲームです。日本ではメディアファクトリーが2001年9月27日に、北米とヨーロッパではNatsumeが2002年(北米10月17日、ヨーロッパ11月8日)に発売しました。
 - **対応バージョン:** 北米版のディスクのみ(SLUS-20377、ディスクVER 1.02)。プロジェクト内のアドレスはすべてこのビルド専用です。
 - **方法:** PS2Recompによる静的再コンパイルでゲームを動かし続けながら、手で書いた読みやすいC++の移植で関数ごとに置き換えます。書き直した関数は、差分テストで元のコードと一致することを確かめます。
-- **現状:** 起動し、ムービー、音楽、効果音を再生し、セーブデータを読み込んで街まで進みます。ゲームの1,481関数すべてを書き直し、うち1,476関数を検証済みです。まだ最後まで遊べる状態ではありません。
+- **現状:** 起動し、ムービー、音楽、効果音を再生し、セーブデータを読み込んで街まで進みます。ゲームの1,481関数すべてを書き直し、うち1,476関数を検証済みです。テスト実行では(ゲーム自身の開発用ステージスキップを使って)すべてのステージとエンディングまで進み、元のコードと同じに動いています。手で最後まで遊んだ確認はまだです。
 - **対応環境とライセンス:** Windows(MSVC)。プレイビルドはLinux(gcc、clang)でもコンパイルできます(Linuxでのプレイは未確認)。GNU GPL v3。ゲームのファイルは含まれていません。ご自身のディスクが必要です。
 
 #### 街ingメーカーとはどんなゲームですか?
