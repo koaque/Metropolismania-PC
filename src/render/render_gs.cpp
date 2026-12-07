@@ -242,7 +242,11 @@ namespace mm::render
             if (withFog)
                 m_fog = value & 0xFF00000000000000ull;
             if (m_queued < 3)
-                m_queue[m_queued++] = makeVertex(value, withFog);
+            {
+                m_queue[m_queued] = makeVertex(value, withFog);
+                m_betweenQueue[m_queued] = m_queue[m_queued];
+                ++m_queued;
+            }
             kick(reg == XYZF2 || reg == XYZ2);
             break;
         }
@@ -447,14 +451,23 @@ namespace mm::render
         return v;
     }
 
-    void Gs::vuPacket(const VuPacket &packet)
+    void Gs::vuPacket(const VuPacket &packet, const VuPacket *between)
     {
         m_fromVu = true;
+        // the in-between run's packet, slot for slot: only when it has the same slots (a program that clips makes more or
+        // fewer vertices where the camera differs; then this packet's vertices stand in)
+        m_betweenPacket = m_between && between != nullptr && between->vertices.size() == packet.vertices.size() ? between : nullptr;
+        m_packetBase = packet.vertices.data();
         struct Done
         {
             bool &flag;
-            ~Done() { flag = false; }
-        } done{m_fromVu};
+            const VuPacket *&betweenPacket;
+            ~Done()
+            {
+                flag = false;
+                betweenPacket = nullptr;
+            }
+        } done{m_fromVu, m_betweenPacket};
         for (const auto &reg : packet.registers)
             write(reg.first, reg.second);
         if (((packet.tagLo >> 46) & 1) != 0) // PRE
@@ -485,6 +498,8 @@ namespace mm::render
         const uint32_t c0 = b0 != 0 ? m_frame.batches.back().count : 0;
         Vertex queue0[3];
         std::memcpy(queue0, m_queue, sizeof(m_queue));
+        Vertex betweenQueue0[3];
+        std::memcpy(betweenQueue0, m_betweenQueue, sizeof(m_betweenQueue));
         const int queued0 = m_queued;
         const float q0 = m_q;
         const uint64_t rgbaq0 = m_rgbaq;
@@ -502,10 +517,13 @@ namespace mm::render
         const float q = m_q;
         const uint64_t rgbaq = m_rgbaq;
         m_frame.vertices.resize(v0);
+        if (m_between)
+            m_frame.betweenVertices.resize(v0);
         m_frame.batches.resize(b0);
         if (b0 != 0)
             m_frame.batches.back().count = c0;
         std::memcpy(m_queue, queue0, sizeof(m_queue));
+        std::memcpy(m_betweenQueue, betweenQueue0, sizeof(m_betweenQueue));
         m_queued = queued0;
         m_q = q0;
         m_rgbaq = rgbaq0;
@@ -586,8 +604,35 @@ namespace mm::render
             m_rgbaq = rgba | (static_cast<uint64_t>(qbits) << 32);
         }
         if (m_queued < 3)
-            m_queue[m_queued++] = in.hasRgba && in.hasSt ? makeVertex(in) : makeFilledVertex(in);
+        {
+            m_queue[m_queued] = in.hasRgba && in.hasSt ? makeVertex(in) : makeFilledVertex(in);
+            if (m_between)
+                m_betweenQueue[m_queued] = betweenOf(in, m_queue[m_queued]);
+            ++m_queued;
+        }
         kick(!in.adc);
+    }
+
+    // MMPC_HIGH_REFRESH: the in-between vertex of the packet slot `in`, made as `made` was but from the in-between packet's
+    // slot: its position, depth, texture coordinates, fog and colour, with this slot's kicks and writes. The same vertex when
+    // there is no in-between packet, or when its slot is not drawn there but is here (the camera halfway put it outside the
+    // clip test: its position may not be worked out).
+    Vertex Gs::betweenOf(const VuVertex &in, const Vertex &made)
+    {
+        if (m_betweenPacket == nullptr || m_packetBase == nullptr)
+            return made;
+        const size_t slot = static_cast<size_t>(&in - m_packetBase);
+        if (slot >= m_betweenPacket->vertices.size())
+            return made;
+        const VuVertex &other = m_betweenPacket->vertices[slot];
+        if (other.stale || (other.adc && !in.adc))
+            return made;
+        VuVertex v = other;
+        v.stale = in.stale;
+        v.adc = in.adc;
+        v.hasSt = in.hasSt;
+        v.hasRgba = in.hasRgba;
+        return in.hasRgba && in.hasSt ? makeVertex(v) : makeFilledVertex(v);
     }
 
     // A vertex without its own RGBAQ or ST takes the ones the GS has (kept out of line: the copy is the rare case).
@@ -612,24 +657,30 @@ namespace mm::render
         auto shift = [&](int keep) // keep the last `keep` vertices
         {
             for (int i = 0; i < keep; ++i)
+            {
                 m_queue[i] = m_queue[m_queued - keep + i];
+                m_betweenQueue[i] = m_betweenQueue[m_queued - keep + i];
+            }
             m_queued = keep;
         };
+        const Vertex *between = m_between ? m_betweenQueue : nullptr;
         switch (type)
         {
         case 0: // point: a one-pixel square
             if (draw)
             {
-                Vertex quad[6];
-                const Vertex &p = m_queue[0];
+                Vertex quad[6], betweenQuad[6];
                 const float dx[6] = {0, 1, 0, 1, 1, 0}, dy[6] = {0, 0, 2, 0, 2, 2};
                 for (int i = 0; i < 6; ++i)
                 {
-                    quad[i] = p;
+                    quad[i] = m_queue[0];
                     quad[i].x += dx[i];
                     quad[i].y += dy[i];
+                    betweenQuad[i] = m_betweenQueue[0];
+                    betweenQuad[i].x += dx[i];
+                    betweenQuad[i].y += dy[i];
                 }
-                emit(quad, 6, Topology::Triangles);
+                emit(quad, 6, Topology::Triangles, 0, between != nullptr ? betweenQuad : nullptr);
             }
             m_queued = 0;
             break;
@@ -637,7 +688,7 @@ namespace mm::render
             if (m_queued == 2)
             {
                 if (draw)
-                    emit(m_queue, 2, Topology::Lines);
+                    emit(m_queue, 2, Topology::Lines, 0, between);
                 m_queued = 0;
             }
             break;
@@ -645,7 +696,7 @@ namespace mm::render
             if (m_queued == 2)
             {
                 if (draw)
-                    emit(m_queue, 2, Topology::Lines);
+                    emit(m_queue, 2, Topology::Lines, 0, between);
                 shift(1);
             }
             break;
@@ -653,7 +704,7 @@ namespace mm::render
             if (m_queued == 3)
             {
                 if (draw)
-                    emit(m_queue, 3, Topology::Triangles);
+                    emit(m_queue, 3, Topology::Triangles, 0, between);
                 m_queued = 0;
             }
             break;
@@ -661,7 +712,7 @@ namespace mm::render
             if (m_queued == 3)
             {
                 if (draw)
-                    emit(m_queue, 3, Topology::Triangles);
+                    emit(m_queue, 3, Topology::Triangles, 0, between);
                 shift(2);
             }
             break;
@@ -669,8 +720,9 @@ namespace mm::render
             if (m_queued == 3)
             {
                 if (draw)
-                    emit(m_queue, 3, Topology::Triangles);
+                    emit(m_queue, 3, Topology::Triangles, 0, between);
                 m_queue[1] = m_queue[2];
+                m_betweenQueue[1] = m_betweenQueue[2];
                 m_queued = 2;
             }
             break;
@@ -679,59 +731,67 @@ namespace mm::render
             {
                 if (draw)
                 {
-                    const Vertex &a = m_queue[0], &b = m_queue[1];
-                    Vertex c[4] = {a, b, a, b};
-                    for (Vertex &v : c)
-                    {
-                        v.z = b.z;
-                        v.rgba = b.rgba;
-                        v.fog = b.fog;
-                        v.q = 1.0f;
-                    }
                     // The GS fills the pixels from one corner rounded up to the other rounded up (x0 <= x < x1, and the
                     // frame's lines likewise), so the corners go to whole pixels and the texture coordinates move with them;
-                    // its Q is the second corner's.
-                    const float q = b.q != 0.0f ? b.q : 1.0f;
-                    float xa = a.x, xb = b.x, ya = a.y, yb = b.y;
-                    float sa = a.s / q, sb = b.s / q, ta = a.t / q, tb = b.t / q;
-                    const auto toPixels = [](float &p0, float &p1, float &t0, float &t1)
-                    {
-                        const float n0 = std::ceil(p0), n1 = std::ceil(p1);
-                        if (p1 != p0)
+                    // its Q is the second corner's. False when it fills no pixel.
+                    const auto corners = [](const Vertex &a, const Vertex &b, Vertex (&tris)[6]) {
+                        Vertex c[4] = {a, b, a, b};
+                        for (Vertex &v : c)
                         {
-                            const float k = (t1 - t0) / (p1 - p0);
-                            const float u0 = t0 + (n0 - p0) * k, u1 = t0 + (n1 - p0) * k;
-                            t0 = u0, t1 = u1;
+                            v.z = b.z;
+                            v.rgba = b.rgba;
+                            v.fog = b.fog;
+                            v.q = 1.0f;
                         }
-                        p0 = n0, p1 = n1;
+                        const float q = b.q != 0.0f ? b.q : 1.0f;
+                        float xa = a.x, xb = b.x, ya = a.y, yb = b.y;
+                        float sa = a.s / q, sb = b.s / q, ta = a.t / q, tb = b.t / q;
+                        const auto toPixels = [](float &p0, float &p1, float &t0, float &t1)
+                        {
+                            const float n0 = std::ceil(p0), n1 = std::ceil(p1);
+                            if (p1 != p0)
+                            {
+                                const float k = (t1 - t0) / (p1 - p0);
+                                const float u0 = t0 + (n0 - p0) * k, u1 = t0 + (n1 - p0) * k;
+                                t0 = u0, t1 = u1;
+                            }
+                            p0 = n0, p1 = n1;
+                        };
+                        toPixels(xa, xb, sa, sb);
+                        toPixels(ya, yb, ta, tb);
+                        c[0].x = xa, c[0].y = ya, c[0].s = sa, c[0].t = ta;
+                        c[1].x = xb, c[1].y = ya, c[1].s = sb, c[1].t = ta;
+                        c[2].x = xa, c[2].y = yb, c[2].s = sa, c[2].t = tb;
+                        c[3].x = xb, c[3].y = yb, c[3].s = sb, c[3].t = tb;
+                        const Vertex order[6] = {c[0], c[1], c[2], c[1], c[3], c[2]};
+                        for (int i = 0; i < 6; ++i)
+                            tris[i] = order[i];
+                        return !(xa == xb || ya == yb);
                     };
-                    toPixels(xa, xb, sa, sb);
-                    toPixels(ya, yb, ta, tb);
-                    if (xa == xb || ya == yb) // no pixel
+                    Vertex tris[6], betweenTris[6];
+                    if (!corners(m_queue[0], m_queue[1], tris)) // no pixel
                     {
                         m_queued = 0;
                         break;
                     }
-                    c[0].x = xa, c[0].y = ya, c[0].s = sa, c[0].t = ta;
-                    c[1].x = xb, c[1].y = ya, c[1].s = sb, c[1].t = ta;
-                    c[2].x = xa, c[2].y = yb, c[2].s = sa, c[2].t = tb;
-                    c[3].x = xb, c[3].y = yb, c[3].s = sb, c[3].t = tb;
-                    const Vertex tris[6] = {c[0], c[1], c[2], c[1], c[3], c[2]};
+                    if (between != nullptr) // the in-between sprite's corners the same way (it may fill none: then it draws none)
+                        corners(m_betweenQueue[0], m_betweenQueue[1], betweenTris);
+                    Vertex (&c)[6] = tris; // c[0] the first corner, c[4] the second (the snap test below)
                     // One texel to one frame pixel along an axis: sampled at the 1x pixel centres along it.
                     uint8_t snap = 0;
                     const uint64_t attributes = (m_prmodecont & 1) ? m_prim : m_prmode;
                     if (((attributes >> 4) & 1) != 0)
                     {
                         const Tex0 t = Tex0::fromRegister(m_tex0[(attributes >> 9) & 1]);
-                        const float texels = std::fabs(c[3].s - c[0].s) * static_cast<float>(1u << std::min(t.tw, 10u));
-                        const float lines = std::fabs(c[3].t - c[0].t) * static_cast<float>(1u << std::min(t.th, 10u));
-                        const float width = std::fabs(c[3].x - c[0].x), height = std::fabs(c[3].y - c[0].y);
+                        const float texels = std::fabs(c[4].s - c[0].s) * static_cast<float>(1u << std::min(t.tw, 10u));
+                        const float lines = std::fabs(c[4].t - c[0].t) * static_cast<float>(1u << std::min(t.th, 10u));
+                        const float width = std::fabs(c[4].x - c[0].x), height = std::fabs(c[4].y - c[0].y);
                         if (width > 0.0f && std::fabs(texels - width) < 0.5f)
                             snap |= 1;
                         if (height > 0.0f && std::fabs(lines - height) < 0.5f)
                             snap |= 2;
                     }
-                    emit(tris, 6, Topology::Triangles, snap);
+                    emit(tris, 6, Topology::Triangles, snap, between != nullptr ? betweenTris : nullptr);
                 }
                 m_queued = 0;
             }
@@ -975,13 +1035,13 @@ namespace mm::render
         return s;
     }
 
-    void Gs::emit(const Vertex *v, int count, Topology topology, uint8_t snap)
+    void Gs::emit(const Vertex *v, int count, Topology topology, uint8_t snap, const Vertex *between)
     {
         DrawState state;
         if (!drawStateFor(v, count, topology, snap, state))
             return;
         const uint32_t first = static_cast<uint32_t>(m_frame.vertices.size());
-        putVertices(v, count, state);
+        putVertices(v, count, state, between);
         addToBatch(state, first, static_cast<uint32_t>(count));
     }
 
@@ -1012,7 +1072,7 @@ namespace mm::render
 
     // One primitive's vertices into the frame: a flat one shaded with its last vertex, a frame-buffer read's texture
     // coordinates made the frame's.
-    void Gs::putVertices(const Vertex *v, int count, const DrawState &state)
+    void Gs::putVertices(const Vertex *v, int count, const DrawState &state, const Vertex *between)
     {
         const uint64_t attributes = (m_prmodecont & 1) ? m_prim : m_prmode;
         const bool flat = ((attributes >> 3) & 1) == 0;
@@ -1025,23 +1085,29 @@ namespace mm::render
             size[0] = static_cast<float>(1u << std::min(t.tw, 10u));
             size[1] = static_cast<float>(1u << std::min(t.th, 10u));
         }
-        if (!flat && !previousFrame)
-        {
-            m_frame.vertices.insert(m_frame.vertices.end(), v, v + count);
-            return;
-        }
-        for (int i = 0; i < count; ++i)
-        {
-            Vertex out = v[i];
-            if (flat)
-                out.rgba = v[count - 1].rgba; // the GS shades a flat primitive with its last vertex
-            if (previousFrame) // texture coordinates -> the frame's, 0..1 over 640 x 224 (s and t keep their q)
+        const auto put = [&](std::vector<Vertex> &into, const Vertex *from) {
+            if (!flat && !previousFrame)
             {
-                out.s = (m_feedbackOrigin[0] * out.q + out.s * size[0]) / 640.0f;
-                out.t = (m_feedbackOrigin[1] * out.q + out.t * size[1]) / 224.0f;
+                into.insert(into.end(), from, from + count);
+                return;
             }
-            m_frame.vertices.push_back(out);
-        }
+            for (int i = 0; i < count; ++i)
+            {
+                Vertex out = from[i];
+                if (flat)
+                    out.rgba = from[count - 1].rgba; // the GS shades a flat primitive with its last vertex
+                if (previousFrame) // texture coordinates -> the frame's, 0..1 over 640 x 224 (s and t keep their q)
+                {
+                    out.s = (m_feedbackOrigin[0] * out.q + out.s * size[0]) / 640.0f;
+                    out.t = (m_feedbackOrigin[1] * out.q + out.t * size[1]) / 224.0f;
+                }
+                into.push_back(out);
+            }
+        };
+        put(m_frame.vertices, v);
+        // MMPC_HIGH_REFRESH: the in-between vertices beside them, made the same way (each the vertex itself when there is none)
+        if (m_between)
+            put(m_frame.betweenVertices, between != nullptr ? between : v);
     }
 
     // `count` vertices from `first` drawn with `state`: onto the last batch when it has the same state.
@@ -1076,10 +1142,14 @@ namespace mm::render
     void Gs::stripRun(const VuVertex *v, size_t n)
     {
         m_strip.resize(n);
+        if (m_between)
+            m_betweenStrip.resize(n);
         bool drawn = false;
         for (size_t j = 0; j < n; ++j)
         {
             m_strip[j] = makeVertex(v[j]);
+            if (m_between)
+                m_betweenStrip[j] = betweenOf(v[j], m_strip[j]);
             drawn = drawn || (j >= 2 && !v[j].adc);
         }
         if (drawn)
@@ -1092,7 +1162,7 @@ namespace mm::render
                 for (size_t j = 2; j < n; ++j)
                     if (!v[j].adc)
                     {
-                        putVertices(&m_strip[j - 2], 3, state);
+                        putVertices(&m_strip[j - 2], 3, state, m_between ? &m_betweenStrip[j - 2] : nullptr);
                         count += 3;
                     }
                 addToBatch(state, first, count);
@@ -1110,12 +1180,22 @@ namespace mm::render
             m_queue[0] = m_strip[n - 2];
             m_queue[1] = m_strip[n - 1];
             m_queue[2] = m_strip[n - 1];
+            if (m_between)
+            {
+                m_betweenQueue[0] = m_betweenStrip[n - 2];
+                m_betweenQueue[1] = m_betweenStrip[n - 1];
+                m_betweenQueue[2] = m_betweenStrip[n - 1];
+            }
             m_queued = 2;
         }
         else
         {
             for (size_t j = 0; j < n; ++j)
+            {
                 m_queue[j] = m_strip[j];
+                if (m_between)
+                    m_betweenQueue[j] = m_betweenStrip[j];
+            }
             m_queued = static_cast<int>(n);
         }
     }
@@ -1247,8 +1327,13 @@ namespace mm::render
         return out;
     }
 
-    void Gs::reuseBuffers(std::vector<Vertex> &&vertices, std::vector<Batch> &&batches)
+    void Gs::reuseBuffers(std::vector<Vertex> &&vertices, std::vector<Batch> &&batches, std::vector<Vertex> &&between)
     {
+        if (m_frame.betweenVertices.empty() && between.capacity() > m_frame.betweenVertices.capacity())
+        {
+            between.clear();
+            m_frame.betweenVertices = std::move(between);
+        }
         if (m_frame.vertices.empty() && vertices.capacity() > m_frame.vertices.capacity())
         {
             vertices.clear();

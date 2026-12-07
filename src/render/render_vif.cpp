@@ -206,6 +206,26 @@ namespace mm::render
             for (uint32_t row = 4; row < 8; ++row)
                 m_memory.setReal(row, 0, m_memory.real(row, 0) * a);
         }
+        // The in-between VIF1 (MMPC_HIGH_REFRESH): the screen and clip matrices halfway from the same upload in the frame
+        // before. Element by element: the camera moves little in a frame (its eye at most 0.8 a frame, a turn 0.02), where
+        // that is close to the camera halfway along.
+        if (m_between)
+        {
+            std::array<float, 32> now;
+            for (uint32_t row = 0; row < 8; ++row)
+                for (uint32_t lane = 0; lane < 4; ++lane)
+                    now[row * 4 + lane] = m_memory.real(row, lane);
+            const size_t k = m_cameras.size();
+            m_cameras.push_back(now);
+            if (k < m_previousCameras.size() && m_previousCameras[k] != now)
+            {
+                const std::array<float, 32> &before = m_previousCameras[k];
+                for (uint32_t row = 0; row < 8; ++row)
+                    for (uint32_t lane = 0; lane < 4; ++lane)
+                        m_memory.setReal(row, lane, 0.5f * (before[row * 4 + lane] + now[row * 4 + lane]));
+                m_moved = true;
+            }
+        }
     }
 
     // The far plane d times farther. The programs drop a triangle when a corner fails the clip test, +z included, and the
@@ -260,7 +280,7 @@ namespace mm::render
         const uint32_t top = m_tops & 0x3FF, itop = m_itops & 0x3FF;
         m_tops = (m_dbf ? m_base : m_base + m_ofst) & 0x3FF;
         m_dbf = !m_dbf;
-        VuProgram *program = nativeProgram(m_program);
+        VuProgram *program = nativeProgram(m_program, m_set);
         if (program == nullptr)
         {
             ++m_missing[m_program];

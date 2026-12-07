@@ -49,14 +49,17 @@ Progress per subsystem is tracked in [docs/PORT_STATUS.md](docs/PORT_STATUS.md).
 | Saves | Memory card check passes; loading a save from a PCSX2 memory card works |
 | Mapping (names, types, prototypes) | Done for every game function |
 | Readable source port | In progress: all 1,481 of the game's functions rewritten, 1,476 of them verified against the original (99.7%); the movie decoder's four thread functions are checked picture by picture in live runs instead ([details](docs/PORT_STATUS.md)). `pipeline.py build --play` builds the game from this port alone, with none of the recompiled code, and it plays the same as the full build |
-| Reverse-engineering pass | In progress: struct fields by name (raw memory offsets down from about 2,700 lines to about 150), global variables, tables and strings by name, placeholder names replaced, the city's render pipeline mapped down to each of its 13 VU1 programs ([details](docs/RENDER_PIPELINE.md)) |
+| Reverse-engineering pass | In progress: struct fields by name (raw memory offsets down from about 2,700 lines to about 45), global variables, tables and strings by name, placeholder names replaced, the city's render pipeline mapped down to each of its 13 VU1 programs ([details](docs/RENDER_PIPELINE.md)) |
 | Platform layer (SDK and C runtime) | In progress: 120 of the 768 SDK functions rewritten as plain C++ in `src/port/platform/`; 88 verified by replay, 25 numeric ones (soft float, libm) by random-input comparison, 7 not yet shown. No recompiled SDK function is reachable from the ported code, and the explore and new-game runs enter none ([details](docs/PLATFORM_FINDINGS.md)) |
 | VU1 microcode | The city's programs run natively, checked against the interpreter ([details](docs/VU1_PROGRAMS.md)) |
 | Sound driver (IOP) | All six sound modules run as readable C++ in `src/port/iop/`: the game's own driver (YYSOUND, 114 functions) and the five Sony modules under it (the SPU2 library and its remote calls, the MIDI sequencer, the sound effect input and the synthesizer), every function checked call by call against the original, with a test song and bank for the paths the game's own songs and banks never take (0 differences, bar a few uninitialized stack bytes that the details list). The play build runs the IOP without its processor: no instruction of your disc's IOP modules runs, and the pad and memory card modules, which nothing talks to, are never started. The full build keeps the processor as the reference, and runs the remaining modules as C++ translated ahead of time from your disc ([details](docs/IOP.md), [sound](docs/IOP_SOUND.md)) |
 | Native renderer | In progress, the default (`renderer = emulated` in settings.ini, or `MMPC_RENDERER=emulated`, brings back the emulated PS2 graphics chip): the whole picture drawn natively at any multiple of 640x448 (by default the largest that fits the window) as one progressive picture per frame, so without fields or interlace jitter. All 13 of the game's VU1 programs run as native code that matches the original programs' output on the captured runs, and the emulated graphics hardware is skipped: the explore autoplay holds 60 frames a second with every frame drawn (the emulated picture draws about 15 to 25), and the game state stays byte for byte the same. Frames are paced evenly for variable refresh displays, textures get up to 16x anisotropic filtering (the PS2 had no mipmaps, so its distant ground shimmers), text and the HUD can be enlarged sharp, smooth or as the PS2 drew them, and `pipeline.py play` starts the game with it ([details](docs/RENDERER.md), [settings](docs/SETTINGS.md)) |
 | Widescreen | Opt-in with the native renderer (`widescreen = 16:9` in settings.ini, or `21:9` and so on): the city's view opens wider at the same height, and the HUD keeps its proportions, while the town runs exactly as at 4:3; checked against 4:3 across the city, menus, night, rain and scene changes ([details](docs/RENDERER.md#widescreen-n6)) |
 | View distance | Opt-in with the native renderer (`view_distance = 2` in settings.ini): the city drawn farther than the PS2 draws it, with the fog moved out as far. What the longer view adds is drawn with the game's own drawing code and then undone, so the town runs exactly as on the PS2: its memory stays the same, byte for byte, with the setting on and off ([details](docs/RENDERER.md#view-distance-and-the-extras-pass-n6)) |
-| High refresh rate, native controls, Linux | Proposed, not started ([see below](#proposed-patches)) |
+| High refresh rate | Opt-in with the native renderer (`high_refresh = on` in settings.ini): on a display of 90 Hz or more, each game frame is preceded by an in-between picture with the camera halfway from the frame before, while the game itself keeps the PS2's 59.94 Hz ([details](docs/RENDERER.md#high-refresh)) |
+| Mouse, keyboard and controllers | Mouse look in the city (`mouse_look` in settings.ini; by default while the right button is held): sideways turns the player and the camera behind them, up and down swing the camera over the player, the wheel zooms. With the mouse still, the game runs exactly as without it. Keys and controller buttons can be rebound for every PS2 button ([details](docs/SETTINGS.md)) |
+| Launcher | An optional window (`launcher.exe`, built beside the game) that edits settings.ini, binds keys and controller buttons by pressing them, and starts the game; `save_folder` puts the memory card folder anywhere ([details](docs/SETTINGS.md)) |
+| Linux | Not started ([see below](#proposed-patches)) |
 
 ## How it works
 
@@ -129,14 +132,14 @@ The city's VU1 programs run faster as compiled C++, which is made from your disc
 
 ## Proposed patches
 
-Once the port is complete these are the changes it is meant to make possible. Higher resolution and the display options are done with the native renderer (the default), widescreen and view distance as settings; the others do not exist yet.
+Once the port is complete these are the changes it is meant to make possible. Higher resolution and the display options are done with the native renderer (the default); widescreen, view distance and high refresh as settings; mouse look and the launcher too. The Linux build does not exist yet.
 
 - **Widescreen.** True 16:9 and wider, with the field of view and the HUD corrected. Done (opt-in): with the native renderer, `widescreen = 16:9` in settings.ini (or any `W:H`) opens the city's view wider at the same height and keeps the HUD at its proportions ([docs/RENDERER.md](docs/RENDERER.md#widescreen-n6)).
 - **View distance.** The city drawn farther than the PS2 could, with the game's logic unchanged. Done (opt-in): with the native renderer, `view_distance = 2` in settings.ini ([docs/RENDERER.md](docs/RENDERER.md#view-distance-and-the-extras-pass-n6)).
-- **High refresh rates (120 Hz).** The game logic steps once per frame at the PS2's field rate (59.94 Hz), so it must stay at that rate to keep its speed; the proposal is to draw in-between frames for 120 Hz and faster displays without changing the logic.
+- **High refresh rates (120 Hz).** The game logic steps once per frame at the PS2's field rate (59.94 Hz), so it must stay at that rate to keep its speed; the proposal is to draw in-between frames for 120 Hz and faster displays without changing the logic. Done (opt-in): `high_refresh = on` with the native renderer draws an in-between picture with the camera halfway between two game frames ([docs/RENDERER.md](docs/RENDERER.md#high-refresh)).
 - **Higher resolution.** Render the city at a multiple of the PS2's 640x448 instead of the fixed output size. Done: the native renderer (the default) draws the whole picture at any multiple, 4K and above, with optional MSAA ([docs/RENDERER.md](docs/RENDERER.md)).
-- **Native PC controls.** Keyboard and mouse, any gamepad, and rebinding, instead of a mapped PS2 pad. Rebinding done: the keys and the controller buttons for every PS2 button in settings.ini's `[controls]`, and any controller SDL3 knows ([docs/SETTINGS.md](docs/SETTINGS.md)); mouse support not yet.
-- **And more:** a Linux build, saves in a normal folder instead of a memory card image, and fixes for the remaining rendering glitches. The display options (borderless fullscreen, window size, vsync, the graphics API) are in settings.ini already ([docs/SETTINGS.md](docs/SETTINGS.md)).
+- **Native PC controls.** Keyboard and mouse, any gamepad, and rebinding, instead of a mapped PS2 pad. Rebinding done: the keys and the controller buttons for every PS2 button in settings.ini's `[controls]`, and any controller SDL3 knows ([docs/SETTINGS.md](docs/SETTINGS.md)). Mouse look done: in the city the mouse turns the player and swings the camera, and the wheel zooms (`mouse_look`).
+- **And more:** a Linux build, and fixes for any rendering glitches still found. Saves are already a normal folder (one folder a save; `save_folder` in settings.ini puts it anywhere), and the display options (borderless fullscreen, window size, vsync, the graphics API) are in settings.ini already ([docs/SETTINGS.md](docs/SETTINGS.md)).
 
 ## Support the project
 
@@ -224,14 +227,17 @@ This is a fan preservation project. It is not affiliated with or endorsed by Ind
 | セーブ | メモリーカードの確認は通過。PCSX2のメモリーカードからのロードは動作 |
 | マッピング(名前、型、プロトタイプ) | ゲームの全関数で完了 |
 | 読みやすいソースへの移植 | 進行中。1,481関数すべてを書き直し済み、うち1,476関数を元のコードとの照合で検証済み(99.7%)。ムービーデコーダーのスレッド関数4つは、代わりに実際の実行でデコードした全フレームを比較して確認しています([詳細](docs/PORT_STATUS.md))。`pipeline.py build --play` は再コンパイルしたコードを一切使わず、この移植だけでゲームをビルドします。完全なビルドと同じように動きます |
-| リバースエンジニアリングの見直し | 進行中。生のメモリオフセットを構造体のフィールド名に置き換え(約2,700行から約150行に)、グローバル変数、テーブル、文字列にも名前を付け、仮の名前を本当の名前に変更、街の描画パイプラインを13個のVU1プログラムそれぞれまで解析済み([詳細](docs/RENDER_PIPELINE.md)) |
+| リバースエンジニアリングの見直し | 進行中。生のメモリオフセットを構造体のフィールド名に置き換え(約2,700行から約45行に)、グローバル変数、テーブル、文字列にも名前を付け、仮の名前を本当の名前に変更、街の描画パイプラインを13個のVU1プログラムそれぞれまで解析済み([詳細](docs/RENDER_PIPELINE.md)) |
 | プラットフォーム層(SDKとCランタイム) | 進行中。768個のSDK関数のうち120個を `src/port/platform/` に素のC++で書き直し済み。88個はリプレイで、25個の数値関数(ソフトフロート、libm)はランダム入力との比較で検証済み、7個は未検証。移植済みコードから到達できる再コンパイル済みSDK関数はなく、探索と新規ゲームの実行でも再コンパイル済み関数は実行されません([詳細](docs/PLATFORM_FINDINGS.md)) |
 | VU1マイクロコード | 街のプログラムはネイティブで動作し、インタプリタとの照合済み([詳細](docs/VU1_PROGRAMS.md)) |
 | サウンドドライバ(IOP) | サウンド関連の6モジュールすべてを `src/port/iop/` の読みやすいC++で実行しています。ゲーム自身のドライバ(YYSOUND、114関数)と、その下で動くSony製の5モジュール(SPU2ライブラリとそのリモート呼び出し、MIDIシーケンサ、効果音入力、シンセサイザ)で、すべての関数を元のコードと呼び出しごとに照合しています。ゲームの曲と音色バンクでは通らない経路は、テスト用の曲とバンクで確認しています(差異は0件。初期化されていないスタックの数バイトを除く。詳細に記載)。プレイビルドはIOPをプロセッサなしで動かします。ディスクのIOPモジュールの命令は一切実行せず、何も通信しないパッドとメモリーカードのモジュールは起動しません。完全なビルドは参照としてプロセッサを残し、残りのモジュールをディスクから事前に変換したC++で実行します([詳細](docs/IOP.md)、[サウンド](docs/IOP_SOUND.md))|
 | ネイティブレンダラー | 進行中、既定で有効(settings.ini の `renderer = emulated` または `MMPC_RENDERER=emulated` で、エミュレートしたPS2のグラフィックチップに戻せます)。画面全体を640x448の任意の整数倍(既定はウィンドウに収まる最大の倍率)でネイティブに描画します。1フレームを1枚のプログレッシブ画像として描くので、フィールドもインターレースの揺れもありません。ゲームの13個のVU1プログラムはすべてネイティブコードで動き、記録した実行では元のプログラムと同じ出力になります。エミュレートしたグラフィックハードウェアは描画を省くので、探索の自動操作で毎秒60フレームをすべて描画します(エミュレートした画像では約15〜25)。ゲームの状態はバイト単位で同じままです。可変リフレッシュレートのディスプレイ向けにフレームの間隔を均等にし、テクスチャには最大16倍の異方性フィルタリングをかけます(PS2版にはミップマップがなく、遠くの地面がちらつきます)。文字とHUDの拡大はシャープ、なめらか、PS2どおりから選べます。`pipeline.py play` でこのレンダラーを使って起動します([詳細](docs/RENDERER.md)、[設定](docs/SETTINGS.md)) |
 | ワイドスクリーン | ネイティブレンダラーでオプトイン(settings.ini の `widescreen = 16:9`、`21:9` なども可)。街の視野を同じ高さのまま横に広げ、HUDは元の比率を保ちます。街の動きは4:3のときと同じです。街、メニュー、夜、雨、場面の切り替えで4:3と比べて確認済みです([詳細](docs/RENDERER.md#widescreen-n6)) |
 | 描画距離 | ネイティブレンダラーでオプトイン(settings.ini の `view_distance = 2`)。街をPS2より遠くまで描画し、霧も同じだけ遠ざけます。増えた範囲はゲーム自身の描画コードで描いてから元に戻すので、街の動きはPS2とまったく同じです。設定のオンとオフでメモリはバイト単位で同じままです([詳細](docs/RENDERER.md#view-distance-and-the-extras-pass-n6)) |
-| 高リフレッシュレート、ネイティブ操作、Linux | 構想中、未着手 |
+| 高リフレッシュレート | ネイティブレンダラーでオプトイン(settings.ini の `high_refresh = on`)。90 Hz以上のディスプレイでは、ゲームの各フレームの前に、カメラを前のフレームとの中間に置いた中間フレームを表示します。ゲーム自体はPS2の59.94 Hzのままです([詳細](docs/RENDERER.md#high-refresh)) |
+| マウス、キーボード、コントローラー | 街でのマウスによる視点操作(settings.ini の `mouse_look`、既定では右ボタンを押している間)。左右でプレイヤーと後ろのカメラが向きを変え、上下でカメラがプレイヤーの上を回り、ホイールでズームします。マウスを動かさなければ、ゲームはマウスなしのときとまったく同じに動きます。PS2の各ボタンのキーとコントローラーのボタンは変更できます([詳細](docs/SETTINGS.md)) |
+| ランチャー | 任意で使えるウィンドウ(ゲームと一緒にビルドされる `launcher.exe`)。settings.ini を編集し、キーやコントローラーのボタンを押して割り当て、ゲームを起動します。`save_folder` でメモリーカードのフォルダを好きな場所に置けます([詳細](docs/SETTINGS.md)) |
+| Linux | 構想中、未着手 |
 
 ### 仕組み
 
@@ -304,14 +310,14 @@ PCSX2からセーブデータをコピーするには `python tools/mc_extract.p
 
 ### 構想中のパッチ
 
-移植が完成した後に、これらの変更ができるようになることを目指しています。高解像度と表示オプションはネイティブレンダラー(既定)で、ワイドスクリーンと描画距離は設定で実現済みです。ほかはまだ存在しません。
+移植が完成した後に、これらの変更ができるようになることを目指しています。高解像度と表示オプションはネイティブレンダラー(既定)で、ワイドスクリーン、描画距離、高リフレッシュレートは設定で、マウス操作とランチャーも実現済みです。Linux版はまだありません。
 
 - **ワイドスクリーン。** 16:9以上の本物のワイドスクリーン。視野角とHUDも補正します。実現済み(オプトイン):ネイティブレンダラーで settings.ini の `widescreen = 16:9`(または任意の `W:H`)にすると、街の視野を同じ高さのまま横に広げ、HUDは元の比率を保ちます([docs/RENDERER.md](docs/RENDERER.md#widescreen-n6))。
 - **描画距離。** PS2版より遠くまで街を描画します。ゲームのロジックは変わりません。実現済み(オプトイン):ネイティブレンダラーで settings.ini の `view_distance = 2`([docs/RENDERER.md](docs/RENDERER.md#view-distance-and-the-extras-pass-n6))。
-- **高リフレッシュレート(120 Hz)。** ゲームのロジックはPS2のフィールドレート(59.94 Hz)で1フレームごとに進むため、速度を保つにはこのレートのままにする必要があります。ロジックを変えずに中間フレームを描き、120 Hz以上のディスプレイでなめらかに表示することを目指します。
+- **高リフレッシュレート(120 Hz)。** ゲームのロジックはPS2のフィールドレート(59.94 Hz)で1フレームごとに進むため、速度を保つにはこのレートのままにする必要があります。ロジックを変えずに中間フレームを描き、120 Hz以上のディスプレイでなめらかに表示することを目指します。実現済み(オプトイン):ネイティブレンダラーで `high_refresh = on` にすると、2つのゲームフレームの中間にカメラを置いた中間フレームを描きます([docs/RENDERER.md](docs/RENDERER.md#high-refresh))。
 - **高解像度。** 固定の出力サイズではなく、PS2の640x448の整数倍で街を描画します。実現済み:ネイティブレンダラー(既定)は画面全体を任意の整数倍(4K以上も可)で描画し、MSAAも使えます([docs/RENDERER.md](docs/RENDERER.md))。
-- **PCネイティブの操作。** PS2パッドに割り当てる方式ではなく、キーボードとマウス、あらゆるゲームパッド、キー割り当ての変更に対応します。割り当ての変更は完了:settings.iniの `[controls]` でPS2の各ボタンのキーとコントローラーのボタンを変更でき、SDL3が対応するコントローラーはすべて使えます([docs/SETTINGS.md](docs/SETTINGS.md))。マウスはまだです。
-- **その他:** Linux版、メモリーカードイメージではなく通常のフォルダへのセーブ、残っている描画の不具合の修正。表示オプション(ボーダーレスのフルスクリーン、ウィンドウサイズ、垂直同期、グラフィックスAPI)は既に settings.ini にあります([docs/SETTINGS.md](docs/SETTINGS.md))。
+- **PCネイティブの操作。** PS2パッドに割り当てる方式ではなく、キーボードとマウス、あらゆるゲームパッド、キー割り当ての変更に対応します。割り当ての変更は完了:settings.iniの `[controls]` でPS2の各ボタンのキーとコントローラーのボタンを変更でき、SDL3が対応するコントローラーはすべて使えます([docs/SETTINGS.md](docs/SETTINGS.md))。マウスによる視点操作も完了:街ではマウスでプレイヤーの向きとカメラを動かし、ホイールでズームします(`mouse_look`)。
+- **その他:** Linux版と、まだ見つかる描画の不具合の修正。セーブは既に通常のフォルダです(セーブごとに1フォルダ。settings.ini の `save_folder` で好きな場所に置けます)。表示オプション(ボーダーレスのフルスクリーン、ウィンドウサイズ、垂直同期、グラフィックスAPI)は既に settings.ini にあります([docs/SETTINGS.md](docs/SETTINGS.md))。
 
 ### プロジェクトを支援する
 

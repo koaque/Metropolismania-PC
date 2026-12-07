@@ -298,16 +298,17 @@ namespace mm::render
         };
     }
 
-    VuProgram *nativeWeatherProgram(uint32_t uploadPacket)
+    VuProgram *nativeWeatherProgram(uint32_t uploadPacket, int set)
     {
-        static RainProgram s_rain;
-        static SnowProgram s_snow;
+        static RainProgram s_rain[2];
+        static SnowProgram s_snow[2];
+        const int k = set != 0 ? 1 : 0;
         switch (uploadPacket)
         {
         case 0x001A8A00u:
-            return &s_rain;
+            return &s_rain[k];
         case 0x001A9A90u:
-            return &s_snow;
+            return &s_snow[k];
         default:
             return nullptr;
         }

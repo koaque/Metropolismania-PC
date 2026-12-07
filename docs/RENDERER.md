@@ -106,7 +106,7 @@ The records and the inventory's output are game-derived and stay in `work/`.
   for the frames after it (below). When it falls more than four frames behind (a minimized window, or a GPU busy with
   other work), the oldest waiting frames go undrawn, but never one a shot was asked for, so a scripted shot always
   pictures the frame it was asked at.
-* `MMPC_GS_THREAD=1` splits the render thread in two (off by default): the render thread runs VIF1 and the native
+* The render thread is split in two by default (`MMPC_GS_THREAD=0` or `off` keeps one thread): the render thread runs VIF1 and the native
   programs and hands what they produce on as one ordered stream (each transfer's drawing environment, GIF payloads, each
   program run's packets, span marks, frame ends, shots), and a GS thread applies it to the GS state machine and hands the
   frames to the window thread. The stream crosses in chunks of about 256 KB (and at each frame end), one lock a chunk; a
@@ -328,6 +328,30 @@ or longer view adds is drawn by the extras pass (`src/port/extras.cpp`), with th
   and the scratchpad are identical at each of 24 records (`MMPC_CAPTURE_KEEP_PORTS=1`, so the ported code ran).
   Again on 2026-11-20 after the list trimming and the side fix, at 4 (24 records, ported code, settings file): identical.
   `MMPC_EXTRAS_STATS=1` logs the pass's tiles, batches, cliff-side triangles, pages put back and game thread time.
+
+## High refresh
+
+`high_refresh = on` (`MMPC_HIGH_REFRESH=1`) shows two pictures a game frame on a display of 90 Hz or more: the frame, and
+before it an in-between picture of the same frame with the camera halfway from the frame before. Turning and scrolling
+move smoothly at 120 Hz while the game itself runs at 59.94 and is not touched; people and cars step as the game moves
+them, once a frame.
+
+* A second VIF1 (`Vif1` with set 1: its own native programs, `render_vu1.h nativeProgram`) runs every transfer just
+  before the first does. At each upload of the world camera (the port marks it, `Span::WorldCamera`) it keeps the
+  camera's screen and clip matrices and sets them halfway from the same upload in the frame before, element by element
+  (the camera moves little in a frame). Its program runs go into `BetweenRuns` and are paired with the first VIF1's run
+  for run, packet for packet when a run made as many.
+* The GS model makes each frame vertex's twin from the same slot of the in-between packet (`Frame::betweenVertices`, one
+  for each vertex, so the same batches draw both). A slot drawn here but culled there, a run whose clipping made another
+  number of packets, and everything not from a world program (the HUD, the sky, movies) keep the frame's own vertex.
+* The window thread draws the in-between picture into targets of its own, reading as previous frame the one shown until
+  now, as the frame itself will; shows it, and asks the host for one more present (`patches/0169`), which the window loop
+  makes 8.34 ms after the vertical blank and which shows the frame itself. A frame whose cameras did not move gets none.
+* The cost: the world programs run twice and the GS model makes two vertices for each, so the render and GS threads do
+  about twice their world work.
+* A native shot (`MMPC_SHOT_NATIVE`) of a frame with an in-between picture writes that picture too, as
+  `<name>-between.ppm`. Checked on a 144 Hz display while the player turns, with MSAA 4, SMAA and view distance 2: every
+  shot had its in-between picture, complete and turned a little from its frame (2026-12-06).
 
 ## Native only (N5)
 

@@ -1,0 +1,70 @@
+An extra present half a frame later: a replacement (a game's native renderer) that shows an in-between picture asks for it with ps2x::host::requestExtraPresent, and the window loop presents once more 8.34 ms after the vertical blank, so a 120 Hz display gets two pictures a game frame.
+
+diff --git a/ps2xRuntime/include/runtime/ps2_host.h b/ps2xRuntime/include/runtime/ps2_host.h
+index a8fcda5..d5b56ca 100644
+--- a/ps2xRuntime/include/runtime/ps2_host.h
++++ b/ps2xRuntime/include/runtime/ps2_host.h
+@@ -96,6 +96,11 @@ namespace ps2x::host
+     // can move without end (a game's mouse look).
+     void setMouseCaptured(bool captured);
+ 
++    // A replacement asks for one more present this frame (any thread): the window loop shows it half a frame after the one it
++    // is in (in-between frames, a game's high refresh). takeExtraPresent() hands the request over, once.
++    void requestExtraPresent();
++    bool takeExtraPresent();
++
+     // Gamepads in the order they were connected (any pad SDL knows: XInput, DualShock, DualSense, Switch, ...).
+     int gamepadCount();
+     bool gamepadButton(int index, int sdlButton);
+diff --git a/ps2xRuntime/src/lib/ps2_host_sdl.cpp b/ps2xRuntime/src/lib/ps2_host_sdl.cpp
+index df1088b..b4d1777 100644
+--- a/ps2xRuntime/src/lib/ps2_host_sdl.cpp
++++ b/ps2xRuntime/src/lib/ps2_host_sdl.cpp
+@@ -76,6 +76,8 @@ namespace ps2x::host
+             std::atomic<int> captureRequest{-1}; // -1 none, else the relative mode wanted
+             bool captured = false;
+ 
++            std::atomic<bool> extraPresent{false};
++
+             SDL_AudioStream *audio = nullptr;
+             AudioCallback audioCallback = nullptr;
+             std::vector<int16_t> audioScratch;
+@@ -418,6 +420,10 @@ namespace ps2x::host
+ 
+     void setMouseCaptured(bool captured) { state().captureRequest.store(captured ? 1 : 0); }
+ 
++    void requestExtraPresent() { state().extraPresent.store(true); }
++
++    bool takeExtraPresent() { return state().extraPresent.exchange(false); }
++
+     bool closeRequested() { return state().closeRequested; }
+ 
+     void setEventHook(EventHook hook, void *user)
+diff --git a/ps2xRuntime/src/lib/ps2_runtime.cpp b/ps2xRuntime/src/lib/ps2_runtime.cpp
+index 634557f..6212e36 100644
+--- a/ps2xRuntime/src/lib/ps2_runtime.cpp
++++ b/ps2xRuntime/src/lib/ps2_runtime.cpp
+@@ -2759,6 +2759,23 @@ void PS2Runtime::run()
+         ps2x::host::present(srcWidth, srcHeight, (screenWidth - dstWidth) * 0.5f, (screenHeight - dstHeight) * 0.5f, dstWidth,
+                             dstHeight);
+         ps2xNoteHostEventPoll();
++        // A replacement that showed an in-between picture (a game's high refresh) shows the frame itself half a frame after the
++        // vertical blank: slept to 1.5 ms before then, the rest yielded away (the system timer's tick is about 1 ms).
++        if (ps2x::host::takeExtraPresent())
++        {
++            const auto blank = presentOnVSync && m_eeScheduler && m_eeScheduler->lastVSyncHostTime().time_since_epoch().count() != 0
++                                   ? m_eeScheduler->lastVSyncHostTime()
++                                   : std::chrono::steady_clock::now();
++            const auto due = blank + std::chrono::microseconds(8341);
++            if (due - std::chrono::steady_clock::now() > std::chrono::microseconds(1500))
++                std::this_thread::sleep_until(due - std::chrono::microseconds(1500));
++            while (std::chrono::steady_clock::now() < due)
++                std::this_thread::yield();
++            ps2x::host::pollEvents();
++            ps2x::host::present(srcWidth, srcHeight, (screenWidth - dstWidth) * 0.5f, (screenHeight - dstHeight) * 0.5f, dstWidth,
++                                dstHeight);
++            ps2xNoteHostEventPoll();
++        }
+ 
+         // PS2X_LATENCY_STATS=1: every 2 s, how long after the game's vertical blank its frame was on its way to the screen
+         // (the swap done), and how old the host input was when the game read its pad.

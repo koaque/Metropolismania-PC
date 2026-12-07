@@ -3,12 +3,17 @@
 #include "enhance.h"
 
 #include "game_globals.h"
+#include "runtime/ps2_host.h"
 
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <iostream>
+#include <map>
+#include <sstream>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -69,6 +74,25 @@ namespace port::enhance
         return on;
     }
 
+    bool highRefresh()
+    {
+        static const bool on = [] {
+            const char *value = std::getenv("MMPC_HIGH_REFRESH");
+            if (value == nullptr || !(std::strcmp(value, "1") == 0 || std::strcmp(value, "on") == 0))
+                return false;
+            const char *renderer = std::getenv("MMPC_RENDERER");
+            if (renderer == nullptr || (std::strcmp(renderer, "native") != 0 && std::strcmp(renderer, "split") != 0 &&
+                                        std::strcmp(renderer, "side") != 0))
+            {
+                std::cerr << "[mm] high refresh: off, it needs the native renderer (MMPC_RENDERER=native)" << std::endl;
+                return false;
+            }
+            std::cerr << "[mm] high refresh: an in-between frame for each game frame (MMPC_HIGH_REFRESH)" << std::endl;
+            return true;
+        }();
+        return on;
+    }
+
     namespace
     {
         bool s_sidePass = false;
@@ -111,6 +135,173 @@ namespace port::enhance
         return frames;
     }
 
+    // ---- mouse look
+
+    namespace
+    {
+        enum class MouseMode
+        {
+            Off,
+            Hold,
+            Always
+        };
+
+        struct MouseSettings
+        {
+            MouseMode mode = MouseMode::Hold;
+            float sensitivity = 1.0f;
+            bool invert = false;
+        };
+
+        const MouseSettings &mouseSettings()
+        {
+            static const MouseSettings settings = [] {
+                MouseSettings s;
+                if (const char *mode = std::getenv("MMPC_MOUSE_LOOK"))
+                {
+                    if (std::strcmp(mode, "off") == 0 || std::strcmp(mode, "0") == 0)
+                        s.mode = MouseMode::Off;
+                    else if (std::strcmp(mode, "always") == 0)
+                        s.mode = MouseMode::Always;
+                }
+                if (const char *k = std::getenv("MMPC_MOUSE_SENSITIVITY"))
+                    s.sensitivity = std::clamp(static_cast<float>(std::atof(k)), 0.05f, 20.0f);
+                if (const char *invert = std::getenv("MMPC_MOUSE_INVERT"))
+                    s.invert = invert[0] == '1' || std::strcmp(invert, "on") == 0;
+                if (s.mode != MouseMode::Off && !ps2x::host::headless())
+                    std::cerr << "[mm] mouse look: " << (s.mode == MouseMode::Hold ? "while the right button is held" : "always")
+                              << ", sensitivity " << s.sensitivity << (s.invert ? ", inverted" : "") << " (MMPC_MOUSE_LOOK)"
+                              << std::endl;
+                return s;
+            }();
+            return settings;
+        }
+
+        // Radians a pixel of mouse movement turns, at sensitivity 1 (about 2,500 pixels a full turn).
+        constexpr float kRadiansPerPixel = 0.0025f;
+        constexpr uint32_t kRightButton = 1u << 2; // SDL_BUTTON_RMASK
+
+        struct MouseFrame
+        {
+            float turn = 0.0f, pitch = 0.0f;
+            int zoom = 0;
+            float wheelLeft = 0.0f; // wheel movement short of a step
+            bool captured = false;
+        };
+
+        MouseFrame &mouse()
+        {
+            static MouseFrame frame;
+            return frame;
+        }
+
+        // MMPC_MOUSE_SCRIPT (enhance.h).
+        struct MouseScript
+        {
+            bool on = false;
+            uint64_t frame = 0;
+            std::map<uint64_t, ps2x::host::MouseState> lines;
+        };
+
+        MouseScript &mouseScript()
+        {
+            static MouseScript script = [] {
+                MouseScript s;
+                const char *path = std::getenv("MMPC_MOUSE_SCRIPT");
+                if (path == nullptr || path[0] == '\0')
+                    return s;
+                std::ifstream in(path);
+                if (!in)
+                {
+                    std::cerr << "[mm] mouse script: cannot open " << path << std::endl;
+                    return s;
+                }
+                s.on = true;
+                std::string line;
+                while (std::getline(in, line))
+                {
+                    if (line.empty() || line[0] == '#')
+                        continue;
+                    std::istringstream fields(line);
+                    uint64_t frame = 0;
+                    ps2x::host::MouseState state;
+                    if (fields >> frame >> state.dx >> state.dy >> state.wheel >> state.buttons)
+                    {
+                        state.focused = true;
+                        s.lines[frame] = state;
+                    }
+                }
+                std::cerr << "[mm] mouse script: " << s.lines.size() << " frame(s) from " << path << std::endl;
+                return s;
+            }();
+            return script;
+        }
+    }
+
+    bool mouseScripted() { return mouseScript().on; }
+
+    void mouseFrame()
+    {
+        const MouseSettings &s = mouseSettings();
+        MouseFrame &m = mouse();
+        m.turn = 0.0f;
+        m.zoom = 0;
+        MouseScript &script = mouseScript();
+        if (s.mode == MouseMode::Off || (ps2x::host::headless() && !script.on))
+            return;
+        ps2x::host::MouseState state;
+        if (script.on)
+        {
+            state.focused = true;
+            if (const auto line = script.lines.find(script.frame); line != script.lines.end())
+                state = line->second;
+            ++script.frame;
+        }
+        else
+            state = ps2x::host::takeMouse();
+        const bool looking = state.focused && (s.mode == MouseMode::Always || (state.buttons & kRightButton) != 0);
+        if (looking != m.captured)
+        {
+            m.captured = looking;
+            if (!script.on)
+                ps2x::host::setMouseCaptured(looking);
+        }
+        if (state.focused)
+        {
+            m.wheelLeft += state.wheel;
+            while (m.wheelLeft >= 1.0f)
+            {
+                --m.zoom; // wheel forward: in
+                m.wheelLeft -= 1.0f;
+            }
+            while (m.wheelLeft <= -1.0f)
+            {
+                ++m.zoom;
+                m.wheelLeft += 1.0f;
+            }
+        }
+        if (looking)
+        {
+            const float k = kRadiansPerPixel * s.sensitivity;
+            m.turn = state.dx * k;
+            // Heights grow downwards in the game, but the angle here is the eye's height over the player: mouse up (dy below
+            // 0) raises the view (lowers the eye) unless inverted, as most third-person games do.
+            m.pitch += (s.invert ? -state.dy : state.dy) * k;
+            m.pitch = std::clamp(m.pitch, -1.6f, 1.6f);
+        }
+        if (script.on && (state.dx != 0.0f || state.dy != 0.0f || state.wheel != 0.0f))
+            std::cerr << "[mm] mouse frame " << script.frame - 1 << ": " << (looking ? "looking" : "not looking") << ", turn " << m.turn
+                      << ", pitch " << m.pitch << ", zoom " << m.zoom << std::endl;
+    }
+
+    float mouseTurn() { return mouse().turn; }
+
+    float mousePitch() { return mouse().pitch; }
+
+    int mouseZoom() { return mouse().zoom; }
+
+    void mouseResetPitch() { mouse().pitch = 0.0f; }
+
     namespace
     {
         // tag address -> span; few per frame, and taken as the lists go out (a list that never does is dropped with the
@@ -124,7 +315,8 @@ namespace port::enhance
 
     void markFrameList(Span span)
     {
-        if (!extrasOn())
+        // the marks serve the wider view, the extras pass and the in-between frames (whose camera upload they find)
+        if (!extrasOn() && !highRefresh())
             return;
         auto &list = marks();
         const uint32_t address = mm::globals::dmaListPtr.get() & 0x7FFFFFF0u;

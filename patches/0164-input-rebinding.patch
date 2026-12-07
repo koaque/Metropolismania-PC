@@ -102,7 +102,7 @@ index 5e06242..b6f8f52 100644
 +            {
 +                const size_t comma = std::min(item.find(',', at), item.size());
 +                const std::string value = lowerCase(trimmed(item.substr(at, comma - at)));
-+                if (!value.empty())
++                if (!value.empty() && value != "none") // none: the button gets no keys (or buttons)
 +                    values.push_back(value);
 +                at = comma + 1;
 +            }

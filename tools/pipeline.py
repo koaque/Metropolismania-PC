@@ -201,8 +201,11 @@ def configure(env: dict[str, str], play: bool = False) -> None:
     text = cache.read_text(errors="replace") if cache.exists() else ""
     # The play build reads its runner sources from runner_play (patches/0166): the same game without the generated code.
     runner_dir = [f"-DPS2X_RUNNER_SOURCE_DIR={PLAY_RUNNER.as_posix()}"] if play else []
+    # The launcher (src/launcher, patches/0167): a separate program built beside the runner.
+    launcher = (ROOT / "src" / "launcher").as_posix()
     if (f"CMAKE_CXX_FLAGS_RELWITHDEBINFO:STRING={MSVC_FLAGS}" in text
             and "PS2X_ENABLE_AGRESSIVE_LOGS:BOOL=OFF" in text
+            and f"PS2X_GAME_LAUNCHER_DIR:PATH={launcher}" in text
             and (not play or f"PS2X_RUNNER_SOURCE_DIR:PATH={PLAY_RUNNER.as_posix()}" in text)):
         return
     # The runtime's "aggressive" logs write several lines per frame and add a log hook to every
@@ -211,6 +214,7 @@ def configure(env: dict[str, str], play: bool = False) -> None:
     run(["cmake", "-S", str(RUNTIME_TREE), "-B", str(build), "-G", "Ninja", f"-DCMAKE_BUILD_TYPE={BUILD_TYPE}",
          "-DPS2X_BUILD_TEST=OFF", "-DPS2X_BUILD_STUDIO=OFF",
          "-DPS2X_ENABLE_AGRESSIVE_LOGS=OFF", "-DPS2X_ENABLE_IOP_RPC_TRACE=OFF", *runner_dir,
+         f"-DPS2X_GAME_LAUNCHER_DIR={launcher}",
          f"-DCMAKE_CXX_FLAGS_RELWITHDEBINFO={MSVC_FLAGS}", f"-DCMAKE_C_FLAGS_RELWITHDEBINFO={MSVC_FLAGS}"], env=env)
 
 
@@ -706,7 +710,9 @@ def cmd_iop_aot(_: argparse.Namespace) -> None:
 
 
 def cmd_build(args: argparse.Namespace) -> None:
-    build_targets(["ps2EntryRunner"], play=getattr(args, "play", False))
+    # The launcher (launcher.exe beside the runner) comes with the normal build.
+    play = getattr(args, "play", False)
+    build_targets(["ps2EntryRunner"] if play else ["ps2EntryRunner", "ps2xLauncher"], play=play)
 
 
 BUILD_TESTS = ROOT / "build" / "ps2recomp-tests"
@@ -788,12 +794,14 @@ def test_card(kind: str, env: dict) -> None:
 
 
 def back_up_card() -> None:
-    """A copy of the card in original/mc0-backups/<date-time>/ before a play session; the newest 10 are kept."""
-    if not CARD.is_dir() or not any(CARD.iterdir()):
+    """A copy of the card (play_card: original/mc0, or save_folder in settings.ini) in original/mc0-backups/<date-time>/
+    before a play session; the newest 10 are kept."""
+    card = play_card()
+    if not card.is_dir() or not any(card.iterdir()):
         return
     CARD_BACKUPS.mkdir(parents=True, exist_ok=True)
     backup = new_folder_name(CARD_BACKUPS, f"{dt.datetime.now():%Y%m%d-%H%M%S}")
-    shutil.copytree(CARD, backup)
+    shutil.copytree(card, backup)
     keep_newest(CARD_BACKUPS, 10)
     log(f"memory card backed up to {backup}")
 
@@ -866,51 +874,34 @@ def autoplay_env(args: argparse.Namespace) -> list:
 
 
 SETTINGS_FILE = ROOT / "settings.ini"
-DEFAULT_SETTINGS = """# Metropolismania PC: your settings, read by `python tools/pipeline.py play` (docs/SETTINGS.md has every key).
-# An environment variable of the same switch wins over this file. Delete the file to get these defaults back.
+# The defaults, written to settings.ini by the first `play` (and by the launcher): one copy, in config/.
+DEFAULT_SETTINGS_FILE = ROOT / "config" / "default_settings.ini"
 
-[display]
-renderer = native        # native (sharp, progressive, any resolution), emulated (the PS2's graphics chip), split
-render_scale = auto      # auto (from the window's height) or 1 to 8 (times 640x448)
-msaa = 1                 # 1, 2, 4 or 8 samples a pixel (native renderer)
-smaa = off               # on: SMAA antialiasing on the finished picture (native renderer)
-anisotropic = 16         # anisotropic filtering: 1 (off, as the PS2), 2, 4, 8 or 16 (native renderer)
-filter_2d = sharp        # text, HUD and movies enlarged: sharp (crisp), smooth, or ps2 (the PS2's own picture, enlarged)
-widescreen = off         # off, 16:9 (or on), 21:9, or any W:H (native renderer)
-view_distance = off      # off, 1.5, 2, 3 or 4 (max): the city drawn that many times as far (native renderer)
-fullscreen = off         # on: borderless fullscreen (F11 switches while playing)
-# window_size = 1280x960
-# window_position = 100,100
-gpu = auto               # auto, d3d12 or vulkan
-vsync = off              # on: wait for the monitor's refresh (no tearing in exclusive fullscreen)
-game_rate = ps2          # ps2 (59.94 Hz), host (the monitor's rate when within 58 to 62 Hz), or a number
 
-[sound]
-sound = on
+def settings_value(key: str) -> str | None:
+    """A key's value in settings.ini as the game reads it (src/overrides/settings.cpp): the last `key = value` line,
+    comments after # or ; dropped. None when the file or the key is missing."""
+    if not SETTINGS_FILE.exists():
+        return None
+    found = None
+    for line in SETTINGS_FILE.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = line.strip()
+        if not line or line[0] in "#;[" or "=" not in line:
+            continue
+        name, _, value = line.partition("=")
+        value = re.split(r"[#;]", value, maxsplit=1)[0].strip()
+        if name.strip().lower() == key and value:
+            found = value
+    return found
 
-[start]
-skip_movies = off        # on: skip the opening movies
 
-[controls]
-# Keys for each PS2 button (several with commas), and controller buttons by place (pad_<button> = south, east, west,
-# north, up, down, left, right, l1, r1, l2, r2, start, back, l3, r3). Remove the # to change one; these are the defaults.
-# cross = X, Space
-# circle = C, Escape
-# square = Z, Num0
-# triangle = V, Num1
-# l1 = Q
-# r1 = E
-# l2 = LShift
-# r2 = RShift
-# start = Enter
-# select = Tab
-# up = Up, W
-# down = Down, S
-# left = Left, A
-# right = Right, D
-# pad_cross = south
-# pad_circle = east
-"""
+def play_card() -> Path:
+    """The memory card folder a play session uses: save_folder in settings.ini (relative to the file), else original/mc0."""
+    folder = settings_value("save_folder")
+    if folder is None:
+        return CARD
+    path = Path(folder)
+    return path if path.is_absolute() else (SETTINGS_FILE.parent / path).resolve()
 
 
 def cmd_play(args: argparse.Namespace) -> None:
@@ -919,7 +910,7 @@ def cmd_play(args: argparse.Namespace) -> None:
     of them goes to original/mc0-backups/ first."""
     LOGS.mkdir(exist_ok=True)
     if not SETTINGS_FILE.exists():
-        SETTINGS_FILE.write_text(DEFAULT_SETTINGS, encoding="utf-8")
+        SETTINGS_FILE.write_bytes(DEFAULT_SETTINGS_FILE.read_bytes())
         log(f"wrote the default settings to {SETTINGS_FILE}")
     back_up_card()
     exe = tool("ps2EntryRunner", play=getattr(args, "play", False))

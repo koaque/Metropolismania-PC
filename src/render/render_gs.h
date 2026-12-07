@@ -93,6 +93,10 @@ namespace mm::render
         uint64_t number = 0;
         std::string shot; // a file to write the frame to once drawn (requestShot)
         bool wide = false; // drawn with the city's widened view (MMPC_WIDESCREEN): shown that much wider
+        // MMPC_HIGH_REFRESH: the in-between frame's vertices, one for each of `vertices` (the same batches draw them): the
+        // world as the programs drew it with the camera halfway from the frame before (render_vif.h, Vif1::setBetween).
+        // Empty when the frame has none (no camera moved, or high refresh is off).
+        std::vector<Vertex> betweenVertices;
         // Texture contents the GS forgot when this frame was handed over (the window thread asked to let them go). This frame
         // and those before it may still draw with them without their pixels; every frame after it sends them again.
         std::vector<uint64_t> forgotten;
@@ -107,8 +111,12 @@ namespace mm::render
         void gif(const uint8_t *data, size_t bytes);
         // A register write as A+D.
         void write(uint32_t reg, uint64_t value);
-        // What a native VU1 program sends: its A+D writes, its GIF tag and its vertices, with float positions.
-        void vuPacket(const VuPacket &packet);
+        // What a native VU1 program sends: its A+D writes, its GIF tag and its vertices, with float positions. `between`: the
+        // same program run's packet from the in-between VIF1 (MMPC_HIGH_REFRESH), slot for slot, or null.
+        void vuPacket(const VuPacket &packet, const VuPacket *between = nullptr);
+        // MMPC_HIGH_REFRESH: the frames carry betweenVertices (every vertex gets one: from the in-between packet's slot when
+        // there is one, else the same vertex).
+        void setBetween(bool on) { m_between = on; }
         // A context's drawing environment as the emulated GS has it (the game sets it outside its DMA transfers too).
         void setEnvironment(int ctx, uint64_t frame, uint64_t xyoffset, uint64_t scissor, uint64_t zbuf, uint64_t test)
         {
@@ -123,7 +131,7 @@ namespace mm::render
         Frame takeFrame(bool wide);
         // The vertex and batch arrays of a frame the window thread is done with: the frame being built takes them over (emptied),
         // so it does not grow its arrays from nothing (a long view distance sends hundreds of thousands of vertices a frame).
-        void reuseBuffers(std::vector<Vertex> &&vertices, std::vector<Batch> &&batches);
+        void reuseBuffers(std::vector<Vertex> &&vertices, std::vector<Batch> &&batches, std::vector<Vertex> &&between = {});
         // The frame list reached a span the port marked (render_vif.h kSpanMark, port::enhance::Span): what follows, but for
         // frame-buffer reads, is marked DrawState::hud. Until the next span or the frame's end.
         void beginSpan(uint8_t span)
@@ -146,9 +154,10 @@ namespace mm::render
 
     private:
         void kick(bool draw);
-        void emit(const Vertex *v, int count, Topology topology, uint8_t snap = 0);
+        void emit(const Vertex *v, int count, Topology topology, uint8_t snap = 0, const Vertex *between = nullptr);
         bool drawStateFor(const Vertex *v, int count, Topology topology, uint8_t snap, DrawState &state);
-        void putVertices(const Vertex *v, int count, const DrawState &state);
+        void putVertices(const Vertex *v, int count, const DrawState &state, const Vertex *between = nullptr);
+        Vertex betweenOf(const VuVertex &in, const Vertex &made);
         void addToBatch(const DrawState &state, uint32_t first, uint32_t count);
         bool vuStrip(const VuPacket &packet);
         void stripRun(const VuVertex *v, size_t n);
@@ -220,6 +229,13 @@ namespace mm::render
         // vertex queue
         Vertex m_queue[3] = {};
         int m_queued = 0;
+        // MMPC_HIGH_REFRESH (setBetween): the in-between vertex of each one queued and of vuStrip's strip, and the in-between
+        // packet of the packet being drawn with the first vertex of that packet (a slot is found by its place)
+        bool m_between = false;
+        Vertex m_betweenQueue[3] = {};
+        std::vector<Vertex> m_betweenStrip;
+        const VuPacket *m_betweenPacket = nullptr;
+        const VuVertex *m_packetBase = nullptr;
         int m_stripIndex = 0;
 
         // GIF packet in progress

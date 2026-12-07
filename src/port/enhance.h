@@ -21,6 +21,11 @@ namespace port::enhance
     float viewDistance();
     // Whether the extras pass runs (widescreen or a longer view distance): the city then records its own visible tiles.
     bool extrasOn();
+    // MMPC_HIGH_REFRESH=1 (settings high_refresh = on): an in-between frame for each game frame, the city drawn again with
+    // the camera halfway from the frame before and shown half a frame before it, so turning and scrolling move smoothly on
+    // a display of 100 Hz or more while the game runs at 59.94. People and cars stay where the frame has them. Needs the
+    // native renderer; the game logic is untouched (the renderer draws the extra frames from what the game sent).
+    bool highRefresh();
     // The extras pass (extras.cpp) is running: guest code drawn on the side and undone afterwards.
     bool inSidePass();
     void setSidePass(bool on);
@@ -33,6 +38,23 @@ namespace port::enhance
     void clearPs2Tiles();
     void notePs2Tile(int col, int row);
     bool isPs2Tile(int col, int row);
+
+    // Mouse look (MMPC_MOUSE_LOOK): in the city the mouse looks around as a PC game's camera does. Sideways turns the player,
+    // and so the camera that follows them; up and down swing the camera's eye over the player (its height angle, its
+    // distance kept); the wheel steps the zoom level as L1/L2 do. hold (the default): while the right button is held, the
+    // cursor hidden and kept in the window; always: whenever the window has the focus; off. MMPC_MOUSE_SENSITIVITY scales
+    // it (1 by default), MMPC_MOUSE_INVERT=1 swaps up and down. With the mouse still, the game runs exactly as without it.
+    // mouseFrame takes the movement since the last city frame (Player_Update, before the camera's update); the rest read
+    // that frame's share.
+    void mouseFrame();
+    float mouseTurn();   // radians to add to the player's heading this frame
+    float mousePitch();  // radians to add to the camera eye's height angle (kept from frame to frame)
+    int mouseZoom();     // zoom steps this frame: below 0 in, above 0 out
+    void mouseResetPitch(); // a new zoom level starts at its own angle
+    // MMPC_MOUSE_SCRIPT=<file>, for tests: the mouse read from a script instead of the window (headless runs too). Each line
+    // `frame dx dy wheel buttons` is one city frame's movement (frames counted by mouseFrame from 0; frames with no line have
+    // none); the window counts as focused and nothing is captured. The camera logs the eye's angle while one runs.
+    bool mouseScripted();
 
     // Counts the city frames drawn with the wider view (the native renderer shows a frame wide when this moved since the
     // frame before).

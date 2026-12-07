@@ -1,11 +1,16 @@
 // Small functions of subsystems that have no other ported code yet: base objects, the player and camera
 // matrices, files, fonts, claims, memory card queue results, events and the stage state.
 
+#include "enhance.h"
 #include "game_functions.h"
 #include "game_globals.h"
 #include "render.h"
 #include "sdk.h"
 #include "vu0.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
 
 namespace mm
 {
@@ -773,6 +778,16 @@ namespace mm
             if (camera->zoomLevel < 0)
                 camera->zoomLevel = 0;
         }
+        // Mouse look (enhance.h): the wheel steps the zoom level as the shoulder buttons do; a new level starts at its own
+        // height angle.
+        if (const int steps = port::enhance::mouseZoom(); steps != 0)
+            camera->zoomLevel = std::clamp(camera->zoomLevel + steps, 0, 3);
+        static int s_lastZoom = -1;
+        if (camera->zoomLevel != s_lastZoom)
+        {
+            s_lastZoom = camera->zoomLevel;
+            port::enhance::mouseResetPitch();
+        }
 
         const ps2f slotLength = 7200.0f, one = 1.0f;
         const auto copyLevels = [&](uint32_t table) {
@@ -815,6 +830,29 @@ namespace mm
             wanted->z = z;
             if (z < levels[3].z)
                 wanted->z = levels[3].z;
+        }
+        // Mouse look (enhance.h): the eye swung up or down over the player, its distance kept, its height angle between 5
+        // and 88 degrees (heights grow downwards, the eye sits behind at +z).
+        if (const float pitch = port::enhance::mousePitch(); pitch != 0.0f)
+        {
+            const float up = -static_cast<float>(wanted->y), back = static_cast<float>(wanted->z);
+            const float reach = std::sqrt(up * up + back * back);
+            const float angle = std::clamp(std::atan2(up, back) + pitch, 0.087f, 1.536f);
+            wanted->y = ps2f(-reach * std::sin(angle));
+            wanted->z = ps2f(reach * std::cos(angle));
+        }
+        if (port::enhance::mouseScripted()) // the eye's angle and distance, logged when they change
+        {
+            const float up = -static_cast<float>(wanted->y), back = static_cast<float>(wanted->z);
+            const float degrees = std::atan2(up, back) * 57.29578f, reach = std::sqrt(up * up + back * back);
+            static float s_loggedDegrees = -1000.0f;
+            static int s_loggedZoom = -1;
+            if (std::fabs(degrees - s_loggedDegrees) > 0.01f || camera->zoomLevel != s_loggedZoom)
+            {
+                s_loggedDegrees = degrees;
+                s_loggedZoom = camera->zoomLevel;
+                std::fprintf(stderr, "[mm] mouse camera: zoom %d, eye at %.2f degrees, %.3f away\n", camera->zoomLevel, degrees, reach);
+            }
         }
         Math_MulMatVecVu0(wanted, turn, wanted);
         vf(4) = load(position);
@@ -1451,6 +1489,19 @@ namespace mm
             player->heading = player->heading - ps2f(0.02f);
             if (player->heading < -pi)
                 player->heading = pi;
+        }
+        // Mouse look (enhance.h): the mouse's sideways movement turns the player too, kept within -pi..pi.
+        if (const float turn = port::enhance::mouseTurn(); turn != 0.0f)
+        {
+            constexpr float kPi = 3.14159274f;
+            float heading = static_cast<float>(player->heading) + turn;
+            while (heading >= kPi)
+                heading -= 2.0f * kPi;
+            while (heading < -kPi)
+                heading += 2.0f * kPi;
+            player->heading = ps2f(heading);
+            if (port::enhance::mouseScripted())
+                std::fprintf(stderr, "[mm] mouse turn: %.4f, heading %.4f\n", turn, heading);
         }
     }
 
@@ -4791,6 +4842,7 @@ namespace mm
     // set and the pad focus 3 is let go of unless Cross is held.
     void Player_Update(GuestPtr<Player> player, GuestPtr<CityScene> city)
     {
+        port::enhance::mouseFrame(); // the mouse look's share of this frame (enhance.h), for Player_Turn and the camera
         port::GuestFrameOf<PlayerUpdateFrame> frame;
         const auto constant = [](uint32_t bits) { return ps2f(std::bit_cast<float>(bits)); };
         const auto map = [&]() { return city->map; };

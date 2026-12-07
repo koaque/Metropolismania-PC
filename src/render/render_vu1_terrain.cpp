@@ -579,36 +579,42 @@ namespace mm::render
         };
     }
 
-    VuProgram *nativeTerrainProgram(uint32_t uploadPacket)
+    VuProgram *nativeTerrainProgram(uint32_t uploadPacket, int set)
     {
         using Colour = QuadConfig::Colour;
         using Height = QuadConfig::Height;
-        static QuadPass s_ground({true, Colour::Lit, false, Height::Kept});
-        static QuadPass s_bottom({false, Colour::Lit, false, Height::ScaleOffset});
-        static QuadPass s_roads({false, Colour::Scale, false, Height::Kept});
-        static QuadPass s_rainGround({false, Colour::ScaleAmbient, false, Height::Kept, {0, 2, 3, 3}});
-        static QuadPass s_snowGround({false, Colour::Scale, true, Height::OffsetAtSetup});
-        static SidePass s_sides;
-        static WaterPass s_water;
-        static PlacementPass s_placement;
+        // one of each per set (render_vu1.h nativeProgram)
+        struct Programs
+        {
+            QuadPass ground{QuadConfig{true, Colour::Lit, false, Height::Kept}};
+            QuadPass bottom{QuadConfig{false, Colour::Lit, false, Height::ScaleOffset}};
+            QuadPass roads{QuadConfig{false, Colour::Scale, false, Height::Kept}};
+            QuadPass rainGround{QuadConfig{false, Colour::ScaleAmbient, false, Height::Kept, {0, 2, 3, 3}}};
+            QuadPass snowGround{QuadConfig{false, Colour::Scale, true, Height::OffsetAtSetup}};
+            SidePass sides;
+            WaterPass water;
+            PlacementPass placement;
+        };
+        static Programs s_sets[2];
+        Programs &s = s_sets[set != 0 ? 1 : 0];
         switch (uploadPacket)
         {
         case 0x001A7B30u:
-            return &s_placement;
+            return &s.placement;
         case 0x001A6440u:
-            return &s_water;
+            return &s.water;
         case 0x001A5EB0u:
-            return &s_ground;
+            return &s.ground;
         case 0x001AA340u:
-            return &s_bottom;
+            return &s.bottom;
         case 0x001A91C0u:
-            return &s_roads;
+            return &s.roads;
         case 0x001A76F0u:
-            return &s_sides;
+            return &s.sides;
         case 0x001A8E20u:
-            return &s_rainGround;
+            return &s.rainGround;
         case 0x001A9F10u:
-            return &s_snowGround;
+            return &s.snowGround;
         default:
             return nullptr;
         }

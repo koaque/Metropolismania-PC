@@ -1,0 +1,23 @@
+Game launcher target: PS2X_GAME_LAUNCHER_DIR names a folder of .cpp files built as a separate program (launcher) on SDL3 and Dear ImGui, the libraries the debug UI already builds, beside ps2EntryRunner.
+
+diff --git a/ps2xRuntime/CMakeLists.txt b/ps2xRuntime/CMakeLists.txt
+index 5e77e32..aac5ed4 100644
+--- a/ps2xRuntime/CMakeLists.txt
++++ b/ps2xRuntime/CMakeLists.txt
+@@ -548,6 +548,16 @@ endif()
+ 
+ ps2x_stage_ffmpeg_runtime_dlls(ps2EntryRunner)
+ 
++# A game's launcher, a separate small program on SDL3 and Dear ImGui (the same libraries as the debug UI), built beside
++# ps2EntryRunner from the .cpp files in PS2X_GAME_LAUNCHER_DIR when that is set.
++set(PS2X_GAME_LAUNCHER_DIR "" CACHE PATH "Folder of a game launcher's sources (optional)")
++if(PS2X_GAME_LAUNCHER_DIR AND TARGET imgui)
++    file(GLOB PS2X_LAUNCHER_SOURCES CONFIGURE_DEPENDS "${PS2X_GAME_LAUNCHER_DIR}/*.cpp")
++    add_executable(ps2xLauncher WIN32 ${PS2X_LAUNCHER_SOURCES})
++    target_link_libraries(ps2xLauncher PRIVATE imgui)
++    set_target_properties(ps2xLauncher PROPERTIES OUTPUT_NAME launcher)
++endif()
++
+ if(PS2X_IS_VITA)
+     set(VITA_MKSFOEX_FLAGS "${VITA_MKSFOEX_FLAGS} -d PARENTAL_LEVEL=1") 
+     set(VITA_MKSFOEX_FLAGS "${VITA_MKSFOEX_FLAGS} -d ATTRIBUTE2=12")

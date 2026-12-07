@@ -389,21 +389,21 @@ namespace mm::render
         };
     }
 
-    VuProgram *nativeModelProgram0()
+    VuProgram *nativeModelProgram0(int set)
     {
-        static ModelProgram s_program(0x32, false);
-        return &s_program;
+        static ModelProgram s_program(0x32, false), s_between(0x32, false);
+        return set != 0 ? &s_between : &s_program;
     }
 
-    VuProgram *nativeModelProgram1()
+    VuProgram *nativeModelProgram1(int set)
     {
-        static ModelProgram s_program(0xC0, true);
-        return &s_program;
+        static ModelProgram s_program(0xC0, true), s_between(0xC0, true);
+        return set != 0 ? &s_between : &s_program;
     }
 
-    VuProgram *nativeUnlitModelProgram()
+    VuProgram *nativeUnlitModelProgram(int set)
     {
-        static ModelProgram s_program(0x32, false, true);
-        return &s_program;
+        static ModelProgram s_program(0x32, false, true), s_between(0x32, false, true);
+        return set != 0 ? &s_between : &s_program;
     }
 }

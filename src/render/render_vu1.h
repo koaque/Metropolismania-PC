@@ -139,8 +139,10 @@ namespace mm::render
         virtual bool takeRegisters(const float (&vf)[32][4], const int32_t (&vi)[16]) { return false; }
     };
 
-    // The native version of the program a microcode upload packet (its address in the ELF) loads, or null.
-    VuProgram *nativeProgram(uint32_t uploadPacket);
+    // The native version of the program a microcode upload packet (its address in the ELF) loads, or null. The programs keep
+    // state from one run to the next (a model's matrices from its setup run), so a second VIF1 that runs the same transfers
+    // (the in-between frames of MMPC_HIGH_REFRESH) takes set 1, instances of its own.
+    VuProgram *nativeProgram(uint32_t uploadPacket, int set = 0);
 
     // Runs a program as the VU does its arithmetic: rounding toward zero (as the runtime's VU1 does).
     void runVuProgram(VuProgram &program, VuMemory &memory, int32_t entry, uint32_t top, uint32_t itop,

@@ -1,8 +1,11 @@
 # Settings
 
 `python tools/pipeline.py play` starts the game in a window with no time limit, set up by `settings.ini` in the
-repository. The first `play` writes that file with the defaults below and comments; edit it with any text editor. The file
-is yours: it is not committed (`.gitignore`).
+repository. The first `play` writes that file with the defaults below and comments; edit it with any text editor, or with
+the launcher (`launcher.exe` beside the game, built with it), which edits every key, binds controls by pressing them
+and starts the game. The launcher changes a key on its own line, so the comments, the order and the lines it has no
+control for stay as they were (`launcher.exe --selftest <folder>` checks that on a copy of the defaults). The file is yours:
+it is not committed (`.gitignore`).
 
 The executable reads it at start-up (`src/overrides/settings.cpp`): `key = value` lines, `[section]` headers and `#` or `;`
 comments are skipped. Each key stands for a switch the runtime already has, and a switch set in the environment wins over
@@ -19,6 +22,7 @@ lists the lines it did not understand.
 | `filter_2d` | `sharp`, `smooth`, `ps2` | `sharp` | `MMPC_RENDER_FILTER_2D`: how the 2D drawn one texel to one pixel (text, the HUD, movies) is enlarged (native renderer): sharp keeps each texel crisp; smooth blends between texels where the PS2 does (its text and pictures); ps2 shows the PS2's own 640x448 picture of it, enlarged |
 | `widescreen` | `off`, `on` (16:9), `16:9`, `21:9`, any `W:H` | `off` | `MMPC_WIDESCREEN`: the city's view opened wider at the same height, the HUD at its proportions (native renderer; [details](RENDERER.md#widescreen-n6)) |
 | `view_distance` | `off`, `1.5`, `2`, `3`, `4` (`max`) | `off` | `MMPC_VIEW_DISTANCE`: the city drawn that many times as far, with the fog moved out as far; the town's logic stays the PS2's (native renderer; [details](RENDERER.md#view-distance-and-the-extras-pass-n6)) |
+| `high_refresh` | `on`, `off` | `off` | `MMPC_HIGH_REFRESH`: an in-between frame for each game frame, the city drawn again with the camera halfway from the frame before, on a display of 90 Hz or more; turning and scrolling move smoothly while the game runs at 59.94 (people and cars step as the game moves them; native renderer; [details](RENDERER.md#high-refresh)) |
 | `fullscreen` | `on`, `off` | `off` | `PS2X_FULLSCREEN`: borderless fullscreen; F11 switches while playing |
 | `window_size` | `WxH` | 640x448 | `PS2X_WINDOW_SIZE` |
 | `window_position` | `X,Y` | centred | `PS2X_WINDOW_POS` |
@@ -27,7 +31,11 @@ lists the lines it did not understand.
 | `game_rate` | `ps2`, `host`, a number | `ps2` | `PS2X_VSYNC_HZ`: the game's vertical blank; `host` runs it at the monitor's rate when that is within 58 to 62 Hz (60.00 instead of 59.94, so no frame is shown twice every few seconds) |
 | `sound` | `on`, `off` | `on` | `PS2X_SPU2=0` when off |
 | `skip_movies` | `on`, `off` | `off` | `MMPC_SKIP_MOVIES`: skip the opening movies |
-| `cross`, `circle`, `square`, `triangle`, `l1`, `r1`, `l2`, `r2`, `start`, `select`, `l3`, `r3`, `up`, `down`, `left`, `right` | key names, several with commas | see below | `PS2X_KEYS`: the keyboard keys for that PS2 button (Windows). Names: `A` to `Z`, `0` to `9`, `F1` to `F12`, `Up`, `Down`, `Left`, `Right`, `Space`, `Enter`, `Escape`, `Tab`, `Backspace`, `Shift`, `LShift`, `RShift`, `Ctrl`, `LCtrl`, `RCtrl`, `Alt`, `LAlt`, `RAlt`, `Num0` to `Num9`, `Insert`, `Delete`, `Home`, `End`, `PageUp`, `PageDown`. A button left out keeps its keys |
+| `save_folder` | a folder | `original/mc0` | `MMPC_CARD_DIR`: the memory card folder, one folder a save (relative to the settings file); `play` and the launcher back it up before a session |
+| `mouse_look` | `hold`, `always`, `off` | `hold` | `MMPC_MOUSE_LOOK`: in the city the mouse looks around: sideways turns the player and the camera behind them, up and down swing the camera over them, the wheel steps the zoom; `hold` while the right button is held, `always` whenever the window has the focus |
+| `mouse_sensitivity` | a number | `1` | `MMPC_MOUSE_SENSITIVITY`: at 1 about 2,500 pixels make a full turn |
+| `mouse_invert` | `on`, `off` | `off` | `MMPC_MOUSE_INVERT`: mouse up lowers the view |
+| `cross`, `circle`, `square`, `triangle`, `l1`, `r1`, `l2`, `r2`, `start`, `select`, `l3`, `r3`, `up`, `down`, `left`, `right` | key names, several with commas | see below | `PS2X_KEYS`: the keyboard keys for that PS2 button (Windows). Names: `A` to `Z`, `0` to `9`, `F1` to `F12`, `Up`, `Down`, `Left`, `Right`, `Space`, `Enter`, `Escape`, `Tab`, `Backspace`, `Shift`, `LShift`, `RShift`, `Ctrl`, `LCtrl`, `RCtrl`, `Alt`, `LAlt`, `RAlt`, `Num0` to `Num9`, `Insert`, `Delete`, `Home`, `End`, `PageUp`, `PageDown`. A button left out keeps its keys; `none` leaves it with none |
 | `pad_` + a PS2 button name | controller button places, several with commas | see below | `PS2X_PAD_BUTTONS`: the controller buttons for that PS2 button, by place: `south`, `east`, `west`, `north` (Xbox A, B, X, Y; PlayStation Cross, Circle, Square, Triangle), `up`, `down`, `left`, `right`, `l1`, `r1`, `l2`, `r2`, `start`, `back`, `l3`, `r3`; for example `pad_cross = east` and `pad_circle = south` for a Nintendo-style layout. A button left out keeps its default |
 | any `PS2X_...` or `MMPC_...` name | its value | | that switch as it is (for the developer switches) |
 

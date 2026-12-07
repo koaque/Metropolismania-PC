@@ -74,6 +74,7 @@ namespace mmpc_settings
     {
         std::vector<std::string> set, kept, unknown;
         std::string keys, padButtons; // [controls]: PS2X_KEYS and PS2X_PAD_BUTTONS, gathered over the file
+        std::filesystem::path folder; // the settings file's folder: relative paths in it start there
     };
 
     // The PS2 buttons [controls] can bind (keys by these names, controller buttons by pad_<name>).
@@ -124,6 +125,8 @@ namespace mmpc_settings
             put("MMPC_RENDER_ANISO", v == "off" ? std::string("1") : v);
         else if (k == "view_distance")
             put("MMPC_VIEW_DISTANCE", v);
+        else if (k == "high_refresh")
+            onOff("MMPC_HIGH_REFRESH", "1", nullptr);
         else if (k == "filter_2d")
         {
             if (v == "sharp" || v == "smooth" || v == "ps2")
@@ -161,6 +164,22 @@ namespace mmpc_settings
             onOff("PS2X_SPU2", nullptr, "0");
         else if (k == "skip_movies")
             onOff("MMPC_SKIP_MOVIES", "1", nullptr);
+        else if (k == "mouse_look") // [controls]: off, hold (the right button), always
+        {
+            if (v == "off" || v == "hold" || v == "always")
+                put("MMPC_MOUSE_LOOK", v);
+            else
+                out.unknown.push_back(key + " = " + value);
+        }
+        else if (k == "mouse_sensitivity")
+            put("MMPC_MOUSE_SENSITIVITY", v);
+        else if (k == "mouse_invert")
+            onOff("MMPC_MOUSE_INVERT", "1", nullptr);
+        else if (k == "save_folder") // [saves]: the memory card folder (one folder a save, as original/mc0)
+        {
+            const std::filesystem::path folder(value);
+            put("MMPC_CARD_DIR", (folder.is_relative() ? out.folder / folder : folder).lexically_normal().string());
+        }
         else if (isPadButton(k)) // [controls]: cross = X, Space
             out.keys += k + "=" + value + ";";
         else if (k.rfind("pad_", 0) == 0 && isPadButton(k.substr(4))) // [controls]: pad_cross = south
@@ -188,6 +207,7 @@ namespace mmpc_settings
             path = executableFolder() / "settings.ini";
         std::ifstream file(path);
         Applied applied;
+        applied.folder = std::filesystem::absolute(path).parent_path();
         std::string line;
         while (file && std::getline(file, line))
         {

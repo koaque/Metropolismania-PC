@@ -16,26 +16,26 @@
 
 namespace mm::render
 {
-    VuProgram *nativeModelProgram0();
-    VuProgram *nativeModelProgram1();
-    VuProgram *nativeUnlitModelProgram();
-    VuProgram *nativeTerrainProgram(uint32_t uploadPacket);
-    VuProgram *nativeWeatherProgram(uint32_t uploadPacket);
+    VuProgram *nativeModelProgram0(int set);
+    VuProgram *nativeModelProgram1(int set);
+    VuProgram *nativeUnlitModelProgram(int set);
+    VuProgram *nativeTerrainProgram(uint32_t uploadPacket, int set);
+    VuProgram *nativeWeatherProgram(uint32_t uploadPacket, int set);
 
-    VuProgram *nativeProgram(uint32_t uploadPacket)
+    VuProgram *nativeProgram(uint32_t uploadPacket, int set)
     {
         switch (uploadPacket)
         {
         case 0x001A3C80u:
-            return nativeModelProgram0();
+            return nativeModelProgram0(set);
         case 0x001A4780u:
-            return nativeModelProgram1();
+            return nativeModelProgram1(set);
         case 0x001A8330u:
-            return nativeUnlitModelProgram();
+            return nativeUnlitModelProgram(set);
         default:
-            if (VuProgram *program = nativeTerrainProgram(uploadPacket))
+            if (VuProgram *program = nativeTerrainProgram(uploadPacket, set))
                 return program;
-            return nativeWeatherProgram(uploadPacket);
+            return nativeWeatherProgram(uploadPacket, set);
         }
     }
 

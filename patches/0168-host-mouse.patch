@@ -1,0 +1,104 @@
+Mouse for a game's mouse look: the SDL host gathers mouse movement and the wheel in pollEvents (takeMouse hands them over to any thread with the buttons held and the window's focus), and setMouseCaptured asks for relative mode (cursor hidden and held in the window), applied on the window thread.
+
+diff --git a/ps2xRuntime/include/runtime/ps2_host.h b/ps2xRuntime/include/runtime/ps2_host.h
+index c8a55b2..a8fcda5 100644
+--- a/ps2xRuntime/include/runtime/ps2_host.h
++++ b/ps2xRuntime/include/runtime/ps2_host.h
+@@ -83,6 +83,19 @@ namespace ps2x::host
+     bool keyDown(int scancode);
+     bool keyPressed(int scancode);
+ 
++    // The mouse, gathered by pollEvents() (any thread may take it): its movement in pixels and the wheel in steps since the
++    // last takeMouse(), the buttons held (SDL_BUTTON_LMASK and so on) and whether the window has the keyboard focus.
++    struct MouseState
++    {
++        float dx = 0.0f, dy = 0.0f, wheel = 0.0f;
++        uint32_t buttons = 0;
++        bool focused = false;
++    };
++    MouseState takeMouse();
++    // Relative mode (any thread; applied at the next pollEvents()): the cursor hidden and held in the window, so the mouse
++    // can move without end (a game's mouse look).
++    void setMouseCaptured(bool captured);
++
+     // Gamepads in the order they were connected (any pad SDL knows: XInput, DualShock, DualSense, Switch, ...).
+     int gamepadCount();
+     bool gamepadButton(int index, int sdlButton);
+diff --git a/ps2xRuntime/src/lib/ps2_host_sdl.cpp b/ps2xRuntime/src/lib/ps2_host_sdl.cpp
+index 06539d4..df1088b 100644
+--- a/ps2xRuntime/src/lib/ps2_host_sdl.cpp
++++ b/ps2xRuntime/src/lib/ps2_host_sdl.cpp
+@@ -68,6 +68,14 @@ namespace ps2x::host
+             std::mutex padMutex;
+             std::vector<SDL_Gamepad *> pads;
+ 
++            // Mouse: movement gathered by the window thread, taken by whoever reads it (takeMouse).
++            std::mutex mouseMutex;
++            float mouseDx = 0.0f, mouseDy = 0.0f, mouseWheel = 0.0f;
++            std::atomic<uint32_t> mouseButtons{0};
++            std::atomic<bool> focused{false};
++            std::atomic<int> captureRequest{-1}; // -1 none, else the relative mode wanted
++            bool captured = false;
++
+             SDL_AudioStream *audio = nullptr;
+             AudioCallback audioCallback = nullptr;
+             std::vector<int16_t> audioScratch;
+@@ -335,6 +343,19 @@ namespace ps2x::host
+                 if (event.key.scancode == SDL_SCANCODE_F11 && !event.key.repeat && s.window != nullptr)
+                     SDL_SetWindowFullscreen(s.window, (SDL_GetWindowFlags(s.window) & SDL_WINDOW_FULLSCREEN) == 0);
+                 break;
++            case SDL_EVENT_MOUSE_MOTION:
++            {
++                std::lock_guard<std::mutex> lock(s.mouseMutex);
++                s.mouseDx += event.motion.xrel;
++                s.mouseDy += event.motion.yrel;
++                break;
++            }
++            case SDL_EVENT_MOUSE_WHEEL:
++            {
++                std::lock_guard<std::mutex> lock(s.mouseMutex);
++                s.mouseWheel += event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -event.wheel.y : event.wheel.y;
++                break;
++            }
+             case SDL_EVENT_GAMEPAD_ADDED:
+                 if (SDL_Gamepad *pad = SDL_OpenGamepad(event.gdevice.which))
+                 {
+@@ -365,9 +386,38 @@ namespace ps2x::host
+         const bool *keys = SDL_GetKeyboardState(&count);
+         for (int i = 0; i < count && i < static_cast<int>(s.keysNow.size()); ++i)
+             s.keysNow[static_cast<size_t>(i)].store(keys[i] ? 1u : 0u, std::memory_order_relaxed);
++        if (s.window != nullptr)
++        {
++            s.mouseButtons.store(SDL_GetMouseState(nullptr, nullptr), std::memory_order_relaxed);
++            s.focused.store((SDL_GetWindowFlags(s.window) & SDL_WINDOW_INPUT_FOCUS) != 0, std::memory_order_relaxed);
++            const int wanted = s.captureRequest.exchange(-1);
++            if (wanted >= 0 && (wanted == 1) != s.captured)
++            {
++                s.captured = wanted == 1;
++                SDL_SetWindowRelativeMouseMode(s.window, s.captured);
++            }
++        }
+         return !s.closeRequested;
+     }
+ 
++    MouseState takeMouse()
++    {
++        State &s = state();
++        MouseState out;
++        {
++            std::lock_guard<std::mutex> lock(s.mouseMutex);
++            out.dx = s.mouseDx;
++            out.dy = s.mouseDy;
++            out.wheel = s.mouseWheel;
++            s.mouseDx = s.mouseDy = s.mouseWheel = 0.0f;
++        }
++        out.buttons = s.mouseButtons.load(std::memory_order_relaxed);
++        out.focused = s.focused.load(std::memory_order_relaxed);
++        return out;
++    }
++
++    void setMouseCaptured(bool captured) { state().captureRequest.store(captured ? 1 : 0); }
++
+     bool closeRequested() { return state().closeRequested; }
+ 
+     void setEventHook(EventHook hook, void *user)
