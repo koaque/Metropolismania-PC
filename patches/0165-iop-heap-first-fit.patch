@@ -1,4 +1,5 @@
 IOP heap: first fit from the bottom, so freed memory is used again. IopMemory::allocate searched up from the highest end it had ever handed out, so a block once freed was never taken again (the IOP kernel's sysmem allocates first fit and does). YYSOUND allocates and frees heap memory as songs start and stop, so in the mission bot's long runs the heap (0x120000 to 0x1F0000) ran out after about 100,000 city frames: "(T_T)yySound *** ERROR *** Can't alloc heap memory", then "CmdMidiPlay:file is not open" for every song after. maxFreeMemory (QueryMaxFreeMemSize, heaplib's free size) now gives the largest free block.
+Upstream made the same fix in ccc1655 (PR #359, 2026-11-24): drop this patch when the pin moves past it.
 
 diff --git a/ps2xIOP/src/emulator/core/iop_memory.cpp b/ps2xIOP/src/emulator/core/iop_memory.cpp
 index a988927..225e550 100644

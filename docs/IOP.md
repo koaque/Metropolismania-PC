@@ -62,7 +62,8 @@ graph and a leaf-first order.
 - Its memory comes from the IOP heap (sysmem and heaplib imports) and goes back as songs stop. The runtime's allocator once
   searched up from the highest address it had handed out, never reusing a freed block, so after about 100,000 frames of the
   mission bot's play the heap ran out ("(T_T)yySound *** ERROR *** Can't alloc heap memory", then every song silent).
-  `patches/0165-iop-heap-first-fit.patch` allocates first fit from the bottom, as the IOP kernel does.
+  `patches/0165-iop-heap-first-fit.patch` allocates first fit from the bottom, as the IOP kernel does
+  (upstream made the same fix in ccc1655, after this project's pin).
 - Every effect on the hardware goes through an import (it uses no hardware address itself), so a native version needs only the
   56 imports: libsd 6, modhsyn 9, modmidi 9, modsein 3, sysmem 3, intrman 2, ioman 4, sifcmd 4, sifman 1, stdio 1, sysclib 1,
   thbase 7, timrman 6.
