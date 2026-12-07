@@ -371,9 +371,10 @@ namespace mm
         }
     }
 
-    // A cave man (type 0x113 in tile list 0x15, built (flag 0x20), no claim met or meter maxed, claim meter level 0)
-    // whose family's first member has a person record: actor 6 becomes that person at the cave, actor 5 the third member of
-    // the first University family, actor 7 the first Caveman's Home family (the other actors none), the cave is marked.
+    // The event starts at a Playground (type 0x113, tile list 0x15) that is built (flag 0x20), not held by another event
+    // (0x200) nor with its meter maxed (0x40), with its claim meter at level 0, and whose family's first member has a person
+    // record: actor 6 becomes that person at the playground, actor 5 the third member of the first University family, actor
+    // 7 the first Caveman's Home family (the other actors none), and the playground is marked.
     int EvCaveMan_Check(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         port::GuestFrame<0x70> frame;
@@ -382,11 +383,11 @@ namespace mm
         const GuestPtr<uint16_t> end = items + static_cast<int32_t>(*count);
         for (GuestPtr<uint16_t> item = items; item < end; ++item)
         {
-            const GuestPtr<MapObject> cave = Map_GetRecord(city->map, *item);
-            if (cave->type != 0x113 || (cave->flags & 0x20u) == 0 || (cave->flags & 0x240u) != 0 || ClaimMeter_Level(cave->claimMeter) != 0)
+            const GuestPtr<MapObject> playground = Map_GetRecord(city->map, *item);
+            if (playground->type != 0x113 || (playground->flags & 0x20u) == 0 || (playground->flags & 0x240u) != 0 || ClaimMeter_Level(playground->claimMeter) != 0)
                 continue;
             const GuestPtr<MapPerson> person = port::callGuest<GuestPtr<MapPerson>>(addr::Map_FindPersonEntry, city->map,
-                                                                                        static_cast<int>(cave->family), 0);
+                                                                                        static_cast<int>(playground->family), 0);
             if (!person)
                 continue;
             for (int i = 0; i < 8; ++i)
@@ -395,10 +396,10 @@ namespace mm
                 actorAt(data, i)->object = kNoObject;
             }
             actorAt(data, 6)->person = person->index;
-            actorAt(data, 6)->object = cave->id;
-            actorAt(data, 6)->family = cave->family;
+            actorAt(data, 6)->object = playground->id;
+            actorAt(data, 6)->family = playground->family;
             actorAt(data, 6)->member = 0;
-            cave->flags |= 0x200u;
+            playground->flags |= 0x200u;
             actorAt(data, 5)->family = globals::firstFamily(globals::types::kUniversity);
             actorAt(data, 5)->member = 2;
             actorAt(data, 7)->family = globals::firstFamily(globals::types::kCavemansHome);

@@ -121,7 +121,7 @@ City events (visitors, requests, incidents, paydays).
 | `0x00191A50` | `void mm_EvCaveMan_Update(EventData *data, CityScene *city)` | 1652 | yes | type 15: Update |
 | `0x001920D0` | `void mm_EvCaveMan_End(EventData *data, CityScene *city)` | 192 | no | type 15: End |
 | `0x00192190` | `int64_t mm_EvCaveMan_Start(EventData *data, CityScene *city)` | 8 | no | type 15: Start |
-| `0x001921A0` | `int mm_EvCaveMan_Check(EventData *data, CityScene *city)` | 380 | no | type 15 "Cave Man": Check; a cave with its family's first member on the map, with the first University family (member 2) and the first Caveman's Home family as actors |
+| `0x001921A0` | `int mm_EvCaveMan_Check(EventData *data, CityScene *city)` | 380 | no | type 15 "Cave Man": Check; a built Playground (type 0x113) at claim meter level 0 with its family's first member on the map, with the first University family (member 2) and the first Caveman's Home family as actors |
 | `0x00192320` | `int mm_EvDeliveryMan_Answer(EventData *data, CityScene *city, ActorRef *actor, int mode)` | 76 | indirect | type 3: Answer |
 | `0x00192490` | `char *mm_EvDeliveryMan_Text(EventData *data, CityScene *city, int index)` | 176 | no | type 3: Text |
 | `0x00192540` | `void mm_EvDeliveryMan_Update(EventData *data, CityScene *city)` | 328 | no | type 3: Update |

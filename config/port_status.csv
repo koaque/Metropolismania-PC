@@ -2030,7 +2030,7 @@ address,name,size,origin,subsystem,status,blocking,callers,callees,notes
 0x00191A50,mm_EvCaveMan_Update,1652,game,event,verified,yes,0,12,type 15: Update
 0x001920D0,mm_EvCaveMan_End,192,game,event,verified,no,0,2,type 15: End
 0x00192190,mm_EvCaveMan_Start,8,game,event,verified,no,0,0,type 15: Start
-0x001921A0,mm_EvCaveMan_Check,380,game,event,verified,no,0,4,"type 15 ""Cave Man"": Check; a cave with its family's first member on the map, with the first University family (member 2) and the first Caveman's Home family as actors"
+0x001921A0,mm_EvCaveMan_Check,380,game,event,verified,no,0,4,"type 15 ""Cave Man"": Check; a built Playground (type 0x113) at claim meter level 0 with its family's first member on the map, with the first University family (member 2) and the first Caveman's Home family as actors"
 0x00192320,mm_EvDeliveryMan_Answer,76,game,event,verified,indirect,0,0,type 3: Answer
 0x00192490,mm_EvDeliveryMan_Text,176,game,event,verified,no,0,1,type 3: Text
 0x00192540,mm_EvDeliveryMan_Update,328,game,event,verified,no,0,3,type 3: Update
