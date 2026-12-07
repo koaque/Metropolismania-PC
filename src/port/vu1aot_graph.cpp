@@ -13,9 +13,11 @@ vu1aot::PairInfo Vu1AotAccess::describe(const VU1Interpreter &vu, const uint8_t 
 {
     static_assert(vu1aot::kFmacLatency == VU1Interpreter::kFmacLatency);
     static_assert(vu1aot::kMaxFlags == VU1Interpreter::kMaxFlagEntries);
-    static_assert(vu1aot::PipeFmac == VU1Interpreter::PipelineFmac && vu1aot::PipeFdiv == VU1Interpreter::PipelineFdiv &&
-                  vu1aot::PipeEfu == VU1Interpreter::PipelineEfu && vu1aot::PipeBranch == VU1Interpreter::PipelineBranch &&
-                  vu1aot::PipeXgkick == VU1Interpreter::PipelineXgkick);
+    // the two enums number the pipelines alike (compared as numbers: they are different types)
+    constexpr auto same = [](auto a, auto b) { return static_cast<int>(a) == static_cast<int>(b); };
+    static_assert(same(vu1aot::PipeFmac, VU1Interpreter::PipelineFmac) && same(vu1aot::PipeFdiv, VU1Interpreter::PipelineFdiv) &&
+                  same(vu1aot::PipeEfu, VU1Interpreter::PipelineEfu) && same(vu1aot::PipeBranch, VU1Interpreter::PipelineBranch) &&
+                  same(vu1aot::PipeXgkick, VU1Interpreter::PipelineXgkick));
     static_assert(vu1aot::kEfuSlots == 2);
     const VU1Interpreter::DecodedInstructionPair p = vu.decodeInstructionPair(code, pc);
     vu1aot::PairInfo info;

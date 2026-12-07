@@ -59,7 +59,7 @@ Progress per subsystem is tracked in [docs/PORT_STATUS.md](docs/PORT_STATUS.md).
 | High refresh rate | Opt-in with the native renderer (`high_refresh = on` in settings.ini): on a display of 90 Hz or more, each game frame is preceded by an in-between picture with the camera halfway from the frame before, while the game itself keeps the PS2's 59.94 Hz ([details](docs/RENDERER.md#high-refresh)) |
 | Mouse, keyboard and controllers | Mouse look in the city (`mouse_look` in settings.ini; by default while the right button is held): sideways turns the player and the camera behind them, up and down swing the camera over the player, the wheel zooms. With the mouse still, the game runs exactly as without it. Keys and controller buttons can be rebound for every PS2 button ([details](docs/SETTINGS.md)) |
 | Launcher | An optional window (`launcher.exe`, built beside the game) that edits settings.ini, binds keys and controller buttons by pressing them, and starts the game; `save_folder` puts the memory card folder anywhere ([details](docs/SETTINGS.md)) |
-| Linux | Not started ([see below](#proposed-patches)) |
+| Linux | The play build compiles with gcc and with clang, checked by the CI on every push ([docs/BUILDING.md](docs/BUILDING.md)); not played on Linux yet |
 
 ## How it works
 
@@ -81,9 +81,10 @@ The starting point is a static recompilation made with [PS2Recomp](https://githu
 - [docs/PLATFORM_FINDINGS.md](docs/PLATFORM_FINDINGS.md): what rewriting the SDK layer found out about the runtime and the recompiler.
 - [docs/PORT_STATUS.md](docs/PORT_STATUS.md): progress per subsystem.
 - [docs/RESEARCH.md](docs/RESEARCH.md): background research and prior work on the game.
+- [docs/BUILDING.md](docs/BUILDING.md): building on Linux.
 - [src/port/README.md](src/port/README.md): how the readable port and its tests work.
 
-## Requirements (Windows, for now)
+## Requirements (Windows; for Linux see [docs/BUILDING.md](docs/BUILDING.md))
 
 - Your own Metropolismania disc dump (USA, SLUS-20377, disc VER 1.02), as BIN/CUE or ISO.
 - Visual Studio 2022 with the C++ x64 workload (MSVC, CMake and Ninja come with it).
@@ -132,14 +133,14 @@ The city's VU1 programs run faster as compiled C++, which is made from your disc
 
 ## Proposed patches
 
-Once the port is complete these are the changes it is meant to make possible. Higher resolution and the display options are done with the native renderer (the default); widescreen, view distance and high refresh as settings; mouse look and the launcher too. The Linux build does not exist yet.
+Once the port is complete these are the changes it is meant to make possible. Higher resolution and the display options are done with the native renderer (the default); widescreen, view distance and high refresh as settings; mouse look and the launcher too. The Linux build compiles but has not been played yet.
 
 - **Widescreen.** True 16:9 and wider, with the field of view and the HUD corrected. Done (opt-in): with the native renderer, `widescreen = 16:9` in settings.ini (or any `W:H`) opens the city's view wider at the same height and keeps the HUD at its proportions ([docs/RENDERER.md](docs/RENDERER.md#widescreen-n6)).
 - **View distance.** The city drawn farther than the PS2 could, with the game's logic unchanged. Done (opt-in): with the native renderer, `view_distance = 2` in settings.ini ([docs/RENDERER.md](docs/RENDERER.md#view-distance-and-the-extras-pass-n6)).
 - **High refresh rates (120 Hz).** The game logic steps once per frame at the PS2's field rate (59.94 Hz), so it must stay at that rate to keep its speed; the proposal is to draw in-between frames for 120 Hz and faster displays without changing the logic. Done (opt-in): `high_refresh = on` with the native renderer draws an in-between picture with the camera halfway between two game frames ([docs/RENDERER.md](docs/RENDERER.md#high-refresh)).
 - **Higher resolution.** Render the city at a multiple of the PS2's 640x448 instead of the fixed output size. Done: the native renderer (the default) draws the whole picture at any multiple, 4K and above, with optional MSAA ([docs/RENDERER.md](docs/RENDERER.md)).
 - **Native PC controls.** Keyboard and mouse, any gamepad, and rebinding, instead of a mapped PS2 pad. Rebinding done: the keys and the controller buttons for every PS2 button in settings.ini's `[controls]`, and any controller SDL3 knows ([docs/SETTINGS.md](docs/SETTINGS.md)). Mouse look done: in the city the mouse turns the player and swings the camera, and the wheel zooms (`mouse_look`).
-- **And more:** a Linux build, and fixes for any rendering glitches still found. Saves are already a normal folder (one folder a save; `save_folder` in settings.ini puts it anywhere), and the display options (borderless fullscreen, window size, vsync, the graphics API) are in settings.ini already ([docs/SETTINGS.md](docs/SETTINGS.md)).
+- **And more:** a Linux build (it compiles, [docs/BUILDING.md](docs/BUILDING.md); not played on Linux yet), and fixes for any rendering glitches still found. Saves are already a normal folder (one folder a save; `save_folder` in settings.ini puts it anywhere), and the display options (borderless fullscreen, window size, vsync, the graphics API) are in settings.ini already ([docs/SETTINGS.md](docs/SETTINGS.md)).
 
 ## Support the project
 
@@ -237,7 +238,7 @@ This is a fan preservation project. It is not affiliated with or endorsed by Ind
 | 高リフレッシュレート | ネイティブレンダラーでオプトイン(settings.ini の `high_refresh = on`)。90 Hz以上のディスプレイでは、ゲームの各フレームの前に、カメラを前のフレームとの中間に置いた中間フレームを表示します。ゲーム自体はPS2の59.94 Hzのままです([詳細](docs/RENDERER.md#high-refresh)) |
 | マウス、キーボード、コントローラー | 街でのマウスによる視点操作(settings.ini の `mouse_look`、既定では右ボタンを押している間)。左右でプレイヤーと後ろのカメラが向きを変え、上下でカメラがプレイヤーの上を回り、ホイールでズームします。マウスを動かさなければ、ゲームはマウスなしのときとまったく同じに動きます。PS2の各ボタンのキーとコントローラーのボタンは変更できます([詳細](docs/SETTINGS.md)) |
 | ランチャー | 任意で使えるウィンドウ(ゲームと一緒にビルドされる `launcher.exe`)。settings.ini を編集し、キーやコントローラーのボタンを押して割り当て、ゲームを起動します。`save_folder` でメモリーカードのフォルダを好きな場所に置けます([詳細](docs/SETTINGS.md)) |
-| Linux | 構想中、未着手 |
+| Linux | プレイビルドはgccとclangでコンパイルでき、プッシュのたびにCIで確認しています([docs/BUILDING.md](docs/BUILDING.md))。Linuxでのプレイはまだ確認していません |
 
 ### 仕組み
 
@@ -259,9 +260,10 @@ This is a fan preservation project. It is not affiliated with or endorsed by Ind
 - [docs/PLATFORM_FINDINGS.md](docs/PLATFORM_FINDINGS.md): SDK層を書き直して分かった、ランタイムと再コンパイラの挙動。
 - [docs/PORT_STATUS.md](docs/PORT_STATUS.md): サブシステムごとの進捗。
 - [docs/RESEARCH.md](docs/RESEARCH.md): 事前調査とこのゲームに関する先行研究。
+- [docs/BUILDING.md](docs/BUILDING.md): Linuxでのビルド方法(英語)。
 - [src/port/README.md](src/port/README.md): 読みやすい移植版とそのテストの仕組み。
 
-### 必要なもの(現在はWindowsのみ)
+### 必要なもの(Windows。Linuxは [docs/BUILDING.md](docs/BUILDING.md))
 
 - ご自身のMetropolismaniaのディスクダンプ(北米版、SLUS-20377、ディスクVER 1.02)。BIN/CUEまたはISO。
 - C++ x64ワークロード入りのVisual Studio 2022(MSVC、CMake、Ninjaが付属)。
@@ -310,14 +312,14 @@ PCSX2からセーブデータをコピーするには `python tools/mc_extract.p
 
 ### 構想中のパッチ
 
-移植が完成した後に、これらの変更ができるようになることを目指しています。高解像度と表示オプションはネイティブレンダラー(既定)で、ワイドスクリーン、描画距離、高リフレッシュレートは設定で、マウス操作とランチャーも実現済みです。Linux版はまだありません。
+移植が完成した後に、これらの変更ができるようになることを目指しています。高解像度と表示オプションはネイティブレンダラー(既定)で、ワイドスクリーン、描画距離、高リフレッシュレートは設定で、マウス操作とランチャーも実現済みです。Linux版はコンパイルできますが、プレイはまだ確認していません。
 
 - **ワイドスクリーン。** 16:9以上の本物のワイドスクリーン。視野角とHUDも補正します。実現済み(オプトイン):ネイティブレンダラーで settings.ini の `widescreen = 16:9`(または任意の `W:H`)にすると、街の視野を同じ高さのまま横に広げ、HUDは元の比率を保ちます([docs/RENDERER.md](docs/RENDERER.md#widescreen-n6))。
 - **描画距離。** PS2版より遠くまで街を描画します。ゲームのロジックは変わりません。実現済み(オプトイン):ネイティブレンダラーで settings.ini の `view_distance = 2`([docs/RENDERER.md](docs/RENDERER.md#view-distance-and-the-extras-pass-n6))。
 - **高リフレッシュレート(120 Hz)。** ゲームのロジックはPS2のフィールドレート(59.94 Hz)で1フレームごとに進むため、速度を保つにはこのレートのままにする必要があります。ロジックを変えずに中間フレームを描き、120 Hz以上のディスプレイでなめらかに表示することを目指します。実現済み(オプトイン):ネイティブレンダラーで `high_refresh = on` にすると、2つのゲームフレームの中間にカメラを置いた中間フレームを描きます([docs/RENDERER.md](docs/RENDERER.md#high-refresh))。
 - **高解像度。** 固定の出力サイズではなく、PS2の640x448の整数倍で街を描画します。実現済み:ネイティブレンダラー(既定)は画面全体を任意の整数倍(4K以上も可)で描画し、MSAAも使えます([docs/RENDERER.md](docs/RENDERER.md))。
 - **PCネイティブの操作。** PS2パッドに割り当てる方式ではなく、キーボードとマウス、あらゆるゲームパッド、キー割り当ての変更に対応します。割り当ての変更は完了:settings.iniの `[controls]` でPS2の各ボタンのキーとコントローラーのボタンを変更でき、SDL3が対応するコントローラーはすべて使えます([docs/SETTINGS.md](docs/SETTINGS.md))。マウスによる視点操作も完了:街ではマウスでプレイヤーの向きとカメラを動かし、ホイールでズームします(`mouse_look`)。
-- **その他:** Linux版と、まだ見つかる描画の不具合の修正。セーブは既に通常のフォルダです(セーブごとに1フォルダ。settings.ini の `save_folder` で好きな場所に置けます)。表示オプション(ボーダーレスのフルスクリーン、ウィンドウサイズ、垂直同期、グラフィックスAPI)は既に settings.ini にあります([docs/SETTINGS.md](docs/SETTINGS.md))。
+- **その他:** Linux版(コンパイルは可能、[docs/BUILDING.md](docs/BUILDING.md)。Linuxでのプレイは未確認)と、まだ見つかる描画の不具合の修正。セーブは既に通常のフォルダです(セーブごとに1フォルダ。settings.ini の `save_folder` で好きな場所に置けます)。表示オプション(ボーダーレスのフルスクリーン、ウィンドウサイズ、垂直同期、グラフィックスAPI)は既に settings.ini にあります([docs/SETTINGS.md](docs/SETTINGS.md))。
 
 ### プロジェクトを支援する
 
@@ -367,7 +369,7 @@ Last updated: 2026-11-06.
 - **Supported version:** the USA disc only (SLUS-20377, disc VER 1.02). Every address in the project is specific to that build.
 - **How:** a static recompilation made with PS2Recomp keeps the game running while a hand-written, readable C++ port replaces it function by function, and differential tests check that each rewritten function matches the original.
 - **State:** boots, plays its movies, music and sound, loads saves and reaches the city; all 1,481 game functions are rewritten and 1,476 of them verified. Not yet playable from start to finish.
-- **Platform and license:** Windows (MSVC) for now; GNU GPL v3. No game files are included: you need your own disc.
+- **Platform and license:** Windows (MSVC); the play build also compiles on Linux (gcc, clang), not played there yet; GNU GPL v3. No game files are included: you need your own disc.
 
 ### What is Metropolismania?
 
@@ -420,7 +422,7 @@ Indi developed it (Indi Software, as its title screen credits it). Media Factory
 - **対応バージョン:** 北米版のディスクのみ(SLUS-20377、ディスクVER 1.02)。プロジェクト内のアドレスはすべてこのビルド専用です。
 - **方法:** PS2Recompによる静的再コンパイルでゲームを動かし続けながら、手で書いた読みやすいC++の移植で関数ごとに置き換えます。書き直した関数は、差分テストで元のコードと一致することを確かめます。
 - **現状:** 起動し、ムービー、音楽、効果音を再生し、セーブデータを読み込んで街まで進みます。ゲームの1,481関数すべてを書き直し、うち1,476関数を検証済みです。まだ最後まで遊べる状態ではありません。
-- **対応環境とライセンス:** 現在はWindows(MSVC)のみ。GNU GPL v3。ゲームのファイルは含まれていません。ご自身のディスクが必要です。
+- **対応環境とライセンス:** Windows(MSVC)。プレイビルドはLinux(gcc、clang)でもコンパイルできます(Linuxでのプレイは未確認)。GNU GPL v3。ゲームのファイルは含まれていません。ご自身のディスクが必要です。
 
 #### 街ingメーカーとはどんなゲームですか?
 
