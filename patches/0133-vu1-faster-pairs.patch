@@ -1,4 +1,5 @@
 diff --git a/ps2xRuntime/include/runtime/ps2_vu1.h b/ps2xRuntime/include/runtime/ps2_vu1.h
+index 4c92bc7..95181a5 100644
 --- a/ps2xRuntime/include/runtime/ps2_vu1.h
 +++ b/ps2xRuntime/include/runtime/ps2_vu1.h
 @@ -4,6 +4,7 @@
@@ -138,7 +139,25 @@ diff --git a/ps2xRuntime/include/runtime/ps2_vu1.h b/ps2xRuntime/include/runtime
      void queueFsset(uint16_t immediate);
      void queueClip(uint32_t clip);
      void queueFcset(uint32_t clip);
+diff --git a/ps2xRuntime/src/lib/ps2_runtime.cpp b/ps2xRuntime/src/lib/ps2_runtime.cpp
+index 14e24ed..c954d81 100644
+--- a/ps2xRuntime/src/lib/ps2_runtime.cpp
++++ b/ps2xRuntime/src/lib/ps2_runtime.cpp
+@@ -810,6 +810,12 @@ bool PS2Runtime::syncCoreSubsystems()
+     resetIop();
+     m_vu0.reset();
+     m_vu1.reset();
++    // vf and ACC results written at once (see VU1Interpreter::setImmediateWrites); PS2X_VU1_QUEUED_WRITES=1 keeps the
++    // architectural model of queued writes.
++    {
++        const char *queued = std::getenv("PS2X_VU1_QUEUED_WRITES");
++        m_vu1.setImmediateWrites(queued == nullptr || queued[0] != '1');
++    }
+ 
+     m_boundRdram = rdram;
+     m_boundGSVram = gsVram;
 diff --git a/ps2xRuntime/src/lib/vu/ps2_vu1_core.cpp b/ps2xRuntime/src/lib/vu/ps2_vu1_core.cpp
+index 38ec23d..037588b 100644
 --- a/ps2xRuntime/src/lib/vu/ps2_vu1_core.cpp
 +++ b/ps2xRuntime/src/lib/vu/ps2_vu1_core.cpp
 @@ -5,6 +5,7 @@
@@ -266,7 +285,8 @@ diff --git a/ps2xRuntime/src/lib/vu/ps2_vu1_core.cpp b/ps2xRuntime/src/lib/vu/ps
 +
 +    // The conditions normalizeFmacExactResult reports for the exact (double) results of four lanes, as lane sets.
 +    struct ExactClass
-+    {
+     {
+-        reportReservedInstruction(false, 0xFFFFFFFEu);
 +        uint32_t zero;      // result 0 or underflow (the Z flag)
 +        uint32_t negative;  // sign of the exact result (S)
 +        uint32_t underflow; // 0 < |exact| < smallest normal float (U; also Z)
@@ -564,8 +584,7 @@ diff --git a/ps2xRuntime/src/lib/vu/ps2_vu1_core.cpp b/ps2xRuntime/src/lib/vu/ps
 +void VU1Interpreter::pushFmacFlags(uint32_t mac, uint32_t status, uint32_t extraSticky)
 +{
 +    if (m_flagCount == kMaxFlagEntries)
-     {
--        reportReservedInstruction(false, 0xFFFFFFFEu);
++    {
 +        reportReservedInstruction(true, 0xFFFFFFFFu);
          return;
      }
@@ -705,7 +724,7 @@ diff --git a/ps2xRuntime/src/lib/vu/ps2_vu1_core.cpp b/ps2xRuntime/src/lib/vu/ps
  }
  
  void VU1Interpreter::advanceTo(uint64_t targetCycle)
-@@ -1240,96 +1573,72 @@ void VU1Interpreter::advanceTo(uint64_t targetCycle)
+@@ -1240,96 +1573,79 @@ void VU1Interpreter::advanceTo(uint64_t targetCycle)
  bool VU1Interpreter::pipelinesPending() const
  {
      return m_fdiv.valid || m_xgkick.active ||
@@ -721,7 +740,14 @@ diff --git a/ps2xRuntime/src/lib/vu/ps2_vu1_core.cpp b/ps2xRuntime/src/lib/vu/ps
  }
  
 -uint64_t VU1Interpreter::calculatePairReadyCycle(const DecodedInstructionPair &decoded) const
-+__forceinline uint64_t VU1Interpreter::calculatePairReadyCycle(const DecodedInstructionPair &decoded) const
++// The pair scheduler's two steps run for every instruction pair: inlined into the loop that calls them.
++#if defined(_MSC_VER)
++#define PS2X_VU1_PAIR_INLINE __forceinline
++#else
++#define PS2X_VU1_PAIR_INLINE inline __attribute__((always_inline))
++#endif
++
++PS2X_VU1_PAIR_INLINE uint64_t VU1Interpreter::calculatePairReadyCycle(const DecodedInstructionPair &decoded) const
  {
      uint64_t ready = m_cycle;
 -    const InstructionUsage *usages[2] = {
@@ -781,7 +807,7 @@ diff --git a/ps2xRuntime/src/lib/vu/ps2_vu1_core.cpp b/ps2xRuntime/src/lib/vu/ps
  }
  
 -void VU1Interpreter::markPairWrites(const DecodedInstructionPair &decoded)
-+__forceinline void VU1Interpreter::markPairWrites(const DecodedInstructionPair &decoded)
++PS2X_VU1_PAIR_INLINE void VU1Interpreter::markPairWrites(const DecodedInstructionPair &decoded)
  {
 -    const VfAccess lowerWrite = decoded.lowerUsage.vfWrite;
 -    if (lowerWrite.reg != 0u &&
@@ -841,7 +867,7 @@ diff --git a/ps2xRuntime/src/lib/vu/ps2_vu1_core.cpp b/ps2xRuntime/src/lib/vu/ps
      }
  }
  
-@@ -1788,6 +2097,46 @@ VU1Interpreter::DecodedInstructionPair VU1Interpreter::decodeInstructionPair(con
+@@ -1788,6 +2104,46 @@ VU1Interpreter::DecodedInstructionPair VU1Interpreter::decodeInstructionPair(con
          if (decoded.lowerUsage.vfWrite.reg == upperWriteReg)
              decoded.suppressedLowerVf = upperWriteReg;
      }
@@ -888,7 +914,7 @@ diff --git a/ps2xRuntime/src/lib/vu/ps2_vu1_core.cpp b/ps2xRuntime/src/lib/vu/ps
      return decoded;
  }
  
-@@ -1807,18 +2156,16 @@ void VU1Interpreter::rebuildDecodedCodeCache(const uint8_t *vuCode, uint32_t cod
+@@ -1807,18 +2163,16 @@ void VU1Interpreter::rebuildDecodedCodeCache(const uint8_t *vuCode, uint32_t cod
  
  // The reference stays valid until the next call (pairs outside the cache are decoded into
  // m_uncachedPair).
@@ -911,7 +937,7 @@ diff --git a/ps2xRuntime/src/lib/vu/ps2_vu1_core.cpp b/ps2xRuntime/src/lib/vu/ps
  
      const uint64_t generation = m_standaloneCode ? 0u
                                  : m_unit == Unit::VU1 ? memory->getVU1CodeGeneration()
-@@ -1831,6 +2178,15 @@ const VU1Interpreter::DecodedInstructionPair &VU1Interpreter::getDecodedInstruct
+@@ -1831,6 +2185,15 @@ const VU1Interpreter::DecodedInstructionPair &VU1Interpreter::getDecodedInstruct
      {
          rebuildDecodedCodeCache(vuCode, codeSize, memory, generation);
      }
@@ -927,7 +953,7 @@ diff --git a/ps2xRuntime/src/lib/vu/ps2_vu1_core.cpp b/ps2xRuntime/src/lib/vu/ps
      const uint32_t pairIndex = pc / 8u;
      if (pairIndex >= kMaxDecodedPairs)
          return m_uncachedPair = decodeInstructionPair(vuCode, pc);
-@@ -1973,13 +2329,19 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
+@@ -1973,13 +2336,19 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
      const bool useVuRounding = std::fesetround(FE_TOWARDZERO) == 0;
      const uint64_t budgetEnd = m_cycle + maxCycles;
      bool programEnded = false;
@@ -949,7 +975,7 @@ diff --git a/ps2xRuntime/src/lib/vu/ps2_vu1_core.cpp b/ps2xRuntime/src/lib/vu/ps
          if (decoded.upperUsage.reserved || decoded.lowerUsage.reserved)
          {
              reportReservedInstruction(decoded.upperUsage.reserved, decoded.upperUsage.reserved ? decoded.upper : decoded.lower);
-@@ -2012,27 +2374,40 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
+@@ -2012,27 +2381,40 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
              oldVi = m_state.vi[writtenVi];
          }
  
@@ -1000,7 +1026,7 @@ diff --git a/ps2xRuntime/src/lib/vu/ps2_vu1_core.cpp b/ps2xRuntime/src/lib/vu/ps
              float immediate = 0.0f;
              std::memcpy(&immediate, &decoded.lower, sizeof(immediate));
              m_state.i = normalizeOperand(immediate);
-@@ -2044,7 +2419,7 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
+@@ -2044,7 +2426,7 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
              std::memcpy(oldVf,
                          m_state.vf[decoded.upperVfShadowReg],
                          sizeof(oldVf));
@@ -1009,7 +1035,7 @@ diff --git a/ps2xRuntime/src/lib/vu/ps2_vu1_core.cpp b/ps2xRuntime/src/lib/vu/ps
              std::memcpy(upperVf,
                          m_state.vf[decoded.upperVfShadowReg],
                          sizeof(upperVf));
-@@ -2058,8 +2433,9 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
+@@ -2058,8 +2440,9 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
          }
          else
          {
@@ -1021,7 +1047,7 @@ diff --git a/ps2xRuntime/src/lib/vu/ps2_vu1_core.cpp b/ps2xRuntime/src/lib/vu/ps
          }
  
          m_viBranchBackupValid = false;
-@@ -2083,7 +2459,7 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
+@@ -2083,7 +2466,7 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
                                           : decoded.lowerUsage.latency;
              queueVfWrite(lowerWrite.reg, lowerWrite.lanes, newLowerVf, latency);
          }
@@ -1030,7 +1056,7 @@ diff --git a/ps2xRuntime/src/lib/vu/ps2_vu1_core.cpp b/ps2xRuntime/src/lib/vu/ps
          {
              std::memcpy(newAcc, m_state.acc, sizeof(newAcc));
              std::memcpy(m_state.acc, oldAcc, sizeof(oldAcc));
-@@ -2131,32 +2507,35 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
+@@ -2131,32 +2514,35 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
              }
          }
  
@@ -1092,6 +1118,7 @@ diff --git a/ps2xRuntime/src/lib/vu/ps2_vu1_core.cpp b/ps2xRuntime/src/lib/vu/ps
  
          advanceOneCycle();
 diff --git a/ps2xRuntime/src/lib/vu/ps2_vu1_upper.cpp b/ps2xRuntime/src/lib/vu/ps2_vu1_upper.cpp
+index 0ab1950..4a557e3 100644
 --- a/ps2xRuntime/src/lib/vu/ps2_vu1_upper.cpp
 +++ b/ps2xRuntime/src/lib/vu/ps2_vu1_upper.cpp
 @@ -31,14 +31,47 @@ void VU1Interpreter::execUpper(uint32_t instr)
@@ -1147,19 +1174,3 @@ diff --git a/ps2xRuntime/src/lib/vu/ps2_vu1_upper.cpp b/ps2xRuntime/src/lib/vu/p
      const float *vs = m_fmacVs;
      const float *vt = m_fmacVt;
      const float *acc = m_fmacAcc;
-diff --git a/ps2xRuntime/src/lib/ps2_runtime.cpp b/ps2xRuntime/src/lib/ps2_runtime.cpp
---- a/ps2xRuntime/src/lib/ps2_runtime.cpp
-+++ b/ps2xRuntime/src/lib/ps2_runtime.cpp
-@@ -810,6 +810,12 @@ bool PS2Runtime::syncCoreSubsystems()
-     resetIop();
-     m_vu0.reset();
-     m_vu1.reset();
-+    // vf and ACC results written at once (see VU1Interpreter::setImmediateWrites); PS2X_VU1_QUEUED_WRITES=1 keeps the
-+    // architectural model of queued writes.
-+    {
-+        const char *queued = std::getenv("PS2X_VU1_QUEUED_WRITES");
-+        m_vu1.setImmediateWrites(queued == nullptr || queued[0] != '1');
-+    }
- 
-     m_boundRdram = rdram;
-     m_boundGSVram = gsVram;

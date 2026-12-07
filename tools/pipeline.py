@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Metropolismania PC build pipeline (Windows, MSVC).
+"""Metropolismania PC build pipeline (Windows with MSVC; Linux with gcc or clang for bootstrap, stage --play-only and
+build --play, see docs/BUILDING.md).
 
 Steps, in order:
   doctor      check the prerequisites (Visual Studio, CMake, Ninja, the disc, disk space); changes nothing
@@ -72,6 +73,9 @@ THIS_TYPES = CONFIG / "this_types.txt"
 GRAPH_JSON = WORK / "map" / "graph.json"
 DECOMP_DIR = WORK / "decomp"
 BUILD_TYPE = "RelWithDebInfo"
+# Windows builds with MSVC; Linux with gcc or clang (CC and CXX), as far as the play build goes (docs/BUILDING.md).
+WINDOWS = os.name == "nt"
+EXE = ".exe" if WINDOWS else ""
 
 
 def log(msg: str) -> None:
@@ -112,7 +116,10 @@ def find_visual_studio() -> str | None:
 
 
 def msvc_env() -> dict[str, str]:
-    """Environment of a vcvars64 shell, so cl.exe, the Windows SDK and Ninja are on PATH."""
+    """The compiler's environment. On Windows a vcvars64 shell's, so cl.exe, the Windows SDK and Ninja are on PATH; elsewhere
+    the current one (gcc or clang from CC and CXX, CMake and Ninja on PATH)."""
+    if not WINDOWS:
+        return dict(os.environ)
     install = find_visual_studio()
     if not install:
         sys.exit("Visual Studio with the C++ x64 tools was not found")
@@ -193,6 +200,10 @@ def cmd_bootstrap(_: argparse.Namespace) -> None:
 # RelWithDebInfo with full inlining and AVX2. Not /GL (link-time codegen over ~14k generated
 # functions is very slow) and not /fp:fast (the runtime emulates exact PS2 float semantics).
 MSVC_FLAGS = "/Zi /O2 /Ob2 /Oi /DNDEBUG /arch:AVX2"
+# gcc and clang (Linux): the same optimisation and AVX2, and contraction off, so a multiply and an add are never fused into
+# one instruction (MSVC does not fuse them either, and the game's floats must round as the PS2's do).
+GNU_FLAGS = "-g -O2 -DNDEBUG -mavx2 -mfma -ffp-contract=off"
+CXX_FLAGS = MSVC_FLAGS if WINDOWS else GNU_FLAGS
 
 
 def configure(env: dict[str, str], play: bool = False) -> None:
@@ -203,7 +214,7 @@ def configure(env: dict[str, str], play: bool = False) -> None:
     runner_dir = [f"-DPS2X_RUNNER_SOURCE_DIR={PLAY_RUNNER.as_posix()}"] if play else []
     # The launcher (src/launcher, patches/0167): a separate program built beside the runner.
     launcher = (ROOT / "src" / "launcher").as_posix()
-    if (f"CMAKE_CXX_FLAGS_RELWITHDEBINFO:STRING={MSVC_FLAGS}" in text
+    if (f"CMAKE_CXX_FLAGS_RELWITHDEBINFO:STRING={CXX_FLAGS}" in text
             and "PS2X_ENABLE_AGRESSIVE_LOGS:BOOL=OFF" in text
             and f"PS2X_GAME_LAUNCHER_DIR:PATH={launcher}" in text
             and (not play or f"PS2X_RUNNER_SOURCE_DIR:PATH={PLAY_RUNNER.as_posix()}" in text)):
@@ -215,7 +226,7 @@ def configure(env: dict[str, str], play: bool = False) -> None:
          "-DPS2X_BUILD_TEST=OFF", "-DPS2X_BUILD_STUDIO=OFF",
          "-DPS2X_ENABLE_AGRESSIVE_LOGS=OFF", "-DPS2X_ENABLE_IOP_RPC_TRACE=OFF", *runner_dir,
          f"-DPS2X_GAME_LAUNCHER_DIR={launcher}",
-         f"-DCMAKE_CXX_FLAGS_RELWITHDEBINFO={MSVC_FLAGS}", f"-DCMAKE_C_FLAGS_RELWITHDEBINFO={MSVC_FLAGS}"], env=env)
+         f"-DCMAKE_CXX_FLAGS_RELWITHDEBINFO={CXX_FLAGS}", f"-DCMAKE_C_FLAGS_RELWITHDEBINFO={CXX_FLAGS}"], env=env)
 
 
 def build_targets(targets: list[str], play: bool = False) -> None:
@@ -226,10 +237,10 @@ def build_targets(targets: list[str], play: bool = False) -> None:
 
 def tool(name: str, play: bool = False) -> Path:
     build = BUILD_PLAY if play else BUILD
-    for sub in (f"ps2xRecomp/{name}.exe", f"ps2xAnalyzer/{name}.exe", f"ps2xRuntime/{name}.exe"):
+    for sub in (f"ps2xRecomp/{name}{EXE}", f"ps2xAnalyzer/{name}{EXE}", f"ps2xRuntime/{name}{EXE}"):
         if (build / sub).exists():
             return build / sub
-    sys.exit(f"{name}.exe not built yet; run: pipeline.py {'build --play' if play else 'tools'}")
+    sys.exit(f"{name}{EXE} not built yet; run: pipeline.py {'build --play' if play else 'tools'}")
 
 
 def cmd_tools(_: argparse.Namespace) -> None:
@@ -258,7 +269,7 @@ def cmd_analyze(args: argparse.Namespace) -> None:
     if not elf.exists():
         sys.exit("original/SLUS_203.77 missing; run: pipeline.py extract")
     GHIDRA_PROJECT.mkdir(parents=True, exist_ok=True)
-    headless = ghidra_dir() / "support" / "analyzeHeadless.bat"
+    headless = ghidra_dir() / "support" / ("analyzeHeadless.bat" if WINDOWS else "analyzeHeadless")
     script_path = ";".join(str(p) for p in (ROOT / "tools/ghidra", RUNTIME_TREE / "ps2xRecomp/tools/ghidra"))
     imported = (GHIDRA_PROJECT / f"{GHIDRA_PROJECT_NAME}.rep").exists() and not args.reimport
     cmd = [str(headless), str(GHIDRA_PROJECT), GHIDRA_PROJECT_NAME]
@@ -417,7 +428,7 @@ def cmd_pointers(args: argparse.Namespace) -> None:
 
 def cmd_script(args: argparse.Namespace) -> None:
     """Run one Ghidra script from tools/ghidra against the analyzed project (read-only unless --write)."""
-    headless = ghidra_dir() / "support" / "analyzeHeadless.bat"
+    headless = ghidra_dir() / "support" / ("analyzeHeadless.bat" if WINDOWS else "analyzeHeadless")
     script_path = ";".join(str(p) for p in (ROOT / "tools/ghidra", RUNTIME_TREE / "ps2xRecomp/tools/ghidra"))
     cmd = [str(headless), str(GHIDRA_PROJECT), GHIDRA_PROJECT_NAME, "-process", ELF_NAME, "-noanalysis"]
     if not args.write:
@@ -548,29 +559,53 @@ DXC_URL = "https://github.com/microsoft/DirectXShaderCompiler/releases/download/
 DXC_SHA256 = "ad31b1fc8443175d204f77a611fdb3ef2ec42759bdc2f1167368de24a4a7e7f1"
 
 
+# The same release's Linux build (x86-64): bin/dxc and its library in lib/.
+DXC_LINUX_URL = "https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.9.2609/linux_dxc_2026_09_28.x86_x64.tar.gz"
+DXC_LINUX_SHA256 = "96faadc7f5c282d2ffda49804beb4c3ee38127bc252b723234e3c5cdf7aa39a1"
+
+
 def dxc_path() -> Path:
     import hashlib
+    import tarfile
     import zipfile
 
     home = WORK / "tools/dxc"
-    exe = home / "bin/x64/dxc.exe"
+    exe = home / ("bin/x64/dxc.exe" if WINDOWS else "bin/dxc")
     if exe.exists():
         return exe
     home.mkdir(parents=True, exist_ok=True)
-    archive = home / "dxc.zip"
-    log(f"downloading DXC: {DXC_URL}")
+    url, sha256 = (DXC_URL, DXC_SHA256) if WINDOWS else (DXC_LINUX_URL, DXC_LINUX_SHA256)
+    archive = home / ("dxc.zip" if WINDOWS else "dxc.tar.gz")
+    log(f"downloading DXC: {url}")
     # curl (part of Windows 10 and later) checks the certificate against the system store, which Python's urllib may not.
-    run(["curl", "-L", "--fail", "-sS", "-o", str(archive), DXC_URL])
+    run(["curl", "-L", "--fail", "-sS", "-o", str(archive), url])
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-    if digest != DXC_SHA256:
+    if digest != sha256:
         archive.unlink()
-        sys.exit(f"DXC download has SHA-256 {digest}, expected {DXC_SHA256}")
-    with zipfile.ZipFile(archive) as zf:
-        zf.extractall(home)
+        sys.exit(f"DXC download has SHA-256 {digest}, expected {sha256}")
+    if WINDOWS:
+        with zipfile.ZipFile(archive) as zf:
+            zf.extractall(home)
+    else:
+        with tarfile.open(archive) as tar:
+            tar.extractall(home, filter="data")
     archive.unlink()
     if not exe.exists():
-        sys.exit(f"DXC archive has no {exe.relative_to(home)}")
+        found = [p for p in home.rglob("dxc") if p.is_file()]
+        if not found:
+            sys.exit(f"DXC archive has no {exe.relative_to(home)}")
+        exe = found[0]
+    if not WINDOWS:
+        exe.chmod(exe.stat().st_mode | 0o111)
     return exe
+
+
+def dxc_env(dxc: Path) -> dict[str, str] | None:
+    """On Linux, DXC finds its library (libdxcompiler.so) in the lib folder beside its bin folder."""
+    if WINDOWS:
+        return None
+    lib = dxc.parent.parent / "lib"
+    return dict(os.environ, LD_LIBRARY_PATH=f"{lib}:{os.environ.get('LD_LIBRARY_PATH', '')}".rstrip(":"))
 
 
 def compile_render_shaders(header: Path) -> None:
@@ -587,7 +622,7 @@ def compile_render_shaders(header: Path) -> None:
             for stage, profile, entry in (("Vs", "vs_6_0", "VSMain"), ("Ps", "ps_6_0", "PSMain")):
                 for kind, extra in (("Dxil", []), ("Spirv", ["-spirv", "-fspv-target-env=vulkan1.0"])):
                     out = out_dir / f"{hlsl.stem}_{stage}.{kind.lower()}"
-                    run([str(dxc), "-nologo", "-T", profile, "-E", entry, *extra, "-Fo", str(out), str(hlsl)])
+                    run([str(dxc), "-nologo", "-T", profile, "-E", entry, *extra, "-Fo", str(out), str(hlsl)], env=dxc_env(dxc))
                     data = out.read_bytes()
                     lines.append(f"static const unsigned char k{base}{stage}{kind}[] = {{")
                     for i in range(0, len(data), 24):
@@ -710,15 +745,14 @@ def cmd_iop_aot(_: argparse.Namespace) -> None:
 
 
 def cmd_build(args: argparse.Namespace) -> None:
-    # The launcher (launcher.exe beside the runner) comes with the normal build.
-    play = getattr(args, "play", False)
-    build_targets(["ps2EntryRunner"] if play else ["ps2EntryRunner", "ps2xLauncher"], play=play)
+    # The launcher (launcher.exe beside the runner) comes with both builds; it starts the runner beside it.
+    build_targets(["ps2EntryRunner", "ps2xLauncher"], play=getattr(args, "play", False))
 
 
 BUILD_TESTS = ROOT / "build" / "ps2recomp-tests"
 # Unoptimized: MSVC 14.38 hits an internal compiler error on ps2_runtime_kernel_tests.cpp at /O2.
 # The tests check results, not speed (the runtime keeps exact float semantics either way).
-TEST_FLAGS = "/Zi /Od /DNDEBUG"
+TEST_FLAGS = "/Zi /Od /DNDEBUG" if WINDOWS else "-g -O0 -DNDEBUG -mavx2 -mfma -ffp-contract=off"
 
 
 def cmd_test(_: argparse.Namespace) -> None:
@@ -731,7 +765,7 @@ def cmd_test(_: argparse.Namespace) -> None:
              "-DPS2X_ENABLE_AGRESSIVE_LOGS=OFF", "-DPS2X_ENABLE_IOP_RPC_TRACE=OFF",
              f"-DCMAKE_CXX_FLAGS_RELWITHDEBINFO={TEST_FLAGS}", f"-DCMAKE_C_FLAGS_RELWITHDEBINFO={TEST_FLAGS}"], env=env)
     run(["cmake", "--build", str(BUILD_TESTS), "--target", "ps2x_tests"], env=env)
-    exe = next(BUILD_TESTS.rglob("ps2x_tests.exe"))
+    exe = next(BUILD_TESTS.rglob(f"ps2x_tests{EXE}"))
     LOGS.mkdir(exist_ok=True)
     out = LOGS / f"tests-{dt.datetime.now():%Y%m%d-%H%M%S}.log"
     # The GS tests read the VRAM buffer directly right after drawing, which only works when the GS
@@ -1054,18 +1088,27 @@ def cmd_doctor(_: argparse.Namespace) -> None:
         return tuple(int(part) for part in found.groups() if part is not None) if found else None
 
     report(sys.version_info >= (3, 11), f"Python {sys.version.split()[0]} (3.11 or newer)", "install Python 3.11 or newer")
-    report(shutil.which("git") is not None, "Git", "install Git for Windows")
+    report(shutil.which("git") is not None, "Git", "install Git for Windows" if WINDOWS else "install git")
     report((ROOT / "ext/PS2Recomp/ps2xRuntime").is_dir(), "the PS2Recomp submodule (ext/PS2Recomp)",
            "run: git submodule update --init")
-    install = find_visual_studio()
-    report(install is not None, "Visual Studio with the C++ x64 tools",
-           "install Visual Studio 2022 (Community is fine) with the \"Desktop development with C++\" workload")
-    if install is not None:
+    if WINDOWS:
+        install = find_visual_studio()
+        report(install is not None, "Visual Studio with the C++ x64 tools",
+               "install Visual Studio 2022 (Community is fine) with the \"Desktop development with C++\" workload")
+        tools_there = install is not None
+        tools_fix = "it comes with Visual Studio's C++ workload"
+    else:
+        compiler = os.environ.get("CXX") or ("g++" if shutil.which("g++") else "clang++")
+        report(shutil.which(compiler) is not None, f"a C++ compiler ({compiler}; CXX picks another)",
+               "install g++ or clang++ (docs/BUILDING.md lists the packages)")
+        tools_there = True
+        tools_fix = "install it with your package manager (docs/BUILDING.md)"
+    if tools_there:
         env = msvc_env()
         cmake = version_of(["cmake", "--version"], env)
         report(cmake is not None and cmake >= (3, 21), f"CMake {'.'.join(map(str, cmake)) if cmake else ''} (3.21 or newer)",
-               "it comes with Visual Studio's C++ workload, or install CMake")
-        report(version_of(["ninja", "--version"], env) is not None, "Ninja", "it comes with Visual Studio's C++ workload")
+               f"{tools_fix}, or install CMake")
+        report(version_of(["ninja", "--version"], env) is not None, "Ninja", tools_fix)
     free = shutil.disk_usage(ROOT).free / 2**30
     report(free >= 15, f"{free:.0f} GB free on the repository's drive (about 15 GB for the build and the disc's files)",
            "make room, or clone to another drive")

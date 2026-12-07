@@ -1,0 +1,53 @@
+# The play build on Linux (docs/BUILDING.md): the patched PS2Recomp runtime and the readable port, compiled with gcc and with
+# clang. It needs no game files: the play build has no code generated from the disc, and the parts that are (the compiled
+# VU1 programs, the translated IOP modules) are left out when absent.
+name: linux
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  play-build:
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+    name: play build (${{ matrix.compiler }})
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build cmake pkg-config clang \
+            libgl-dev libegl-dev libvulkan-dev libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
+            libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libasound2-dev \
+            libpulse-dev libudev-dev libdbus-1-dev \
+            libavcodec-dev libavformat-dev libavutil-dev libswresample-dev libswscale-dev
+
+      - name: Compiler
+        run: |
+          if [ "${{ matrix.compiler }}" = gcc ]; then
+            echo "CC=gcc" >> "$GITHUB_ENV"; echo "CXX=g++" >> "$GITHUB_ENV"
+          else
+            echo "CC=clang" >> "$GITHUB_ENV"; echo "CXX=clang++" >> "$GITHUB_ENV"
+          fi
+
+      - name: Check the prerequisites
+        run: python3 tools/pipeline.py doctor || true
+
+      - name: Patched runtime (ext/PS2Recomp + patches/)
+        run: python3 tools/pipeline.py bootstrap
+
+      - name: Stage the play build
+        run: python3 tools/pipeline.py stage --play-only
+
+      - name: Build
+        run: python3 tools/pipeline.py build --play
+
+      - name: What was built
+        run: ls -la build/play/ps2xRuntime/ps2EntryRunner build/play/ps2xRuntime/launcher
