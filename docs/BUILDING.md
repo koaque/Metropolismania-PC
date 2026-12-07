@@ -32,7 +32,7 @@ python3 tools/pipeline.py bootstrap                   # pinned PS2Recomp + patch
 python3 tools/pipeline.py extract path/to/game.cue    # your disc -> original/ (stops unless it is SLUS-20377 v1.02)
 python3 tools/pipeline.py stage --play-only           # src/port + src/overrides -> the play runner
 python3 tools/pipeline.py build --play                # build/play/ps2xRuntime/ps2EntryRunner and launcher
-python3 tools/pipeline.py play --play                 # play, with the settings in settings.ini
+python3 tools/pipeline.py play                        # play, with the settings in settings.ini
 ```
 
 `CC=clang CXX=clang++` before `build --play` picks clang. The settings file and the launcher are the same as on Windows

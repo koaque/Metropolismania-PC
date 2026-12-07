@@ -240,7 +240,8 @@ def tool(name: str, play: bool = False) -> Path:
     for sub in (f"ps2xRecomp/{name}{EXE}", f"ps2xAnalyzer/{name}{EXE}", f"ps2xRuntime/{name}{EXE}"):
         if (build / sub).exists():
             return build / sub
-    sys.exit(f"{name}{EXE} not built yet; run: pipeline.py {'build --play' if play else 'tools'}")
+    step = "build --play" if play else "build" if name == "ps2EntryRunner" else "tools"
+    sys.exit(f"{name}{EXE} not built yet; run: pipeline.py {step}")
 
 
 def cmd_tools(_: argparse.Namespace) -> None:
@@ -947,7 +948,12 @@ def cmd_play(args: argparse.Namespace) -> None:
         SETTINGS_FILE.write_bytes(DEFAULT_SETTINGS_FILE.read_bytes())
         log(f"wrote the default settings to {SETTINGS_FILE}")
     back_up_card()
-    exe = tool("ps2EntryRunner", play=getattr(args, "play", False))
+    play = getattr(args, "play", False)
+    runner = f"ps2xRuntime/ps2EntryRunner{EXE}"
+    if not play and not (BUILD / runner).exists() and (BUILD_PLAY / runner).exists():
+        play = True  # a checkout that only built the play build (README, "To play")
+        log("playing the play build (build/play): the full build is not built")
+    exe = tool("ps2EntryRunner", play=play)
     env = dict(os.environ)
     env.setdefault("MMPC_SETTINGS", str(SETTINGS_FILE))
     for item in args.env or []:
@@ -1119,8 +1125,11 @@ def cmd_doctor(_: argparse.Namespace) -> None:
                "not the supported SLUS-20377 VER 1.02 build; extract your disc again (pipeline.py extract)")
     else:
         images = sorted(ROOT.glob("*.cue")) + sorted(ROOT.glob("*.iso"))
-        report(bool(images), "your disc image in the repository folder, or already extracted to original/",
-               "put your own disc's .cue/.bin or .iso in the repository folder, then run: pipeline.py extract")
+        if images:
+            report(True, f"your disc image {images[0].name} (next: pipeline.py extract \"{images[0].name}\")")
+        else:
+            report(False, "the game's files from your disc (original/)",
+                   "not extracted yet: run pipeline.py extract path/to/your/game.cue (or .iso)")
     have_ghidra = bool(settings().get("ghidra_install_dir") or os.environ.get("GHIDRA_INSTALL_DIR"))
     report(have_ghidra, "Ghidra (only for analyze, pointers and map: re-analysing the ELF)",
            "not set; the build uses the tracked analysis in config/", required=False)

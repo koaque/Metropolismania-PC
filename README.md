@@ -90,7 +90,7 @@ The starting point is a static recompilation made with [PS2Recomp](https://githu
 - Your own Metropolismania disc dump (USA, SLUS-20377, disc VER 1.02), as BIN/CUE or ISO.
 - Visual Studio 2022 with the C++ x64 workload (MSVC, CMake and Ninja come with it).
 - CMake 3.21 or newer, Python 3.11 or newer, Git.
-- Ghidra 12.1.4 with JDK 21, plus the [ghidra-emotionengine-reloaded](https://github.com/chaoticgd/ghidra-emotionengine-reloaded) extension (v2.1.38, Ghidra 12.1.4 build).
+- To work on the port only (the full build with the recompiled code, the tests that compare the two, re-analysis of the executable): Ghidra 12.1.4 with JDK 21, plus the [ghidra-emotionengine-reloaded](https://github.com/chaoticgd/ghidra-emotionengine-reloaded) extension (v2.1.38, Ghidra 12.1.4 build).
 
 ## Building
 
@@ -98,6 +98,21 @@ The starting point is a static recompilation made with [PS2Recomp](https://githu
 git clone --recurse-submodules https://github.com/koaque/Metropolismania-PC.git
 cd Metropolismania-PC
 ```
+
+### To play
+
+The play build is the game from the readable port alone, with none of the recompiled code, and needs no Ghidra:
+
+```sh
+python tools/pipeline.py doctor                          # checks the prerequisites and says what is missing
+python tools/pipeline.py bootstrap                       # pinned PS2Recomp + patches/ -> work/PS2Recomp
+python tools/pipeline.py extract path/to/your/game.cue   # your disc -> original/ (stops unless it is SLUS-20377 v1.02)
+python tools/pipeline.py stage --play-only               # src/port + src/overrides -> the play runner
+python tools/pipeline.py build --play                    # build/play: the game and its launcher
+python tools/pipeline.py play                            # play, with the settings in settings.ini
+```
+
+### To work on the port
 
 Tell the pipeline where Ghidra lives by creating `work/local.json`:
 
@@ -124,7 +139,7 @@ python tools/pipeline.py run                # timed run, log in logs/
 python tools/pipeline.py play               # play, with the settings in settings.ini
 ```
 
-`play` starts the game with no time limit, set up by `settings.ini` in the repository, which the first `play` writes with the defaults: the native renderer, the resolution from the window, 4:3. The file holds the display, widescreen, fullscreen, sound and movie options, one `key = value` a line ([docs/SETTINGS.md](docs/SETTINGS.md)).
+`play` starts the game with no time limit (the play build when only that one is built), set up by `settings.ini` in the repository, which the first `play` writes with the defaults: the native renderer, the resolution from the window, 4:3. The file holds the display, widescreen, fullscreen, sound and movie options, one `key = value` a line ([docs/SETTINGS.md](docs/SETTINGS.md)).
 
 To copy your saves over from PCSX2: `python tools/mc_extract.py path/to/Mcd001.ps2`. The port's own tests (`capture`, `difftest`) are described in [src/port/README.md](src/port/README.md).
 
@@ -270,7 +285,7 @@ This is a fan preservation project. It is not affiliated with or endorsed by Ind
 - ご自身のMetropolismaniaのディスクダンプ(北米版、SLUS-20377、ディスクVER 1.02)。BIN/CUEまたはISO。
 - C++ x64ワークロード入りのVisual Studio 2022(MSVC、CMake、Ninjaが付属)。
 - CMake 3.21以降、Python 3.11以降、Git。
-- Ghidra 12.1.4とJDK 21、および [ghidra-emotionengine-reloaded](https://github.com/chaoticgd/ghidra-emotionengine-reloaded) 拡張(v2.1.38、Ghidra 12.1.4用ビルド)。
+- 移植版の開発のみ(再コンパイルしたコードを含む完全なビルド、両者を比べるテスト、実行ファイルの再解析):Ghidra 12.1.4とJDK 21、および [ghidra-emotionengine-reloaded](https://github.com/chaoticgd/ghidra-emotionengine-reloaded) 拡張(v2.1.38、Ghidra 12.1.4用ビルド)。
 
 ### ビルド方法
 
@@ -278,6 +293,21 @@ This is a fan preservation project. It is not affiliated with or endorsed by Ind
 git clone --recurse-submodules https://github.com/koaque/Metropolismania-PC.git
 cd Metropolismania-PC
 ```
+
+### 遊ぶには
+
+プレイビルドは、読みやすい移植だけから作ったゲームです。再コンパイルしたコードを含まず、Ghidraも不要です。
+
+```sh
+python tools/pipeline.py doctor                          # checks the prerequisites and says what is missing
+python tools/pipeline.py bootstrap                       # pinned PS2Recomp + patches/ -> work/PS2Recomp
+python tools/pipeline.py extract path/to/your/game.cue   # your disc -> original/ (stops unless it is SLUS-20377 v1.02)
+python tools/pipeline.py stage --play-only               # src/port + src/overrides -> the play runner
+python tools/pipeline.py build --play                    # build/play: the game and its launcher
+python tools/pipeline.py play                            # play, with the settings in settings.ini
+```
+
+### 移植版の開発には
 
 Ghidraの場所を `work/local.json` に書いて知らせます。
 
@@ -304,7 +334,7 @@ python tools/pipeline.py run                # timed run, log in logs/
 python tools/pipeline.py play               # play, with the settings in settings.ini
 ```
 
-`play` は時間制限なしでゲームを起動し、リポジトリの `settings.ini` の設定を使います。最初の `play` が既定値(ネイティブレンダラー、ウィンドウに合わせた解像度、4:3)でこのファイルを書き出します。画面、ワイドスクリーン、フルスクリーン、サウンド、ムービーの設定を1行に1つ `key = value` で書きます([docs/SETTINGS.md](docs/SETTINGS.md))。
+`play` は時間制限なしでゲームを起動し(プレイビルドだけがビルドされている場合はそれを使います)、リポジトリの `settings.ini` の設定を使います。最初の `play` が既定値(ネイティブレンダラー、ウィンドウに合わせた解像度、4:3)でこのファイルを書き出します。画面、ワイドスクリーン、フルスクリーン、サウンド、ムービーの設定を1行に1つ `key = value` で書きます([docs/SETTINGS.md](docs/SETTINGS.md))。
 
 PCSX2からセーブデータをコピーするには `python tools/mc_extract.py path/to/Mcd001.ps2` を使います。移植版のテスト(`capture`、`difftest`)は [src/port/README.md](src/port/README.md) に説明があります。
 
