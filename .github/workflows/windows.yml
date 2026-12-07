@@ -1,0 +1,35 @@
+# The play build on Windows from a clean clone (README "Building"): the patched PS2Recomp runtime and the readable port,
+# compiled with MSVC through pipeline.py as on a player's machine. It needs no game files.
+name: windows
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  play-build:
+    name: play build (msvc)
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Check the prerequisites
+        run: python tools/pipeline.py doctor; exit 0
+
+      - name: Patched runtime (ext/PS2Recomp + patches/)
+        run: python tools/pipeline.py bootstrap
+
+      - name: Stage the play build
+        run: python tools/pipeline.py stage --play-only
+
+      - name: Build
+        run: python tools/pipeline.py build --play
+
+      - name: What was built
+        run: dir build\play\ps2xRuntime\*.exe
