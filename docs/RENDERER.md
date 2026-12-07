@@ -324,6 +324,11 @@ or longer view adds is drawn by the extras pass (`src/port/extras.cpp`), with th
   and in the depth the screen matrix gives (`render_vif.cpp`, `moveFarPlane`): the city camera's far plane is at 50 while
   the game's terrain stops at 28 to 35, and the programs drop a triangle with a corner past it. The fog moves out the same
   way: the programs take fog = a + b / w, so b times the factor puts every fog level that many times farther.
+* Snowflakes keep the PS2's fog distance. Every ground quad stamps the same flakes (one of eight turns and 32 offsets), a
+  pattern that repeats every few tiles; the PS2's white fog hid it, and with the fog moved out the far streets showed a
+  carpet of flakes. The snow program reads the PS2's fog at each flake (b as the game set it) and draws a share of a
+  quad's flakes as large as that fog is clear: all near the camera, fewer as the PS2's fog thickens, none where the PS2
+  showed only fog (`render_vu1_weather.cpp`).
 * Checked: with `PS2X_TIMER0=frame`, the explore autoplay off, at 16:9, at view distance 2 and with both, all 32 MB of RDRAM
   and the scratchpad are identical at each of 24 records (`MMPC_CAPTURE_KEEP_PORTS=1`, so the ported code ran).
   Again on 2026-11-20 after the list trimming and the side fix, at 4 (24 records, ported code, settings file): identical.
@@ -366,3 +371,9 @@ GS register writes all still happen (patch 0145's machinery), and the vertical b
   120 of every 120 (the game thread spends about 0.5 to 1.3 ms of a frame in the renderer, the render thread about 10 ms).
   The emulated build in the same run keeps the game near its speed by frame skip but draws 28 to 50 frames in every 120,
   each taking 28 to 49 ms.
+* Nothing the programs set is lost. Each transfer takes FRAME, XYOFFSET, SCISSOR, ZBUF and TEST of both contexts from
+  the emulated GS, which sees the game's own register writes but not what the skipped VU1 programs would have sent.
+  The programs set none of those five: the only register writes in what they send are PRIM and TEX0_1, and the
+  `MMPC_RENDER_VU1TEST` comparison checks every GIF tag's register list against captured runs. A program the renderer
+  has no native version of draws nothing (counted per program: "runs without a native program" in the renderer's
+  timing line).

@@ -8,6 +8,8 @@
 #include "render_vu1.h"
 #include "render_vu1_math.h"
 
+#include "enhance.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -201,6 +203,13 @@ namespace mm::render
         // ground, then to the corner in x and z. It goes out as a sprite from its point to the point plus 0x15 times 10 / w,
         // with the corner texture coordinates at 0x13 and 0x14 (its colour is the packet before's); the second corner's
         // drawing kick is off when the point fails the clip test (through the matrix at 0x43-0x46).
+        //
+        // With a longer view distance (MMPC_VIEW_DISTANCE) the flakes still end where the PS2's fog ended them. Every quad
+        // stamps the same flakes, turned by one of eight matrices and moved by one of 32 offsets, so the pattern repeats
+        // every few tiles; on the PS2 the white fog hid it, and with the fog moved out the far streets showed it. The PS2's
+        // fog at a flake (a + b / w with b as the PS2 had it, before the renderer moved it out) says how many of a quad's
+        // flakes still draw: all where it is clear, fewer as it thickens, none where the PS2 showed only fog. A flake left
+        // out keeps its two vertices with the drawing kick off, as a clipped one, so the packet is the same size.
         class SnowProgram final : public WeatherProgram
         {
         public:
@@ -284,13 +293,23 @@ namespace mm::render
                             extent[i] = (m_size[i] * w) * 10.0f;
                         v[1].x = v[0].x + extent.x, v[1].y = v[0].y + extent.y, v[1].z = v[0].z + extent.z;
                         v[1].fog = v[0].fog;
-                        if (clipBits(transform(r, m_clip)) != 0)
+                        if (clipBits(transform(r, m_clip)) != 0 || !drawnAtPs2Fog(w, f, flakes))
                         {
                             v[1].adc = true; // ISW.w of 0x8000 over the whole word
                             v[1].fog = 0.0f;
                         }
                     }
                 }
+            }
+
+            // Whether flake `f` of a quad's `flakes`, at 1 / w = `q`, is drawn: always at the PS2's own view distance.
+            bool drawnAtPs2Fog(float q, int32_t f, int32_t flakes) const
+            {
+                static const float s_distance = port::enhance::viewDistance();
+                if (s_distance == 1.0f)
+                    return true;
+                const float fog = std::max(std::min(m_fogA + (m_fogB / s_distance) * q, 255.0f), 0.0f);
+                return fog * static_cast<float>(flakes) > 255.0f * (static_cast<float>(f) + 0.5f);
             }
 
             Vec4 m_size, m_st[2];
