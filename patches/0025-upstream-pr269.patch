@@ -1,5 +1,5 @@
 From ran-j/PS2Recomp pull request #269: fix(vif1): parse VIFcodes between a DIRECT image tag and its pixel data (by @drakolordx7)
-https://github.com/ran-j/PS2Recomp/pull/269 (open, not yet merged upstream). GPL-3.0, same as PS2Recomp.
+https://github.com/ran-j/PS2Recomp/pull/269 (closed unmerged on 2026-11-09; the fix is still needed, so this project carries it). GPL-3.0, same as PS2Recomp.
 Rebased onto #295 (both edit the top of processVIF1Data).
 
 diff --git a/ps2xRuntime/include/runtime/ps2_memory.h b/ps2xRuntime/include/runtime/ps2_memory.h

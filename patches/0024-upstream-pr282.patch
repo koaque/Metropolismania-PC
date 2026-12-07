@@ -1,5 +1,5 @@
 From ran-j/PS2Recomp pull request #282: fix(gs): saturate STQ texel coordinates before converting them to int (by @luisbraganca)
-https://github.com/ran-j/PS2Recomp/pull/282 (open, not yet merged upstream). GPL-3.0, same as PS2Recomp.
+https://github.com/ran-j/PS2Recomp/pull/282 (closed unmerged on 2026-10-30; the fix is still needed, so this project carries it). GPL-3.0, same as PS2Recomp.
 
 diff --git a/ps2xRuntime/src/lib/gs/gs_cpu_backend.cpp b/ps2xRuntime/src/lib/gs/gs_cpu_backend.cpp
 index 50919f1..9245313 100644
