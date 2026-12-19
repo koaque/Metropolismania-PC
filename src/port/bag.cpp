@@ -1,8 +1,6 @@
 // The bag: up to 20 slots (4, 10 or 20 by its size) of goods, each naming a goods record by group and index
 // (records of 0x88 bytes from 0x1BDAA0; each group's first record in the table at 0x1BDA9C), and the ten music
-// tracks bought. Also the applicants list's small helpers.
-
-#include <bit>
+// tracks bought.
 
 #include "game_functions.h"
 #include "game_globals.h"
@@ -11,50 +9,63 @@
 #include "render.h"
 #include "sdk.h"
 
+#include <cstddef>
+
 namespace mm
 {
+    // ---- the bag
+
+    // Empty slots, no music tracks, and the bag model scaled by 7 at its place from 0x1AEF10.
+    GuestPtr<Bag> Bag_ctor(GuestPtr<Bag> bag)
+    {
+        for (BagSlot &slot : bag->slots)
+            slot.group = 0;
+        for (BagMusicTrack &music : bag->musicTracks)
+            music.track = -1;
+        bag->model = globals::bagModel.get();
+        bag->state = 0;
+        bag->matrix = GuestPtr<Vec4>::of(bag->model->matrix[0]);
+        bag->matrix[2].z = 7.0f;
+        bag->matrix[1].y = 7.0f;
+        bag->matrix[0].x = 7.0f;
+        const GuestPtr<Vec4> place{globals::kBagShown};
+        bag->matrix[3].x = place->x;
+        bag->matrix[3].y = place->y;
+        bag->matrix[3].z = place->z;
+        bag->slide = 0.0f;
+        bag->list = GuestPtr<ListMenu>{0u};
+        bag->question = GuestPtr<MenuWin>{0u};
+        bag->nameText = GuestPtr<TextBox>{0u};
+        bag->size = 0;
+        bag->cursor = 0;
+        bag->outfit = 0;
+        for (GuestPtr<Frame> &frame : bag->frames)
+            frame = GuestPtr<Frame>{0u};
+        for (GuestPtr<TextBox> &label : bag->labels)
+            label = GuestPtr<TextBox>{0u};
+        bag->setupSlot = -1;
+        return bag;
+    }
+
+    // The player's bag object.
+    void Bag_CreateGlobal()
+    {
+        const uint32_t memory = sdk::operator_new(0x1ACu);
+        uint32_t bag = 0u;
+        if (memory != 0u)
+            bag = Bag_ctor(GuestPtr<Bag>{memory}).address;
+        globals::bagObject.set(bag);
+    }
+
+    // ---- state of each subsystem in the save
+    void Bag_LoadState(GuestPtr<Bag> bag, GuestPtr<McManager> mc) { SaveFile_Read(mc, static_cast<int>(bag.address), 0x16C); }
+
+    void Bag_SaveState(GuestPtr<Bag> bag, GuestPtr<McManager> mc) { SaveFile_Write(mc, static_cast<int>(bag.address), 0x16C); }
+
     namespace
     {
         uint32_t slotAddress(GuestPtr<Bag> bag, uint32_t slot) { return bag.address + 4u + 16u * slot; }
     }
-
-    // ---- applicants
-
-    // Entries waiting or in an earlier state (state below 7).
-    int Applicants_CountActive(GuestPtr<Applicants> applicants)
-    {
-        int active = 0;
-        for (int i = 0; i < applicants->count; ++i)
-            if (static_cast<uint16_t>(applicants->entries[i].state) < 7)
-                ++active;
-        return active;
-    }
-
-    // The entry under the cursor, 0 with no applicants.
-    int Applicants_GetSelected(GuestPtr<Applicants> applicants)
-    {
-        if (applicants->count == 0)
-            return 0;
-        return static_cast<int>((applicants.field(&Applicants::entries) + applicants->cursor).address);
-    }
-
-    void Applicants_RemoveFamily(GuestPtr<Applicants> applicants, uint32_t family)
-    {
-        for (int i = 0; i < applicants->count; ++i)
-        {
-            if (family == applicants->entries[i].family)
-            {
-                Applicants_RemoveAt(applicants, i);
-                return;
-            }
-        }
-    }
-
-    void Applicants_SaveState(GuestPtr<Applicants> applicants, GuestPtr<McManager> mc) { SaveFile_Write(mc, static_cast<int>(applicants.address), 0x284); }
-
-    // ---- the bag
-
-    void Bag_SaveState(GuestPtr<Bag> bag, GuestPtr<McManager> mc) { SaveFile_Write(mc, static_cast<int>(bag.address), 0x16C); }
 
     // Puts the goods in the first empty slot (the bag gets size 1 if it had none); byte 6 comes from the goods
     // record.
@@ -137,6 +148,27 @@ namespace mm
         }
     }
 
+    // ---- the bag menu
+
+    namespace
+    {
+        // Bag.state
+        enum : int32_t
+        {
+            kShut = 0,
+            kSlidesIn = 1,
+            kOpen = 2,
+            kSlidesOut = 3,
+            kThrowAway = 4, // asking
+            kPlacing = 5,
+            kPutAway = 6,   // to place something from it
+            kComesBack = 7,
+        };
+
+        // The kinds that are placed in the city.
+        bool isToPlace(uint32_t kind) { return kind == goods::kToPlace || kind - goods::kToPlaceB < 2u || kind == goods::kToPlaceD; }
+    }
+
     // The goods record of the slot being set up (setupSlot, -1 none): returns its value and writes how it is used for
     // categories 0x17 (0), 0x1A (1), 0x1B (2) and 0x1C (3).
     uint32_t BagMenu_GetSetupKind(GuestPtr<Bag> bag, GuestPtr<uint32_t> kind)
@@ -210,47 +242,6 @@ namespace mm
         bag->usable = usable;
     }
 
-    // ---- goods records
-
-    // The goods' price: its price digits (signed) times ten to the power of its exponent.
-    int Goods_GetPrice(int item)
-    {
-        const GuestPtr<GoodsRecord> record{static_cast<uint32_t>(item)};
-        const uint64_t exponent = sdk::d_utod(record->priceExponent);
-        const int scale = sdk::dptoli(sdk::pow(0x4024000000000000ull, exponent)); // 10.0
-        return static_cast<int>(static_cast<uint32_t>(record->priceDigits) * static_cast<uint32_t>(scale));
-    }
-
-    // The goods record of a group: the offset (in and out) advances by four records times the group's perVariant for
-    // the shop's family (modulo the group's variants), and by four per season when perVariant is two or more.
-    int Goods_GetRecordOffset(int group, int family, int season, GuestPtr<int32_t> offset)
-    {
-        const GuestPtr<GoodsGroup> goods = globals::goodsGroup(static_cast<uint32_t>(group));
-        const uint32_t variants = goods->variants, perVariant = goods->perVariant;
-        const uint32_t variant = static_cast<uint32_t>(remainder(family, static_cast<int32_t>(variants)));
-        *offset = static_cast<int32_t>(static_cast<uint32_t>(*offset) + perVariant * (variant * 4u));
-        if (goods->perVariant >= 2)
-            *offset = static_cast<int32_t>(static_cast<uint32_t>(*offset) + static_cast<uint32_t>(season) * 4u);
-        return static_cast<int>(globals::goodsSectionB.get() + 0x88u * (static_cast<uint32_t>(*offset) + goods->first));
-    }
-
-    PORT_FN(Goods_GetPrice);
-    PORT_FN(Goods_GetRecordOffset);
-    PORT_FN(Applicants_CountActive);
-    PORT_FN(Applicants_GetSelected);
-    PORT_FN(Applicants_RemoveFamily);
-    PORT_FN(Applicants_SaveState);
-    PORT_FN(Bag_SaveState);
-    PORT_FN(Bag_AddItem);
-    PORT_FN(Bag_AddMusicTrack);
-    PORT_FN(Bag_Clear);
-    PORT_FN(Bag_FindItem);
-    PORT_FN(Bag_RemoveSlot);
-    PORT_FN(BagMenu_GetSetupKind);
-    PORT_FN(BagMenu_UpdateItemText);
-
-    // ---- the bag menu's draw (batch 40)
-
     // The bag in the city menu: the bag model's matrix (node 0) is copied to the frame node of the size (size + 5, or 6 for
     // no bag) of the shared bag-slot model, which is drawn. While the menu is in a state below 5 the list's backdrop (node 1
     // of the bag model, matrix reset, 4.4 away, with the Z buffer cleared first), its list and text, the selected slot's
@@ -283,7 +274,7 @@ namespace mm
             DmaList_QueueClearZ();
             const GuestPtr<Vec4> backdrop = worldMatrix(modelNode(bag->model, 1));
             Mat4_Copy(backdrop, GuestPtr<Vec4>{globals::kIdentityMatrix});
-            backdrop[3].z = std::bit_cast<float>(0xC08CCCCDu); // -4.4
+            backdrop[3].z = -4.4f;
             A3DObject_DrawNode(bag->model, 1);
         }
         if (bag->list.address != 0)
@@ -306,33 +297,6 @@ namespace mm
             port::callGuest<void>(widgetMethod(closing, &WidgetVtable::draw), closing, 2);
     }
 
-    PORT_FN(BagMenu_Draw);
-
-    // Adds a family to the applicants list (up to 32): state, family, the month, the home type of the family, and the
-    // 0x4000 / 0x3F80 markers of an entry not yet placed. Returns the new entry's index, 0 when the list is full.
-    int Applicants_Add(GuestPtr<Applicants> applicants, int family, int month, uint16_t state)
-    {
-        const int32_t index = applicants->count;
-        if (!(index < 0x20))
-            return 0;
-        const GuestPtr<Family> record = Family_Get(family, 0);
-        const GuestPtr<ApplicantEntry> entry = GuestPtr<ApplicantEntry>::of(applicants->entries[index]);
-        entry->state = static_cast<int16_t>(state);
-        entry->family = static_cast<uint16_t>(family);
-        entry->month = month;
-        entry->home = kNoObject;
-        entry->type = record->homeType;
-        entry->tile = 0x4000;
-        entry->index = static_cast<uint16_t>(index);
-        entry->timer = 0;
-        applicants->count = applicants->count + 1;
-        return index;
-    }
-
-    PORT_FN(Applicants_Add);
-
-    // ---- The bag's item list (plan P6 batch 2) ----
-
     // Rebuilds the list menu (list) from the bag slots, up to the first empty one and within the slots its size gives: the goods'
     // name (the offset in the record, into the text at 0x1BDAA4), and for the goods of kinds 0x17, 0x1A, 0x1B and 0x1C that
     // stack, a count appended when there are two or more. The list is then updated against the selection (cursor) and
@@ -351,7 +315,7 @@ namespace mm
             const GuestPtr<GoodsRecord> record = globals::goodsAt(slot->group, slot->index);
             sdk::strcpy(line, globals::goodsSectionC.get() + record->name);
             const uint32_t kind = record->kind;
-            if (kind == 0x17 || kind - 0x1Au < 2u || kind == 0x1C)
+            if (isToPlace(kind))
             {
                 const uint32_t count = static_cast<uint8_t>(slot->count);
                 if (static_cast<int32_t>(count) >= 2)
@@ -362,11 +326,11 @@ namespace mm
         return ListMenu_HandleInput(list(), bag.field(&Bag::cursor));
     }
 
-    // Ends the use of the selected slot (state 7, the slide time, slide, cleared): when something was used up one is taken from
+    // Ends the use of the selected slot (the bag comes back): when something was used up one is taken from
     // the slot's count, and an empty slot is removed; the selection is cleared and the list rebuilt.
     void BagMenu_FinishUse(GuestPtr<Bag> bag, int used)
     {
-        bag->state = 7;
+        bag->state = kComesBack;
         bag->slide = 0.0f;
         const GuestPtr<BagSlot> slot = bag.field(&Bag::slots) + bag->setupSlot;
         if (used != 0)
@@ -377,110 +341,23 @@ namespace mm
         BagMenu_RefreshList(bag);
     }
 
-    PORT_FN(BagMenu_RefreshList);
-    PORT_FN(BagMenu_FinishUse);
-
-    // Adds the family to the applicants in state 1 and, when `select` is not 0, moves the cursor to the new entry.
-    void Applicants_AddAndShow(GuestPtr<Applicants> applicants, int family, int month, int select)
-    {
-        const int index = Applicants_Add(applicants, family, month, 1);
-        if (select != 0)
-            Applicants_Select(applicants, index);
-    }
-
-    PORT_FN(Applicants_AddAndShow);
-
-    // One step of an applicant on its way to a home, by the entry's state (0, 2 and 8 and above do nothing here): 1 waits five
-    // frames and, unless three entries are already in states 2 to 4, goes to 2; 3 waits nine frames, clears the footprint's
-    // highlight on the map and tries to place the family's home (mm_Map_PlaceObject): no room (0x3F80) sends it back to 1,
-    // otherwise the building (+8) is kept and it goes to 4; 4 waits for the building to be built (flag 0x20); 5 moves the family
-    // in (mm_Family_AssignHome); 6 goes on to 7 and 7 takes the entry off the list.
-    void Applicants_AssignToBuilding(GuestPtr<Applicants> applicants, GuestPtr<CityScene> city, int index)
-    {
-        const GuestPtr<ApplicantEntry> entry = GuestPtr<ApplicantEntry>::of(applicants->entries[index]);
-        const auto setState = [&](uint16_t state) { entry->state = static_cast<int16_t>(state); };
-        const auto tick = [&] {
-            const int32_t timer = entry->timer + 1;
-            entry->timer = timer;
-            return timer;
-        };
-        switch (static_cast<uint16_t>(entry->state))
-        {
-        case 1:
-            if (tick() >= 5)
-            {
-                int active = 0;
-                for (uint32_t i = 0; i < 0x20u; ++i)
-                {
-                    const uint32_t state = static_cast<uint16_t>(applicants->entries[i].state);
-                    if (state >= 2 && state < 5)
-                        ++active;
-                }
-                if (active < 3)
-                {
-                    setState(2);
-                    entry->timer = 0;
-                }
-            }
-            break;
-        case 3:
-            if (tick() >= 9)
-            {
-                const uint32_t family = entry->family;
-                const uint32_t tile = entry->tile;
-                const uint32_t homeType = Family_Get(static_cast<int>(family), 0)->homeType;
-                Map_UnhighlightArea(city->map, static_cast<int>(tile & 0x7Fu), static_cast<int>(tile >> 7),
-                                    globals::buildingType(homeType)->size);
-                const int placed = Map_PlaceObject(city->map, static_cast<int>(family), static_cast<int>(homeType),
-                                                   static_cast<int>(tile & 0x7Fu), static_cast<int>(tile >> 7), city);
-                if (placed == 0x3F80)
-                    setState(1);
-                else
-                {
-                    entry->home = static_cast<uint16_t>(placed);
-                    setState(4);
-                }
-            }
-            break;
-        case 4:
-            if ((Map_GetRecord(city->map, entry->home)->flags & 0x20u) != 0)
-                setState(5);
-            break;
-        case 5:
-            Family_AssignHome(city->map, city, entry->family, entry->home);
-            setState(6);
-            break;
-        case 6:
-            setState(7);
-            break;
-        case 7:
-            Applicants_RemoveAt(applicants, index);
-            break;
-        default:
-            break;
-        }
-    }
-
-    PORT_FN(Applicants_AssignToBuilding);
-
-    // Uses the goods of the selected slot (cursor) by their kind (byte 4 of the record): kinds 0x17, 0x1A, 0x1B and 0x1C start the
-    // use (state 6, a slide time of 120.0, sound 0x10) and mark the slot as the one in use (setupSlot); kind 0x15 swaps
-    // the player's outfit for the record's value, takes the slot out and puts the old outfit back into the bag (goods group 5 when
-    // it was the default 0, otherwise group 0xE5 with index old - 1), then rebuilds the list; kinds 0x13 and 0x11 are eaten (mm_Stamina_Eat) and the slot
-    // is taken out, the list rebuilt and sound 0xE played. Other kinds do nothing.
+    // Uses the goods of the selected slot (cursor) by their kind: something to place puts the bag away and marks the slot as the
+    // one in use (setupSlot); clothes swap the player's outfit for the record's value, take the slot out and put the old outfit
+    // back into the bag (goods group 5 when it was the default 0, otherwise group 0xE5 with index old - 1); food is eaten
+    // (mm_Stamina_Eat). The list is rebuilt. Other kinds do nothing.
     void BagMenu_UseSelected(GuestPtr<Bag> bag, GuestPtr<CityScene> city)
     {
         const GuestPtr<BagSlot> slot = bag.field(&Bag::slots) + bag->cursor;
         const GuestPtr<GoodsRecord> record = globals::goodsAt(slot->group, slot->index);
         switch (record->kind)
         {
-        case 0x1C:
-        case 0x1B:
-        case 0x1A:
-        case 0x17:
-            bag->state = 6;
-            bag->slide = std::bit_cast<float>(0x42F00000u);
-            Sound_PlaySe(0x10, 0, 0x3C, ps2f(0.0f), ps2f(0.0f));
+        case goods::kToPlaceD:
+        case goods::kToPlaceC:
+        case goods::kToPlaceB:
+        case goods::kToPlace:
+            bag->state = kPutAway;
+            bag->slide = 120.0f;
+            Sound_PlaySe(se::kTakeOut, 0, 0x3C, ps2f(0.0f), ps2f(0.0f));
             bag->setupSlot = static_cast<int32_t>(static_cast<uint32_t>(bag->cursor));
             break;
         case 0x15:
@@ -498,200 +375,12 @@ namespace mm
             Stamina_Eat(city->stamina, record);
             Bag_RemoveSlot(bag, slot);
             BagMenu_RefreshList(bag);
-            Sound_PlaySe(0xE, 0, 0x3C, ps2f(0.0f), ps2f(0.0f));
+            Sound_PlaySe(se::kEat, 0, 0x3C, ps2f(0.0f), ps2f(0.0f));
             break;
         default:
             break;
         }
     }
-
-    PORT_FN(BagMenu_UseSelected);
-
-    // One frame of the applicants list (city modes 3 and 4). The card moves with a point (cardPoint: x, y, z) and a speed (step)
-    // that doubles every frame; the states (mode): 0 closed: every 11 frames the next entry (of 32, assignIndex) is assigned a
-    // building (mm_Applicants_AssignToBuilding), and in city mode 3 the list opens (state 1, speed 0.02, sound 7); 1 slides in
-    // (the y falls by the speed to 0.21), then waits (2) and the HUD flags of the city (hudVisible[2], [3]) go off; 2 waits for
-    // Triangle (close: state 3, sound 8), Cross (place the selected entry, when it is of a kind 1 to 3 or 8: state 5) or left and
-    // right (the next family of the entry prefetched); 3 slides out (y rises to 2.3) and the list is shut (mode 0, result 1);
-    // 4 shows the notice for the selected entry's kind (1 and 2: by the building type, 3: notice 3); 5 flies the card away (x
-    // falls, y rises to 1.8, z rises) and then, for a kind 3 entry, unhighlights its place on the map, switches the player to
-    // mode 2 and goes to state 4 (result 4); 6 flies it back (y falls to 0.21), switches the player back, scrolls to nothing and
-    // releases the pad (result 3). The card is placed at the end of every state but 0 and 4. The result is the city mode, or
-    // the value set above.
-    int Applicants_Update(GuestPtr<Applicants> applicants, GuestPtr<CityScene> city)
-    {
-        const uint32_t a = applicants.address;
-        const auto loadF = [](uint32_t at) { return ps2f(std::bit_cast<float>(port::load<uint32_t>(at))); };
-        const auto storeF = [](uint32_t at, ps2f value) { port::store<uint32_t>(at, std::bit_cast<uint32_t>(value.v)); };
-        const auto place = [&]() { Applicants_PlaceAt(applicants, GuestPtr<ps2f>{a + 0x330u}); };
-        // The cursor stays among the entries; the family of the entry it lands on is prefetched.
-        const auto moveCursor = [&](int32_t step) {
-            applicants->cursor = applicants->cursor + step;
-            const int32_t moved = applicants->cursor;
-            int32_t clamped = 0;
-            if (moved >= 0)
-            {
-                clamped = applicants->count - 1;
-                if (!(clamped < moved))
-                    clamped = moved;
-            }
-            applicants->cursor = clamped;
-            const int32_t at = applicants->cursor;
-            Family_Prefetch(applicants->entries[at].family, 0);
-        };
-        // The entry under the cursor, or 0 with none.
-        const auto selected = [&]() { return applicants->count == 0 ? 0u : a + 20u * static_cast<uint32_t>(applicants->cursor); };
-        int result = CityScene_GetMode(city);
-        switch (static_cast<uint32_t>(applicants->mode))
-        {
-        case 0:
-        {
-            const int32_t timer = applicants->assignTimer + 1;
-            applicants->assignTimer = timer;
-            if (timer >= 11)
-            {
-                applicants->assignTimer = 0;
-                Applicants_AssignToBuilding(applicants, city, applicants->assignIndex);
-                const int32_t next = applicants->assignIndex + 1;
-                applicants->assignIndex = next;
-                if (!(next < 0x20))
-                    applicants->assignIndex = 0;
-            }
-            if (result == 3)
-            {
-                applicants->mode = 1;
-                applicants->step = std::bit_cast<float>(0x3CA3D70Au);
-                Applicants_SetMode(applicants, 1);
-                Sound_PlaySe(7, 0, 0x3C, 0.0f, 0.0f);
-            }
-            return result;
-        }
-        case 1:
-        {
-            const ps2f arrival(std::bit_cast<float>(0x3E570A3Du));
-            applicants->cardPoint.y = applicants->cardPoint.y - applicants->step;
-            applicants->step = applicants->step + applicants->step;
-            if (applicants->cardPoint.y <= arrival)
-            {
-                applicants->mode = 2;
-                applicants->cardPoint.y = arrival;
-                city->hudVisible[2] = 0;
-                city->hudVisible[3] = 0;
-            }
-            place();
-            return result;
-        }
-        case 2:
-            if ((Pad_Pressed(0) & 0x10u) != 0)
-            {
-                applicants->mode = 3;
-                applicants->step = std::bit_cast<float>(0x3CA3D70Au);
-                city->hudVisible[2] = 1;
-                city->hudVisible[3] = 1;
-                Sound_PlaySe(8, 0, 0x3C, 0.0f, 0.0f);
-            }
-            else if ((Pad_Pressed(0) & 0x40u) != 0)
-            {
-                const uint32_t kind = static_cast<uint16_t>(applicants->entries[applicants->cursor].state);
-                if ((kind != 0 && kind < 4) || kind == 8)
-                {
-                    applicants->mode = 5;
-                    applicants->step = std::bit_cast<float>(0x3CA3D70Au);
-                }
-            }
-            else if ((Pad_GetRepeat() & 0x8000) != 0)
-                moveCursor(-1);
-            else if ((Pad_GetRepeat() & 0x2000) != 0)
-                moveCursor(1);
-            return result;
-        case 3:
-        {
-            const ps2f out(std::bit_cast<float>(0x40133333u));
-            applicants->cardPoint.y = applicants->cardPoint.y + applicants->step;
-            applicants->step = applicants->step + applicants->step;
-            if (!(applicants->cardPoint.y < out))
-            {
-                applicants->mode = 0;
-                applicants->cardPoint.y = out;
-                Applicants_SetMode(applicants, 0);
-                result = 1;
-            }
-            place();
-            return result;
-        }
-        case 4:
-        {
-            const GuestPtr<ApplicantEntry> entry{selected()};
-            const int32_t kind = static_cast<uint16_t>(entry->state);
-            if (kind == 1 || kind == 2)
-            {
-                const int type = Family_GetTypeIndex(entry->family);
-                const GuestPtr<BuildingType> record{globals::buildingTypeAddress(static_cast<uint32_t>(type))};
-                const uint8_t sort = record->rule;
-                if (sort == 4)
-                    Notice_Show(city->notice, 5);
-                else if (sort == 0)
-                    Notice_Show(city->notice, (record->flags & 0x10u) != 0 ? 6 : 2);
-                else
-                    Notice_Show(city->notice, 4);
-            }
-            else if (kind == 3)
-                Notice_Show(city->notice, 3);
-            return result;
-        }
-        case 5:
-        {
-            applicants->cardPoint.x = applicants->cardPoint.x - ps2f(0.8f) * applicants->step;
-            applicants->cardPoint.y = applicants->cardPoint.y + ps2f(0.5f) * applicants->step;
-            applicants->cardPoint.z = applicants->cardPoint.z + ps2f(2.0f) * applicants->step;
-            applicants->step = applicants->step + applicants->step;
-            if (!(applicants->cardPoint.y < ps2f(std::bit_cast<float>(0x3FE66666u))))
-            {
-                const GuestPtr<ApplicantEntry> entry{selected()};
-                if (static_cast<uint16_t>(entry->state) == 3)
-                {
-                    const int type = Family_GetTypeIndex(entry->family);
-                    const uint32_t position = entry->tile;
-                    Map_UnhighlightArea(city->map, static_cast<int>(position & 0x7Fu), static_cast<int>(position >> 7),
-                                        globals::buildingType(static_cast<uint32_t>(type))->size);
-                }
-                Player_SetMode(city->player, 2);
-                result = 4;
-                applicants->mode = 4;
-                applicants->cardPoint.x = std::bit_cast<float>(0xC0400000u);
-                applicants->cardPoint.y = std::bit_cast<float>(0x3FE66666u);
-                applicants->cardPoint.z = std::bit_cast<float>(0x40E00000u);
-            }
-            place();
-            return result;
-        }
-        case 6:
-        {
-            const ps2f arrival(std::bit_cast<float>(0x3E570A3Du));
-            applicants->cardPoint.x = applicants->cardPoint.x + ps2f(0.8f) * applicants->step;
-            applicants->cardPoint.y = applicants->cardPoint.y - ps2f(0.5f) * applicants->step;
-            applicants->cardPoint.z = applicants->cardPoint.z - ps2f(2.0f) * applicants->step;
-            applicants->step = applicants->step + applicants->step;
-            if (applicants->cardPoint.y <= arrival)
-            {
-                Player_SetMode(city->player, -1);
-                result = 3;
-                applicants->mode = 2;
-                applicants->cardPoint.x = 0.0f;
-                applicants->cardPoint.y = arrival;
-                applicants->cardPoint.z = 0.0f;
-                Applicants_ScrollTo(applicants, -1);
-                Pad_ReleaseFocus(1);
-            }
-            place();
-            return result;
-        }
-        default:
-            return result;
-        }
-    }
-
-    PORT_FN(Applicants_Update);
 
     namespace
     {
@@ -723,21 +412,18 @@ namespace mm
         }
     }
 
-    // One frame of the bag menu (city mode 11 and the modes around it). `time` (slide) counts the bag model's slide in 10s up to
-    // 120; the states (state): 0 clears the HUD flags and the applicants' flag, plays sound 7 and starts the slide; 1 slides it in
-    // (the model moves from 0x1AEF10 to 0x1AEF00), and at 120 builds the list menu (4, 10 or 20 items by the bag size), the text
-    // boxes and frames, and goes to 2; 2 is the menu: the list takes the pad (the choice is cursor), the item text is updated, Cross
-    // uses a filled slot (mm_BagMenu_UseSelected), Square opens the throw away question (state 4) and Triangle shuts it all (sound
-    // 8, state 3); 3 slides out and gives the HUD back and leaves the mode; 4 runs the question, and a Yes (0) removes the slot (sound
-    // 15) and refreshes the list; 5 shows the selected item's name (and its count when it is a food, drink or clothes item with
-    // two or more) as a notice; 6 and 7 slide the model out and in between 0x1AEF20 and 0x1AEF00 for a bag item being set up, 6 on
-    // to mode 11 and the player's mode 5, 7 back.
+    // One frame of the bag menu. The bag model's slide (slide) counts in 10s up to 120. Opening hides the HUD, slides the bag in
+    // and builds the list menu (4, 10 or 20 items by the bag size), the text boxes and frames. Open, the list takes the pad (the
+    // choice is cursor) and the item text follows; Cross uses a filled slot (mm_BagMenu_UseSelected), Square asks whether to throw
+    // it away and Triangle shuts it all, gives the HUD back and leaves the mode. For something to place the bag slides away, the
+    // city and the player go to their placing modes with the item's name as a notice (and its count from two on), and the bag
+    // comes back when it is placed or given up (mm_BagMenu_FinishUse).
     void BagMenu_Update(GuestPtr<Bag> bag, GuestPtr<CityScene> city)
     {
         struct Locals
         {
             uint8_t gap_00[0x40];
-            char text[0x40];           // +0x40 the selected item's name for the notice (state 5)
+            char text[0x40];           // +0x40 the selected item's name for the notice
         };
         static_assert(offsetof(Locals, text) == 0x40 && sizeof(Locals) == 0x80);
         port::GuestFrameOf<Locals> frame;
@@ -751,22 +437,22 @@ namespace mm
         };
         switch (static_cast<uint32_t>(bag->state))
         {
-        case 0:
+        case kShut:
             bag->slide = 0.0f;
-            setState(1);
+            setState(kSlidesIn);
             city->hudVisible[1] = 0;
             city->hudVisible[2] = 0;
             city->applicants->enabled = 0;
-            Sound_PlaySe(7, 0, 0x3C, 0.0f, 0.0f);
+            Sound_PlaySe(se::kOpen, 0, 0x3C, 0.0f, 0.0f);
             break;
-        case 1:
+        case kSlidesIn:
         {
             bag->slide = bag->slide + ps2f(10.0f);
             slideBag(bag, bag->slide, globals::kBagShown);
             A3D_Animate(model(), 0, bag->slide);
             if (bag->slide < ps2f(120.0f))
                 break;
-            setState(2);
+            setState(kOpen);
             uint32_t list = sdk::operator_new(0x2A0u);
             if (list != 0u)
                 list = ListMenu_ctor(GuestPtr<ListMenu>{list}, 6, 0x10, 0x127, 0x5A, 0x3C, 0xFF0000).address;
@@ -792,19 +478,19 @@ namespace mm
             TextBox_SetText(bag->labels[2], GuestPtr<char>{globals::kBagTextDiscard}, 0);
             break;
         }
-        case 2:
+        case kOpen:
             ListMenu_HandleInput(bag->list, bag.field(&Bag::cursor));
             BagMenu_UpdateItemText(bag);
-            if ((Pad_Pressed(0) & 0x40u) != 0)
+            if ((Pad_Pressed(0) & pad::kCross) != 0)
             {
                 if (selected()->group != 0)
                     BagMenu_UseSelected(bag, city);
             }
-            else if ((Pad_Pressed(0) & 0x80u) != 0)
+            else if ((Pad_Pressed(0) & pad::kSquare) != 0)
             {
                 if (selected()->group != 0)
                 {
-                    setState(4);
+                    setState(kThrowAway);
                     uint32_t question = sdk::operator_new(0x20u);
                     if (question != 0u)
                         question = MenuWin_ctor(GuestPtr<MenuWin>{question}).address;
@@ -814,10 +500,10 @@ namespace mm
                     MenuWin_FillItems(bag->question, GuestPtr<char>{globals::kBagTextKeep});
                 }
             }
-            else if ((Pad_Pressed(0) & 0x10u) != 0)
+            else if ((Pad_Pressed(0) & pad::kTriangle) != 0)
             {
-                setState(3);
-                bag->slide = std::bit_cast<float>(0x42F00000u);
+                setState(kSlidesOut);
+                bag->slide = 120.0f;
                 lifetime::deleteWith(bag.field(&Bag::list).address,
                                      [](uint32_t list) { ListMenu_dtor(GuestPtr<ListMenu>{list}, 1); });
                 lifetime::deleteVirtual(bag.field(&Bag::question).address, offsetof(Widget, vtable));
@@ -826,38 +512,38 @@ namespace mm
                     lifetime::deleteFrame((bag.field(&Bag::frames) + i).address);
                 for (int i = 0; i < 3; ++i)
                     lifetime::deleteTextBox((bag.field(&Bag::labels) + i).address);
-                Sound_PlaySe(8, 0, 0x3C, 0.0f, 0.0f);
+                Sound_PlaySe(se::kClose, 0, 0x3C, 0.0f, 0.0f);
             }
             break;
-        case 3:
+        case kSlidesOut:
             bag->slide = bag->slide - ps2f(10.0f);
             A3D_Animate(model(), 0, bag->slide);
             slideBag(bag, bag->slide, globals::kBagShown);
             if (bag->slide <= ps2f(0.0f))
             {
-                setState(0);
+                setState(kShut);
                 CityScene_PopMode(city);
                 hudBack();
             }
             break;
-        case 4:
+        case kThrowAway:
         {
             const uint32_t question = bag->question.address;
             port::callGuest<void>(widgetMethod(question, &WidgetVtable::update), question);
             if (port::callGuest<int>(widgetMethod(question, &WidgetVtable::isIdle), question) == 0)
                 break;
             const int32_t answer = bag->question->choice;
-            setState(2);
+            setState(kOpen);
             lifetime::deleteVirtual(bag.field(&Bag::question).address, offsetof(Widget, vtable));
             if (answer == 0)
             {
-                Sound_PlaySe(0xF, 0, 0x3C, 0.0f, 0.0f);
+                Sound_PlaySe(se::kThrowAway, 0, 0x3C, 0.0f, 0.0f);
                 Bag_RemoveSlot(bag, selected());
                 BagMenu_RefreshList(bag);
             }
             break;
         }
-        case 5:
+        case kPlacing:
         {
             const uint32_t buffer = frame.at(&Locals::text).address;
             frame->text[0] = 0;
@@ -868,7 +554,7 @@ namespace mm
                 const GuestPtr<GoodsRecord> record = globals::goodsAt(item, slot->index);
                 sdk::strcpy(buffer, globals::goodsSectionC.get() + record->name);
                 const uint32_t kind = record->kind;
-                if (kind == 0x17 || kind - 0x1Au < 2u || kind == 0x1C)
+                if (isToPlace(kind))
                 {
                     const uint32_t count = static_cast<uint8_t>(selected()->count);
                     if (static_cast<int32_t>(count) >= 2)
@@ -878,19 +564,19 @@ namespace mm
             Notice_ShowText(city->notice, GuestPtr<char>{buffer});
             break;
         }
-        case 6:
+        case kPutAway:
             bag->slide = bag->slide - ps2f(10.0f);
             slideBag(bag, bag->slide, globals::kBagAway);
             A3D_Animate(model(), 0, bag->slide);
             if (bag->slide <= ps2f(0.0f))
             {
                 city->hudVisible[1] = 1;
-                CityScene_PushMode(city, 0xB);
-                Player_SetMode(city->player, 5);
-                setState(5);
+                CityScene_PushMode(city, city_mode::kPlaceGoods);
+                Player_SetMode(city->player, player_mode::kPlaceGoods);
+                setState(kPlacing);
             }
             break;
-        case 7:
+        case kComesBack:
             bag->slide = bag->slide + ps2f(10.0f);
             slideBag(bag, bag->slide, globals::kBagAway);
             A3D_Animate(model(), 0, bag->slide);
@@ -899,244 +585,73 @@ namespace mm
             Notice_Clear(city->notice);
             city->hudVisible[1] = 0;
             CityScene_PopMode(city);
-            setState(2);
+            setState(kOpen);
             break;
         default:
             break;
         }
     }
 
+    // ---- goods records (GOODS.BIN)
+
+    // Loads DATA\BIN\GOODS.BIN whole; its first words are offsets (in words) of the sections, kept as pointers.
+    void Goods_Load()
+    {
+        port::GuestLocal<GameFile> file;
+        File_ctor(file, 0);
+        globals::goodsData.set(static_cast<uint32_t>(File_LoadWhole(file, GuestPtr<char>{globals::kPathGoodsBin},
+                                                                    GuestPtr<int32_t>{0u})));
+        const auto word = [](uint32_t index) { return port::load<int32_t>(globals::goodsData.get() + 4u * index); };
+        const auto section = [&](uint32_t index) { return globals::goodsData.get() + static_cast<uint32_t>(word(index)) * 4u; };
+        globals::goodsSectionA.set(globals::goodsData.get() + static_cast<uint32_t>(word(0)) * 4u);
+        globals::goodsSectionB.set(section(1));
+        globals::goodsSectionC.set(section(2));
+        globals::goodsSectionD.set(section(3));
+        globals::goodsSectionE.set(section(4));
+        globals::goodsTextCount.set(port::load<int32_t>(globals::goodsData.get() + static_cast<uint32_t>(word(5)) * 4u));
+        globals::shoppingTexts.set(globals::goodsData.get() + static_cast<uint32_t>(word(5)) * 4u + 4u);
+        File_dtor(file, -1);
+    }
+
+    // The goods' price: its price digits (signed) times ten to the power of its exponent.
+    int Goods_GetPrice(int item)
+    {
+        const GuestPtr<GoodsRecord> record{static_cast<uint32_t>(item)};
+        const uint64_t exponent = sdk::d_utod(record->priceExponent);
+        const int scale = sdk::dptoli(sdk::pow(0x4024000000000000ull, exponent)); // 10.0
+        return static_cast<int>(static_cast<uint32_t>(record->priceDigits) * static_cast<uint32_t>(scale));
+    }
+
+    // The goods record of a group: the offset (in and out) advances by four records times the group's perVariant for
+    // the shop's family (modulo the group's variants), and by four per season when perVariant is two or more.
+    int Goods_GetRecordOffset(int group, int family, int season, GuestPtr<int32_t> offset)
+    {
+        const GuestPtr<GoodsGroup> goods = globals::goodsGroup(static_cast<uint32_t>(group));
+        const uint32_t variants = goods->variants, perVariant = goods->perVariant;
+        const uint32_t variant = static_cast<uint32_t>(remainder(family, static_cast<int32_t>(variants)));
+        *offset = static_cast<int32_t>(static_cast<uint32_t>(*offset) + perVariant * (variant * 4u));
+        if (goods->perVariant >= 2)
+            *offset = static_cast<int32_t>(static_cast<uint32_t>(*offset) + static_cast<uint32_t>(season) * 4u);
+        return static_cast<int>(globals::goodsSectionB.get() + 0x88u * (static_cast<uint32_t>(*offset) + goods->first));
+    }
+
+    PORT_FN(Bag_ctor);
+    PORT_FN(Bag_CreateGlobal);
+    PORT_FN(Bag_LoadState);
+    PORT_FN(Bag_SaveState);
+    PORT_FN(Bag_AddItem);
+    PORT_FN(Bag_AddMusicTrack);
+    PORT_FN(Bag_Clear);
+    PORT_FN(Bag_FindItem);
+    PORT_FN(Bag_RemoveSlot);
+    PORT_FN(BagMenu_GetSetupKind);
+    PORT_FN(BagMenu_UpdateItemText);
+    PORT_FN(BagMenu_Draw);
+    PORT_FN(BagMenu_RefreshList);
+    PORT_FN(BagMenu_FinishUse);
+    PORT_FN(BagMenu_UseSelected);
     PORT_FN(BagMenu_Update);
-
-    namespace
-    {
-        // The claim colour of the entry (the icon of the first item its home supplies, level 1, mm_ClaimIcon_GetColor)
-        // with each of red, green and blue brought halfway to 1 from where it is, and colour table entry 12 (lit) in w.
-        void entryColour(GuestPtr<Applicants> applicants, int32_t entry, GuestPtr<Vec4> out)
-        {
-            const uint32_t icon = Claim_GetSupplies(applicants->claims[entry])->id;
-            ClaimIcon_GetColor(icon, 1, out);
-            for (ps2f Vec4::*lane : {&Vec4::x, &Vec4::y, &Vec4::z})
-            {
-                const ps2f value = (*out).*lane;
-                if (value < ps2f(1.0f))
-                    (*out).*lane = ps2f(1.0f) - ps2f(0.5f) * (ps2f(1.0f) - value);
-                else
-                    (*out).*lane = ps2f(1.0f) + ps2f(0.5f) * (value - ps2f(1.0f));
-            }
-            port::store<int32_t>(out.field(&Vec4::w).address, 12);
-        }
-    }
-
-    // The lighting of the applicant card's claim icons as the cursor and the shown entry (top) move. Idle (rollDir
-    // 0), a gap between them starts a step: forward (top < cursor: direction +1, the icon of the top entry lit on the eight nodes of the
-    // table at 0x1B7A10, the cursor's on the first) or backward (direction -1, rollPhase at 40, the other way round). Moving, the
-    // phase runs by twice the direction; at 20 the shown entry steps toward the cursor (by the direction when they are next to each
-    // other, else to the entry beside it), the info text is rebuilt (mode 1) and sound 9 plays; past 40 or below 0 the step ends and
-    // the shown entry's icon is lit on all the nodes. An icon's colour (mm_ClaimIcon_GetColor, level 1) is brightened by halving
-    // its distance from 1 on each of red, green and blue.
-    void Applicants_DrawDetails(GuestPtr<Applicants> applicants)
-    {
-        struct Locals
-        {
-            uint8_t gap_00[0x60];
-            Vec4 settled;              // +0x60 the colour once the roll ends
-            Vec4 forward;              // +0x70 the colours as a roll forward starts
-            Vec4 backward;             // +0x80 and a roll back
-        };
-        static_assert(offsetof(Locals, settled) == 0x60 && offsetof(Locals, forward) == 0x70 &&
-                      offsetof(Locals, backward) == 0x80 && sizeof(Locals) == 0x90);
-        port::GuestFrameOf<Locals> frame;
-        // The index is kept among the entries (0 to count - 1).
-        const auto clampIndex = [&](int32_t &index) {
-            int32_t clamped = 0;
-            if (index >= 0)
-            {
-                clamped = applicants->count - 1;
-                if (!(clamped < index))
-                    clamped = index;
-            }
-            index = clamped;
-        };
-        const auto model = [&]() { return applicants->frameModel; };
-        const auto lightAll = [&](GuestPtr<Vec4> colour) {
-            for (uint32_t node = 0; node < 8; ++node)
-                A3DObject_ChangeLuminosity(model(), colour, port::load<uint8_t>(globals::kApplicantNodeGroups + node));
-        };
-        const auto lightFirst = [&](GuestPtr<Vec4> colour) { A3DObject_ChangeLuminosity(model(), colour, 0); };
-        const GuestPtr<Vec4> forward = frame.at(&Locals::forward), backward = frame.at(&Locals::backward);
-        const GuestPtr<Vec4> settled = frame.at(&Locals::settled);
-        if (applicants->rollDir == ps2f(0.0f))
-        {
-            if (applicants->count == 0)
-                return;
-            const int32_t top = applicants->top, cursor = applicants->cursor;
-            if (top < cursor)
-            {
-                applicants->rollDir = std::bit_cast<float>(0x3F800000u);
-                clampIndex(applicants->cursor);
-                clampIndex(applicants->top);
-                entryColour(applicants, applicants->top, forward);
-                lightAll(forward);
-                entryColour(applicants, applicants->cursor, forward);
-                lightFirst(forward);
-                applicants->stateColour = 0xFF;
-            }
-            else if (cursor < top)
-            {
-                applicants->rollDir = std::bit_cast<float>(0xBF800000u);
-                applicants->rollPhase = std::bit_cast<float>(0x42200000u);
-                clampIndex(applicants->cursor);
-                clampIndex(applicants->top);
-                entryColour(applicants, applicants->top, backward);
-                lightFirst(backward);
-                entryColour(applicants, applicants->cursor, backward);
-                lightAll(backward);
-            }
-            return;
-        }
-        if (applicants->rollPhase == ps2f(20.0f))
-        {
-            const int32_t top = applicants->top, cursor = applicants->cursor;
-            if (std::abs(top - cursor) < 2)
-                applicants->top = applicants->top + sdk::fptosi(applicants->rollDir);
-            else if (cursor < top)
-                applicants->top = cursor + 1;
-            else
-                applicants->top = cursor - 1;
-            if (applicants->top < 0)
-                applicants->top = 0;
-            applicants->cardShown = 1;
-            Applicants_BuildInfo(applicants);
-            Sound_PlaySe(9, 0, 0x3C, 0.0f, 0.0f);
-        }
-        const ps2f phase = applicants->rollPhase + ps2f(2.0f) * applicants->rollDir;
-        applicants->rollPhase = phase;
-        if (phase < ps2f(40.0f) && !(phase < ps2f(0.0f)))
-            return;
-        applicants->rollPhase = 0.0f;
-        applicants->rollDir = 0.0f;
-        entryColour(applicants, applicants->top, settled);
-        lightAll(settled);
-        lightFirst(settled);
-    }
-
-    PORT_FN(Applicants_DrawDetails);
-
-    // The applicants panel for one frame (nothing while enabled is 0). With mode 1 and entries: the details step
-    // (Applicants_DrawDetails), the card model (frameModel) played at rollPhase and, once relight was set, lit again
-    // with the shown entry's colour (the flag is cleared) on all of its nodes; then the model is drawn, a changed entry
-    // count (shownCount) scrolls to the top, and the entries' icons are placed on the nodes of the icon model
-    // (cardModel): the node is the second of the table at 0x1B7A18 for an entry of kind 4 to 7, else the first; the
-    // matrix at that node is the identity moved by the entry's place (the spacing is 2.2 over the count, kept between
-    // 0.05 and 0.1, along x; y 0.73 less than the card's; z 0.07 less for the shown entry, 0.001 more a place of
-    // distance from the cursor less 0.03 for the others) and the node is drawn with the entry's brightened claim
-    // colour. Past the entries the marker (cardNodeB, when stateColour is not 0xFF) is placed beside the card (an x
-    // offset from the table at 0x1B7A20) and drawn on node 2. With no entries a white mesh 4 of the icon model is drawn
-    // instead. Whenever the mode is not 0 and sliding is set, the layout runs and the shown entry's icon is drawn on
-    // node 0; the card text (cardText) shows when cardShown is set and there are entries.
-    void Applicants_Draw(GuestPtr<Applicants> applicants)
-    {
-        struct Locals
-        {
-            uint8_t gap_00[0x90];
-            Vec4 colour;               // +0x90 an icon's colour
-            Vec4 relit;                // +0xA0 the card's, when relit
-        };
-        static_assert(offsetof(Locals, colour) == 0x90 && offsetof(Locals, relit) == 0xA0 && sizeof(Locals) == 0xB0);
-        port::GuestFrameOf<Locals> frame;
-        const auto constant = [](uint32_t bits) { return ps2f(std::bit_cast<float>(bits)); };
-        const auto cardModel = [applicants]() { return applicants->frameModel; };
-        const auto iconModel = [applicants]() { return applicants->cardModel; };
-        const GuestPtr<Vec4> colour = frame.at(&Locals::colour), relit = frame.at(&Locals::relit);
-        const uint8_t mode = applicants->enabled;
-        if (mode == 0)
-            return;
-        if (mode == 1)
-        {
-            DmaList_QueueClearZ();
-            const int32_t count = applicants->count;
-            if (count > 0)
-            {
-                Applicants_DrawDetails(applicants);
-                A3D_Animate(cardModel(), 0, applicants->rollPhase);
-                const int32_t relight = applicants->relight;
-                applicants->relight = 0;
-                if (relight != 0)
-                {
-                    entryColour(applicants, applicants->top, relit);
-                    A3DObject_ChangeLuminosity(cardModel(), relit, 0);
-                    for (uint32_t node = 0; node < 8; ++node)
-                        A3DObject_ChangeLuminosity(cardModel(), relit, port::load<uint8_t>(globals::kApplicantNodeGroups + node));
-                }
-                A3DObject_Draw(cardModel());
-                const int32_t shown = applicants->count;
-                const int32_t before = applicants->shownCount;
-                applicants->shownCount = shown;
-                if (shown != before)
-                    Applicants_ScrollTo(applicants, -1);
-                ps2f spacing = constant(0x400CCCCDu) / ps2f(static_cast<float>(applicants->count));
-                if (spacing < constant(0x3D4CCCCDu))
-                    spacing = constant(0x3D4CCCCDu);
-                else if (!(spacing <= constant(0x3DCCCCCDu)))
-                    spacing = constant(0x3DCCCCCDu);
-                for (int32_t i = 0; i < applicants->count; ++i)
-                {
-                    if (applicants->sliding != 0 && i == applicants->top)
-                        continue;
-                    const uint32_t kind = static_cast<uint16_t>(applicants->entries[i].state);
-                    const uint32_t slot = kind >= 4u ? (kind < 8u ? 1u : 0u) : 0u;
-                    const uint32_t nodeAt = globals::kApplicantFrameNodes + slot;
-                    const uint32_t node = port::load<uint8_t>(nodeAt);
-                    const GuestPtr<Vec4> world = GuestPtr<Vec4>::of(iconModel()->model->nodes[static_cast<int32_t>(node)].slot.matrix[0]);
-                    Mat4_Copy(world, GuestPtr<Vec4>{globals::kIdentityMatrix});
-                    const Vec4 &card = applicants->cardMatrix[3];
-                    const ps2f place = ps2f(static_cast<float>(i)) * spacing;
-                    world[3].x = (card.x + place) - constant(0x3F866666u);
-                    world[3].y = constant(0xBF3AE148u) + card.y;
-                    const int32_t cursor = applicants->sliding != 0 ? applicants->savedTop : applicants->cursor;
-                    if (cursor == i)
-                        world[3].z = card.z - constant(0x3D8F5C29u);
-                    else
-                    {
-                        const int32_t distance = std::abs(cursor - i);
-                        world[3].z = (card.z + constant(0x3A83126Fu) * ps2f(static_cast<float>(distance))) - constant(0x3CF5C28Fu);
-                    }
-                    entryColour(applicants, i, colour);
-                    Instance_DrawNode(iconModel(), colour, static_cast<int>(node), 0);
-                }
-                const uint8_t marker = applicants->stateColour;
-                if (marker != 0xFF)
-                {
-                    const uint32_t markerMatrix = applicants->cardNodeB.address;
-                    Mat4_Copy(GuestPtr<Vec4>{markerMatrix}, GuestPtr<Vec4>{globals::kIdentityMatrix});
-                    Vec4 &markerAt = applicants->cardNodeB[3];
-                    const Vec4 &frameAt = applicants->frameMatrix[3];
-                    markerAt.x = frameAt.x + GuestPtr<ps2f>{globals::kApplicantMarkerX}[marker];
-                    markerAt.y = frameAt.y;
-                    markerAt.z = frameAt.z;
-                    Instance_DrawNode(iconModel(), colour, 2, 0);
-                }
-            }
-            else
-            {
-                frame->colour.x = 255.0f;
-                frame->colour.y = 255.0f;
-                frame->colour.z = 255.0f;
-                port::store<int32_t>(colour.field(&Vec4::w).address, 12); // colour table entry 12
-                Instance_DrawMesh(iconModel(), GuestPtr<Vec4>{applicants->frameMatrix.address}, colour, 4, 0);
-            }
-        }
-        if (applicants->sliding != 0)
-        {
-            Applicants_Layout(applicants);
-            DmaList_QueueClearZ();
-            entryColour(applicants, applicants->top, colour);
-            Instance_DrawNode(iconModel(), colour, 0, 0);
-        }
-        if (applicants->cardShown != 0 && applicants->count != 0)
-            TextBox_Draw(applicants->cardText);
-    }
-
-    PORT_FN(Applicants_Draw);
+    PORT_FN(Goods_Load);
+    PORT_FN(Goods_GetPrice);
+    PORT_FN(Goods_GetRecordOffset);
 }

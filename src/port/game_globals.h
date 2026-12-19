@@ -4,15 +4,13 @@
 #pragma once
 
 #include "game_types.h"
+#include "game_constants.h"
 #include "game_text.h"
 
 #include <cstdint>
 
 namespace mm
 {
-    // Index sentinels: no person (MapPerson), no object (MapObject; also "outside" and "none" in object fields).
-    inline constexpr uint16_t kNoPerson = 6000;
-    inline constexpr uint16_t kNoObject = 0x3F80;
     // MapObject.claimSlot of a building without a claim (past the end of every type's claim list).
     inline constexpr uint8_t kNoClaim = 0x18;
     // The object table (CityMap.objects): its records, kNoObject being one past them, and its size in bytes (saved
@@ -191,15 +189,6 @@ namespace mm::globals
     inline uint16_t familyTypeEnd(uint32_t type) { return port::load<uint16_t>(familyTypeTable.get() + 2u * type); }
     // The first family of a building type (the end of the one before it): the events that bring in a set family take it.
     inline uint16_t firstFamily(uint32_t type) { return familyTypeEnd(type - 1u); }
-    // Building types (STRTYPE.BIN record numbers) whose families the events name.
-    namespace types
-    {
-        inline constexpr uint32_t kZenMonksHome = 0xAC, kShadowMonksHome = 0xAD, kCrazyCult = 0xAE, kSpacemansHome = 0xAF,
-                                  kStaffAccom = 0xB0, kCavemansHome = 0xB1, kBossHome = 0xB2, kStudioAppartmentB8 = 0xB8,
-                                  kStudioAppartmentB9 = 0xB9, kNoodleShop = 0x100, kPoliceStation105 = 0x105,
-                                  kUniversity = 0x10D;
-    }
-
     // char: the introduction calls: the tick count the next call waits for (0 = none; one more after each try),
     // the ticks counted and the calls made (four at most).
     inline constexpr GuestVar<int32_t> introCallDue{0x001BDA44u};
@@ -259,11 +248,11 @@ namespace mm::globals
     // bag: the slots of each bag size (bytes 0, 4, 10, 20 for sizes 0 to 3).
     inline constexpr uint32_t kBagSlotsBySize = 0x001B5B08u;
 
-    // family: counters bumped with the bitsets (provisional names): families moved in (read by
-    // mm_WordsFn_FamilyCountTier), the same count for the event code, and families that left.
-    inline constexpr GuestVar<int32_t> familiesMovedIn{0x001F32E0u};
-    inline constexpr GuestVar<int32_t> familiesMovedInEvent{0x001F32E4u};
-    inline constexpr GuestVar<int32_t> familiesLeftEvent{0x001F32E8u};
+    // family: the families living in the city, and those that joined and left since the last payday (mm_EvPayday_Update starts
+    // the two again); all three are saved.
+    inline constexpr GuestVar<int32_t> familiesInCity{0x001F32E0u};
+    inline constexpr GuestVar<int32_t> familiesJoinedSincePayday{0x001F32E4u};
+    inline constexpr GuestVar<int32_t> familiesLeftSincePayday{0x001F32E8u};
     inline constexpr uint32_t kFamilyTableA = 0x001F26E0u; // 256 words, cleared by mm_Family_ResetState
     inline constexpr uint32_t kFamilyTableB = 0x001F2AE0u; // 256 words
     // The family record cache (mm_Family_Get, mm_Family_Prefetch): 256 slots; for each slot the family number
@@ -363,7 +352,7 @@ namespace mm::globals
     inline constexpr GuestVar<int32_t> instanceBuffer{0x001BDA30u};
     inline constexpr GuestVar<int32_t> instanceLimitedCount{0x001BDA34u};
     inline constexpr GuestVar<int32_t> instanceLimit{0x001BD980u};
-    inline constexpr GuestVar<float> frameLoad{0x001BD9B8u};          // last frame's load in percent (provisional)
+    inline constexpr GuestVar<float> frameLoad{0x001BD9B8u};          // the last frame's work in percent of a 60 Hz frame (timer 0 ticks)
 
     // city: building drawing. The four facings' matrices (a turn about y by kFacingHeadings), which the draw slots fill
     // in with the translation in the last row, the models holding the road and building meshes and the wasteland
@@ -884,11 +873,12 @@ namespace mm::globals
     // Pointers to the town texts by mission kind (mm_Stage_FormatTargetText)
     inline constexpr uint32_t kGoalTowns = 0x001B5C90u;
     inline constexpr uint32_t kGoalThemes = 0x001B5D30u;           // pointers by theme
-    // Mm_Schedule_Evaluate's row bytes: the second member with flag 1, by (family + member) % 3
-    inline constexpr uint32_t kScheduleRowsFlagged = 0x001BD9A4u;
-    // The second member without the flag (by parity), and adults past the second (% 3)
-    inline constexpr uint32_t kScheduleRowsOthers = 0x001BD9A8u;
-    inline constexpr uint32_t kScheduleRowsYoung = 0x001BD9ACu;    // members past the second under age group 0x18 (% 3)
+    // mm_Schedule_Evaluate's rows (schedule::), drawn by the family's number plus the member's: a wife's (% 3: worker, shopper,
+    // shopper), other adults' (a husband by parity: the home type's or no job; the rest % 3), and young adults' past the spouse
+    // (% 3: the home type's, university, no job).
+    inline constexpr uint32_t kScheduleRowsWives = 0x001BD9A4u;
+    inline constexpr uint32_t kScheduleRowsAdults = 0x001BD9A8u;
+    inline constexpr uint32_t kScheduleRowsYoungAdults = 0x001BD9ACu;
     // The CHARTYPE.BIN record count (mm_CharType_LoadAll)
     inline constexpr GuestVar<uint32_t> charClassCount{0x001BDA40u};
 
@@ -1053,4 +1043,11 @@ namespace mm::globals
     inline constexpr uint32_t kMovieFadeTag = 0x001B3850u;
     inline constexpr uint32_t kMovieClearTag = 0x001B38A0u;
     inline constexpr uint32_t kMovieGlyphSheet = 0x001B3860u;    // the subtitle font's upload
+}
+
+namespace mm
+{
+    // The building type of an object, and the character class of a person.
+    inline GuestPtr<BuildingType> typeOf(GuestPtr<MapObject> object) { return globals::buildingType(object->type); }
+    inline GuestPtr<CharClass> charClassOf(const MapPerson &person) { return globals::charClass(person.charType); }
 }

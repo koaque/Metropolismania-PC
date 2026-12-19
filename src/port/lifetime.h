@@ -1,5 +1,5 @@
-// Helpers for the game's destructors: the member clean-up they repeat (delete the object a field points to,
-// then zero the field) and the virtual delete through a vtable's third slot.
+// Helpers for the game's constructors and destructors: making a text box, the member clean-up the destructors repeat (delete
+// the object a field points to, then zero the field) and the virtual delete through a vtable's third slot.
 
 #pragma once
 
@@ -8,6 +8,13 @@
 
 namespace mm::lifetime
 {
+    // A text box of `columns` by `rows` with the style given, or 0 when the allocation fails.
+    inline uint32_t newTextBox(int columns, int rows, int style)
+    {
+        const uint32_t memory = sdk::operator_new(0x40u);
+        return memory != 0u ? TextBox_Init(GuestPtr<TextBox>{memory}, columns, rows, style).address : 0u;
+    }
+
     // If the pointer at `field` is not 0: delete the text box and zero the field.
     inline void deleteTextBox(uint32_t field)
     {

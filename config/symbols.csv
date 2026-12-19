@@ -2688,9 +2688,9 @@ address,name,kind,source
 0x001BD990,kTerrainQuadWord,label,manual
 0x001BD998,kApplicantStateColours,label,manual
 0x001BD9A0,saveFolderPrefix,label,manual
-0x001BD9A4,kScheduleRowsFlagged,label,manual
-0x001BD9A8,kScheduleRowsOthers,label,manual
-0x001BD9AC,kScheduleRowsYoung,label,manual
+0x001BD9A4,kScheduleRowsWives,label,manual
+0x001BD9A8,kScheduleRowsAdults,label,manual
+0x001BD9AC,kScheduleRowsYoungAdults,label,manual
 0x001BD9B8,frameLoad,label,manual
 0x001BD9C0,kDmaLists,label,manual
 0x001BD9D0,kDeliveryWorkdayLists,label,manual
@@ -2904,9 +2904,9 @@ address,name,kind,source
 0x001F26E0,kFamilyTableA,label,manual
 0x001F2AE0,kFamilyTableB,label,manual
 0x001F2EE0,kFamilyTableC,label,manual
-0x001F32E0,familiesMovedIn,label,manual
-0x001F32E4,familiesMovedInEvent,label,manual
-0x001F32E8,familiesLeftEvent,label,manual
+0x001F32E0,familiesInCity,label,manual
+0x001F32E4,familiesJoinedSincePayday,label,manual
+0x001F32E8,familiesLeftSincePayday,label,manual
 0x001F32F0,kMemberStatus,label,manual
 0x001F36F0,kLaptopEntries,label,manual
 0x001F3730,kTelopBankSqName,label,manual

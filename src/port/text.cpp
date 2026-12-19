@@ -7,9 +7,27 @@
 
 namespace mm
 {
+    // "H:MM", the separator glyph 0xC2 (0x1B9AD8) and "H:MM" of two minutes of the day (an hour of 10 and up takes
+    // two digits).
+    void Text_FormatTimeRange(GuestPtr<char> out, int fromMinute, int toMinute)
+    {
+        const auto put = [](uint32_t at, int minute) {
+            const int hour = minute / 60;
+            if (hour / 10 != 0)
+                port::store<uint8_t>(at++, static_cast<uint8_t>('0' + hour / 10));
+            port::store<uint8_t>(at, static_cast<uint8_t>('0' + hour % 10));
+            port::store<uint8_t>(at + 1u, ':');
+            port::store<uint8_t>(at + 2u, static_cast<uint8_t>('0' + minute % 60 / 10));
+            port::store<uint8_t>(at + 3u, static_cast<uint8_t>('0' + minute % 60 % 10));
+            port::store<uint8_t>(at + 4u, 0);
+        };
+        put(out.address, fromMinute);
+        sdk::strcat(out.address, globals::kTimeRangeDash);
+        put(out.address + static_cast<uint32_t>(sdk::strlen(out.address)), toMinute);
+    }
+
     namespace
     {
-
         // Calls emit(digit, leadingBlank) for the last `count` of the nine high digits (the ones digit is
         // left in `value`). A value below zero gives all zeros and a wrapped last digit, like the original.
         template <typename Emit>
@@ -94,8 +112,9 @@ namespace mm
         }
     }
 
+    PORT_FN(Text_FormatTimeRange);
     PORT_FN(Text_SplitDigits);
-    PORT_FN(Text_FormatMoney);
-    PORT_FN(Text_FormatThousands);
     PORT_FN(Text_FormatPadded);
+    PORT_FN(Text_FormatThousands);
+    PORT_FN(Text_FormatMoney);
 }

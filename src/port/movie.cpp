@@ -13,7 +13,6 @@
 #include "game_globals.h"
 #include "sdk.h"
 
-#include <bit>
 #include <cstddef>
 #include <initializer_list>
 
@@ -689,7 +688,7 @@ namespace mm
         words(kHeader + 0x100u, {0x80808080u, 0x3F800000u, 0x1u, 0u});
         uint32_t cell = kHeader + 0x110u;
         globals::movieSubtitleCells.set(cell);
-        const int32_t depth = sdk::fptosi(ps2f(std::bit_cast<float>(0x4B742400u)));
+        const int32_t depth = sdk::fptosi(ps2f(16000000.0f));
         int32_t top = 0x8440, bottom = 0x84F0;
         for (int row = 0; row < kSubtitleRows; ++row)
         {

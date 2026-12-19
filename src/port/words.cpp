@@ -35,8 +35,8 @@ namespace mm
     int WordsFn_StaminaZero(GuestPtr<WordsCtx> ctx) { return Stamina_Zero(ctx->city->stamina); }
     int WordsFn_StaminaTier(GuestPtr<WordsCtx> ctx) { return Stamina_HungerLevel(ctx->city->stamina); }
     int WordsFn_IsApplicant(GuestPtr<WordsCtx> ctx) { return Applicants_Find(ctx->city->applicants, ctx->familyA); }
-    int WordsFn_BeforeSix(GuestPtr<WordsCtx> ctx) { return ctx->city->clock < 21600 ? 1 : 0; }
-    int WordsFn_HolidayMonth(GuestPtr<WordsCtx> ctx) { return (ctx->city->flags & 2u) != 0 ? 1 : 0; }
+    int WordsFn_BeforeSix(GuestPtr<WordsCtx> ctx) { return ctx->city->clock < clockTime(6) ? 1 : 0; }
+    int WordsFn_HolidayMonth(GuestPtr<WordsCtx> ctx) { return (ctx->city->flags & city_flag::kHolidayMonth) != 0 ? 1 : 0; }
     int WordsFn_Month(GuestPtr<WordsCtx> ctx) { return ctx->city->monthCount % 12; }
     int WordsFn_PopulationRank(GuestPtr<WordsCtx> ctx) { return CityScene_PopulationRank(ctx->city) - 1; }
     int WordsFn_EventsActive(GuestPtr<WordsCtx> ctx) { return Event_CountActive(eventsOf(ctx)) > 0 ? 1 : 0; }
@@ -98,14 +98,14 @@ namespace mm
 
     int WordsFn_FocusPadAfterTalk(GuestPtr<WordsCtx> ctx)
     {
-        ctx->city->flags |= 0x40u;
+        ctx->city->flags |= city_flag::kPadFocusAfterTalk;
         return port::guestV0();
     }
 
     // Person A is let go by the event: flag 0x20 (held, or following) cleared.
     int WordsFn_ReleasePerson(GuestPtr<WordsCtx> ctx)
     {
-        ctx->personA->flags &= 0xFFDFu;
+        ctx->personA->flags &= ~person_flag::kHeldByEvent;
         return port::guestV0();
     }
 
@@ -180,7 +180,7 @@ namespace mm
         };
         Who whoByArg(GuestPtr<WordsCtx> ctx) { return ctx->arg != 0 ? Who{ctx->familyB, ctx->memberB} : Who{ctx->familyA, ctx->memberA}; }
         GuestPtr<MapObject> buildingByArg(GuestPtr<WordsCtx> ctx) { return ctx->arg != 0 ? ctx->buildingB : ctx->buildingA; }
-        GuestPtr<BuildingType> typeOfObject(GuestPtr<MapObject> obj) { return GuestPtr<BuildingType>{globals::buildingTypeAddress(obj->type)}; }
+        GuestPtr<BuildingType> typeOfObject(GuestPtr<MapObject> obj) { return typeOf(obj); }
         GuestPtr<BuildingType> typeAt(int index) { return GuestPtr<BuildingType>{globals::buildingTypeAddress(static_cast<uint32_t>(index))}; }
         // Row `kind` of the event table (0x4C bytes each).
         // Bit `index` of a bitset of 32-bit words, with C's signed division for the word.
@@ -211,14 +211,14 @@ namespace mm
     }
 
     // Whether building A (or B) was built since the last morning (object flag 0x100, dropped between 6:00 and 7:00).
-    int WordsFn_BuildingNew(GuestPtr<WordsCtx> ctx) { return (buildingByArg(ctx)->flags & 0x100u) != 0 ? 1 : 0; }
-    int WordsFn_BuildingNeedPartlyMet(GuestPtr<WordsCtx> ctx) { return (buildingByArg(ctx)->flags & 2u) != 0 ? 1 : 0; }
+    int WordsFn_BuildingNew(GuestPtr<WordsCtx> ctx) { return (buildingByArg(ctx)->flags & object_flag::kNewlyBuilt) != 0 ? 1 : 0; }
+    int WordsFn_BuildingNeedPartlyMet(GuestPtr<WordsCtx> ctx) { return (buildingByArg(ctx)->flags & object_flag::kNeedPartlyMet) != 0 ? 1 : 0; }
 
     // Whether person A (B with an argument) is ill today (flag 0x10, rolled each new day, mm_Person_Update).
     int WordsFn_PersonIll(GuestPtr<WordsCtx> ctx)
     {
         const GuestPtr<MapPerson> person = ctx->arg != 0 ? ctx->personB : ctx->personA;
-        return (person->flags & 0x10u) != 0 ? 1 : 0;
+        return (person->flags & person_flag::kIllToday) != 0 ? 1 : 0;
     }
 
     int WordsFn_NameSlotSet(GuestPtr<WordsCtx> ctx)
@@ -316,17 +316,17 @@ namespace mm
     int WordsFn_TimeOfDay(GuestPtr<WordsCtx> ctx)
     {
         const int clock = ctx->city->clock;
-        if (clock < 10801)
+        if (clock < clockTime(3) + 1)
             return 2;
-        if (clock < 43201)
+        if (clock < clockTime(12) + 1)
             return 0;
-        return clock < 64801 ? 1 : 2;
+        return clock < clockTime(18) + 1 ? 1 : 2;
     }
 
     // Families moved in: below 20 0, below 50 1, below 100 2, below 200 3, else 4.
     int WordsFn_FamilyCountTier(GuestPtr<WordsCtx>)
     {
-        const int count = globals::familiesMovedIn.get();
+        const int count = globals::familiesInCity.get();
         if (count < 20)
             return 0;
         if (count < 50)
@@ -493,13 +493,13 @@ namespace mm
     int WordsFn_MarkFamilyKnown(GuestPtr<WordsCtx> ctx)
     {
         Family_SetKnown(ctx->familyA);
-        return Sound_PlaySe(0x14, 0, 0x3C, 0.0f, 0.0f);
+        return Sound_PlaySe(se::kNewFriend, 0, 0x3C, 0.0f, 0.0f);
     }
 
     int WordsFn_AddWant(GuestPtr<WordsCtx> ctx)
     {
         Wants_AddForPerson(ctx->city->wants, ctx->city, ctx->personA, ctx->buildingA->claimSlot);
-        return Sound_PlaySe(0x15, 0, 0x3C, 0.0f, 0.0f);
+        return Sound_PlaySe(se::kNewNote, 0, 0x3C, 0.0f, 0.0f);
     }
 
     int WordsFn_StartEvent(GuestPtr<WordsCtx> ctx)
@@ -628,15 +628,15 @@ namespace mm
     // building with flag 0x40, and not over an actor at object 0 when object 0 has flag 0x200.
     int WordsFn_EventSetActor(GuestPtr<WordsCtx> ctx)
     {
-        if (ctx->buildingA && (ctx->buildingA->flags & 0x40u) != 0)
+        if (ctx->buildingA && (ctx->buildingA->flags & object_flag::kMeterMaxed) != 0)
             return 0;
         const GuestPtr<ActorRef> actor = talkActor(ctx, ctx->arg);
         const uint16_t object = actor->object;
-        if (object == 0 && (Map_GetRecord(ctx->city->map, object)->flags & 0x200u) != 0)
+        if (object == 0 && (Map_GetRecord(ctx->city->map, object)->flags & object_flag::kInEvent) != 0)
             return 0;
         actorA(ctx, actor.address);
         if (ctx->buildingA)
-            ctx->buildingA->flags |= 0x200u;
+            ctx->buildingA->flags |= object_flag::kInEvent;
         return 1;
     }
 
@@ -728,9 +728,9 @@ namespace mm
     int WordsFn_CanApply(GuestPtr<WordsCtx> ctx)
     {
         int agrees = 0;
-        if ((globals::stageState()->flags & 2u) != 0)
+        if ((globals::stageState()->flags & stage_flag::kEveryoneFriend) != 0)
             agrees = Family_CanApply(ctx->familyA, ctx->city) != 0 ? 1 : 0;
-        return ((ctx->city->flags & 4u) != 0 ? 1 : 0) | agrees;
+        return ((ctx->city->flags & city_flag::kPopular) != 0 ? 1 : 0) | agrees;
     }
 
     // Whether family A is the first family of a set type: the Noodle Shop (argument 0), the Studio Appartment of type 0xB8
@@ -741,13 +741,13 @@ namespace mm
         switch (ctx->arg)
         {
         case 0:
-            type = globals::types::kNoodleShop;
+            type = types::kNoodleShop;
             break;
         case 1:
-            type = globals::types::kStudioAppartmentB8;
+            type = types::kStudioAppartmentB8;
             break;
         case 2:
-            type = globals::types::kPoliceStation105;
+            type = types::kPoliceStation105;
             break;
         default:
             return 0;
@@ -853,9 +853,9 @@ namespace mm
         const GuestPtr<MapObject> building = buildingByArg(ctx);
         if (!building)
             return 0;
-        if ((building->flags & 8u) != 0)
+        if ((building->flags & object_flag::kClaimMet) != 0)
             return 3;
-        if ((building->flags & 0x40u) != 0)
+        if ((building->flags & object_flag::kMeterMaxed) != 0)
             return 4;
         return ClaimMeter_Level(building->claimMeter);
     }
@@ -878,7 +878,7 @@ namespace mm
             return 0;
         if (person->target != person->home)
             return 1;
-        return (typeOfObject(buildingByArg(ctx))->flags & 0x20u) != 0 ? 1 : 0;
+        return (typeOfObject(buildingByArg(ctx))->flags & type_flag::kEntrance) != 0 ? 1 : 0;
     }
 
     // Where person A (or B) heads: 0 without a person, 3 nowhere, 0 home, 1 to their target, else 2 or 3 by the
@@ -895,7 +895,7 @@ namespace mm
             return 0;
         if (destination == person->target)
             return 1;
-        return (typeOfObject(Map_GetRecord(ctx->city->map, destination))->flags & 0x40u) != 0 ? 2 : 3;
+        return (typeOfObject(Map_GetRecord(ctx->city->map, destination))->flags & type_flag::kPeopleInside) != 0 ? 2 : 3;
     }
 
     // Where person A (or B) is: 1 without a person, 3 outside, 0 in their target, 1 at home, else 2 or 3 by the
@@ -912,7 +912,7 @@ namespace mm
             return 0;
         if (inside == person->home)
             return 1;
-        return (typeOfObject(Map_GetRecord(ctx->city->map, inside))->flags & 0x40u) != 0 ? 2 : 3;
+        return (typeOfObject(Map_GetRecord(ctx->city->map, inside))->flags & type_flag::kPeopleInside) != 0 ? 2 : 3;
     }
 
     // Whether building B is open (its type decides), or without one whether type B's hours hold the clock.
@@ -928,8 +928,8 @@ namespace mm
     int WordsFn_BuildingsOverlap(GuestPtr<WordsCtx> ctx)
     {
         const GuestPtr<MapObject> a = ctx->buildingA, b = ctx->buildingB;
-        const int ax = a->tile & 0x7F, az = a->tile >> 7, sizeA = typeOfObject(a)->size;
-        const int bx = b->tile & 0x7F, bz = b->tile >> 7, sizeB = typeAt(ctx->buildingTypeB)->size;
+        const int ax = xOf(a->tile), az = zOf(a->tile), sizeA = typeOfObject(a)->size;
+        const int bx = xOf(b->tile), bz = zOf(b->tile), sizeB = typeAt(ctx->buildingTypeB)->size;
         return ax < bx + sizeB && bx < ax + sizeA && az < bz + sizeB && bz < az + sizeA ? 1 : 0;
     }
 
@@ -948,7 +948,7 @@ namespace mm
         return Family_FriendAgrees(who.family, who.member, ctx->city->approval);
     }
 
-    // How crowded the building (B with an argument, else A) is with visitors: residents (classes without flag 1)
+    // How crowded the building (B with an argument, else A) is with visitors: residents (not vehicles)
     // whose target and home are elsewhere. 0 none, 1 up to half the type's capacity, 2 more.
     int WordsFn_BuildingCrowd(GuestPtr<WordsCtx> ctx)
     {
@@ -960,7 +960,7 @@ namespace mm
         while (const GuestPtr<MapPerson> person = People_Next(ctx->city->map, cursor))
         {
             const GuestPtr<CharClass> cls = globals::charClass(person->charType);
-            if ((cls->flags & 1u) != 0 || person->target == building->id || person->home == building->id)
+            if ((cls->flags & class_flag::kVehicle) != 0 || person->target == building->id || person->home == building->id)
                 continue;
             ++visitors;
         }
@@ -1073,7 +1073,7 @@ namespace mm
         const GuestPtr<BuildingType> type = typeOfObject(building);
         if (building->id == person->home)
         {
-            if (person->home != person->target || (type->flags & 0x20u) == 0)
+            if (person->home != person->target || (type->flags & type_flag::kEntrance) == 0)
                 return 1;
             int open;
             if (const GuestPtr<MapObject> b = ctx->buildingB)
@@ -1084,7 +1084,7 @@ namespace mm
         }
         if (building->id == person->target)
             return 2;
-        return (type->flags & 0x40u) != 0 ? 3 : 0;
+        return (type->flags & type_flag::kPeopleInside) != 0 ? 3 : 0;
     }
 
     PORT_FN(WordsFn_ActorDetach);
@@ -1205,7 +1205,7 @@ namespace mm
     PORT_FN(WordsFn_SetPose);
     PORT_FN(WordsFn_TalkSelectActor);
 
-    // ---- context accessors and text joining (batch 38)
+    // ---- context accessors and text joining
 
     uint16_t Words_GetBuildingTypeB(GuestPtr<Words> words) { return words->ctx->buildingTypeB; }
     int Words_GetCancelAllowed(GuestPtr<Words> words) { return words->ctx->cancelAllowed; }
@@ -1290,7 +1290,7 @@ namespace mm
     PORT_FN(Words_SelectBagItem);
     PORT_FN(Words_AppendClipped);
 
-    // ---- script banks: entries, answers, choice counts (batch 39)
+    // ---- script banks: entries, answers, choice counts
 
     namespace
     {
@@ -1439,7 +1439,7 @@ namespace mm
             while (const GuestPtr<MapPerson> person = People_Next(ctx->city->map, cursor))
             {
                 const GuestPtr<CharClass> cls = globals::charClass(person->charType);
-                if ((cls->flags & 1u) != 0 || person->family != building->family)
+                if ((cls->flags & class_flag::kVehicle) != 0 || person->family != building->family)
                     continue;
                 const int arg = ctx->arg;
                 bool fits = false;
@@ -1456,7 +1456,7 @@ namespace mm
                 else if (arg < 1001)
                     fits = person->charType == arg;
                 else
-                    fits = person->charType == arg / 3 && arg % 3 == static_cast<int>(person->flags & 3u);
+                    fits = person->charType == arg / 3 && arg % 3 == static_cast<int>(person->flags & person_flag::kLook);
                 if (!fits)
                     continue;
                 ctx->personB = person;
@@ -1476,7 +1476,7 @@ namespace mm
     PORT_FN(Words_CountChoices);
     PORT_FN(Words_PickResidentByType);
 
-    // ---- Lifetime (plan P6 batch 1) ----
+    // ---- lifetime
 
     // The script interpreter's 0x140-byte context is allocated with the object.
     GuestPtr<Words> Words_ctor(GuestPtr<Words> words)
@@ -1499,7 +1499,7 @@ namespace mm
     PORT_FN(Words_ctor);
     PORT_FN(Words_dtor);
 
-    // ---- Family records (plan P6 batch 2): these read the family cache through Family_Get, which can wait on the file queue ----
+    // ---- family records: these read the family cache through Family_Get, which can wait on the file queue
 
     namespace
     {
@@ -1595,7 +1595,7 @@ namespace mm
             member = ctx->memberB;
         }
         const uint8_t role = memberAt(family, member)->role;
-        const bool flag = (memberAt(family, member)->flags & 1u) != 0;
+        const bool flag = (memberAt(family, member)->flags & member_flag::kFemale) != 0;
         if (role == 2)
             return flag ? 5 : 4;
         if (role == 1)
@@ -1654,7 +1654,7 @@ namespace mm
     PORT_FN(WordsFn_FriendshipDown);
     PORT_FN(WordsFn_FriendshipUp);
 
-    // ---- Script context set-up and the resident pickers ----
+    // ---- script context set-up and the resident pickers
 
     namespace
     {
@@ -1711,9 +1711,9 @@ namespace mm
     {
         ctx->candidateCount = 0;
         sdk::memset(port::guest(ctx->candidates), 0, 0x80);
-        const int32_t x0 = building->tile & 0x7F;
-        const int32_t z0 = building->tile >> 7;
-        const int32_t size = globals::buildingType(building->type)->size;
+        const int32_t x0 = xOf(building->tile);
+        const int32_t z0 = zOf(building->tile);
+        const int32_t size = typeOf(building)->size;
         const GuestPtr<Family> family = Family_Get(ctx->familyA, 0);
         const int32_t range = port::load<int32_t>(globals::kLookRanges + 4u * memberAt(family, ctx->memberA)->look);
         const int32_t xStart = x0 - range, xEnd = x0 + size + range, zEnd = z0 + size + range;
@@ -1724,7 +1724,7 @@ namespace mm
             for (int32_t x = xStart; x < xEnd && found < 0x50; ++x)
             {
                 const GuestPtr<MapObject> object = Map_GetTileObject(ctx->city->map, x, z);
-                if (object->id == 0 || (object->flags & 0x20) == 0 || (globals::buildingTypeFlags(object->type) & 0x40) == 0)
+                if (object->id == 0 || (object->flags & object_flag::kBuilt) == 0 || (globals::buildingTypeFlags(object->type) & type_flag::kPeopleInside) == 0)
                     continue;
                 if (Family_InCity(object->family) == 0)
                     continue;
@@ -1748,10 +1748,10 @@ namespace mm
                     if (!(at + 1 < 0x80))
                         return;
                 }
-                if (record->nextOnTile == 0x3F80)
+                if (record->nextOnTile == kNoObject)
                     break;
                 record = Map_GetRecord(ctx->city->map, record->nextOnTile);
-                if ((record->flags & 0x20) == 0 || Family_InCity(record->family) == 0)
+                if ((record->flags & object_flag::kBuilt) == 0 || Family_InCity(record->family) == 0)
                     break;
             }
         }
@@ -1812,7 +1812,7 @@ namespace mm
             while (const GuestPtr<MapPerson> person = People_Next(ctx->city->map, cursor))
             {
                 const GuestPtr<CharClass> cls = globals::charClass(person->charType);
-                if ((cls->flags & 1u) != 0 || person->family != object->family)
+                if ((cls->flags & class_flag::kVehicle) != 0 || person->family != object->family)
                     continue;
                 ctx->personB = person;  // stored before the test of introduces: the original does it in a branch delay slot
                 if (person->introduces == 0)
@@ -1869,7 +1869,7 @@ namespace mm
         {
             const uint32_t acquaintance = port::load<uint16_t>(at);
             const uint32_t type = static_cast<uint32_t>(Family_GetTypeIndex(static_cast<int>(acquaintance)));
-            if (globals::buildingType(type)->category != 5)
+            if (globals::buildingType(type)->category != category::kHome)
                 continue;
             if (Family_CanApply(acquaintance, ctx->city) != 0)
             {
@@ -1887,8 +1887,8 @@ namespace mm
         const GuestPtr<BagSlot> bagSlot = ctx->bagSlot;
         if (ctx->buildingA && bagSlot->group == 0x96)
         {
-            const GuestPtr<BuildingType> btype{globals::buildingTypeAddress(ctx->buildingA->type)};
-            if (btype->category != 4)
+            const GuestPtr<BuildingType> btype = typeOf(ctx->buildingA);
+            if (btype->category != category::kField)
                 return 0;
             return btype->rule == 0 ? 1 : 0;
         }
@@ -1916,7 +1916,7 @@ namespace mm
     PORT_FN(WordsFn_FindOutsideAcquaintance);
     PORT_FN(WordsFn_LikesBagItem);
 
-    // ---- The WORDS script files (plan P6 batch 2) ----
+    // ---- the WORDS script files
 
     // A new entry of the script block cache (WordsBlock): empty (block 0), with a buffer of one block. The first one
     // opens the script files (WORDS.BIN and WORDSEVE.BIN, 0x8000-byte buffers); each one is counted.
@@ -1990,7 +1990,7 @@ namespace mm
     PORT_FN(Words_ReadBlock);
     PORT_FN(StaticInit_Words);
 
-    // ---- Script actions that forward to other calls (plan P6 batch 2) ----
+    // ---- script actions that forward to other calls
 
     // The title text of the event in the script's slot.
     GuestPtr<char> WordsFn_TextEventTitle(GuestPtr<WordsCtx> ctx) { return Event_FormatText(ctx->city->events, ctx->eventSlot); }
@@ -2177,47 +2177,48 @@ namespace mm
         const uint32_t kind = record->kind;
         switch (kind)
         {
-        case 4:
-        case 5:
-        case 10:
-        case 11:
+        // The laptop's things have their entry's number as their kind.
+        case laptop_entry::kTownPages:
+        case laptop_entry::kCarNavigation:
+        case laptop_entry::kNotebook:
+        case laptop_entry::kShovel:
             Laptop_AddEntry(laptop, static_cast<int>(kind));
             break;
-        case 6:
-        case 7:
-        case 8:
+        case laptop_entry::kSmallBag:
+        case laptop_entry::kBigBag:
+        case laptop_entry::kPrettyBag:
             Laptop_AddEntry(laptop, static_cast<int>(kind));
             if (port::load<uint16_t>(bag) < record->value)
                 port::store<uint16_t>(bag, record->value);
             break;
-        case 0x10:
-        case 0x11:
-        case 0x13:
-        case 0x15:
-        case 0x17:
-        case 0x18:
-        case 0x1A:
-        case 0x1B:
-        case 0x1C:
+        case goods::kPresent:
+        case goods::kFood:
+        case goods::kFoodB:
+        case goods::kClothes:
+        case goods::kToPlace:
+        case 0x18: // none on the disc
+        case goods::kToPlaceB:
+        case goods::kToPlaceC:
+        case goods::kToPlaceD:
             if (port::load<uint16_t>(bag) == 0)
-                Laptop_AddEntry(laptop, 6);
+                Laptop_AddEntry(laptop, laptop_entry::kSmallBag);
             Bag_AddItem(GuestPtr<Bag>{bag}, ctx->buildingTypeB, port::load<int32_t>(offsetAt), static_cast<int16_t>(globals::stageState()->stage),
                         city->monthCount, static_cast<int16_t>(ctx->buildingB->family), 0xFF, 0);
             break;
-        case 0x12:
-        case 0x14:
+        case goods::kMeal:
+        case goods::kMealB:
             Stamina_Eat(city->stamina, record);
             break;
-        case 0x16:
+        case goods::kMusic:
             Bag_AddMusicTrack(GuestPtr<Bag>{bag}, ctx->buildingTypeB, port::load<int32_t>(offsetAt));
             break;
-        case 0x19:
-            Applicants_Add(city->applicants, record->value, city->monthCount, 8);
+        case goods::kHouse:
+            Applicants_Add(city->applicants, record->value, city->monthCount, applicant_state::kBoughtHouse);
             break;
         default:
             break;
         }
-        Sound_PlaySe(0x12, 0, 0x3C, ps2f(0.0f), ps2f(0.0f));
+        Sound_PlaySe(se::kBuy, 0, 0x3C, ps2f(0.0f), ps2f(0.0f));
     }
 
     PORT_FN(WordsFn_BuyGoods);
@@ -2262,7 +2263,7 @@ namespace mm
 
     PORT_FN(WordsFn_AcquaintanceSuppliesClaim);
 
-    // ---- Small script actions (plan P6 batch 2) ----
+    // ---- small script actions
 
     // 1 when the script person's schedule activity (their record's, or the schedule's own for a family member who is not on the
     // map) is the script's argument.
@@ -2278,7 +2279,7 @@ namespace mm
         if (Family_CanApply(ctx->familyA, ctx->city) != 0)
         {
             CityScene_AddApplicantFamily(ctx->city, ctx->familyA, 1);
-            Sound_PlaySe(0x17, 0, 0x3C, ps2f(0.0f), ps2f(0.0f));
+            Sound_PlaySe(se::kNewApplicant, 0, 0x3C, ps2f(0.0f), ps2f(0.0f));
         }
     }
 
@@ -2291,7 +2292,7 @@ namespace mm
             CityScene_AddApplicantFamily(ctx->city, ctx->result, 1);
             Family_ClearMemberFlag(ctx->familyA, ctx->memberA);
             ctx->result = 0;
-            Sound_PlaySe(0x17, 0, 0x3C, ps2f(0.0f), ps2f(0.0f));
+            Sound_PlaySe(se::kNewApplicant, 0, 0x3C, ps2f(0.0f), ps2f(0.0f));
         }
     }
 
@@ -2535,7 +2536,7 @@ namespace mm
             }
             const GuestPtr<MapObject> object = Map_GetRecord(city->map, static_cast<int>(want->object));
             return GuestPtr<char>{static_cast<uint32_t>(
-                Claim_GetLine(globals::buildingType(object->type)->claimB, object->claimSlot))};
+                Claim_GetLine(typeOf(object)->claimB, object->claimSlot))};
         }
         if (code == -0x7D2)
         {

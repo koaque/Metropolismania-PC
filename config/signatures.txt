@@ -109,7 +109,7 @@
 0x0012D6B0 void mm_A3D_AnimateCharacter(A3DObject *model, int anim, float time);
 0x0012D9F0 void mm_Instance_DrawModelLit(A3DObject *model, Vec4 *colour, int variant, int style);
 0x0012DD50 void mm_Instance_DrawNodeLimited(A3DObject *model, Vec4 *colour, int node, int mode);
-0x0012DE70 void mm_Instance_DrawModelEx(A3DObject *model, Vec4 *colour, int mode, int offset0, int group, int offset3, int attach, int offset1);
+0x0012DE70 void mm_Instance_DrawModelEx(A3DObject *model, Vec4 *colour, int mode, int offset0, int group, int offset3, int cult, int umbrella);
 0x0012E220 int mm_CharPartModel_LoadAsync(A3DObject *model, GameFile *file, int indexed);
 0x0012E2A0 A3DObject *mm_CharPartModel_ctor(A3DObject *model);
 0x0012E2D0 void mm_Perf_AdaptDrawRange(void);

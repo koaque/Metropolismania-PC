@@ -3786,7 +3786,7 @@ GuestPtr<CityCamera> CityCamera_ctor(GuestPtr<CityCamera> camera);
 void A3D_AnimateCharacter(GuestPtr<A3DObject> model, int anim, ps2f time);
 void Instance_DrawModelLit(GuestPtr<A3DObject> model, GuestPtr<Vec4> colour, int variant, int style);
 void Instance_DrawNodeLimited(GuestPtr<A3DObject> model, GuestPtr<Vec4> colour, int node, int mode);
-void Instance_DrawModelEx(GuestPtr<A3DObject> model, GuestPtr<Vec4> colour, int mode, int offset0, int group, int offset3, int attach, int offset1);
+void Instance_DrawModelEx(GuestPtr<A3DObject> model, GuestPtr<Vec4> colour, int mode, int offset0, int group, int offset3, int cult, int umbrella);
 int CharPartModel_LoadAsync(GuestPtr<A3DObject> model, GuestPtr<GameFile> file, int indexed);
 GuestPtr<A3DObject> CharPartModel_ctor(GuestPtr<A3DObject> model);
 void Perf_AdaptDrawRange();

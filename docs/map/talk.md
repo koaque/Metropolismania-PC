@@ -47,7 +47,7 @@ friendship changed. A is the person talked to.
 
 | Address | Function | Size | Blocks | Notes |
 |---|---|---:|---|---|
-| `0x001735D0` | `void mm_TalkView_CollectOccupants(TalkView *view)` | 492 | no | the talk building's own residents (home = it; outside or in it, class without flag 1), sorted by member number, are moved off its tile into it |
+| `0x001735D0` | `void mm_TalkView_CollectOccupants(TalkView *view)` | 492 | no | the talk building's own residents (home = it; outside or in it, no vehicle), sorted by member number, are moved off its tile into it |
 | `0x001737C0` | `void mm_TalkView_ToggleAnim(TalkView *view)` | 88 | no | the chosen person (slot 0 when none), when idle, plays animation 2 or 3 by turns from its start |
 | `0x00173820` | `void mm_TalkView_DrawPeople(TalkView *view)` | 3232 | yes | people at the building or of the family in a row with names, grades and the cursor |
 | `0x001744E0` | `int mm_TalkView_AllAsleep(TalkView *view, int byFamily, int target)` | 296 | yes | whether everyone is asleep (schedule activity 5, the night hours): for a family (`byFamily` 1) every member; for a building the people on its tile that count (not vehicles; outside or in this view's building). 1 when all are |

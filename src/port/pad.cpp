@@ -90,7 +90,7 @@ namespace mm
 
     PORT_FN(Pad_TakeFocus);
 
-    // ---- Controller set-up and polling (plan P6 batch 2) ----
+    // ---- controller set-up and polling
 
     namespace
     {

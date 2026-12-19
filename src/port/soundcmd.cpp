@@ -14,6 +14,39 @@ namespace mm
 {
     namespace
     {
+        // SoundCmd.command, named as the driver (YYSOUND) names what mm_SoundCmd_Flush sends for them.
+        enum : int32_t
+        {
+            kRetired = 0,
+            kWaveOpen = 1,
+            kWaveClose = 2,
+            kWavePlay = 3,
+            kWaveStop = 4,
+            kWaveFade = 5,
+            kWaveSetVolume = 6,
+            kWaveSetTrackVolume = 7,
+            kWaveSetPitch = 8,
+            kMidiOpen = 9,
+            kSqOpen = 10,
+            kMidiClose = 11,
+            kMidiPlay = 12,
+            kMidiStop = 13,
+            kMidiFade = 14,
+            kMidiSetVolume = 15,
+            kMidiSetTrackVolume = 16,
+            kMidiSetTempo = 17,
+            kSetCheckId = 18,
+            kVoiceFile = 19,
+            kVoicePlay = 20,
+            kCopyJointSpu = 21,
+            kClearJointSpu = 22,
+            kCommand2 = 23,
+            kSetLoadPause = 24,
+        };
+    }
+
+    namespace
+    {
         // The ring's entry `index`.
         GuestPtr<SoundCmd> entryAt(int32_t index) { return GuestPtr<SoundCmd>{globals::kSoundCmds} + index; }
 
@@ -67,7 +100,7 @@ namespace mm
     {
         const int32_t index = globals::soundCmdIndex.get();
         const GuestPtr<SoundCmd> cmd = entryAt(index);
-        cmd->command = 1;
+        cmd->command = kWaveOpen;
         cmd->sent = 0;
         cmd->openFile = bank & 0xFFu;
         cmd->waveOpen.hdName = static_cast<uint32_t>(hdName);
@@ -78,7 +111,7 @@ namespace mm
         return advance(index);
     }
 
-    int SoundCmd_WaveClose(uint32_t bank, uint32_t id) { return pairCommand(2, bank, id); }
+    int SoundCmd_WaveClose(uint32_t bank, uint32_t id) { return pairCommand(kWaveClose, bank, id); }
     // Closes the sound bank set mm_Sound_ResetVoices opens (wave bank 0, file 0).
     int SoundCmd_WaveCloseBankSet() { return SoundCmd_WaveClose(0, 0); }
 
@@ -89,7 +122,7 @@ namespace mm
     {
         const int32_t index = globals::soundCmdIndex.get();
         const GuestPtr<SoundCmd> cmd = entryAt(index);
-        cmd->command = 3;
+        cmd->command = kWavePlay;
         cmd->sent = 0;
         cmd->openFile = 0;
         cmd->kept = kept;
@@ -105,7 +138,7 @@ namespace mm
         return advance(index);
     }
 
-    int SoundCmd_WaveStop(uint32_t voice, uint32_t id) { return pairCommand(4, voice, id); }
+    int SoundCmd_WaveStop(uint32_t voice, uint32_t id) { return pairCommand(kWaveStop, voice, id); }
 
     int SoundCmd_WaveFade(uint8_t voice, uint16_t leftGoal, uint16_t rightGoal, uint16_t leftStep, uint16_t rightStep, uint16_t id)
     {
@@ -149,7 +182,7 @@ namespace mm
     {
         const int32_t index = globals::soundCmdIndex.get();
         const GuestPtr<SoundCmd> cmd = entryAt(index);
-        cmd->command = 9;
+        cmd->command = kMidiOpen;
         cmd->sent = 0;
         cmd->openFile = slot & 0xFFu;
         cmd->midiOpen.sqName = static_cast<uint32_t>(sqName);
@@ -160,7 +193,7 @@ namespace mm
         return advance(index);
     }
 
-    int SoundCmd_MidiClose(uint32_t slot, uint32_t id) { return pairCommand(0xB, slot, id); }
+    int SoundCmd_MidiClose(uint32_t slot, uint32_t id) { return pairCommand(kMidiClose, slot, id); }
 
     // Plays the sequence of bank `file` (opened by SoundCmd_MidiOpen) in slot `slot`, `loop` times (0 until stopped),
     // and marks the slot busy; `kept` as for SoundCmd_WavePlay.
@@ -168,7 +201,7 @@ namespace mm
     {
         const int32_t index = globals::soundCmdIndex.get();
         const GuestPtr<SoundCmd> cmd = entryAt(index);
-        cmd->command = 0xC;
+        cmd->command = kMidiPlay;
         cmd->sent = 0;
         cmd->openFile = 0;
         cmd->kept = kept;
@@ -180,7 +213,7 @@ namespace mm
         return advance(index);
     }
 
-    int SoundCmd_MidiStop(uint32_t voice, uint32_t id) { return pairCommand(0xD, voice, id); }
+    int SoundCmd_MidiStop(uint32_t voice, uint32_t id) { return pairCommand(kMidiStop, voice, id); }
 
     int SoundCmd_MidiFade(uint8_t voice, uint16_t target, uint16_t time, uint16_t id)
     {
@@ -214,7 +247,7 @@ namespace mm
     {
         const int32_t index = globals::soundCmdIndex.get();
         const GuestPtr<SoundCmd> cmd = entryAt(index);
-        cmd->command = 0x18;
+        cmd->command = kSetLoadPause;
         cmd->loadPause = busy & 0xFFu;
         return advance(index);
     }
@@ -309,7 +342,7 @@ namespace mm
                 sdk::FlushCache(0);
                 if (port::load<uint32_t>(globals::kSoundRpcReply) != 0)
                 {
-                    cmd->command = 0;
+                    cmd->command = kRetired;
                     cmd->sent = 0;
                     globals::soundCmdSent.set(globals::soundCmdSent.get() + 1);
                     if (globals::soundCmdSent.get() > 0xFF)
@@ -343,7 +376,7 @@ namespace mm
                 };
                 switch (static_cast<uint32_t>(cmd->command))
                 {
-                case 1:
+                case kWaveOpen:
                     sdk::strcpy(globals::kSoundRpcSend + 4u, globals::kSoundPathRoot);
                     sdk::strcpy(globals::kSoundRpcSend + 0x44u, globals::kSoundPathRoot);
                     sdk::strcat(globals::kSoundRpcSend + 4u, cmd->waveOpen.hdName);
@@ -355,28 +388,28 @@ namespace mm
                     port::store<uint8_t>(globals::kSoundRpcSend + 3u, static_cast<uint8_t>(cmd->waveOpen.type));
                     call(0x2001);
                     break;
-                case 2:
+                case kWaveClose:
                     sendPair(0x2003);
                     break;
-                case 3:
+                case kWavePlay:
                     copyArguments(10, 0x2010);
                     break;
-                case 4:
+                case kWaveStop:
                     sendPair(0x2011);
                     break;
-                case 5:
+                case kWaveFade:
                     copyArguments(12, 0x2021);
                     break;
-                case 6:
+                case kWaveSetVolume:
                     copyArguments(12, 0x2020);
                     break;
-                case 7:
+                case kWaveSetTrackVolume:
                     copyArguments(8, 0x2025);
                     break;
-                case 8:
+                case kWaveSetPitch:
                     copyArguments(6, 0x2022);
                     break;
-                case 9:
+                case kMidiOpen:
                     sdk::strcpy(globals::kSoundRpcSend + 3u, globals::kSoundPathSq);
                     sdk::strcpy(globals::kSoundRpcSend + 0x43u, globals::kSoundPathHd);
                     sdk::strcpy(globals::kSoundRpcSend + 0x83u, globals::kSoundPathBd);
@@ -391,54 +424,54 @@ namespace mm
                     port::store<uint16_t>(globals::kSoundRpcSend, static_cast<uint16_t>(cmd->midiOpen.id));
                     call(0x1001);
                     break;
-                case 10:
+                case kSqOpen:
                     path(globals::kSoundRpcSend + 3u, globals::kSoundPathSq, port::load<uint32_t>(args));
                     port::store<uint8_t>(globals::kSoundRpcSend + 0x43u, port::load<uint8_t>(args + 4u));
                     port::store<uint16_t>(globals::kSoundRpcSend, port::load<uint16_t>(args + 8u));
                     call(0x2002);
                     break;
-                case 11:
+                case kMidiClose:
                     sendPair(0x1003);
                     break;
-                case 12:
+                case kMidiPlay:
                     copyArguments(6, 0x1010);
                     break;
-                case 13:
+                case kMidiStop:
                     sendPair(0x1011);
                     break;
-                case 14:
+                case kMidiFade:
                     copyArguments(8, 0x1021);
                     break;
-                case 15:
+                case kMidiSetVolume:
                     copyArguments(8, 0x1020);
                     break;
-                case 16:
+                case kMidiSetTrackVolume:
                     copyArguments(8, 0x1025);
                     break;
-                case 17:
+                case kMidiSetTempo:
                     copyArguments(6, 0x1026);
                     break;
-                case 18:
+                case kSetCheckId:
                     port::store<uint16_t>(globals::kSoundRpcSend, port::load<uint16_t>(args));
                     call(0x3000);
                     break;
-                case 19:
+                case kVoiceFile:
                     copyArguments(3, 0x2100);
                     break;
-                case 20:
+                case kVoicePlay:
                     copyArguments(0xC6, 0x2101);
                     break;
-                case 21:
+                case kCopyJointSpu:
                     copyArguments(6, 0x2200);
                     break;
-                case 22:
+                case kClearJointSpu:
                     copyArguments(6, 0x2201);
                     break;
-                case 23:
+                case kCommand2:
                     port::store<uint8_t>(globals::kSoundRpcSend, port::load<uint8_t>(args));
                     call(2);
                     break;
-                case 24:
+                case kSetLoadPause:
                     port::store<uint8_t>(globals::kSoundRpcSend, static_cast<uint8_t>(cmd->loadPause));
                     call(0x3001);
                     break;

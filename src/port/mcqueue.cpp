@@ -4,14 +4,46 @@
 
 #include "game_functions.h"
 #include "game_globals.h"
+#include "request_queue.h"
 #include "sdk.h"
 
 #include <initializer_list>
 
 namespace mm
 {
+    int McQueue_ctor(int queue) { return queue; }
+
+    // The result word of request slot `request` (1-based; 0 is the last of the 64 slots).
+    int McQueue_GetResult(int, int request)
+    {
+        int slot = request - 1;
+        if (slot < 0)
+            slot = 63;
+        return static_cast<int32_t>((GuestPtr<McRequest>{globals::kMcRequests} + slot)->result);
+    }
+
+    int McQueue_IsDone(int, int request) { return requestDone(globals::mcQueueHead.get(), globals::mcQueueTail.get(), request); }
+
     namespace
     {
+        // McRequest.command
+        enum : int32_t
+        {
+            kFree = 0,
+            kGetInfo = 1,
+            kGetDir = 2,
+            kFormat = 3,
+            kMkdir = 4,
+            kChdir = 5,
+            kOpen = 6,
+            kClose = 7,
+            kDelete = 8,
+            kRead = 9,
+            kWrite = 10,
+            kUnformat = 11,
+            kSeek = 12,
+        };
+
         int queueRequest(int32_t command, uint32_t result, std::initializer_list<int32_t> args)
         {
             const int32_t tail = globals::mcQueueTail.get();
@@ -30,65 +62,53 @@ namespace mm
 
     int McQueue_GetInfo(int, int port, int type, int free, int format, GuestPtr<int32_t> result)
     {
-        return queueRequest(1, result.address, {port, type, free, format});
+        return queueRequest(kGetInfo, result.address, {port, type, free, format});
     }
 
     int McQueue_GetDir(int, int port, int name, int mode, int maxEntries, int table, GuestPtr<int32_t> result)
     {
-        return queueRequest(2, result.address, {port, name, mode, maxEntries, table});
+        return queueRequest(kGetDir, result.address, {port, name, mode, maxEntries, table});
     }
 
-    int McQueue_Format(int, int port, GuestPtr<int32_t> result) { return queueRequest(3, result.address, {port}); }
-    int McQueue_Mkdir(int, int port, int name) { return queueRequest(4, 0, {port, name}); }
+    int McQueue_Format(int, int port, GuestPtr<int32_t> result) { return queueRequest(kFormat, result.address, {port}); }
+
+    int McQueue_Mkdir(int, int port, int name) { return queueRequest(kMkdir, 0, {port, name}); }
 
     int McQueue_Chdir(int, int port, int newDir, int oldDir, GuestPtr<int32_t> result)
     {
-        return queueRequest(5, result.address, {port, newDir, oldDir});
+        return queueRequest(kChdir, result.address, {port, newDir, oldDir});
     }
 
     int McQueue_Open(int, int port, int name, int mode, GuestPtr<int32_t> result)
     {
-        return queueRequest(6, result.address, {port, name, mode});
+        return queueRequest(kOpen, result.address, {port, name, mode});
     }
 
-    int McQueue_Close(int, int fd, GuestPtr<int32_t> result) { return queueRequest(7, result.address, {fd}); }
-    int McQueue_Delete(int, int port, int name) { return queueRequest(8, 0, {port, name}); }
+    int McQueue_Close(int, int fd, GuestPtr<int32_t> result) { return queueRequest(kClose, result.address, {fd}); }
+
+    int McQueue_Delete(int, int port, int name) { return queueRequest(kDelete, 0, {port, name}); }
 
     int McQueue_Read(int, int fd, int buffer, int size, GuestPtr<int32_t> result)
     {
-        return queueRequest(9, result.address, {fd, buffer, size});
+        return queueRequest(kRead, result.address, {fd, buffer, size});
     }
 
     int McQueue_Write(int, int fd, int buffer, int size, GuestPtr<int32_t> result)
     {
-        return queueRequest(10, result.address, {fd, buffer, size});
+        return queueRequest(kWrite, result.address, {fd, buffer, size});
     }
 
-    int McQueue_Seek(int, int fd, int offset, int mode) { return queueRequest(12, 0, {fd, offset, mode}); }
-
-    PORT_FN(McQueue_GetInfo);
-    PORT_FN(McQueue_GetDir);
-    PORT_FN(McQueue_Format);
-    PORT_FN(McQueue_Mkdir);
-    PORT_FN(McQueue_Chdir);
-    PORT_FN(McQueue_Open);
-    PORT_FN(McQueue_Close);
-    PORT_FN(McQueue_Delete);
-    PORT_FN(McQueue_Read);
-    PORT_FN(McQueue_Write);
-    PORT_FN(McQueue_Seek);
+    int McQueue_Seek(int, int fd, int offset, int mode) { return queueRequest(kSeek, 0, {fd, offset, mode}); }
 
     // Starts the memory card library and clears the first word of each of the 64 request slots (0x24 bytes apart).
     void McQueue_Init()
     {
         sdk::sceMcInit();
         for (int32_t slot = 0; slot < 64; ++slot)
-            (GuestPtr<McRequest>{globals::kMcRequests} + slot)->command = 0;
+            (GuestPtr<McRequest>{globals::kMcRequests} + slot)->command = kFree;
         globals::mcQueueTail.set(0);
         globals::mcQueueHead.set(0);
     }
-
-    PORT_FN(McQueue_Init);
 
     // Issues the request at the head of the queue (once: the call is accepted when the SDK returns 0, which sets the slot's
     // state to 1) and, while it is in flight, polls sceMcSync for its end; on the end the slot is freed and the head moves on.
@@ -99,7 +119,7 @@ namespace mm
             return;
         const GuestPtr<McRequest> slot = GuestPtr<McRequest>{globals::kMcRequests} + head;
         const int32_t command = slot->command;
-        if (command == 0)
+        if (command == kFree)
             return;
         const auto arg = [&](int32_t index) { return slot->args[index]; };
         if (slot->state == 0)
@@ -107,40 +127,40 @@ namespace mm
             int64_t result = -1;
             switch (static_cast<uint32_t>(command))
             {
-            case 1:
+            case kGetInfo:
                 result = sdk::sceMcGetInfo(arg(0), 0, arg(1), arg(2), arg(3));
                 break;
-            case 2:
+            case kGetDir:
                 result = sdk::sceMcGetDir(arg(0), 0, arg(1), arg(2), arg(3), arg(4));
                 break;
-            case 3:
+            case kFormat:
                 result = sdk::sceMcFormat(arg(0), 0);
                 break;
-            case 4:
+            case kMkdir:
                 result = sdk::sceMcMkdir(arg(0), 0, arg(1));
                 break;
-            case 5:
+            case kChdir:
                 result = sdk::sceMcChdir(arg(0), 0, arg(1), arg(2));
                 break;
-            case 6:
+            case kOpen:
                 result = sdk::sceMcOpen(arg(0), 0, arg(1), arg(2));
                 break;
-            case 7:
+            case kClose:
                 result = sdk::sceMcClose(arg(0));
                 break;
-            case 8:
+            case kDelete:
                 result = sdk::sceMcDelete(arg(0), 0, arg(1));
                 break;
-            case 9:
+            case kRead:
                 result = sdk::sceMcRead(arg(0), arg(1), arg(2));
                 break;
-            case 10:
+            case kWrite:
                 result = sdk::sceMcWrite(arg(0), arg(1), arg(2));
                 break;
-            case 11:
+            case kUnformat:
                 result = sdk::sceMcUnformat(arg(0), 0);
                 break;
-            case 12:
+            case kSeek:
                 result = sdk::sceMcSeek(arg(0), arg(1), arg(2));
                 break;
             default:
@@ -156,12 +176,35 @@ namespace mm
         if (sdk::sceMcSync(1, slot.field(&McRequest::syncCommand).address, resultAt) != 0)
         {
             slot->state = 0;
-            slot->command = 0;
+            slot->command = kFree;
             globals::mcQueueHead.set(globals::mcQueueHead.get() + 1);
             if (!(globals::mcQueueHead.get() < 0x40))
                 globals::mcQueueHead.set(0);
         }
     }
 
+    int McQueue_DeletingDtor(int queue, int16_t deleteFlag)
+    {
+        if (queue != 0 && 0 < deleteFlag)
+            sdk::operator_delete(static_cast<uint32_t>(queue));
+        return queue;
+    }
+
+    PORT_FN(McQueue_ctor);
+    PORT_FN(McQueue_GetResult);
+    PORT_FN(McQueue_IsDone);
+    PORT_FN(McQueue_GetInfo);
+    PORT_FN(McQueue_GetDir);
+    PORT_FN(McQueue_Format);
+    PORT_FN(McQueue_Mkdir);
+    PORT_FN(McQueue_Chdir);
+    PORT_FN(McQueue_Open);
+    PORT_FN(McQueue_Close);
+    PORT_FN(McQueue_Delete);
+    PORT_FN(McQueue_Read);
+    PORT_FN(McQueue_Write);
+    PORT_FN(McQueue_Seek);
+    PORT_FN(McQueue_Init);
     PORT_FN(McQueue_Pump);
+    PORT_FN(McQueue_DeletingDtor);
 }

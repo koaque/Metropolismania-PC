@@ -220,8 +220,8 @@ struct Camera {
     float scaleY;              /* +0x2E8 */
     float centreX;             /* +0x2EC screen centre */
     float centreY;             /* +0x2F0 */
-    float depthMax;            /* +0x2F4 depth range (provisional) */
-    float depthMin;            /* +0x2F8 */
+    float depthMax;            /* +0x2F4 the screen depth at zFar (mm_Camera_UpdateProjection) */
+    float depthMin;            /* +0x2F8 and at zNear */
     float zNear;               /* +0x2FC */
     float zFar;                /* +0x300 */
     float fogFar;              /* +0x304 */
@@ -549,7 +549,7 @@ struct TitleScene {
     float logoTime;            /* +0x38 frame of the logo model's intro animation (mm_Title_Intro) */
     int32_t choice;            /* +0x3C selected choice */
     int32_t choicePulsing;     /* +0x40 cleared when the selected choice's pulse ends */
-    int32_t choiceCount;       /* +0x44 (provisional) 1: only the first choice is shown */
+    int32_t choiceCount;       /* +0x44 the title menu's choices: 1 new game alone, 2 with loading a save (mm_Title_DrawChoices) */
     int32_t pulseFrame;        /* +0x48 0..19 while the choice pulses (mm_Title_DrawChoices), then the frames of its idle wobble (mm_Title_DrawChoicesIdle) */
     int32_t loadStep;          /* +0x4C the city asset loader's state (mm_CityAssets_LoadStep), 0 once it is done */
     int32_t logoSound;         /* +0x50 next timed effect of the logo intro (mm_Title_Intro) */
@@ -582,7 +582,7 @@ struct TitleScene {
     int32_t waitFrames;        /* +0xC8 frames the memory card warning stays after Cross (mm_TitleScene_MemoryCardCheck) */
     int32_t fade;              /* +0xCC screen fade alpha (mm_Title_DrawCommon) */
     int32_t layers;            /* +0xD0 layer set drawn */
-    int32_t idleTimer;         /* +0xD4 idle frames (restarted at 1800; provisional) */
+    int32_t idleTimer;         /* +0xD4 set to 1800 as the menu appears and on each press; nothing reads it */
     int32_t introFrame;        /* +0xD8 logo intro counter: title sprite alpha, then frames of the letters, then frames left (mm_Title_Intro) */
     int32_t savesListed;       /* +0xDC the load screen's count of saves listed (mm_Title_LoadMenu) */
     int32_t afterGame;         /* +0xE0 made again after a city ended (game state 1): the logos and card check are skipped
@@ -1103,7 +1103,7 @@ struct Laptop {
     float turn;                /* +0x30 the carousel's turn, radians */
     float turnTarget;          /* +0x34 the turn of the selected entry */
     float scale;               /* +0x38 the entries' scale */
-    int32_t state;             /* +0x3C 2: the selected entry is lifted */
+    int32_t state;             /* +0x3C 0 shut, 1 opening, 2 picking (the selected entry is lifted), 3 turning, 4 closing */
     int32_t turnDir;           /* +0x40 0 turns one way, 1 the other (mm_Laptop_Update) */
     TextBox *text;             /* +0x44 the selected entry's text (mm_Laptop_SetItemText) */
     int32_t cancelled;         /* +0x48 closed with Triangle; with Cross the entry runs */
@@ -1142,7 +1142,7 @@ struct Player {
 /* Applicant list entry (0x14 bytes). */
 struct ApplicantEntry {
     uint16_t index;            /* +0x00 own index */
-    int16_t state;             /* +0x02 0 free, 2 waiting, 3 to be placed, 6 being placed (mm_Applicants_StartPlacing) */
+    int16_t state;             /* +0x02 on its way to a home (applicant_state:: in game_constants.h) */
     uint16_t family;           /* +0x04 */
     uint16_t tile;             /* +0x06 where the player put its home (mm_Player_PlaceForApplicant), 0x4000 not yet */
     uint16_t home;             /* +0x08 the home built for it (mm_Applicants_AssignToBuilding), 0x3F80 none */
@@ -1176,8 +1176,8 @@ struct Applicants {
     uint8_t stateColour;       /* +0x2C8 the selected entry's state colour (table 0x1BD998), 0xFF at construction */
     uint8_t enabled;           /* +0x2C9 cleared while a menu or a talk is open */
     uint8_t unk_2CA[2];
-    int32_t cursor;            /* +0x2CC (provisional) */
-    int32_t top;               /* +0x2D0 (provisional) */
+    int32_t cursor;            /* +0x2CC the selected entry */
+    int32_t top;               /* +0x2D0 the entry whose card is in front; it rolls to the cursor a card at a time (mm_Applicants_Draw) */
     uint8_t unk_2D4[8];
     uint16_t claims[32];       /* +0x2DC claim section C of each entry's building type */
     int32_t mode;              /* +0x31C 4 an applicant is picked, 6 its home is being placed (mm_Applicants_StartPlacing) */
@@ -1222,7 +1222,7 @@ struct TownPagesIndex {
 struct TownPages {
     A3DObject *book;           /* +0x00 book model (from 0x1F3B20) */
     TextBox *text[6];          /* +0x04 page texts; +0x18 is the list the cursor moves on */
-    int32_t mode;              /* +0x1C 6: no cursor */
+    int32_t mode;              /* +0x1C the book: 2 open, 3 a page turning, 5 the cursor sliding, 6 flipping to targetPage (mm_TownPages_Update) */
     int32_t turnBack;          /* +0x20 the page being turned goes back, else forward */
     Vec4 *bookMatrix;          /* +0x24 the book model's matrix */
     float openTime;            /* +0x28 frames since opening (open at 25) */
@@ -1274,8 +1274,8 @@ struct CharClass {
                                   voice), the frame an animation with restart -2 starts over at (mm_Person_Draw) */
     uint8_t voice;             /* +0x16 record byte 2: the message sound of its talks (mm_TalkConv_Start) */
     uint8_t unk_17;
-    uint16_t flags;            /* +0x18 record halfword 4; 1: other people keep clear of this one
-                                  (mm_Char_CheckNeighbourTile, mm_Map_FindVehicleOnTile) */
+    uint16_t flags;            /* +0x18 record halfword 4: 1 a vehicle (the record of kind 2), 2 a small child (ages 0 to 6), drawn on
+                                  top of a model in the talk views (TalkView.personModel) */
     uint8_t unk_1A[2];
     uint32_t traits;           /* +0x1C record word 0x14: bits 9-11 and 12-14 are scored when a resident moves in
                                   (mm_CityScene_RecordPlacementScore), bits 21-23 add to its friendship steps

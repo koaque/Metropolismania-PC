@@ -2,7 +2,7 @@
 
 How a city frame gets from the game's code to the GS: which functions queue what, which VU1 program draws it, what the program is given and what it sends to the GS. This is the map a native renderer would replace the VU1 and GS emulation with (plan R1).
 
-Sources: the readable port (`src/port/gfx.cpp`, `map.cpp`, `layers.cpp`, `city.cpp`), the game's microcode read with `tools/vu1_inspect.py`, and captured VU1 runs: 105 from the Rhinecliff save with random play (`work/vu1_aot/records/`), and the scripted capture `tools/autoplay/render_capture.txt` (`pipeline.py vu1-capture --script ... --env MMPC_WEATHER=2`: rain, the camera at zoom level 0 against a building, a bag item being placed). `MMPC_WEATHER` holds the city's weather for a capture: the game only changes it at midnight (rain or snow the day after a month count that is 2 mod 5), and a new stage starts clear. Each program below says how it was checked:
+Sources: the readable port (`src/port/gfx.cpp`, `terrain.cpp`, `layers.cpp`, `city.cpp`), the game's microcode read with `tools/vu1_inspect.py`, and captured VU1 runs: 105 from the Rhinecliff save with random play (`work/vu1_aot/records/`), and the scripted capture `tools/autoplay/render_capture.txt` (`pipeline.py vu1-capture --script ... --env MMPC_WEATHER=2`: rain, the camera at zoom level 0 against a building, a bag item being placed). `MMPC_WEATHER` holds the city's weather for a capture: the game only changes it at midnight (rain or snow the day after a month count that is 2 mod 5), and a new stage starts clear. Each program below says how it was checked:
 
 * **recorded**: captured runs show its inputs and the GIF packets it sent.
 * **ran**: the game ran it in a live city run (it has a compiled program in `work/vu1_aot/gen/`), but no run of it was captured.
@@ -12,7 +12,7 @@ Sources: the readable port (`src/port/gfx.cpp`, `map.cpp`, `layers.cpp`, `city.c
 
 ## Frame flow
 
-1. The city scene's update (`mm_CityScene_*`, `src/port/city.cpp` around line 4325) queues everything for the frame on the current DMA list: each draw call appends a DMA CALL tag (`mm_Dma_AppendCall`) to a packet built once, at load time, in the packet buffer. Two 64 KB lists alternate by frame (`mm_DmaList_Flip`); objects that change every frame keep two copies of their packets and pick one by the frame parity at 0x1BDCD0.
+1. The city scene's update (`mm_CityScene_Update`, `src/port/city.cpp`) queues everything for the frame on the current DMA list: each draw call appends a DMA CALL tag (`mm_Dma_AppendCall`) to a packet built once, at load time, in the packet buffer. Two 64 KB lists alternate by frame (`mm_DmaList_Flip`); objects that change every frame keep two copies of their packets and pick one by the frame parity at 0x1BDCD0.
 2. `mm_DmaList_KickFrame` starts the list on the VIF1 DMA channel in chain mode. From there on the game's CPU code is done with the frame.
 3. VIF1 walks the chain: GIF packets that set GS registers go straight through (DIRECT), data is unpacked into VU1 data memory (UNPACK), microcode is uploaded (MPG) and VU1 programs are started (MSCAL from address 0, MSCNT from where the last run stopped).
 4. Each VU1 program run turns a batch of vertices into a GIF packet in VU1 memory and sends it to the GS (XGKICK). VU1 memory is double-buffered by the VIF (BASE and OFFSET per program), so VIF1 unpacks the next batch while VU1 works on the current one.
@@ -185,5 +185,5 @@ Then (R27): layer B is `WaterBottomLayer` (`CityMap.waterBottom`; its passes `se
 `LightSet.packets`, picked by `mm_LightSet_SelectProgram` (was Packet2_Draw; 1 for buildings).
 
 Then (R28): layer A is `ClaimMetLayer` (`mm_ClaimMetLayer_*`, `CityMap.claimMet`, `mm_CityRender_DrawClaimMet`, was
-DrawInstanceLayer), named by when it draws: the claim check's `claimMet` sets the count to 1 (city.cpp). What its
+DrawInstanceLayer), named by when it draws: the claim check's `claimMet` sets the count to 1 (claim.cpp). What its
 instances look like still waits for a capture.

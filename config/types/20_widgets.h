@@ -27,7 +27,7 @@ struct StageScene {
     TexSprite *picture;        /* +0x20 the ending roll's picture (END_ROLL.TEX) */
     int32_t stage;             /* +0x24 the stage number, one more after loading the next stage */
     uint8_t step;              /* +0x28 the step in the action table */
-    uint8_t fadeMode;          /* +0x29 0 none, 1 fading out, 2 fading in */
+    uint8_t fadeMode;          /* +0x29 the music: 0 settled, 1 starting, 2 stopping */
     uint8_t unk_2A[2];
     int32_t fadeFrame;         /* +0x2C frames of the fade */
     int32_t unk_30;            /* +0x30 cleared by mm_StageScene_ctor; nothing reads it */
@@ -104,7 +104,7 @@ struct TalkConv {
     CityScene *city;           /* +0x2CC */
     int32_t script;            /* +0x2D0 the words script being read (mm_Words_LoadForPerson, mm_Words_Step) */
     MenuWin *menu;             /* +0x2D4 */
-    Widget *panel;             /* +0x2D8 drawn while set (provisional: the money panel) */
+    Widget *panel;             /* +0x2D8 the money panel (TalkMoney) while something is being bought */
     NameEntry *nameEntry;      /* +0x2DC while entering a name (state 8) */
     TalkCard *card;            /* +0x2E0 */
     int32_t code;              /* +0x2E4 what the script returned for the last piece: -0x1777 the end, -0x7D5 a menu with no

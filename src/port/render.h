@@ -1,4 +1,4 @@
-// Helpers shared by the render code (gfx.cpp, layers.cpp): writers for the DMA packets and VU1 parameter blocks it builds
+// Helpers shared by the render code (gfx.cpp, layers.cpp, terrain.cpp): writers for the DMA packets and VU1 parameter blocks it builds
 // in guest memory (docs/RENDER_PIPELINE.md describes what they hold), and layer A's instance lookup.
 
 #pragma once
@@ -48,6 +48,15 @@ namespace mm::packet
             port::store<float>(at, value);
             at += 4u;
         }
+    }
+
+    // Writes `words` from p on and returns the address after them.
+    inline GuestPtr<uint32_t> emitWords(GuestPtr<uint32_t> p, std::initializer_list<uint32_t> words)
+    {
+        int32_t i = 0;
+        for (const uint32_t word : words)
+            p[i++] = word;
+        return p + i;
     }
 
     template <std::size_t N>

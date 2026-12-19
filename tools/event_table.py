@@ -38,7 +38,7 @@ SCORE_TIERS = ["below 200", "200-299", "300+"]
 SLOTS = ["check", "start", "update", "end", "text", "answer"]
 
 # Event ids the game triggers from code by id (mm_Event_Trigger callers in src/port): id -> where.
-CODE_TRIGGERS = {0x206: "city.cpp (CityScene)", 3: "event.cpp", 6: "misc.cpp", 0x106: "ui.cpp"}
+CODE_TRIGGERS = {0x206: "city.cpp (CityScene)", 3: "event_kinds.cpp", 6: "laptop.cpp", 0x106: "ui.cpp"}
 
 
 def elf_reader(path):

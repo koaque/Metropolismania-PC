@@ -24,7 +24,7 @@ The game's only call of `pow` is `Goods_GetPrice` (a goods record's price byte t
 reaches the general path. For the exponents 3 and more the recompiled build gives `pow(10, 3)` = `0x41D804AA5D87437D` (1,611,835,766.1),
 `pow(10, 4)` = 291,689.1 and `pow(10, 5)` = 49,278,878.6. DATA/BIN/GOODS.BIN has 272 records of 0x88 bytes, 11 of them with an
 exponent of 3 or more. What `Goods_GetPrice` returns for them (the callers test it against the player's money and add it to totals,
-`words.cpp` and `event.cpp`):
+`words.cpp` and `event_kinds.cpp`):
 
 | Record | Price byte, exponent | Recompiled build | A PS2 (the library's own code, 64 bit branches) |
 |---|---|---|---|

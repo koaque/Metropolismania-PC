@@ -12,24 +12,7 @@ namespace mm
 {
     namespace
     {
-        constexpr uint32_t kTimer0Count = 0x10000000u;
         constexpr uint32_t kTimer0Mode = 0x10000010u;
-        // The App's virtual functions: slot +8 starts it, slot +0xC runs a frame.
-        constexpr uint32_t kSlotStart = 0x8u;
-        constexpr uint32_t kSlotFrame = 0xCu;
-
-        // The vtable slot of an object whose vtable pointer is its first word.
-        uint32_t slotOf(GuestPtr<App> app, uint32_t offset) { return port::load<uint32_t>(port::load<uint32_t>(app.address) + offset); }
-
-        // The count of a timer as a float the way the compiler converts an unsigned word: a word with the top bit set is halved
-        // (keeping the low bit so it rounds right), converted and doubled.
-        ps2f floatOfUnsigned(uint32_t count)
-        {
-            if (static_cast<int32_t>(count) >= 0)
-                return fromInt(static_cast<int32_t>(count));
-            const ps2f half = fromInt(static_cast<int32_t>((count >> 1) | (count & 1u)));
-            return half + half;
-        }
 
         // Loads an IOP module from the disc, and again after a message until it has loaded.
         void loadModule(uint32_t path, uint32_t failureMessage)
@@ -40,6 +23,73 @@ namespace mm
                 port::checkpoint();
             }
         }
+    }
+
+    // Brings the machine up. The App's vtable is set, the disc library started, and the IOP restarted with
+    // cdrom0:\SYS\IOPRP243.IMG (the request is repeated until it is accepted, then the restart is waited for). Then the SIF RPC
+    // layer, the disc library (mode 1) and the file system library are started again, the IOP heap server is bound, the random
+    // generator is seeded with 12345 and the file queue is started. The IRX modules SIO2MAN, MCMAN, MCSERV and PADMAN are loaded
+    // from cdrom0:\SYS (a failure prints "Can't load module ..." and tries again). Then the memory card queue and the sound
+    // driver start, the DMA and GS hardware are reset (the GS to interlaced NTSC, frame mode), the display environment at
+    // 0x1F5790 is set up (640 x 224 a field, depth test 3, depth format 0x30), two words at 0x1F5910 and 0x1F5A80 get 1.0 in their
+    // high half, the caches are flushed, timer 0 is set to mode 0x82, the pad is initialised, the pad focus and repeat words are
+    // cleared, and the font and the display lists are loaded. Returns the App.
+    GuestPtr<App> App_ctor(GuestPtr<App> app)
+    {
+        port::GuestFrame<0x20> frame;
+        app->vtable = GuestPtr<void>{globals::kAppVtable};
+        sdk::sceCdInit(0);
+        sdk::sceCdMmode(1);
+        while (sdk::sceSifRebootIop(globals::kPathIoprpImg) == 0)
+            port::checkpoint();
+        while (sdk::sceSifSyncIop() == 0)
+            port::checkpoint();
+        sdk::sceSifInitRpc(0);
+        sdk::sceCdInit(0);
+        sdk::sceCdMmode(1);
+        sdk::sceFsReset();
+        sdk::sceSifInitRpc(0);
+        sdk::sceSifInitIopHeap();
+        Random_Seed(0x3039);
+        FileQueue_Init();
+        loadModule(globals::kPathSio2manIrx, globals::kTextNoSio2man);
+        loadModule(globals::kPathMcmanIrx, globals::kTextNoMcman);
+        loadModule(globals::kPathMcservIrx, globals::kTextNoMcserv);
+        loadModule(globals::kPathPadmanIrx, globals::kTextNoPadman);
+        McQueue_Init();
+        Sound_Init();
+        sdk::sceGsResetPath();
+        sdk::sceDmaReset(1);
+        sdk::sceGsResetGraph(0, 1, 2, 1);
+        sdk::sceGsSetDefDBuffDc(globals::kDisplayBuffers, 0, 0x280, 0xE0, 3, 0x30, 1);
+        port::store<uint64_t>(globals::kClearQ0, 0x3F80000000000000ull);
+        port::store<uint64_t>(globals::kClearQ1, 0x3F80000000000000ull);
+        sdk::FlushCache(0);
+        port::writeHardware32(kTimer0Mode, 0x82u);
+        PadInit();
+        globals::padFocusOwner.set(0);
+        globals::padFocusMask.set(0u);
+        globals::padRepeatTimer.set(0);
+        Font_Load();
+        DmaList_Init();
+        return app;
+    }
+
+    void App_OnInit() {}
+
+    // The application object: shuts down the sound driver, frees the display list and the font data.
+    GuestPtr<App> App_dtor(GuestPtr<App> app, int16_t deleteFlag)
+    {
+        if (app)
+        {
+            app->vtable = GuestPtr<void>{globals::kAppVtable};
+            Sound_Shutdown();
+            DmaList_Free();
+            Font_Free();
+            if (0 < deleteFlag)
+                sdk::operator_delete(app.address);
+        }
+        return app;
     }
 
     // The whole program: the heap is probed (all of it is allocated and freed once), the static constructors run, the App is
@@ -60,7 +110,28 @@ namespace mm
         return 0;
     }
 
-    PORT_FN(Main);
+    namespace
+    {
+        constexpr uint32_t kTimer0Count = 0x10000000u;
+
+        // The App's virtual functions: slot +8 starts it, slot +0xC runs a frame.
+        constexpr uint32_t kSlotStart = 0x8u;
+
+        constexpr uint32_t kSlotFrame = 0xCu;
+
+        // The vtable slot of an object whose vtable pointer is its first word.
+        uint32_t slotOf(GuestPtr<App> app, uint32_t offset) { return port::load<uint32_t>(port::load<uint32_t>(app.address) + offset); }
+
+        // The count of a timer as a float the way the compiler converts an unsigned word: a word with the top bit set is halved
+        // (keeping the low bit so it rounds right), converted and doubled.
+        ps2f floatOfUnsigned(uint32_t count)
+        {
+            if (static_cast<int32_t>(count) >= 0)
+                return fromInt(static_cast<int32_t>(count));
+            const ps2f half = fromInt(static_cast<int32_t>((count >> 1) | (count & 1u)));
+            return half + half;
+        }
+    }
 
     // The frame loop, which never ends. The App is started through slot +8 and the display set to 640 x 448. Each frame: timer 0
     // starts from 0, the frame counter (0x1BDCAC) goes up, then the pad, the file queue, the memory card queue and the sound
@@ -107,7 +178,15 @@ namespace mm
         }
     }
 
-    PORT_FN(MainLoop);
+    // The game object's sound state and scene pointers start empty.
+    void GameInit(GuestPtr<Game> game)
+    {
+        Sound_InitState();
+        game->state = 0;
+        game->title = GuestPtr<TitleScene>{};
+        game->unk_10 = 0;
+        game->city = GuestPtr<CityScene>{};
+    }
 
     // The game's frame. The sound is updated, then the state (+4) picks one step: 0 and 1 make the title scene (a 0x104 byte
     // object, the argument 0 or 1 for the constructor) and go to 2; 2 runs the title until it answers (1 goes on to the briefing
@@ -193,57 +272,33 @@ namespace mm
         }
     }
 
-    PORT_FN(GameUpdate);
+    // ---- the common base object, and the constructor of two-byte array elements
 
-    // Brings the machine up. The App's vtable is set, the disc library started, and the IOP restarted with
-    // cdrom0:\SYS\IOPRP243.IMG (the request is repeated until it is accepted, then the restart is waited for). Then the SIF RPC
-    // layer, the disc library (mode 1) and the file system library are started again, the IOP heap server is bound, the random
-    // generator is seeded with 12345 and the file queue is started. The IRX modules SIO2MAN, MCMAN, MCSERV and PADMAN are loaded
-    // from cdrom0:\SYS (a failure prints "Can't load module ..." and tries again). Then the memory card queue and the sound
-    // driver start, the DMA and GS hardware are reset (the GS to interlaced NTSC, frame mode), the display environment at
-    // 0x1F5790 is set up (640 x 224 a field, depth test 3, depth format 0x30), two words at 0x1F5910 and 0x1F5A80 get 1.0 in their
-    // high half, the caches are flushed, timer 0 is set to mode 0x82, the pad is initialised, the pad focus and repeat words are
-    // cleared, and the font and the display lists are loaded. Returns the App.
-    GuestPtr<App> App_ctor(GuestPtr<App> app)
+    // Constructors of the common base object and of two-byte array elements.
+    int BaseObject_ctor(int object) { return object; }
+
+    int BaseObject_dtor(int object, int16_t deleteFlag)
     {
-        port::GuestFrame<0x20> frame;
-        app->vtable = GuestPtr<void>{globals::kAppVtable};
-        sdk::sceCdInit(0);
-        sdk::sceCdMmode(1);
-        while (sdk::sceSifRebootIop(globals::kPathIoprpImg) == 0)
-            port::checkpoint();
-        while (sdk::sceSifSyncIop() == 0)
-            port::checkpoint();
-        sdk::sceSifInitRpc(0);
-        sdk::sceCdInit(0);
-        sdk::sceCdMmode(1);
-        sdk::sceFsReset();
-        sdk::sceSifInitRpc(0);
-        sdk::sceSifInitIopHeap();
-        Random_Seed(0x3039);
-        FileQueue_Init();
-        loadModule(globals::kPathSio2manIrx, globals::kTextNoSio2man);
-        loadModule(globals::kPathMcmanIrx, globals::kTextNoMcman);
-        loadModule(globals::kPathMcservIrx, globals::kTextNoMcserv);
-        loadModule(globals::kPathPadmanIrx, globals::kTextNoPadman);
-        McQueue_Init();
-        Sound_Init();
-        sdk::sceGsResetPath();
-        sdk::sceDmaReset(1);
-        sdk::sceGsResetGraph(0, 1, 2, 1);
-        sdk::sceGsSetDefDBuffDc(globals::kDisplayBuffers, 0, 0x280, 0xE0, 3, 0x30, 1);
-        port::store<uint64_t>(globals::kClearQ0, 0x3F80000000000000ull);
-        port::store<uint64_t>(globals::kClearQ1, 0x3F80000000000000ull);
-        sdk::FlushCache(0);
-        port::writeHardware32(kTimer0Mode, 0x82u);
-        PadInit();
-        globals::padFocusOwner.set(0);
-        globals::padFocusMask.set(0u);
-        globals::padRepeatTimer.set(0);
-        Font_Load();
-        DmaList_Init();
-        return app;
+        if (object != 0 && deleteFlag > 0)
+            sdk::operator_delete(static_cast<uint32_t>(object));
+        return object;
+    }
+
+    int Pair_ctor(int pair)
+    {
+        port::store<uint8_t>(static_cast<uint32_t>(pair), 0);
+        port::store<uint8_t>(static_cast<uint32_t>(pair) + 1u, 0);
+        return pair;
     }
 
     PORT_FN(App_ctor);
+    PORT_FN(App_OnInit);
+    PORT_FN(App_dtor);
+    PORT_FN(Main);
+    PORT_FN(MainLoop);
+    PORT_FN(GameInit);
+    PORT_FN(GameUpdate);
+    PORT_FN(BaseObject_ctor);
+    PORT_FN(BaseObject_dtor);
+    PORT_FN(Pair_ctor);
 }

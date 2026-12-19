@@ -118,7 +118,7 @@ namespace mm
             Se_UpdateCityAmbience(clockUnchanged);
             Se_UpdateTimeOfDay();
         }
-        if (globals::soundCity.get()->clock == 18000) // 5:00
+        if (globals::soundCity.get()->clock == clockTime(5)) // 5:00
             Se_BuildAmbienceMap();
     }
 
@@ -151,7 +151,7 @@ namespace mm
             grid[cell].sound = 0;
         const GuestPtr<CityScene> city = globals::soundCity.get();
         int day = city->monthCount;
-        if (city->clock < 18000)
+        if (city->clock < clockTime(5))
             --day;
         int pos = (day + globals::stageState()->stage * 5 + 0x4D) % 0x1000;
         for (int sound = 0; sound < 11; ++sound)
@@ -224,7 +224,7 @@ namespace mm
 
     // Music table entries 3..12 at 0x1F8120: (track id, enabled), id 0xFF = free. Sets or adds track slot + 6
     // and, when asked to play it, either starts a fade-out of the current music (voice 15) with the entry as the
-    // next one, or queues it (bit 7) behind a fade already running (provisional reading of 0x1BDCF0).
+    // next one, or queues it (bit 7) behind a fade already running (bgmTrack).
     void Bgm_SetTrackSlot(char slot, int play, int enable)
     {
         const GuestPtr<BgmTrack> tracks = globals::bgmTracks();
@@ -296,7 +296,7 @@ namespace mm
         const GuestPtr<uint32_t> status{static_cast<uint32_t>(Sound_GetStatus())};
         const GuestPtr<CityScene> city = globals::soundCity.get();
         uint8_t mood = 0;
-        if ((city->flags & 4u) != 0)
+        if ((city->flags & city_flag::kPopular) != 0)
             mood = 1;
         else if (city->approval < 0)
             mood = 2;
@@ -1076,7 +1076,7 @@ namespace mm
             if (!person)
                 continue;
             const GuestPtr<CharClass> cls = globals::charClass(person->charType);
-            if ((cls->flags & 1u) == 0 || person->target == kNoPerson)
+            if ((cls->flags & class_flag::kVehicle) == 0 || person->target == kNoPerson)
                 continue;
             const uint16_t pitch = static_cast<uint16_t>(static_cast<int16_t>(person->speed / 40) * 200);
             Se_Request(obj->id, 1, 0x18, 0, 0, pitch, 0x3C, 5, angle, distance);
@@ -1097,16 +1097,16 @@ namespace mm
     // whether it plays now (see SeSound::schedule). "Occupied" is open (the type's isOpen slot) with people in.
     uint32_t Se_BuildingSoundState(GuestPtr<MapObject> obj, GuestPtr<BuildingType> btype)
     {
-        if ((btype->flags & 0x40u) == 0 || obj->id == 0)
+        if ((btype->flags & type_flag::kPeopleInside) == 0 || obj->id == 0)
             return 0xFF;
-        if ((obj->flags & 4u) != 0)
+        if ((obj->flags & object_flag::kVisited) != 0)
             return 0x4FF;
         obj->flags = static_cast<uint16_t>(obj->flags | 4u);
         uint32_t state = btype->ambientSound;
         if (state != 0xFF)
             state = (state + 0x400) & 0xFFFFu;
         uint32_t built = 0;
-        if ((obj->flags & 0x20u) != 0)
+        if ((obj->flags & object_flag::kBuilt) != 0)
         {
             state = (state + 0x200) & 0xFFFFu;
             built = 0x200;
@@ -1124,41 +1124,41 @@ namespace mm
             return port::callGuest<int64_t>(isOpen, btype, city, obj) != 0 && obj->firstPerson != kNoPerson;
         };
         const uint32_t late = (state + 0x100) & 0xFFFFu;
-        const auto onTheHour = [&] { return clock % 3600 < 601 ? state : late; };
+        const auto onTheHour = [&] { return clock % kSecondsPerHour < 601 ? state : late; };
         const auto inWindow = [&](GuestPtr<MapObject> staggerBy) {
             return (state | static_cast<uint32_t>(Se_InTimeWindow(staggerBy, 0x708, 300))) & 0xFFFFu;
         };
         switch (GuestPtr<SeSound>{globals::kSoundTable}[static_cast<int32_t>(sound)].schedule)
         {
         case 12:
-            if (city->monthCount % 12 == 7 && clock >= 84600)
-                return clock < 85200 ? state : late;
+            if (city->monthCount % 12 == 7 && clock >= clockTime(23, 30))
+                return clock < clockTime(23, 40) ? state : late;
             break;
         case 11:
-            if (occupied() && city->monthCount % 12 == 11 && clock >= 64800)
-                return clock < 82800 ? state : late;
+            if (occupied() && city->monthCount % 12 == 11 && clock >= clockTime(18))
+                return clock < clockTime(23) ? state : late;
             break;
         case 10:
             if (occupied())
             {
-                const int hour = clock / 3600;
+                const int hour = clock / kSecondsPerHour;
                 if (hour == 8 || hour == 12 || hour == 15)
                     return onTheHour();
             }
             break;
         case 5:
         {
-            const int hour = clock / 3600;
+            const int hour = clock / kSecondsPerHour;
             if ((hour == 7 || hour == 12 || hour == 15) && (city->weatherToday == 0 || city->weatherToday == 1))
                 return onTheHour();
             break;
         }
         case 4:
-            if (clock >= 25200 && clock < 68400)
+            if (clock >= clockTime(7) && clock < clockTime(19))
                 return inWindow(GuestPtr<MapObject>{0});
             break;
         case 3:
-            if (clock >= 21600 && clock < 64800)
+            if (clock >= clockTime(6) && clock < clockTime(18))
                 return inWindow(obj);
             break;
         case 2:
@@ -1285,8 +1285,8 @@ namespace mm
             if ((sound & 0xFFu) == 0xFF || alreadyRequested())
                 return;
             const ps2f size = fromInt(btype->size);
-            const ps2f x = (fromInt(obj->tile & 0x7F) - centre) + size / ps2f(2.0f);
-            const ps2f z = (fromInt(128 - (obj->tile >> 7)) - centre) - size / ps2f(2.0f);
+            const ps2f x = (fromInt(xOf(obj->tile)) - centre) + size / ps2f(2.0f);
+            const ps2f z = (fromInt(128 - zOf(obj->tile)) - centre) - size / ps2f(2.0f);
             const ps2f y = Map_GetTileHeightWord(city->map, obj->tile);
             place(2, sound, soundPosition(x, y, z));
         }
@@ -1322,7 +1322,7 @@ namespace mm
         if (advance != 0)
             globals::ambiencePhase.set((globals::ambiencePhase.get() + 1) & 3);
         const int clock = city->clock;
-        if (clock < 21600)
+        if (clock < clockTime(6))
         {
             globals::soundClock.set(clock / 120 * 120);
             if (advance == 0)
@@ -1355,7 +1355,7 @@ namespace mm
         }
         }
 
-        const int second = city->clock % 3600;
+        const int second = city->clock % kSecondsPerHour;
         const int slot = city->monthCount % 12 * 300;
         int horn = 0;
         if (second == slot)
@@ -1379,7 +1379,7 @@ namespace mm
                 const int tileZ = globals::listenerTileZ.get() + dz;
                 const int blockX = tileX / 2 * 2, blockZ = tileZ / 2 * 2;
                 const GuestPtr<MapObject> obj = Map_GetTileObject(city->map, blockX, blockZ);
-                const GuestPtr<BuildingType> btype{globals::buildingTypeAddress(obj->type)};
+                const GuestPtr<BuildingType> btype = typeOf(obj);
 
                 const uint32_t state = Se_BuildingSoundState(obj, btype) & 0xFFFFu;
                 if ((state & 0x200u) != 0)
@@ -1387,8 +1387,8 @@ namespace mm
                 if ((state & 0xFFu) != 0xFF)
                 {
                     const ps2f size = fromInt(btype->size);
-                    const ps2f x = (fromInt(obj->tile & 0x7F) - centre) + size / ps2f(2.0f);
-                    const ps2f z = (fromInt(128 - (obj->tile >> 7)) - centre) - size / ps2f(2.0f);
+                    const ps2f x = (fromInt(xOf(obj->tile)) - centre) + size / ps2f(2.0f);
+                    const ps2f z = (fromInt(128 - zOf(obj->tile)) - centre) - size / ps2f(2.0f);
                     const ps2f y = Map_GetTileHeightWord(city->map, obj->tile);
                     const Bearing b = bearing(soundPosition(x, y, z), listener + 1, listener + 3);
                     Se_Request(obj->id, 2, static_cast<uint8_t>(state), (state & 0x100u) != 0 ? 1 : 0, 0, 0, 0x3C, 5,
@@ -1405,11 +1405,11 @@ namespace mm
                         kind = port::load<uint8_t>(globals::kAmbienceKinds + shape);
                     if (kind == 0)
                     {
-                        if (obj->type == 2 || obj->type == 3 || obj->type == 4)
+                        if (obj->type == types::kWasteland || obj->type == 3 || obj->type == 4)
                             kind = 2;
-                        if ((btype->flags & 0x80u) != 0)
+                        if ((btype->flags & type_flag::kField) != 0)
                             kind = 3;
-                        if ((btype->flags & 0x40u) != 0)
+                        if ((btype->flags & type_flag::kPeopleInside) != 0)
                             kind = 5;
                     }
                 }
@@ -1465,14 +1465,14 @@ namespace mm
             return;
         const int clock = globals::soundClock.get();
         ps2f distance = 100.0f;
-        if (clock >= 7200)
+        if (clock >= clockTime(2))
         {
-            if (clock < 21600)
-                distance = ps2f(16.0f) - fromInt((clock - 7200) / 650);
-            else if (clock < 64800)
+            if (clock < clockTime(6))
+                distance = ps2f(16.0f) - fromInt((clock - clockTime(2)) / 650);
+            else if (clock < clockTime(18))
                 distance = 0.0f;
-            else if (clock < 79200)
-                distance = fromInt((clock - 64800) / 650);
+            else if (clock < clockTime(22))
+                distance = fromInt((clock - clockTime(18)) / 650);
         }
         if (distance <= ps2f(16.0f))
             Se_Request(0, 0, 0x36, 0, 0, 0, 0x3C, 5, 0.0f, distance);
@@ -1542,7 +1542,7 @@ namespace mm
 
         const int hFrom = hourFrom & 0xFF, hTo = hourTo & 0xFF;
         const int clock = globals::soundClock.get();
-        const int hour = (clock / 3600) & 0xFF;
+        const int hour = (clock / kSecondsPerHour) & 0xFF;
         const int minute = ((clock / 60) % 60) & 0xFF;
         if (hTo < hFrom)
         {
@@ -1805,7 +1805,7 @@ namespace mm
     PORT_FN(Sound_StopAllPlaying);
     PORT_FN(Sound_StopAllSequences);
 
-    // ---- message sounds (batch 39)
+    // ---- message sounds
 
     // The sound for a character typed in a message: the code picks a voice (0x3F for 0x14, 0xA, 8, 6 and 1 to 4, else
     // 0x13) and its pitch (+300 for 0x14, -300 for 0xA and 9, -100 for 8 and 7, +100 for 1 to 4, else 0). A voice owned

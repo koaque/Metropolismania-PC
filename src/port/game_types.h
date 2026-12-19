@@ -254,8 +254,8 @@ struct Camera {
     ps2f scaleY;              /* +0x2E8 */
     ps2f centreX;             /* +0x2EC screen centre */
     ps2f centreY;             /* +0x2F0 */
-    ps2f depthMax;            /* +0x2F4 depth range (provisional) */
-    ps2f depthMin;            /* +0x2F8 */
+    ps2f depthMax;            /* +0x2F4 the screen depth at zFar (mm_Camera_UpdateProjection) */
+    ps2f depthMin;            /* +0x2F8 and at zNear */
     ps2f zNear;               /* +0x2FC */
     ps2f zFar;                /* +0x300 */
     ps2f fogFar;              /* +0x304 */
@@ -583,7 +583,7 @@ struct TitleScene {
     ps2f logoTime;            /* +0x38 frame of the logo model's intro animation (mm_Title_Intro) */
     int32_t choice;            /* +0x3C selected choice */
     int32_t choicePulsing;     /* +0x40 cleared when the selected choice's pulse ends */
-    int32_t choiceCount;       /* +0x44 (provisional) 1: only the first choice is shown */
+    int32_t choiceCount;       /* +0x44 the title menu's choices: 1 new game alone, 2 with loading a save (mm_Title_DrawChoices) */
     int32_t pulseFrame;        /* +0x48 0..19 while the choice pulses (mm_Title_DrawChoices), then the frames of its idle wobble (mm_Title_DrawChoicesIdle) */
     int32_t loadStep;          /* +0x4C the city asset loader's state (mm_CityAssets_LoadStep), 0 once it is done */
     int32_t logoSound;         /* +0x50 next timed effect of the logo intro (mm_Title_Intro) */
@@ -616,7 +616,7 @@ struct TitleScene {
     int32_t waitFrames;        /* +0xC8 frames the memory card warning stays after Cross (mm_TitleScene_MemoryCardCheck) */
     int32_t fade;              /* +0xCC screen fade alpha (mm_Title_DrawCommon) */
     int32_t layers;            /* +0xD0 layer set drawn */
-    int32_t idleTimer;         /* +0xD4 idle frames (restarted at 1800; provisional) */
+    int32_t idleTimer;         /* +0xD4 set to 1800 as the menu appears and on each press; nothing reads it */
     int32_t introFrame;        /* +0xD8 logo intro counter: title sprite alpha, then frames of the letters, then frames left (mm_Title_Intro) */
     int32_t savesListed;       /* +0xDC the load screen's count of saves listed (mm_Title_LoadMenu) */
     int32_t afterGame;         /* +0xE0 made again after a city ended (game state 1): the logos and card check are skipped
@@ -1137,7 +1137,7 @@ struct Laptop {
     ps2f turn;                /* +0x30 the carousel's turn, radians */
     ps2f turnTarget;          /* +0x34 the turn of the selected entry */
     ps2f scale;               /* +0x38 the entries' scale */
-    int32_t state;             /* +0x3C 2: the selected entry is lifted */
+    int32_t state;             /* +0x3C 0 shut, 1 opening, 2 picking (the selected entry is lifted), 3 turning, 4 closing */
     int32_t turnDir;           /* +0x40 0 turns one way, 1 the other (mm_Laptop_Update) */
     GuestPtr<TextBox> text;             /* +0x44 the selected entry's text (mm_Laptop_SetItemText) */
     int32_t cancelled;         /* +0x48 closed with Triangle; with Cross the entry runs */
@@ -1176,7 +1176,7 @@ struct Player {
 /* Applicant list entry (0x14 bytes). */
 struct ApplicantEntry {
     uint16_t index;            /* +0x00 own index */
-    int16_t state;             /* +0x02 0 free, 2 waiting, 3 to be placed, 6 being placed (mm_Applicants_StartPlacing) */
+    int16_t state;             /* +0x02 on its way to a home (applicant_state:: in game_constants.h) */
     uint16_t family;           /* +0x04 */
     uint16_t tile;             /* +0x06 where the player put its home (mm_Player_PlaceForApplicant), 0x4000 not yet */
     uint16_t home;             /* +0x08 the home built for it (mm_Applicants_AssignToBuilding), 0x3F80 none */
@@ -1210,8 +1210,8 @@ struct Applicants {
     uint8_t stateColour;       /* +0x2C8 the selected entry's state colour (table 0x1BD998), 0xFF at construction */
     uint8_t enabled;           /* +0x2C9 cleared while a menu or a talk is open */
     uint8_t unk_2CA[2];
-    int32_t cursor;            /* +0x2CC (provisional) */
-    int32_t top;               /* +0x2D0 (provisional) */
+    int32_t cursor;            /* +0x2CC the selected entry */
+    int32_t top;               /* +0x2D0 the entry whose card is in front; it rolls to the cursor a card at a time (mm_Applicants_Draw) */
     uint8_t unk_2D4[8];
     uint16_t claims[32];       /* +0x2DC claim section C of each entry's building type */
     int32_t mode;              /* +0x31C 4 an applicant is picked, 6 its home is being placed (mm_Applicants_StartPlacing) */
@@ -1256,7 +1256,7 @@ struct TownPagesIndex {
 struct TownPages {
     GuestPtr<A3DObject> book;           /* +0x00 book model (from 0x1F3B20) */
     GuestPtr<TextBox> text[6];          /* +0x04 page texts; +0x18 is the list the cursor moves on */
-    int32_t mode;              /* +0x1C 6: no cursor */
+    int32_t mode;              /* +0x1C the book: 2 open, 3 a page turning, 5 the cursor sliding, 6 flipping to targetPage (mm_TownPages_Update) */
     int32_t turnBack;          /* +0x20 the page being turned goes back, else forward */
     GuestPtr<Vec4> bookMatrix;          /* +0x24 the book model's matrix */
     ps2f openTime;            /* +0x28 frames since opening (open at 25) */
@@ -1308,8 +1308,8 @@ struct CharClass {
                                   voice), the frame an animation with restart -2 starts over at (mm_Person_Draw) */
     uint8_t voice;             /* +0x16 record byte 2: the message sound of its talks (mm_TalkConv_Start) */
     uint8_t unk_17;
-    uint16_t flags;            /* +0x18 record halfword 4; 1: other people keep clear of this one
-                                  (mm_Char_CheckNeighbourTile, mm_Map_FindVehicleOnTile) */
+    uint16_t flags;            /* +0x18 record halfword 4: 1 a vehicle (the record of kind 2), 2 a small child (ages 0 to 6), drawn on
+                                  top of a model in the talk views (TalkView.personModel) */
     uint8_t unk_1A[2];
     uint32_t traits;           /* +0x1C record word 0x14: bits 9-11 and 12-14 are scored when a resident moves in
                                   (mm_CityScene_RecordPlacementScore), bits 21-23 add to its friendship steps
@@ -1619,9 +1619,10 @@ struct MapObject {
     uint16_t id;               /* +0x02 own index */
     uint16_t tile;             /* +0x04 x = low 7 bits, z = bits 7 and up */
     uint16_t flags;            /* +0x06 1 highlight, 2 need partly met (a need claim moved off its start value; it met the
-                                  claim once, mm_BldgClaims_CheckMet), 8 claim met, 0x10 lit (set by its draw after dark: a
+                                  claim once, mm_BldgClaims_CheckMet), 4 handled in the current
+                                  walk over the drawn objects, 8 claim met, 0x10 lit (set by its draw after dark: a
                                   road's street lamps, a business while open), 0x20 built (mm_Bldg_Tick), 0x40 meter
-                                  maxed, 0x100 newly built (until 6:00 to 7:00 the next morning), 0x200 event */
+                                  maxed, 0x80 hidden (at the door of the home being looked into), 0x100 newly built (until 6:00 to 7:00 the next morning), 0x200 event */
     uint16_t firstPerson;      /* +0x08 6000 = none */
     uint16_t nextOnTile;       /* +0x0A next object on the same tile */
     uint16_t family;           /* +0x0C family living here */
@@ -1632,7 +1633,8 @@ struct MapObject {
             uint16_t claimMeter;       /* +0x10 rises while the claim is unmet (mm_ClaimMeter_Level) */
             uint8_t claimSlot;         /* +0x12 entry in the type's claim section */
             uint8_t claimTimer;        /* +0x13 runs down while the claim is met or the meter maxed; its tenth speeds the meter (mm_BldgClaims_Evaluate) */
-            uint16_t entranceTile;     /* +0x14 (provisional) */
+            uint16_t entranceTile;     /* +0x14 the walkable tile beside its footprint that people go in and out by, 0x4000 = none
+                                          (mm_BldgType_FindEntrance) */
             uint8_t headingHere;       /* +0x16 people whose target it is (mm_MapPeople_RemoveForObject) */
             uint8_t occupants;         /* +0x17 people inside, kept by types with flag 0x40 (mm_EvActor_Release) */
         };
@@ -1684,12 +1686,14 @@ struct MapPerson {
     uint16_t flags;            /* +0x22 bits 0-1 the look (the member's look, 0 to 2: the class's model part, 0 taking part 0
                                   or 3 by the family's parity), 4 gone off in its car, 8 has a car (member flag 4), 0x10 ill today (schedule row
                                   30), 0x20 held by an event (stays, or follows `follow` when set; mm_EvActor_Detach, mm_EvActor_Follow),
-                                  0x200 waits for `follow`, 0x1000 drawn since the last update */
+                                  0x40 under an umbrella, 0x80 runs, 0x100 walking (clear: standing), 0x200 waits for
+                                  `follow`, 0x400 joined the Crazy Cult, 0x800 in no object's people list (put back on the
+                                  tile it stands on by the next update), 0x1000 drawn since the last update */
     uint8_t charType;          /* +0x24 index into the character type table (gp 0x1BDA3C) */
     uint8_t cooldown;          /* +0x25 counts down one per tick to 0 (mm_Person_TickCounters) */
     uint8_t schedState;        /* +0x26 the schedule (mm_Schedule_Evaluate): 1 under 4, 2 daycare, 3 primary school, 4 junior
                                   high, 5 high school, 6 university, 0xF the home type's own; adults by their place in the
-                                  family */
+                                  family (schedule:: in game_constants.h names them all) */
     uint8_t activity;          /* +0x27 the schedule's activity this hour (mm_Person_ChooseDestination): 0 the field, 1 a
                                   port, 2 an office or factory, 4 school, 5 asleep (the night hours), 5, 6, 11 and 12 at
                                   home, 13 and 14 to and from daycare, 16 a visit, 18 a hospital */
@@ -1835,7 +1839,10 @@ struct BuildingType {
                                   drawn, collided and talked to 2.5 higher, at ground level over its dug block), 0x20 an
                                   entrance, 0x40 people inside, 0x80 a field, 0x100 (only the talk scripts test it,
                                   mm_WordsFn_HomeTypeFlag100),
-                                  0x200 its people may fall ill (mm_Person_Update), 0x4000 own talk eye (talkEye) */
+                                  0x200 its people may fall ill (mm_Person_Update), 0x400 its families
+                                  keep the type's own schedule (mm_Schedule_Evaluate), 0x800 draws its people at groupSpots,
+                                  0x1000 another mesh while closed, 0x2000 closed in the holiday
+                                  months, 0x8000 a talk shows the finished building itself, 0x4000 own talk eye (talkEye) */
     uint16_t maxStack;         /* +0x138 objects of the type one tile holds (mm_Placement_CheckTypeRule); the top one of a full stack
                                   is drawn with flag 3 (mm_CityRender_CollectObjects) */
     uint16_t fieldType;        /* +0x13A farms: the type of the fields the family plants around it (mm_Person_TargetField) */
@@ -1908,7 +1915,7 @@ struct FieldType {
 struct FamilyMember {
     uint16_t charType;         /* +0x00 */
     uint8_t age;               /* +0x02 in years (0 to 85 in FAMILY.BIN); it picks the schedule (mm_Schedule_Evaluate) */
-    uint8_t flags;             /* +0x03 1 (a schedule choice, mm_Schedule_Evaluate), 4 drives: the family gets a car
+    uint8_t flags;             /* +0x03 1 female, 4 drives: the family gets a car
                                   (mm_Family_AssignHome) */
     uint8_t role;              /* +0x04 */
     uint8_t unk_05;            /* +0x05 0 for every member in FAMILY.BIN; nothing reads it */
@@ -2491,7 +2498,7 @@ struct StageScene {
     GuestPtr<TexSprite> picture;        /* +0x20 the ending roll's picture (END_ROLL.TEX) */
     int32_t stage;             /* +0x24 the stage number, one more after loading the next stage */
     uint8_t step;              /* +0x28 the step in the action table */
-    uint8_t fadeMode;          /* +0x29 0 none, 1 fading out, 2 fading in */
+    uint8_t fadeMode;          /* +0x29 the music: 0 settled, 1 starting, 2 stopping */
     uint8_t unk_2A[2];
     int32_t fadeFrame;         /* +0x2C frames of the fade */
     int32_t unk_30;            /* +0x30 cleared by mm_StageScene_ctor; nothing reads it */
@@ -2568,7 +2575,7 @@ struct TalkConv {
     GuestPtr<CityScene> city;           /* +0x2CC */
     int32_t script;            /* +0x2D0 the words script being read (mm_Words_LoadForPerson, mm_Words_Step) */
     GuestPtr<MenuWin> menu;             /* +0x2D4 */
-    GuestPtr<Widget> panel;             /* +0x2D8 drawn while set (provisional: the money panel) */
+    GuestPtr<Widget> panel;             /* +0x2D8 the money panel (TalkMoney) while something is being bought */
     GuestPtr<NameEntry> nameEntry;      /* +0x2DC while entering a name (state 8) */
     GuestPtr<TalkCard> card;            /* +0x2E0 */
     int32_t code;              /* +0x2E4 what the script returned for the last piece: -0x1777 the end, -0x7D5 a menu with no

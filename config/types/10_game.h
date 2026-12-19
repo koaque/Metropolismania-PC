@@ -123,9 +123,10 @@ struct MapObject {
     uint16_t id;               /* +0x02 own index */
     uint16_t tile;             /* +0x04 x = low 7 bits, z = bits 7 and up */
     uint16_t flags;            /* +0x06 1 highlight, 2 need partly met (a need claim moved off its start value; it met the
-                                  claim once, mm_BldgClaims_CheckMet), 8 claim met, 0x10 lit (set by its draw after dark: a
+                                  claim once, mm_BldgClaims_CheckMet), 4 handled in the current
+                                  walk over the drawn objects, 8 claim met, 0x10 lit (set by its draw after dark: a
                                   road's street lamps, a business while open), 0x20 built (mm_Bldg_Tick), 0x40 meter
-                                  maxed, 0x100 newly built (until 6:00 to 7:00 the next morning), 0x200 event */
+                                  maxed, 0x80 hidden (at the door of the home being looked into), 0x100 newly built (until 6:00 to 7:00 the next morning), 0x200 event */
     uint16_t firstPerson;      /* +0x08 6000 = none */
     uint16_t nextOnTile;       /* +0x0A next object on the same tile */
     uint16_t family;           /* +0x0C family living here */
@@ -136,7 +137,8 @@ struct MapObject {
             uint16_t claimMeter;       /* +0x10 rises while the claim is unmet (mm_ClaimMeter_Level) */
             uint8_t claimSlot;         /* +0x12 entry in the type's claim section */
             uint8_t claimTimer;        /* +0x13 runs down while the claim is met or the meter maxed; its tenth speeds the meter (mm_BldgClaims_Evaluate) */
-            uint16_t entranceTile;     /* +0x14 (provisional) */
+            uint16_t entranceTile;     /* +0x14 the walkable tile beside its footprint that people go in and out by, 0x4000 = none
+                                          (mm_BldgType_FindEntrance) */
             uint8_t headingHere;       /* +0x16 people whose target it is (mm_MapPeople_RemoveForObject) */
             uint8_t occupants;         /* +0x17 people inside, kept by types with flag 0x40 (mm_EvActor_Release) */
         };
@@ -188,12 +190,14 @@ struct MapPerson {
     uint16_t flags;            /* +0x22 bits 0-1 the look (the member's look, 0 to 2: the class's model part, 0 taking part 0
                                   or 3 by the family's parity), 4 gone off in its car, 8 has a car (member flag 4), 0x10 ill today (schedule row
                                   30), 0x20 held by an event (stays, or follows `follow` when set; mm_EvActor_Detach, mm_EvActor_Follow),
-                                  0x200 waits for `follow`, 0x1000 drawn since the last update */
+                                  0x40 under an umbrella, 0x80 runs, 0x100 walking (clear: standing), 0x200 waits for
+                                  `follow`, 0x400 joined the Crazy Cult, 0x800 in no object's people list (put back on the
+                                  tile it stands on by the next update), 0x1000 drawn since the last update */
     uint8_t charType;          /* +0x24 index into the character type table (gp 0x1BDA3C) */
     uint8_t cooldown;          /* +0x25 counts down one per tick to 0 (mm_Person_TickCounters) */
     uint8_t schedState;        /* +0x26 the schedule (mm_Schedule_Evaluate): 1 under 4, 2 daycare, 3 primary school, 4 junior
                                   high, 5 high school, 6 university, 0xF the home type's own; adults by their place in the
-                                  family */
+                                  family (schedule:: in game_constants.h names them all) */
     uint8_t activity;          /* +0x27 the schedule's activity this hour (mm_Person_ChooseDestination): 0 the field, 1 a
                                   port, 2 an office or factory, 4 school, 5 asleep (the night hours), 5, 6, 11 and 12 at
                                   home, 13 and 14 to and from daycare, 16 a visit, 18 a hospital */
@@ -339,7 +343,10 @@ struct BuildingType {
                                   drawn, collided and talked to 2.5 higher, at ground level over its dug block), 0x20 an
                                   entrance, 0x40 people inside, 0x80 a field, 0x100 (only the talk scripts test it,
                                   mm_WordsFn_HomeTypeFlag100),
-                                  0x200 its people may fall ill (mm_Person_Update), 0x4000 own talk eye (talkEye) */
+                                  0x200 its people may fall ill (mm_Person_Update), 0x400 its families
+                                  keep the type's own schedule (mm_Schedule_Evaluate), 0x800 draws its people at groupSpots,
+                                  0x1000 another mesh while closed, 0x2000 closed in the holiday
+                                  months, 0x8000 a talk shows the finished building itself, 0x4000 own talk eye (talkEye) */
     uint16_t maxStack;         /* +0x138 objects of the type one tile holds (mm_Placement_CheckTypeRule); the top one of a full stack
                                   is drawn with flag 3 (mm_CityRender_CollectObjects) */
     uint16_t fieldType;        /* +0x13A farms: the type of the fields the family plants around it (mm_Person_TargetField) */
@@ -412,7 +419,7 @@ struct FieldType {
 struct FamilyMember {
     uint16_t charType;         /* +0x00 */
     uint8_t age;               /* +0x02 in years (0 to 85 in FAMILY.BIN); it picks the schedule (mm_Schedule_Evaluate) */
-    uint8_t flags;             /* +0x03 1 (a schedule choice, mm_Schedule_Evaluate), 4 drives: the family gets a car
+    uint8_t flags;             /* +0x03 1 female, 4 drives: the family gets a car
                                   (mm_Family_AssignHome) */
     uint8_t role;              /* +0x04 */
     uint8_t unk_05;            /* +0x05 0 for every member in FAMILY.BIN; nothing reads it */

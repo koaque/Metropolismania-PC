@@ -116,7 +116,7 @@ player's home, 1 office, 2 factory, 3 fishing port, 4 field, 5 home, 6 inn, 7 le
   with at least 100 residents. It takes the first story slot when that is free or holds an event of lower priority
   (`mm_Event_Trigger`), and happens once per town.
 - **Joining.** From the start, every 30 game minutes the next resident in the map's people table without person flag
-  0x400 takes it (`flagNextResident` in `src/port/event.cpp`): table order, not distance or contact, and not starting
+  0x400 takes it (`flagNextResident` in `src/port/event_kinds.cpp`): table order, not distance or contact, and not starting
   from a cult member (none lives in town yet). Members are drawn with an extra model part, and the schedule step that
   picks an outing sends them to the nearest building of claim item 0x24, "hall", whose only suppliers are the Shadow
   Monk's Home and the Crazy Cult homes (`mm_Person_ChooseDestination`). Joining stops after phase 16; the event's end

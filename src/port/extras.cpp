@@ -24,7 +24,6 @@
 #include "vu0.h"
 
 #include <algorithm>
-#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -57,18 +56,17 @@ namespace mm
             using namespace vu0;
             port::GuestFrame<0x1A0> frame;
             const uint32_t sp = frame.ptr().address;
-            const auto F = [](uint32_t bits) { return ps2f(std::bit_cast<float>(bits)); };
             const uint32_t farTable = variant == 0 ? globals::kTerrainFarA : globals::kTerrainFarB;
             const uint32_t heights = variant == 0 ? globals::kTerrainZoomHeightsA : globals::kTerrainZoomHeightsB;
             const GuestPtr<Vec4> screen{sp + 0x80u}, offset{sp + 0x90u}, result{sp + 0xA0u};
             const GuestPtr<Vec4> projection{sp + 0xB0u}, projectionWide{sp + 0xF0u}, inverse{sp + 0x140u};
             const GuestPtr<Vec4> here{sp + 0x180u}, centre{sp + 0x190u};
-            screen->z = F(0x3F800000u);
-            screen->w = F(0x3F800000u);
-            offset->x = F(0u);
-            offset->y = F(0u);
-            offset->z = F(0u);
-            offset->w = F(0x3F800000u);
+            screen->z = ps2f(1.0f);
+            screen->w = ps2f(1.0f);
+            offset->x = ps2f(0.0f);
+            offset->y = ps2f(0.0f);
+            offset->z = ps2f(0.0f);
+            offset->w = ps2f(1.0f);
             ps2f farDistance;
             int reach;
             if (zoom < 2)
@@ -88,7 +86,7 @@ namespace mm
                 const uint32_t i = 4u * static_cast<uint32_t>(k);
                 const ps2f low = port::load<float>(heights + i), high = port::load<float>(heights + i + 4u);
                 const ps2f t = (ps2f(camera->y) - low) / (high - low);
-                const ps2f rest = F(0x3F800000u) - t;
+                const ps2f rest = ps2f(1.0f) - t;
                 const auto blend = [&](uint32_t table) {
                     return (rest * port::load<float>(table + i)) + t * port::load<float>(table + i + 4u);
                 };
@@ -96,18 +94,18 @@ namespace mm
                 screen->y = blend(globals::kTerrainScreenY);
                 farDistance = blend(farTable);
                 offset->z = blend(globals::kTerrainCameraZ);
-                reach = t < F(0x3F000000u) ? port::load<int32_t>(globals::kTerrainReach + i)
+                reach = t < ps2f(0.5f) ? port::load<int32_t>(globals::kTerrainReach + i)
                                            : port::load<int32_t>(globals::kTerrainReach + i + 4u);
             }
             screen->x = ps2f(screen->x) * ps2f(wide);
             farDistance = farDistance * ps2f(distance);
             reach = std::min(static_cast<int>(std::ceil(static_cast<float>(reach) * distance)), kMapSize + 32);
-            Math_ProjectionMatrix(GuestPtr<ps2f>{projection.address}, GuestPtr<ps2f>{screen.address}, F(0x44400000u), F(0x3DCCCCCDu),
+            Math_ProjectionMatrix(GuestPtr<ps2f>{projection.address}, GuestPtr<ps2f>{screen.address}, ps2f(768.0f), ps2f(0.1f),
                                   farDistance);
             sdk::sceVu0MulMatrix(projection.address, projection.address, view.address);
-            screen->x = ps2f(screen->x) + F(0x43480000u);
-            Math_ProjectionMatrix(GuestPtr<ps2f>{projectionWide.address}, GuestPtr<ps2f>{screen.address}, F(0x44400000u),
-                                  F(0x3DCCCCCDu), farDistance);
+            screen->x = ps2f(screen->x) + ps2f(200.0f);
+            Math_ProjectionMatrix(GuestPtr<ps2f>{projectionWide.address}, GuestPtr<ps2f>{screen.address}, ps2f(768.0f),
+                                  ps2f(0.1f), farDistance);
             sdk::sceVu0MulMatrix(projectionWide.address, projectionWide.address, view.address);
             std::memcpy(inverse.get(), view.get(), 3 * sizeof(Vec4));
             store(inverse + 3, vf(0));
@@ -115,7 +113,7 @@ namespace mm
             applyMatrix(inverse, offset, offset);
             offset->x = ps2f(offset->x) + ps2f(camera->x);
             offset->z = ps2f(offset->z) + ps2f(camera->z);
-            const ps2f mapHalf = F(0x42800000u), half = F(0x3F000000u), one = F(0x3F800000u);
+            const ps2f mapHalf = ps2f(64.0f), half = ps2f(0.5f), one = ps2f(1.0f);
             const int tileX = sdk::fptosi(mapHalf + ps2f(offset->x));
             const int tileZ = sdk::fptosi(mapHalf - ps2f(offset->z));
             const int left = tileX - reach, top = tileZ - reach, right = tileX + reach, bottom = tileZ + reach;
@@ -144,13 +142,13 @@ namespace mm
                     {
                         object = map->tiles[col + row * kMapSize].firstObject;
                         const GuestPtr<MapObject> placed = map->objects + static_cast<int>(object);
-                        const GuestPtr<BuildingType> type{globals::buildingTypeAddress(placed->type)};
-                        if ((placed->flags & 0x80u) != 0)
+                        const GuestPtr<BuildingType> type = typeOf(placed);
+                        if ((placed->flags & object_flag::kHidden) != 0)
                             continue;
                         const ps2f size = fromInt(type->size);
-                        centre->x = ((fromInt(placed->tile & 0x7F) - mapHalf) + size / F(0x40000000u));
+                        centre->x = ((fromInt(xOf(placed->tile)) - mapHalf) + size / ps2f(2.0f));
                         centre->y = height;
-                        centre->z = (fromInt(0x80 - (placed->tile >> 7)) - mapHalf) - size / F(0x40000000u);
+                        centre->z = (fromInt(0x80 - zOf(placed->tile)) - mapHalf) - size / ps2f(2.0f);
                     }
                     else
                     {
@@ -179,10 +177,10 @@ namespace mm
                     store(result, vf(10));
                     const ps2f dist = result->x;
                     bool draw;
-                    if (!(ps2f(camera->y) <= F(0xC1200000u)))
+                    if (!(ps2f(camera->y) <= ps2f(-10.0f)))
                     {
-                        if (dist < F(0x41100000u))
-                            draw = (clip & 0x3Bu) == 0 || dist <= F(0x40000000u);
+                        if (dist < ps2f(9.0f))
+                            draw = (clip & 0x3Bu) == 0 || dist <= ps2f(2.0f);
                         else
                             draw = dist <= farDistance && (clip & 0xFC0u) == 0;
                     }

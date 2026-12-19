@@ -7,9 +7,12 @@ People and the player character.
   `CharClass.restartFrames` gives the frame a looping animation starts over at, by the person's look. Class objects sit in the table at gp `0x001BDA3C`; vtables: base `0x001BCE70`, vehicles (kind 2)
   `0x001BCE90`, class 1 (people) `0x001BCEB0`; slots `+8` dtor, `+0xC` update, `+0x10` draw, `+0x14` drawAt (at a given matrix, in the talk views).
 - People are the 0x30-byte records in the map object (`map`): `+0` x, `+8` z, `+0x10` next person on the tile,
-  `+0x12` own index, `+0x14` workplace, `+0x16` building they are in (`0x3F80` = outside), `+0x1E` destination,
+  `+0x12` own index, `+0x14` home, `+0x16` building they are in (`0x3F80` = outside), `+0x1E` destination,
   `+0x20` follow target, `+0x22` flags, `+0x24` character type, `+0x26` schedule state, `+0x27` activity,
-  `+0x28` home, `+0x2A` family, `+0x2C` family this resident can introduce, `+0x2E` member, `+0x2F` friendship status byte.
+  `+0x28` the building the person heads for, `+0x2A` family, `+0x2C` family this resident can introduce, `+0x2E` member, `+0x2F` friendship status byte.
+- The person flags, the schedules and the activities are named in `src/port/game_constants.h` (`person_flag`, `schedule`,
+  `activity`). A family member's flag 1 (`FAMILY.BIN`) is the gender, set for women; it picks a spouse's schedule.
+- `CHARTYPE.BIN`'s flags: 1 a vehicle (only type 52), 2 a small child (types 1 and 2, ages 0 to 6).
 - Person flag `0x1000` means drawn since the last update: the draw sets it and the update clears it. A drawn person
   walks properly and a drawn vehicle steers every frame (`mm_Vehicle_MoveDrawn`); the others move more coarsely
   (`mm_Vehicle_MoveUndrawn` steers one frame in four).
@@ -39,7 +42,7 @@ People and the player character.
 | `0x0012EF10` | `CharClass *mm_CharType_dtor(CharClass *cls, int16_t deleteFlag)` | 76 | yes | base vtable 0x1BCE70; delete when the flag is > 0 |
 | `0x0012EF60` | `CharClass *mm_CharType_ctor(CharClass *cls, CharTypeRecord *record)` | 180 | no | base vtable 0x1BCE70; four model parts from the table 0x1F3B90 by record bytes 8/9/10/14, sizes from bytes 11-13, ids from bytes 2/4/0x14 |
 | `0x0012F020` | `void mm_Vehicle_UpdateSpeedUndrawn(CharClass *cls, CityScene *city, MapPerson *vehicle, MapObject *obj, int dir, float dx, float dz)` | 3808 | no | a vehicle's speed (speed) for its next step: brakes behind vehicles heading the same way, at junctions against the lights (trafficPhase), gains on straight road; direction 4 tests the tiles around (mm_Char_CheckNeighbourTile) |
-| `0x0012FF00` | `int mm_Char_CheckNeighbourTile(CharClass *cls, CityScene *city, MapPerson *person, int x, int z)` | 440 | no | whether, on the tile (x, z) or the eight around it, someone with a higher index who is outdoors and whose character class has flag 1 stands within 0.8 of `person` |
+| `0x0012FF00` | `int mm_Char_CheckNeighbourTile(CharClass *cls, CityScene *city, MapPerson *person, int x, int z)` | 440 | no | whether, on the tile (x, z) or the eight around it, someone with a higher index who is outdoors and that is a vehicle stands within 0.8 of `person` |
 | `0x001300C0` | `void mm_Vehicle_UpdateSpeedDrawn(CharClass *cls, CityScene *city, MapPerson *vehicle, MapObject *obj, int dir, float dx, float dz)` | 3808 | no | mm_Vehicle_UpdateSpeedUndrawn with gentler rules (brake 80, slow 20, follow at a 20th, gain 10), for a drawn vehicle |
 | `0x00130FA0` | `void mm_Vehicle_MoveUndrawn(CharClass *cls, CityScene *city, MapPerson *vehicle, MapObject *obj, int tile)` | 2300 | no | a vehicle not drawn since its last update (person flag 0x1000 clear): on one frame in four steers for the waypoint or, on road, back into its lane (turning up to 0.16), sets the speed (mm_Vehicle_UpdateSpeedUndrawn), then moves along its heading and leaves the old tile's list |
 | `0x001318A0` | `void mm_Vehicle_MoveDrawn(CharClass *cls, CityScene *city, MapPerson *vehicle, MapObject *obj, int tile)` | 2280 | no | a vehicle drawn since its last update (flag 0x1000): the same steering every frame, turning up to 0.04, with mm_Vehicle_UpdateSpeedDrawn |

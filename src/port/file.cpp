@@ -4,10 +4,21 @@
 
 #include "game_functions.h"
 #include "game_globals.h"
+#include "request_queue.h"
 #include "sdk.h"
 
 namespace mm
 {
+    // ---- file handles
+
+    // A closed handle.
+    GuestPtr<GameFile> File_ctor(GuestPtr<GameFile> file, int async)
+    {
+        file->async = async;
+        file->fd = -1;
+        return file;
+    }
+
     namespace
     {
         GuestPtr<FileRequest> requestAt(int32_t index)
@@ -162,6 +173,33 @@ namespace mm
         return static_cast<int>(block);
     }
 
+    // Closes a synchronous open file; deletes the object when the flag is positive.
+    GuestPtr<GameFile> File_dtor(GuestPtr<GameFile> file, int16_t deleteFlag)
+    {
+        if (file.address != 0u)
+        {
+            if (file->async == 0 && file->fd != -1)
+                File_Close(file);
+            if (deleteFlag > 0)
+                sdk::operator_delete(file.address);
+        }
+        return file;
+    }
+
+    // ---- the request queue
+
+    int FileQueue_IsDone(int, int request) { return requestDone(globals::fileQueueHead.get(), globals::fileQueueTail.get(), request); }
+
+    // Empties the disc request queue.
+    void FileQueue_Init()
+    {
+        for (uint32_t i = 0; i < 0x40; ++i)
+            (GuestPtr<FileRequest>{globals::kFileRequests} + static_cast<int32_t>(i))->op = 0;
+        globals::fileQueueTail.set(0);
+        globals::fileQueueHead.set(0);
+        globals::fileQueueCount.set(0);
+    }
+
     // Pumps the queue until request a1 is no longer in it (a2 nonzero: without telling the sound driver). No caller uses
     // a result; the original leaves whatever its last call did in v0.
     void FileQueue_WaitFor(int, int request, int quiet)
@@ -282,25 +320,10 @@ namespace mm
         return v0;
     }
 
-    // Closes a synchronous open file; deletes the object when the flag is positive.
-    GuestPtr<GameFile> File_dtor(GuestPtr<GameFile> file, int16_t deleteFlag)
-    {
-        if (file.address != 0u)
-        {
-            if (file->async == 0 && file->fd != -1)
-                File_Close(file);
-            if (deleteFlag > 0)
-                sdk::operator_delete(file.address);
-        }
-        return file;
-    }
+    // ---- the font
 
-    int BaseObject_dtor(int object, int16_t deleteFlag)
-    {
-        if (object != 0 && deleteFlag > 0)
-            sdk::operator_delete(static_cast<uint32_t>(object));
-        return object;
-    }
+    // Glyph `ch` in the loaded font (0x90 bytes each).
+    int Font_GetGlyph(uint32_t ch) { return static_cast<int>(globals::fontData.get() + (ch & 0xFFu) * 0x90u); }
 
     // Frees the loaded font. The one caller ignores the result.
     void Font_Free()
@@ -335,16 +358,19 @@ namespace mm
         return 0x17E5D70;
     }
 
+    PORT_FN(File_ctor);
     PORT_FN(File_Seek);
     PORT_FN(File_Read);
     PORT_FN(File_Close);
     PORT_FN(File_Open);
     PORT_FN(File_LoadWhole);
+    PORT_FN(File_dtor);
+    PORT_FN(FileQueue_IsDone);
+    PORT_FN(FileQueue_Init);
     PORT_FN(FileQueue_WaitFor);
     PORT_FN(FileQueue_WaitAll);
     PORT_FN(FileQueue_Pump);
-    PORT_FN(File_dtor);
-    PORT_FN(BaseObject_dtor);
+    PORT_FN(Font_GetGlyph);
     PORT_FN(Font_Free);
     PORT_FN(Font_Load);
     PORT_FN(Heap_Probe);
