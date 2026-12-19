@@ -1,6 +1,6 @@
 # Metropolismania PC
 
-**Metropolismania PC** is a work-in-progress, open-source native PC port of **Metropolismania** (街ingメーカー, *Machi-ing Maker*), the PlayStation 2 city builder by Indi (2001). The game's code is being rebuilt as readable C++ source, one function at a time, and the rewritten functions are checked against the original by differential tests.
+**Metropolismania PC** is a work-in-progress, open-source native PC port of **Metropolismania** (街ingメーカー, *Machi-ing Maker*), the PlayStation 2 city builder by Indi (2001). All 1,481 of the game's functions have been rewritten as readable C++ source, and the rewritten functions are checked against the original by differential tests.
 
 [日本語版はこの下にあります](#日本語) (Japanese version below; a summary, FAQ and keywords in both languages are at the very end)
 
@@ -8,7 +8,7 @@
 > This repository contains **no game files**: no disc image, executable, IOP modules, movies, textures or BIOS, and none of the code generated from them. You need **your own copy** of Metropolismania for the PS2 (USA, SLUS-20377).
 
 > [!WARNING]
-> Early, experimental work. The game boots and reaches the city, but it is not ready to play through. See [docs/STATUS.md](docs/STATUS.md).
+> Experimental. Test runs reach every stage and the ending, but nobody has played the port through by hand yet, and there is no ready-made download: you build it from source with your own disc. See [docs/STATUS.md](docs/STATUS.md).
 
 ## The game
 
@@ -23,7 +23,7 @@ Taking the game apart shows how much simulation sits under that small premise:
 - **Talking is the core.** Visiting a building or stopping someone in the street opens a talk view, and conversations run on the game's own little script language stored in `WORDS*.BIN`.
 - **Mission goals per town.** Each stage sets a population target and a theme share (high-class, business, leisure, fishing, farming or industrial).
 
-The full picture, subsystem by subsystem, is in [docs/map](docs/map/README.md). Disc layout and data formats are in [docs/GAME_NOTES.md](docs/GAME_NOTES.md).
+The full picture, subsystem by subsystem, is in [docs/map](docs/map/README.md). Disc layout, data formats and what the story events are about are in [docs/GAME_NOTES.md](docs/GAME_NOTES.md).
 
 ## The goal
 
@@ -32,9 +32,9 @@ It already runs well in PCSX2, so this project is not about making the game play
 The approach is the one OpenRCT2 used for RollerCoaster Tycoon 2: keep the game running at every step and replace its code piece by piece.
 
 1. **Map everything.** Every function in the game is named, classified by subsystem and given a full C prototype (`config/signatures.txt`), with its structs in `config/types/`. This step is done for all 1,481 game functions.
-2. **Rewrite by hand.** [src/port](src/port/README.md) holds the game's code as readable C++, organised by subsystem (city, families, events, talks, the WORDS script, saves, sound, UI). Each rewritten function takes over from the original at its address.
+2. **Rewrite by hand.** [src/port](src/port/README.md) holds the game's code as readable C++, organised by subsystem (city, families, events, talks, the WORDS script, saves, sound, UI). Each rewritten function takes over from the original at its address. All 1,481 are done, and the game can be built from them alone.
 3. **Prove it matches.** Every rewritten function is checked against the original by differential tests: calls recorded from a running game are replayed through both versions, and memory, registers and results must come out identical before the function counts as done.
-4. **Understand it.** With every function rewritten, the code is gone over again to give it the names a real source tree would have: struct fields instead of raw memory offsets (about 2,700 such lines when this pass began, about 45 now: packet words, string bytes and SDK structures), the game's global variables, tables and strings by name instead of raw addresses, real names for placeholder functions and structs, names for the numbers the game's data and state are written in (flag bits, building types, schedules, menu states), each class in one file, and a map of how the city is drawn, down to each VU1 microcode program ([docs/RENDER_PIPELINE.md](docs/RENDER_PIPELINE.md)). The native renderer that replaces the emulated graphics hardware is built on it ([docs/RENDERER.md](docs/RENDERER.md)).
+4. **Understand it.** With every function rewritten, the code is gone over again to give it the names a real source tree would have: struct fields and typed tables instead of raw memory offsets (about 2,700 such lines when this pass began, a few dozen now: packet words, string bytes and SDK structures), the game's global variables, tables and strings by name instead of raw addresses, real names for placeholder functions and structs, pointers instead of plain numbers in the function signatures, names for the numbers the game's data and state are written in (flag bits, building types, schedules, menu states), each class in one file, the characters and steps of the story events as the game's own talk scripts tell them ([docs/GAME_NOTES.md](docs/GAME_NOTES.md)), and a map of how the city is drawn, down to each VU1 microcode program ([docs/RENDER_PIPELINE.md](docs/RENDER_PIPELINE.md)). The native renderer that replaces the emulated graphics hardware is built on it ([docs/RENDERER.md](docs/RENDERER.md)).
 
 Progress per subsystem is tracked in [docs/PORT_STATUS.md](docs/PORT_STATUS.md). As far as we could find, this is the first decompilation or recompilation project for the game ([research notes](docs/RESEARCH.md)).
 
@@ -43,15 +43,15 @@ Progress per subsystem is tracked in [docs/PORT_STATUS.md](docs/PORT_STATUS.md).
 | Area | State |
 |---|---|
 | Boot, logos, title screen, memory card check | Works |
-| Input | Works (keyboard, pad, scripted) |
+| Input | Works (keyboard, mouse, controllers, scripted) |
 | The city | Works: with the native renderer (the default) 60 frames a second, every frame drawn. With the emulated PS2 graphics chip (`renderer = emulated`: CPU rendering, compiled VU1 programs, see docs/VU1_PROGRAMS.md) about 43 fps on average in the heavy views of the explore autoplay (lowest about 34) and 60 on the title and in menus; frame skip keeps the game close to its speed there, 50 to 58 game frames a second, with the frames that cannot be drawn in time left undrawn (`PS2X_FRAMESKIP=0` turns it off) |
 | Movies, music, sound effects | Play, through a new SPU2 emulation (with reverb); a movie watched to its end hands over to the game (it froze there until 2026-11-12) |
 | Saves | Memory card check passes; loading a save from a PCSX2 memory card works |
 | Stages and the ending | Reached in test runs: the mission bot goes from a new game through all 25 stages and the ending, ending each stage with the game's own developer combination, and the readable port starts every stage at the same frame as the original code, with the same game state ([details](src/port/README.md#the-whole-game-the-mission-bot-and-lockstep-runs)). Not yet played through by hand |
 | Mapping (names, types, prototypes) | Done for every game function |
 | Readable source port | Done: all 1,481 of the game's functions rewritten, 1,476 of them verified against the original (99.7%); the movie decoder's four thread functions are checked picture by picture in live runs instead, and the opening movie's entry cannot be reached in play ([details](docs/PORT_STATUS.md)). `pipeline.py build --play` builds the game from this port alone, with none of the recompiled code, and it plays the same as the full build |
-| Reverse-engineering pass | Done: struct fields by name (raw memory offsets down from about 2,700 lines to about 45: packet words, string bytes and SDK structures; the fields still unnamed are ones the game only copies or clears with the rest of their struct), global variables, tables and strings by name, placeholder names replaced, flag bits, types, schedules and states named in `src/port/game_constants.h`, each class in one file, the city's render pipeline mapped down to each of its 13 VU1 programs ([details](docs/RENDER_PIPELINE.md)) |
-| Platform layer (SDK and C runtime) | In progress: 120 of the 768 SDK functions rewritten as plain C++ in `src/port/platform/`; 88 verified by replay, 25 numeric ones (soft float, libm) by random-input comparison, 7 not yet shown. No recompiled SDK function is reachable from the ported code, and the explore and new-game runs enter none ([details](docs/PLATFORM_FINDINGS.md)) |
+| Reverse-engineering pass | Done: struct fields by name (raw memory offsets down from about 2,700 lines to a few dozen: packet words, string bytes and SDK structures; the fields still unnamed are ones the game only copies or clears), global variables, tables and strings by name, placeholder names replaced, pointers typed in the signatures, the story events' characters and steps named from the game's own talk scripts, flag bits, types, schedules and states named in `src/port/game_constants.h`, each class in one file, the city's render pipeline mapped down to each of its 13 VU1 programs ([details](docs/RENDER_PIPELINE.md)) |
+| Platform layer (SDK and C runtime) | Done for everything the port uses: 120 of the 768 SDK functions rewritten as plain C++ in `src/port/platform/`; 88 verified by replay, 25 numeric ones (soft float, libm) by random-input comparison, 7 not yet shown. No recompiled SDK function is reachable from the ported code, and the explore and new-game runs enter none ([details](docs/PLATFORM_FINDINGS.md)) |
 | VU1 microcode | The city's programs run natively, checked against the interpreter ([details](docs/VU1_PROGRAMS.md)) |
 | Sound driver (IOP) | All six sound modules run as readable C++ in `src/port/iop/`: the game's own driver (YYSOUND, 114 functions) and the five Sony modules under it (the SPU2 library and its remote calls, the MIDI sequencer, the sound effect input and the synthesizer), every function checked call by call against the original, with a test song and bank for the paths the game's own songs and banks never take (0 differences, bar a few uninitialized stack bytes that the details list). The play build runs the IOP without its processor: no instruction of your disc's IOP modules runs, and the pad and memory card modules, which nothing talks to, are never started. The full build keeps the processor as the reference, and runs the remaining modules as C++ translated ahead of time from your disc ([details](docs/IOP.md), [sound](docs/IOP_SOUND.md)) |
 | Native renderer | Done, and the default (`renderer = emulated` in settings.ini, or `MMPC_RENDERER=emulated`, brings back the emulated PS2 graphics chip): the whole picture drawn natively at any multiple of 640x448 (by default the largest that fits the window) as one progressive picture per frame, so without fields or interlace jitter. All 13 of the game's VU1 programs run as native code that matches the original programs' output on the captured runs, and the emulated graphics hardware is skipped: the explore autoplay holds 60 frames a second with every frame drawn (the emulated picture draws about 15 to 25), and the game state stays byte for byte the same. Frames are paced evenly for variable refresh displays, textures get up to 16x anisotropic filtering (the PS2 had no mipmaps, so its distant ground shimmers), text and the HUD can be enlarged sharp, smooth or as the PS2 drew them, and `pipeline.py play` starts the game with it ([details](docs/RENDERER.md), [settings](docs/SETTINGS.md)) |
@@ -64,7 +64,7 @@ Progress per subsystem is tracked in [docs/PORT_STATUS.md](docs/PORT_STATUS.md).
 
 ## How it works
 
-The starting point is a static recompilation made with [PS2Recomp](https://github.com/ran-j/PS2Recomp): the game's MIPS R5900 code is translated to C++ from your disc and linked against PS2Recomp's runtime, which provides memory, the kernel, graphics, VU1, DMA and an IOP that runs the game's original IOP modules (sound, pad, memory card). That machine-translated code is the scaffolding that keeps the game running. The readable port in `src/port/` replaces it function by function; once a function is rewritten, its generated version is kept only as the reference the differential tests compare against.
+The starting point is a static recompilation made with [PS2Recomp](https://github.com/ran-j/PS2Recomp): the game's MIPS R5900 code is translated to C++ from your disc and linked against PS2Recomp's runtime, which provides memory, the kernel, graphics, VU1, DMA and an IOP that runs the game's original IOP modules (sound, pad, memory card). That machine-translated code was the scaffolding that kept the game running while the readable port in `src/port/` replaced it function by function. Every function of the game is replaced now: the play build leaves the translated code out altogether, and the full build keeps it only as the reference the differential tests compare against.
 
 - `tools/extract_disc.py` reads the files straight from your BIN/CUE or ISO.
 - Ghidra (with the Emotion Engine extension) finds the functions in the stripped executable and applies the names, types and prototypes from `config/`.
@@ -72,13 +72,14 @@ The starting point is a static recompilation made with [PS2Recomp](https://githu
 
 ## Documentation
 
+- [docs/STATUS.md](docs/STATUS.md): what works, milestone by milestone, with dates.
 - [docs/map](docs/map/README.md): every subsystem and every function, with notes.
-- [docs/GAME_NOTES.md](docs/GAME_NOTES.md): the disc, the data files and their formats.
+- [docs/GAME_NOTES.md](docs/GAME_NOTES.md): the disc, the data files and their formats, and the stories behind the events.
 - [docs/RENDER_PIPELINE.md](docs/RENDER_PIPELINE.md): how the city is drawn, from the game's draw calls down to each VU1 microcode program.
-- [docs/RENDERER.md](docs/RENDERER.md): the native renderer being built on that map (plan, graphics API, what the frames use).
-- [docs/SETTINGS.md](docs/SETTINGS.md): the settings file `pipeline.py play` reads (renderer, resolution, widescreen, fullscreen, sound).
+- [docs/RENDERER.md](docs/RENDERER.md): the native renderer built on that map (design, widescreen, view distance, high refresh, graphics API).
+- [docs/SETTINGS.md](docs/SETTINGS.md): the settings file `pipeline.py play` reads (renderer, resolution, widescreen, fullscreen, sound, controls) and the launcher that edits it.
 - [docs/VU1_PROGRAMS.md](docs/VU1_PROGRAMS.md): the VU1 programs run natively and compiled to C++.
-- [docs/IOP.md](docs/IOP.md): the sound driver and the IOP modules.
+- [docs/IOP.md](docs/IOP.md) and [docs/IOP_SOUND.md](docs/IOP_SOUND.md): the sound driver, the IOP modules and their readable versions.
 - [docs/PLATFORM_FINDINGS.md](docs/PLATFORM_FINDINGS.md): what rewriting the SDK layer found out about the runtime and the recompiler.
 - [docs/PORT_STATUS.md](docs/PORT_STATUS.md): progress per subsystem.
 - [docs/RESEARCH.md](docs/RESEARCH.md): background research and prior work on the game.
@@ -149,7 +150,7 @@ The city's VU1 programs run faster as compiled C++, which is made from your disc
 
 ## Proposed patches
 
-Once the port is complete these are the changes it is meant to make possible. Higher resolution and the display options are done with the native renderer (the default); widescreen, view distance and high refresh as settings; mouse look and the launcher too. The Linux build compiles but has not been played yet.
+These are the changes the port was started to make possible, and most of them are in. Higher resolution and the display options come with the native renderer (the default); widescreen, view distance and high refresh are settings; mouse look, rebinding and the launcher are done too. The Linux build compiles but has not been played yet.
 
 - **Widescreen.** True 16:9 and wider, with the field of view and the HUD corrected. Done (opt-in): with the native renderer, `widescreen = 16:9` in settings.ini (or any `W:H`) opens the city's view wider at the same height and keeps the HUD at its proportions ([docs/RENDERER.md](docs/RENDERER.md#widescreen-n6)).
 - **View distance.** The city drawn farther than the PS2 could, with the game's logic unchanged. Done (opt-in): with the native renderer, `view_distance = 2` in settings.ini ([docs/RENDERER.md](docs/RENDERER.md#view-distance-and-the-extras-pass-n6)).
@@ -179,7 +180,7 @@ If this project is useful to you, you can support its development:
 ## Credits
 
 - [PS2Recomp](https://github.com/ran-j/PS2Recomp) by ran-j and contributors, the recompiler and runtime this project starts from.
-- Open PS2Recomp pull requests carried in `patches/` until they are merged: VU0/VU1, VIF and GIF fixes by @VariableDeclared, @yanm1103, @Fiztba, @luisbraganca and @drakolordx7 (see each patch header).
+- PS2Recomp pull requests carried in `patches/` on top of the pinned version: VU0/VU1, VIF and GIF fixes by @VariableDeclared, @yanm1103, @Fiztba, @luisbraganca and @drakolordx7 (see each patch header).
 - [psx-spx](https://psx-spx.consoledev.net/) (SPU voice pipeline, envelope and interpolation details) for the SPU2 emulation.
 - [ghidra-emotionengine-reloaded](https://github.com/chaoticgd/ghidra-emotionengine-reloaded) by chaoticgd.
 - [SMAA](https://github.com/iryoku/smaa) by Jorge Jimenez, Jose I. Echevarria, Belen Masia, Fernando Navarro and Diego Gutierrez (MIT): its reference shader and precomputed tables, in `src/render/`, for the `smaa` setting.
@@ -197,13 +198,13 @@ This is a fan preservation project. It is not affiliated with or endorsed by Ind
 
 ## 日本語
 
-**Metropolismania PC** は、Indiが開発したPlayStation 2の街づくりゲーム **街ingメーカー**(英語版タイトル *Metropolismania*、2001年)を、PC上でネイティブに動かすためのオープンソースの移植プロジェクトです(開発中)。ゲームのコードを読みやすいC++のソースコードとして一関数ずつ作り直しており、書き直した関数は差分テストで元のコードと照合しています。
+**Metropolismania PC** は、Indiが開発したPlayStation 2の街づくりゲーム **街ingメーカー**(英語版タイトル *Metropolismania*、2001年)を、PC上でネイティブに動かすためのオープンソースの移植プロジェクトです(開発中)。ゲームの1,481関数すべてを読みやすいC++のソースコードとして書き直し済みで、書き直した関数は差分テストで元のコードと照合しています。
 
 > [!IMPORTANT]
 > このリポジトリには**ゲームのファイルは一切含まれていません**。ディスクイメージ、実行ファイル、IOPモジュール、ムービー、テクスチャ、BIOS、およびそれらから生成されたコードも含みません。PS2版のMetropolismania(北米版、SLUS-20377)を**ご自身でお持ちである必要があります**。
 
 > [!WARNING]
-> 初期段階の実験的な作業です。ゲームは起動して街まで到達しますが、最後まで遊べる状態ではありません。詳しくは [docs/STATUS.md](docs/STATUS.md) を参照してください。
+> 実験的なプロジェクトです。テスト実行では全ステージとエンディングまで到達していますが、手で最後まで遊んだ確認はまだなく、すぐに使える配布版もありません。ご自身のディスクを使ってソースからビルドする必要があります。詳しくは [docs/STATUS.md](docs/STATUS.md) を参照してください。
 
 ### このゲームについて
 
@@ -218,7 +219,7 @@ This is a fan preservation project. It is not affiliated with or endorsed by Ind
 - **会話がゲームの中心。** 建物を訪ねたり路上で人を呼び止めたりすると会話画面が開き、会話は `WORDS*.BIN` に格納されたゲーム独自の小さなスクリプト言語で動いています。
 - **街ごとのミッション目標。** ステージごとに人口の目標と、テーマの比率(高級、ビジネス、レジャー、漁業、農業、工業)が決まっています。
 
-全体像はサブシステムごとに [docs/map](docs/map/README.md) にまとめてあります。ディスク構成とデータ形式は [docs/GAME_NOTES.md](docs/GAME_NOTES.md) にあります。
+全体像はサブシステムごとに [docs/map](docs/map/README.md) にまとめてあります。ディスク構成、データ形式、物語イベントの内容は [docs/GAME_NOTES.md](docs/GAME_NOTES.md) にあります。
 
 ### 目標
 
@@ -227,9 +228,9 @@ This is a fan preservation project. It is not affiliated with or endorsed by Ind
 方法はOpenRCT2がRollerCoaster Tycoon 2で使ったものと同じです。常にゲームを動かしたまま、コードを少しずつ置き換えていきます。
 
 1. **すべてを把握する。** ゲームの全関数に名前を付け、サブシステムに分類し、完全なCのプロトタイプ(`config/signatures.txt`)を付けています。構造体は `config/types/` にあります。ゲームの1,481関数すべてについて完了しています。
-2. **手で書き直す。** [src/port](src/port/README.md) にゲームのコードを、サブシステム(街、家族、イベント、会話、WORDSスクリプト、セーブ、サウンド、UI)ごとに読みやすいC++として置いています。書き直した関数は、元の関数のアドレスで元の関数に代わって動きます。
+2. **手で書き直す。** [src/port](src/port/README.md) にゲームのコードを、サブシステム(街、家族、イベント、会話、WORDSスクリプト、セーブ、サウンド、UI)ごとに読みやすいC++として置いています。書き直した関数は、元の関数のアドレスで元の関数に代わって動きます。1,481関数すべてが完了し、ゲームをこれだけでビルドできます。
 3. **一致を証明する。** 書き直した関数はすべて、差分テストで元のものと照合されます。実行中のゲームから記録した呼び出しを両方のバージョンで再生し、メモリ、レジスタ、結果がすべて一致して初めて完了となります。
-4. **理解する。** 全関数を書き直したうえで、コードをもう一度見直し、本物のソースコードにあるような名前を付けています。生のメモリオフセットの代わりに構造体のフィールド名(この作業を始めた時点で約2,700行、現在は約45行。残りはパケットのワード、文字列のバイト、SDKの構造体です)、生のアドレスの代わりにゲームのグローバル変数、テーブル、文字列の名前、仮の名前だった関数や構造体の本当の名前、ゲームのデータや状態に使われる数値の名前(フラグのビット、建物の種類、スケジュール、メニューの状態)、1クラス1ファイルの構成、そして街がどのように描画されるかをVU1マイクロコードの各プログラムまで追った解析([docs/RENDER_PIPELINE.md](docs/RENDER_PIPELINE.md))です。エミュレートしているグラフィックハードウェアを置き換えるネイティブのレンダラーは、この上に作られています([docs/RENDERER.md](docs/RENDERER.md))。
+4. **理解する。** 全関数を書き直したうえで、コードをもう一度見直し、本物のソースコードにあるような名前を付けています。生のメモリオフセットの代わりに構造体のフィールド名と型付きのテーブル(この作業を始めた時点で約2,700行、現在は数十行。残りはパケットのワード、文字列のバイト、SDKの構造体です)、生のアドレスの代わりにゲームのグローバル変数、テーブル、文字列の名前、仮の名前だった関数や構造体の本当の名前、関数の引数と戻り値では単なる数値の代わりにポインタ型、ゲームのデータや状態に使われる数値の名前(フラグのビット、建物の種類、スケジュール、メニューの状態)、1クラス1ファイルの構成、ゲーム自身の会話スクリプトから読み取った物語イベントの登場人物と展開([docs/GAME_NOTES.md](docs/GAME_NOTES.md))、そして街がどのように描画されるかをVU1マイクロコードの各プログラムまで追った解析([docs/RENDER_PIPELINE.md](docs/RENDER_PIPELINE.md))です。エミュレートしているグラフィックハードウェアを置き換えるネイティブのレンダラーは、この上に作られています([docs/RENDERER.md](docs/RENDERER.md))。
 
 サブシステムごとの進捗は [docs/PORT_STATUS.md](docs/PORT_STATUS.md) にあります。調べた限り、このゲームの逆コンパイルまたは再コンパイルのプロジェクトはこれが最初です([調査メモ](docs/RESEARCH.md))。
 
@@ -238,15 +239,15 @@ This is a fan preservation project. It is not affiliated with or endorsed by Ind
 | 項目 | 状態 |
 |---|---|
 | 起動、ロゴ、タイトル画面、メモリーカード確認 | 動作 |
-| 入力 | 動作(キーボード、パッド、スクリプト) |
+| 入力 | 動作(キーボード、マウス、コントローラー、スクリプト) |
 | 街 | 動作。ネイティブレンダラー(既定)では毎秒60フレームをすべて描画します。エミュレートしたPS2のグラフィックチップ(`renderer = emulated`、コンパイルしたVU1プログラムによるCPU描画)では、探索の自動操作の重い場面で平均約43 fps(最低約34 fps)、タイトルとメニューでは60 fps。フレームスキップにより、重い場面でもゲームは毎秒50〜58フレーム進み、本来の速度に近づきます(間に合わないフレームは描画を省きます。`PS2X_FRAMESKIP=0`で無効) |
 | ムービー、音楽、効果音 | 再生可能(新しく作ったSPU2エミュレーションによる、リバーブ付き)。ムービーを最後まで見るとゲームが続きます(2026-11-12まではそこで止まっていました) |
 | セーブ | メモリーカードの確認は通過。PCSX2のメモリーカードからのロードは動作 |
 | ステージとエンディング | テスト実行で到達済み。ミッションボットが新規ゲームから全25ステージとエンディングまで進みます(各ステージはゲーム自身の開発用ボタン操作で終了)。読みやすい移植版は、すべてのステージを元のコードと同じフレームで、同じゲーム状態で始めます([詳細](src/port/README.md#the-whole-game-the-mission-bot-and-lockstep-runs))。手で最後まで遊んだ確認はまだです |
 | マッピング(名前、型、プロトタイプ) | ゲームの全関数で完了 |
 | 読みやすいソースへの移植 | 完了。1,481関数すべてを書き直し済み、うち1,476関数を元のコードとの照合で検証済み(99.7%)。ムービーデコーダーのスレッド関数4つは、代わりに実際の実行でデコードした全フレームを比較して確認しています。オープニングムービーの入口はプレイ中には到達できません([詳細](docs/PORT_STATUS.md))。`pipeline.py build --play` は再コンパイルしたコードを一切使わず、この移植だけでゲームをビルドします。完全なビルドと同じように動きます |
-| リバースエンジニアリングの見直し | 完了。生のメモリオフセットを構造体のフィールド名に置き換え(約2,700行から約45行に。残りはパケットのワード、文字列のバイト、SDKの構造体です。名前のないフィールドは、ゲームが構造体ごとコピーまたは消去するだけのものです)、グローバル変数、テーブル、文字列にも名前を付け、仮の名前を本当の名前に変更、フラグのビット、種類、スケジュール、状態の数値にも `src/port/game_constants.h` で名前を付け、1クラスを1ファイルにまとめ、街の描画パイプラインを13個のVU1プログラムそれぞれまで解析済み([詳細](docs/RENDER_PIPELINE.md)) |
-| プラットフォーム層(SDKとCランタイム) | 進行中。768個のSDK関数のうち120個を `src/port/platform/` に素のC++で書き直し済み。88個はリプレイで、25個の数値関数(ソフトフロート、libm)はランダム入力との比較で検証済み、7個は未検証。移植済みコードから到達できる再コンパイル済みSDK関数はなく、探索と新規ゲームの実行でも再コンパイル済み関数は実行されません([詳細](docs/PLATFORM_FINDINGS.md)) |
+| リバースエンジニアリングの見直し | 完了。生のメモリオフセットを構造体のフィールド名に置き換え(約2,700行から数十行に。残りはパケットのワード、文字列のバイト、SDKの構造体です。名前のないフィールドは、ゲームがコピーまたは消去するだけのものです)、グローバル変数、テーブル、文字列にも名前を付け、仮の名前を本当の名前に変更、関数の引数と戻り値をポインタ型にし、物語イベントの登場人物と展開にもゲーム自身の会話スクリプトに基づく名前を付け、フラグのビット、種類、スケジュール、状態の数値にも `src/port/game_constants.h` で名前を付け、1クラスを1ファイルにまとめ、街の描画パイプラインを13個のVU1プログラムそれぞれまで解析済み([詳細](docs/RENDER_PIPELINE.md)) |
+| プラットフォーム層(SDKとCランタイム) | 移植版が使う範囲は完了。768個のSDK関数のうち120個を `src/port/platform/` に素のC++で書き直し済み。88個はリプレイで、25個の数値関数(ソフトフロート、libm)はランダム入力との比較で検証済み、7個は未検証。移植済みコードから到達できる再コンパイル済みSDK関数はなく、探索と新規ゲームの実行でも再コンパイル済み関数は実行されません([詳細](docs/PLATFORM_FINDINGS.md)) |
 | VU1マイクロコード | 街のプログラムはネイティブで動作し、インタプリタとの照合済み([詳細](docs/VU1_PROGRAMS.md)) |
 | サウンドドライバ(IOP) | サウンド関連の6モジュールすべてを `src/port/iop/` の読みやすいC++で実行しています。ゲーム自身のドライバ(YYSOUND、114関数)と、その下で動くSony製の5モジュール(SPU2ライブラリとそのリモート呼び出し、MIDIシーケンサ、効果音入力、シンセサイザ)で、すべての関数を元のコードと呼び出しごとに照合しています。ゲームの曲と音色バンクでは通らない経路は、テスト用の曲とバンクで確認しています(差異は0件。初期化されていないスタックの数バイトを除く。詳細に記載)。プレイビルドはIOPをプロセッサなしで動かします。ディスクのIOPモジュールの命令は一切実行せず、何も通信しないパッドとメモリーカードのモジュールは起動しません。完全なビルドは参照としてプロセッサを残し、残りのモジュールをディスクから事前に変換したC++で実行します([詳細](docs/IOP.md)、[サウンド](docs/IOP_SOUND.md))|
 | ネイティブレンダラー | 完了、既定で有効(settings.ini の `renderer = emulated` または `MMPC_RENDERER=emulated` で、エミュレートしたPS2のグラフィックチップに戻せます)。画面全体を640x448の任意の整数倍(既定はウィンドウに収まる最大の倍率)でネイティブに描画します。1フレームを1枚のプログレッシブ画像として描くので、フィールドもインターレースの揺れもありません。ゲームの13個のVU1プログラムはすべてネイティブコードで動き、記録した実行では元のプログラムと同じ出力になります。エミュレートしたグラフィックハードウェアは描画を省くので、探索の自動操作で毎秒60フレームをすべて描画します(エミュレートした画像では約15〜25)。ゲームの状態はバイト単位で同じままです。可変リフレッシュレートのディスプレイ向けにフレームの間隔を均等にし、テクスチャには最大16倍の異方性フィルタリングをかけます(PS2版にはミップマップがなく、遠くの地面がちらつきます)。文字とHUDの拡大はシャープ、なめらか、PS2どおりから選べます。`pipeline.py play` でこのレンダラーを使って起動します([詳細](docs/RENDERER.md)、[設定](docs/SETTINGS.md)) |
@@ -259,7 +260,7 @@ This is a fan preservation project. It is not affiliated with or endorsed by Ind
 
 ### 仕組み
 
-出発点は [PS2Recomp](https://github.com/ran-j/PS2Recomp) による静的再コンパイルです。ゲームのMIPS R5900コードをお持ちのディスクからC++に変換し、メモリ、カーネル、グラフィックス、VU1、DMA、そしてゲーム本来のIOPモジュール(サウンド、パッド、メモリーカード)を動かすIOPを提供するPS2Recompのランタイムとリンクします。この機械的に変換されたコードは、ゲームを動かし続けるための足場です。`src/port/` の読みやすい移植版がそれを関数ごとに置き換えていき、書き直された関数の元の生成版は、差分テストの比較対象としてだけ残ります。
+出発点は [PS2Recomp](https://github.com/ran-j/PS2Recomp) による静的再コンパイルです。ゲームのMIPS R5900コードをお持ちのディスクからC++に変換し、メモリ、カーネル、グラフィックス、VU1、DMA、そしてゲーム本来のIOPモジュール(サウンド、パッド、メモリーカード)を動かすIOPを提供するPS2Recompのランタイムとリンクします。この機械的に変換されたコードは、`src/port/` の読みやすい移植版が関数ごとに置き換えていく間、ゲームを動かし続けるための足場でした。今ではゲームの全関数が置き換わっています。プレイビルドは変換されたコードを一切含まず、完全なビルドは差分テストの比較対象としてだけ残しています。
 
 - `tools/extract_disc.py` は、BIN/CUEまたはISOから直接ファイルを読み出します。
 - 機能が削ぎ落とされた実行ファイルの関数は、Ghidra(Emotion Engine拡張付き)が見つけ、`config/` の名前、型、プロトタイプを適用します。
@@ -267,13 +268,14 @@ This is a fan preservation project. It is not affiliated with or endorsed by Ind
 
 ### ドキュメント
 
+- [docs/STATUS.md](docs/STATUS.md): 何が動くか。マイルストーンごとに日付付きで(英語)。
 - [docs/map](docs/map/README.md): すべてのサブシステムとすべての関数(説明付き)。
-- [docs/GAME_NOTES.md](docs/GAME_NOTES.md): ディスク、データファイルとその形式。
+- [docs/GAME_NOTES.md](docs/GAME_NOTES.md): ディスク、データファイルとその形式、イベントの物語。
 - [docs/RENDER_PIPELINE.md](docs/RENDER_PIPELINE.md): 街の描画の仕組み。ゲームの描画呼び出しからVU1マイクロコードの各プログラムまで。
-- [docs/RENDERER.md](docs/RENDERER.md): その解析の上に作っているネイティブレンダラー(計画、グラフィックスAPI、フレームが使う機能)。
-- [docs/SETTINGS.md](docs/SETTINGS.md): `pipeline.py play` が読む設定ファイル(レンダラー、解像度、ワイドスクリーン、フルスクリーン、サウンド)。
+- [docs/RENDERER.md](docs/RENDERER.md): その解析の上に作ったネイティブレンダラー(設計、ワイドスクリーン、描画距離、高リフレッシュレート、グラフィックスAPI)。
+- [docs/SETTINGS.md](docs/SETTINGS.md): `pipeline.py play` が読む設定ファイル(レンダラー、解像度、ワイドスクリーン、フルスクリーン、サウンド、操作)と、それを編集するランチャー。
 - [docs/VU1_PROGRAMS.md](docs/VU1_PROGRAMS.md): ネイティブで動かし、C++にコンパイルしたVU1プログラム。
-- [docs/IOP.md](docs/IOP.md): サウンドドライバとIOPモジュール。
+- [docs/IOP.md](docs/IOP.md)、[docs/IOP_SOUND.md](docs/IOP_SOUND.md): サウンドドライバ、IOPモジュールと、その読みやすい版。
 - [docs/PLATFORM_FINDINGS.md](docs/PLATFORM_FINDINGS.md): SDK層を書き直して分かった、ランタイムと再コンパイラの挙動。
 - [docs/PORT_STATUS.md](docs/PORT_STATUS.md): サブシステムごとの進捗。
 - [docs/RESEARCH.md](docs/RESEARCH.md): 事前調査とこのゲームに関する先行研究。
@@ -344,7 +346,7 @@ PCSX2からセーブデータをコピーするには `python tools/mc_extract.p
 
 ### 構想中のパッチ
 
-移植が完成した後に、これらの変更ができるようになることを目指しています。高解像度と表示オプションはネイティブレンダラー(既定)で、ワイドスクリーン、描画距離、高リフレッシュレートは設定で、マウス操作とランチャーも実現済みです。Linux版はコンパイルできますが、プレイはまだ確認していません。
+この移植は、これらの変更を可能にするために始めたもので、大半は実現済みです。高解像度と表示オプションはネイティブレンダラー(既定)で、ワイドスクリーン、描画距離、高リフレッシュレートは設定で使えます。マウス操作、ボタンの割り当て変更、ランチャーも実現済みです。Linux版はコンパイルできますが、プレイはまだ確認していません。
 
 - **ワイドスクリーン。** 16:9以上の本物のワイドスクリーン。視野角とHUDも補正します。実現済み(オプトイン):ネイティブレンダラーで settings.ini の `widescreen = 16:9`(または任意の `W:H`)にすると、街の視野を同じ高さのまま横に広げ、HUDは元の比率を保ちます([docs/RENDERER.md](docs/RENDERER.md#widescreen-n6))。
 - **描画距離。** PS2版より遠くまで街を描画します。ゲームのロジックは変わりません。実現済み(オプトイン):ネイティブレンダラーで settings.ini の `view_distance = 2`([docs/RENDERER.md](docs/RENDERER.md#view-distance-and-the-extras-pass-n6))。
@@ -374,7 +376,7 @@ PCSX2からセーブデータをコピーするには `python tools/mc_extract.p
 ### クレジット
 
 - [PS2Recomp](https://github.com/ran-j/PS2Recomp)(ran-jと貢献者の皆さん)。このプロジェクトの出発点となった再コンパイラとランタイム。
-- マージされるまで `patches/` に取り込んでいるPS2Recompのオープンなプルリクエスト。@VariableDeclared、@yanm1103、@Fiztba、@luisbraganca、@drakolordx7 によるVU0/VU1、VIF、GIFの修正(各パッチのヘッダを参照)。
+- 固定したバージョンの上に `patches/` で取り込んでいるPS2Recompのプルリクエスト。@VariableDeclared、@yanm1103、@Fiztba、@luisbraganca、@drakolordx7 によるVU0/VU1、VIF、GIFの修正(各パッチのヘッダを参照)。
 - [psx-spx](https://psx-spx.consoledev.net/)(SPUのボイスパイプライン、エンベロープ、補間の詳細)。SPU2エミュレーションに使用。
 - [ghidra-emotionengine-reloaded](https://github.com/chaoticgd/ghidra-emotionengine-reloaded)(chaoticgd)。
 - [SMAA](https://github.com/iryoku/smaa)(Jorge Jimenez、Jose I. Echevarria、Belen Masia、Fernando Navarro、Diego Gutierrez、MIT)。`smaa` 設定のための参照シェーダーと事前計算テーブル(`src/render/`)。
@@ -392,15 +394,15 @@ PCSX2からセーブデータをコピーするには `python tools/mc_extract.p
 
 ## Summary, FAQ and search keywords
 
-Last updated: 2026-11-06.
+Last updated: 2026-12-19.
 
 **At a glance**
 
 - **What it is:** Metropolismania PC, an open-source native PC port (a source port) of the PlayStation 2 game Metropolismania, in progress. It is not an emulator: the game's own code runs on the PC as C++.
 - **The game:** Metropolismania (Japanese title 街ingメーカー, *Machi-ing Maker*), a city-building game played on foot, developed by Indi. Published by Media Factory in Japan (27 September 2001) and by Natsume in North America (17 October 2002) and Europe (8 November 2002).
 - **Supported version:** the USA disc only (SLUS-20377, disc VER 1.02). Every address in the project is specific to that build.
-- **How:** a static recompilation made with PS2Recomp keeps the game running while a hand-written, readable C++ port replaces it function by function, and differential tests check that each rewritten function matches the original.
-- **State:** boots, plays its movies, music and sound, loads saves and reaches the city; all 1,481 game functions are rewritten and 1,476 of them verified. Every stage and the ending have been reached in test runs (with the game's own developer stage skip), running the same as the original code; nobody has played it through by hand yet.
+- **How:** a static recompilation made with PS2Recomp kept the game running while a hand-written, readable C++ port replaced it function by function. Differential tests check the rewritten functions against the original, and the build meant for playing is the port alone.
+- **State:** boots, plays its movies, music and sound, loads saves and runs the city at 60 frames a second with its native renderer; all 1,481 game functions are rewritten and 1,476 of them verified. Every stage and the ending have been reached in test runs (with the game's own developer stage skip), running the same as the original code; nobody has played it through by hand yet.
 - **Platform and license:** Windows (MSVC); the play build also compiles on Linux (gcc, clang), not played there yet; GNU GPL v3. No game files are included: you need your own disc.
 
 ### What is Metropolismania?
@@ -409,11 +411,11 @@ Metropolismania is a 2001 PlayStation 2 city builder by Indi, released in Japan 
 
 ### Can I play Metropolismania on PC?
 
-Not with this port yet: it boots and reaches the city, but it cannot be played through. Today the way to play Metropolismania on a PC is the PCSX2 emulator, which runs it well. This project works towards a native version that needs no emulator.
+Yes, if you build the port from source with your own disc: it runs natively on Windows at 60 frames a second, and test runs have reached all 25 stages and the ending. It is still experimental, though. Nobody has played it through by hand yet, and there is no ready-made download, so for a dependable playthrough the PCSX2 emulator, which runs the game well, is the safer choice for now.
 
 ### Is Metropolismania PC an emulator?
 
-No. The game's MIPS code is translated to C++ ahead of time (static recompilation), and that code is being rewritten by hand as readable C++. Parts of the PS2 hardware are still emulated by the runtime underneath (the graphics synthesizer, DMA and the sound chip; the VU1 microcode runs translated to C++), and replacing the graphics side with native rendering is the plan.
+No. The game's own code has been rewritten by hand as readable C++ and runs directly on the PC; the build meant for playing contains none of the recompiled code. The picture is drawn by a native renderer instead of an emulated graphics chip (the emulated one can still be switched on for comparison). Some of the PS2 around the game is still emulated by the runtime underneath, such as the sound chip and the DMA controller.
 
 ### Does the repository contain the game, an ISO or a ROM?
 
@@ -433,11 +435,11 @@ PCSX2 emulates the whole console and runs the original disc. Metropolismania PC 
 
 ### What is static recompilation?
 
-Translating a program's machine code into source code for another platform ahead of time, instead of interpreting it while it runs. This project uses PS2Recomp, which translates PS2 (MIPS R5900) code into C++, and then rewrites the result by hand, function by function, as OpenRCT2 did for RollerCoaster Tycoon 2.
+Translating a program's machine code into source code for another platform ahead of time, instead of interpreting it while it runs. This project started from PS2Recomp, which translates PS2 (MIPS R5900) code into C++, and then rewrote the game's code by hand, function by function, as OpenRCT2 did for RollerCoaster Tycoon 2.
 
 ### Is there a widescreen or HD version?
 
-Not yet as a release. The native renderer draws the whole game at any multiple of 640x448 (4K and above), without interlacing, at a steady 59.94 frames a second, and the city in 16:9 or wider with the HUD kept at its proportions, and farther than the PS2 drew it; `python tools/pipeline.py play` starts it, as an opt-in for now ([docs/RENDERER.md](docs/RENDERER.md), [docs/SETTINGS.md](docs/SETTINGS.md)). 120 Hz and native controls are planned once the port is complete ([proposed patches](#proposed-patches)). Until then, PCSX2 has a 16:9 patch for the game.
+Yes, in this port, which you build yourself (there is no release to download yet). Its native renderer, the default, draws the whole game at any multiple of 640x448 (4K and above), without interlacing, at a steady 59.94 frames a second. Widescreen (16:9 or wider, with the HUD kept at its proportions), a longer view distance and in-between pictures for displays of 90 Hz or more are settings, and so are mouse look and the keys and controller buttons ([docs/SETTINGS.md](docs/SETTINGS.md), [docs/RENDERER.md](docs/RENDERER.md)). For PCSX2 there is a 16:9 patch for the game.
 
 ### Who made Metropolismania?
 
@@ -452,8 +454,8 @@ Indi developed it (Indi Software, as its title screen credits it). Media Factory
 - **これは何か:** PlayStation 2のゲーム「街ingメーカー」(英語版 Metropolismania)をPCでネイティブに動かす、開発中のオープンソースの移植(ソースポート)です。エミュレータではなく、ゲーム自身のコードがC++としてPC上で動きます。
 - **ゲーム:** 街ingメーカー(英語版 Metropolismania)。Indiが開発した、自分の足で歩いて遊ぶ街づくりゲームです。日本ではメディアファクトリーが2001年9月27日に、北米とヨーロッパではNatsumeが2002年(北米10月17日、ヨーロッパ11月8日)に発売しました。
 - **対応バージョン:** 北米版のディスクのみ(SLUS-20377、ディスクVER 1.02)。プロジェクト内のアドレスはすべてこのビルド専用です。
-- **方法:** PS2Recompによる静的再コンパイルでゲームを動かし続けながら、手で書いた読みやすいC++の移植で関数ごとに置き換えます。書き直した関数は、差分テストで元のコードと一致することを確かめます。
-- **現状:** 起動し、ムービー、音楽、効果音を再生し、セーブデータを読み込んで街まで進みます。ゲームの1,481関数すべてを書き直し、うち1,476関数を検証済みです。テスト実行では(ゲーム自身の開発用ステージスキップを使って)すべてのステージとエンディングまで進み、元のコードと同じに動いています。手で最後まで遊んだ確認はまだです。
+- **方法:** PS2Recompによる静的再コンパイルでゲームを動かし続けながら、手で書いた読みやすいC++の移植で関数ごとに置き換えました。書き直した関数は差分テストで元のコードと照合し、遊ぶためのビルドはこの移植だけでできています。
+- **現状:** 起動し、ムービー、音楽、効果音を再生し、セーブデータを読み込み、ネイティブレンダラーで街を毎秒60フレームで動かします。ゲームの1,481関数すべてを書き直し、うち1,476関数を検証済みです。テスト実行では(ゲーム自身の開発用ステージスキップを使って)すべてのステージとエンディングまで進み、元のコードと同じに動いています。手で最後まで遊んだ確認はまだです。
 - **対応環境とライセンス:** Windows(MSVC)。プレイビルドはLinux(gcc、clang)でもコンパイルできます(Linuxでのプレイは未確認)。GNU GPL v3。ゲームのファイルは含まれていません。ご自身のディスクが必要です。
 
 #### 街ingメーカーとはどんなゲームですか?
@@ -462,11 +464,11 @@ Indiが開発し、2001年にPlayStation 2で発売された街づくりゲー�
 
 #### 街ingメーカーをPCで遊べますか?
 
-この移植ではまだ遊べません。起動して街まで進みますが、最後まで遊ぶことはできません。現在PCで遊ぶ方法はエミュレータのPCSX2で、問題なく動作します。このプロジェクトは、エミュレータを必要としないネイティブ版を目指しています。
+はい。ご自身の北米版ディスクを使ってソースからビルドすれば、Windowsでネイティブに毎秒60フレームで動きます。テスト実行では全25ステージとエンディングまで到達しています。ただし、まだ実験的な段階です。手で最後まで遊んだ確認はなく、すぐに使える配布版もないため、安定して最後まで遊びたい場合は、今のところ問題なく動作するエミュレータのPCSX2が確実です。
 
 #### エミュレータですか?
 
-いいえ。ゲームのMIPSコードを事前にC++へ変換し(静的再コンパイル)、そのコードを読みやすいC++として手で書き直しています。PS2のハードウェアの一部(グラフィックスシンセサイザ、DMA、サウンドチップ)は今も下のランタイムがエミュレートしており(VU1のマイクロコードはC++に変換して実行)、グラフィックス部分をネイティブの描画で置き換える予定です。
+いいえ。ゲーム自身のコードを読みやすいC++として手で書き直してあり、PC上で直接動きます。遊ぶためのビルドには、再コンパイルしたコードは一切含まれません。画面はエミュレートしたグラフィックチップではなく、ネイティブレンダラーが描画します(比較用にエミュレート版へ切り替えることもできます)。サウンドチップやDMAコントローラーなど、ゲームの周りにあるPS2の機能の一部は、今も下のランタイムがエミュレートしています。
 
 #### ゲーム本体、ISO、ROMは含まれていますか?
 
@@ -486,11 +488,11 @@ PCSX2はゲーム機全体をエミュレートし、元のディスクをその
 
 #### 静的再コンパイルとは?
 
-プログラムの機械語を、実行中に解釈するのではなく、事前に別のプラットフォーム向けのソースコードへ変換することです。このプロジェクトはPS2(MIPS R5900)のコードをC++に変換するPS2Recompを使い、その結果を関数ごとに手で書き直しています。OpenRCT2がRollerCoaster Tycoon 2で行ったのと同じ方法です。
+プログラムの機械語を、実行中に解釈するのではなく、事前に別のプラットフォーム向けのソースコードへ変換することです。このプロジェクトはPS2(MIPS R5900)のコードをC++に変換するPS2Recompから出発し、ゲームのコードを関数ごとに手で書き直しました。OpenRCT2がRollerCoaster Tycoon 2で行ったのと同じ方法です。
 
 #### ワイドスクリーンやHD版はありますか?
 
-リリースとしてはまだありません。ネイティブレンダラーはゲーム全体を640x448の任意の整数倍(4K以上も可)で、インターレースなしで、毎秒59.94フレームで安定して描画し、街はHUDの比率を保ったまま16:9以上でも、PS2より遠くまでも描画できます。`python tools/pipeline.py play` で起動します(今はオプトイン、[docs/RENDERER.md](docs/RENDERER.md)、[docs/SETTINGS.md](docs/SETTINGS.md))。120 Hz、PC向けの操作は、移植の完成後に予定しています([構想中のパッチ](#構想中のパッチ))。それまでは、PCSX2にこのゲーム用の16:9パッチがあります。
+はい。この移植で使えます(配布版はまだないため、ご自身でビルドしてください)。既定のネイティブレンダラーは、ゲーム全体を640x448の任意の整数倍(4K以上も可)で、インターレースなしで、毎秒59.94フレームで安定して描画します。ワイドスクリーン(16:9以上、HUDは元の比率のまま)、PS2より遠くまでの描画、90 Hz以上のディスプレイ向けの中間フレームは設定で選べます。マウスによる視点操作、キーとコントローラーのボタンの割り当ても設定できます([docs/SETTINGS.md](docs/SETTINGS.md)、[docs/RENDERER.md](docs/RENDERER.md))。PCSX2にも、このゲーム用の16:9パッチがあります。
 
 #### 誰が作ったゲームですか?
 
