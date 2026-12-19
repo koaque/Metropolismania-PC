@@ -16,7 +16,7 @@ namespace mm
         SaveFile_Read(mc, static_cast<int>(globals::familiesInCityBits.address), 0x4E4);
         SaveFile_Read(mc, static_cast<int>(globals::familiesKnown.address), 0x4E4);
         SaveFile_Read(mc, static_cast<int>(globals::familiesLeftBits.address), 0x4E4);
-        SaveFile_Read(mc, static_cast<int>(globals::kMemberStatus), 0x400);
+        SaveFile_Read(mc, static_cast<int>(globals::memberStatus.address), 0x400);
         SaveFile_Read(mc, static_cast<int>(globals::familiesInCity.address), 0xC);
     }
 
@@ -43,10 +43,10 @@ namespace mm
     // Building type index of a family id: the first entry of the sorted threshold table above it, 0 if none.
     int Family_GetTypeIndex(int family)
     {
-        const uint32_t table = globals::familyTypeTable.get();
+        const GuestPtr<uint16_t> ends{globals::familyTypeTable.get()};
         const int32_t count = globals::familyTypeCount.get();
         for (int i = 0; i < count; ++i)
-            if ((static_cast<uint32_t>(family) & 0xFFFFu) < port::load<uint16_t>(table + 2u * static_cast<uint32_t>(i)))
+            if ((static_cast<uint32_t>(family) & 0xFFFFu) < ends[i])
                 return i;
         return 0;
     }
@@ -99,8 +99,8 @@ namespace mm
         }
         for (uint32_t i = 0; i < 0x100; ++i)
         {
-            globals::familyTableB[i] = 0;
-            port::store<uint32_t>(globals::kFamilyTableA + 4u * i, 0);
+            globals::familyUsedAt[i] = 0;
+            globals::cachedFamilies[i] = 0;
         }
         for (uint32_t i = 0; i < 60000; ++i)
             globals::memberBytes[i] = 0;
@@ -113,19 +113,19 @@ namespace mm
     {
         // Bit `family` of a bitset. The original divides with C's signed rules, so a negative id would
         // reach the word before the bitset; ids are never negative in play, but the port keeps that.
-        int familyBit(uint32_t bitset, uint32_t family)
+        int familyBit(GuestPtr<uint32_t> bitset, uint32_t family)
         {
             const int32_t id = static_cast<int32_t>(family);
-            const uint32_t word = port::load<uint32_t>(bitset + static_cast<uint32_t>(4 * (id / 32)));
+            const uint32_t word = bitset[id / 32];
             return (word >> ((id % 32) & 31)) & 1u;
         }
     }
 
-    int Family_HasLeft(uint32_t family) { return familyBit(globals::familiesLeftBits.address, family); }
+    int Family_HasLeft(uint32_t family) { return familyBit(globals::familiesLeftBits, family); }
 
-    int Family_IsKnown(uint32_t family) { return familyBit(globals::familiesKnown.address, family); }
+    int Family_IsKnown(uint32_t family) { return familyBit(globals::familiesKnown, family); }
 
-    int Family_InCity(uint32_t family) { return familyBit(globals::familiesInCityBits.address, family); }
+    int Family_InCity(uint32_t family) { return familyBit(globals::familiesInCityBits, family); }
 
     int Family_AddFriendshipScaled(int family, int member, GuestPtr<int32_t> approval, int points, int sign)
     {
@@ -134,13 +134,13 @@ namespace mm
 
     namespace
     {
-        uint32_t memberByte(int family, int member) { return globals::memberBytes.address + static_cast<uint32_t>(family * 6 + member); }
+        GuestPtr<uint8_t> memberByte(int family, int member) { return globals::memberBytes + (family * 6 + member); }
     }
 
     void Family_ClearMemberFlag(int family, int member)
     {
-        const uint32_t byte = memberByte(family, member);
-        port::store<uint8_t>(byte, port::load<uint8_t>(byte) & 0x7Fu);
+        const GuestPtr<uint8_t> byte = memberByte(family, member);
+        *byte = *byte & 0x7Fu;
     }
 
     namespace
@@ -156,12 +156,12 @@ namespace mm
         }
     }
 
-    int Family_MeterAgrees(int family, int member, int approval) { return meterAgrees(port::load<uint8_t>(memberByte(family, member)) & 0x7Fu, approval); }
+    int Family_MeterAgrees(int family, int member, int approval) { return meterAgrees(*memberByte(family, member) & 0x7Fu, approval); }
 
     // The same for friends only (bit 7 of the member byte).
     int Family_FriendAgrees(int family, int member, int approval)
     {
-        const uint8_t byte = port::load<uint8_t>(memberByte(family, member));
+        const uint8_t byte = *memberByte(family, member);
         if ((byte & 0x80u) == 0)
             return 0;
         return meterAgrees(byte & 0x7Fu, approval);
@@ -175,10 +175,10 @@ namespace mm
         if (family == 0)
             return 0;
         uint32_t type = 0;
-        const uint32_t thresholds = globals::familyTypeTable.get();
+        const GuestPtr<uint16_t> ends{globals::familyTypeTable.get()};
         for (int i = 0; i < globals::familyTypeCount.get(); ++i)
         {
-            if ((family & 0xFFFFu) < port::load<uint16_t>(thresholds + 2u * static_cast<uint32_t>(i)))
+            if ((family & 0xFFFFu) < ends[i])
             {
                 type = static_cast<uint32_t>(i);
                 break;
@@ -197,15 +197,14 @@ namespace mm
         return static_cast<int32_t>(7u * static_cast<uint32_t>(Applicants_CountActive(city->applicants)) + static_cast<uint32_t>(people) + 7u) < 6000 ? 1 : 0;
     }
 
-    // The family's cached record (0x1D4 bytes from 0x1D52E0) when its load has finished: the slot of the family in
-    // table A, then its pending file request (table at 0x1F2EE0, -1 none) is waited for once; 0 when not cached or
-    // still loading.
+    // The family's cached record when its load has finished: the family's slot, then its pending file request (familyRequests, -1
+    // none) is waited for once; 0 when not cached or still loading.
     int Family_IsCached(int family)
     {
         int slot = -1;
         for (int i = 0; i < 256; ++i)
         {
-            if (port::load<int32_t>(globals::kFamilyTableA + 4u * static_cast<uint32_t>(i)) == family)
+            if (globals::cachedFamilies[i] == family)
             {
                 slot = i;
                 break;
@@ -213,14 +212,14 @@ namespace mm
         }
         if (slot == -1)
             return 0;
-        const uint32_t request = globals::kFamilyTableC + 4u * static_cast<uint32_t>(slot);
-        if (port::load<int32_t>(request) != -1)
+        const GuestPtr<int32_t> request = globals::familyRequests + slot;
+        if (*request != -1)
         {
-            if (FileQueue_IsDone(static_cast<int>(globals::familyFile.get()), port::load<int32_t>(request)) == 0)
+            if (FileQueue_IsDone(static_cast<int>(globals::familyFile.get()), *request) == 0)
                 return 0;
-            port::store<int32_t>(request, -1);
+            *request = -1;
         }
-        return static_cast<int>(globals::kFamilyRecords + 0x1D4u * static_cast<uint32_t>(slot));
+        return static_cast<int>((globals::familyRecords + slot).address);
     }
 
     // A new stage: no family lives in the city or has left, and the three counters are cleared.
@@ -242,7 +241,7 @@ namespace mm
         SaveFile_Write(mc, static_cast<int>(globals::familiesInCityBits.address), 0x4E4);
         SaveFile_Write(mc, static_cast<int>(globals::familiesKnown.address), 0x4E4);
         SaveFile_Write(mc, static_cast<int>(globals::familiesLeftBits.address), 0x4E4);
-        SaveFile_Write(mc, static_cast<int>(globals::kMemberStatus), 0x400);
+        SaveFile_Write(mc, static_cast<int>(globals::memberStatus.address), 0x400);
         SaveFile_Write(mc, static_cast<int>(globals::familiesInCity.address), 0xC);
     }
 
@@ -250,8 +249,8 @@ namespace mm
     void Family_SetKnown(uint32_t family)
     {
         const int32_t id = static_cast<int32_t>(family);
-        const uint32_t word = globals::familiesKnown.address + static_cast<uint32_t>(4 * (id / 32));
-        port::store<uint32_t>(word, port::load<uint32_t>(word) | (1u << (id & 31)));
+        uint32_t &word = globals::familiesKnown[id / 32];
+        word = word | (1u << (id & 31));
     }
 
     // Adds friendship points to a member's meter byte: the level (bits 3-6, steps of 8) carries a fraction in its low
@@ -263,8 +262,8 @@ namespace mm
     int64_t Family_AddFriendship(int family, int member, GuestPtr<int32_t> approval, int points)
     {
         int64_t result = static_cast<int64_t>(port::gpr64(port::g_call.ctx, 2));
-        const uint32_t meter = globals::memberBytes.address + static_cast<uint32_t>(member + family * 6);
-        const uint8_t byte = port::load<uint8_t>(meter);
+        const GuestPtr<uint8_t> meter = globals::memberBytes + (member + family * 6);
+        const uint8_t byte = *meter;
         const int sum = (byte & 7) + points;
         uint8_t isFriend = byte & 0x80u;
         int level = byte & 0x78;
@@ -288,7 +287,7 @@ namespace mm
             value = 1;
         else if (value >= 0x80)
             value = 0x7F;
-        port::store<uint8_t>(meter, static_cast<uint8_t>(isFriend | value));
+        *meter = static_cast<uint8_t>(isFriend | value);
         const int after = Family_GetFriendshipBand(family, member);
         int change = after - before;
         if (change > 0 && before == 0)
@@ -302,8 +301,8 @@ namespace mm
     {
         for (int family = 0; family < 10000; ++family)
         {
-            const uint32_t word = globals::familiesKnown.address + 4u * static_cast<uint32_t>(family / 32);
-            port::store<uint32_t>(word, port::load<uint32_t>(word) | (1u << (family & 31)));
+            uint32_t &word = globals::familiesKnown[family / 32];
+            word = word | (1u << (family & 31));
             globals::memberBytes[6u * static_cast<uint32_t>(family)] = 0xC0;
         }
     }
@@ -336,7 +335,7 @@ namespace mm
         int32_t findFamilySlot(int family)
         {
             for (int32_t slot = 0; slot < 0x100; ++slot)
-                if (port::load<int32_t>(globals::kFamilyTableA + 4u * static_cast<uint32_t>(slot)) == family)
+                if (globals::cachedFamilies[slot] == family)
                     return slot;
             return -1;
         }
@@ -348,7 +347,7 @@ namespace mm
             int32_t best = 0;
             for (int32_t slot = 0; slot < 0x100; ++slot)
             {
-                const uint32_t usedAt = globals::familyTableB[slot];
+                const uint32_t usedAt = globals::familyUsedAt[slot];
                 if (!(oldest <= usedAt))
                 {
                     oldest = usedAt;
@@ -358,18 +357,12 @@ namespace mm
             return best;
         }
 
-        uint32_t familyRecord(int32_t slot) { return globals::kFamilyRecords + 0x1D4u * static_cast<uint32_t>(slot); }
-
-        uint32_t familyLoadedFlag(int32_t slot) { return familyRecord(slot) + 0x20u; }
-
-        uint32_t slotWord(uint32_t table, int32_t slot) { return table + 4u * static_cast<uint32_t>(slot); }
-
         // A slot that was claimed but whose record never loaded is emptied.
         void emptyFamilySlot(int32_t slot)
         {
-            port::store<uint32_t>(slotWord(globals::familyTableB.address, slot), 0u);
-            port::store<uint32_t>(slotWord(globals::kFamilyTableA, slot), 0u);
-            port::store<int32_t>(slotWord(globals::kFamilyTableC, slot), -1);
+            globals::familyUsedAt[slot] = 0u;
+            globals::cachedFamilies[slot] = 0;
+            globals::familyRequests[slot] = -1;
         }
     }
 
@@ -380,27 +373,27 @@ namespace mm
         int32_t slot = findFamilySlot(family);
         if (slot != -1)
         {
-            const uint32_t request = slotWord(globals::kFamilyTableC, slot);
-            if (port::load<int32_t>(request) != -1)
+            const GuestPtr<int32_t> request = globals::familyRequests + slot;
+            if (*request != -1)
             {
-                FileQueue_WaitFor(static_cast<int>(globals::familyFile.get()), port::load<int32_t>(request), flags);
-                port::store<int32_t>(request, -1);
+                FileQueue_WaitFor(static_cast<int>(globals::familyFile.get()), *request, flags);
+                *request = -1;
             }
-            if (port::load<int16_t>(familyLoadedFlag(slot)) != 0)
-                return GuestPtr<Family>{familyRecord(slot)};
+            if (globals::familyRecords[slot].homeType != 0) // loaded
+                return globals::familyRecords + slot;
             emptyFamilySlot(slot);
         }
         slot = oldestFamilySlot();
-        port::store<int16_t>(familyLoadedFlag(slot), 0);
+        globals::familyRecords[slot].homeType = 0;
         const GuestPtr<GameFile> file{globals::familyFile.get()};
-        File_Seek(file, family * 0x1D4, 0, 0);
-        const uint32_t record = familyRecord(slot);
-        File_Read(file, static_cast<int>(record), 1, 0x1D4, 0);
-        port::store<int32_t>(slotWord(globals::kFamilyTableA, slot), family);
-        port::store<int32_t>(slotWord(globals::familyTableB.address, slot), globals::frameCounter.get());
-        port::store<int32_t>(slotWord(globals::kFamilyTableC, slot), -1);
+        File_Seek(file, family * static_cast<int>(sizeof(Family)), 0, 0);
+        const GuestPtr<Family> record = globals::familyRecords + slot;
+        File_Read(file, static_cast<int>(record.address), 1, sizeof(Family), 0);
+        globals::cachedFamilies[slot] = family;
+        globals::familyUsedAt[slot] = static_cast<uint32_t>(globals::frameCounter.get());
+        globals::familyRequests[slot] = -1;
         FileQueue_WaitAll(flags);
-        return GuestPtr<Family>{record};
+        return record;
     }
 
     // Starts reading a family record without waiting: returns the record's address once it is there, else 0 (the read is
@@ -410,28 +403,28 @@ namespace mm
         int32_t slot = findFamilySlot(family);
         if (slot != -1)
         {
-            const uint32_t request = slotWord(globals::kFamilyTableC, slot);
-            if (port::load<int32_t>(request) != -1)
+            const GuestPtr<int32_t> request = globals::familyRequests + slot;
+            if (*request != -1)
             {
-                if (FileQueue_IsDone(static_cast<int>(globals::familyFile.get()), port::load<int32_t>(request)) == 0)
+                if (FileQueue_IsDone(static_cast<int>(globals::familyFile.get()), *request) == 0)
                     return 0;
-                port::store<int32_t>(request, -1);
-                return static_cast<int>(familyRecord(slot));
+                *request = -1;
+                return static_cast<int>((globals::familyRecords + slot).address);
             }
-            if (port::load<int16_t>(familyLoadedFlag(slot)) != 0)
-                return static_cast<int>(familyRecord(slot));
+            if (globals::familyRecords[slot].homeType != 0) // loaded
+                return static_cast<int>((globals::familyRecords + slot).address);
             emptyFamilySlot(slot);
         }
         if (flags != 1 || globals::fileQueueCount.get() < 0x21)
         {
             slot = oldestFamilySlot();
-            port::store<int16_t>(familyLoadedFlag(slot), 0);
+            globals::familyRecords[slot].homeType = 0;
             const GuestPtr<GameFile> file{globals::familyFile.get()};
-            File_Seek(file, family * 0x1D4, 0, static_cast<uint16_t>(flags));
-            const int requestId = File_Read(file, static_cast<int>(familyRecord(slot)), 1, 0x1D4, static_cast<uint16_t>(flags));
-            port::store<int32_t>(slotWord(globals::kFamilyTableC, slot), requestId);
-            port::store<int32_t>(slotWord(globals::kFamilyTableA, slot), family);
-            port::store<int32_t>(slotWord(globals::familyTableB.address, slot), globals::frameCounter.get());
+            File_Seek(file, family * static_cast<int>(sizeof(Family)), 0, static_cast<uint16_t>(flags));
+            const int requestId = File_Read(file, static_cast<int>((globals::familyRecords + slot).address), 1, sizeof(Family), static_cast<uint16_t>(flags));
+            globals::familyRequests[slot] = requestId;
+            globals::cachedFamilies[slot] = family;
+            globals::familyUsedAt[slot] = static_cast<uint32_t>(globals::frameCounter.get());
         }
         return 0;
     }
@@ -441,10 +434,10 @@ namespace mm
     uint32_t Family_PickIntroduction(int family, int member, GuestPtr<CityScene> city)
     {
         const GuestPtr<Family> record = Family_Get(family, 0);
-        const uint32_t acquaintances = (record.field(&Family::members) + member).field(&FamilyMember::acquaintances).address;
-        for (uint32_t i = 0; i < 16u; ++i)
+        const GuestPtr<uint16_t> acquaintances = (record.field(&Family::members) + member).field(&FamilyMember::acquaintances);
+        for (int i = 0; i < 16; ++i)
         {
-            const uint32_t id = port::load<uint16_t>(acquaintances + 2u * i);
+            const uint32_t id = acquaintances[i];
             if (id == 0)
                 return 0;
             if (Family_CanApply(id, city) != 0)
@@ -558,10 +551,10 @@ namespace mm
 
     // ---- a status byte: how long ago and how often the player talked to someone
 
-    // family status bytes (one per acquaintance): bits 0-1, bits 2-3 and a level in the high nibble.
+    // An entry's status byte: bits 0-1, bits 2-3 and a level in the high nibble.
     int TalkStatus_ctor(int status)
     {
-        port::store<uint8_t>(static_cast<uint32_t>(status) + 3u, 0xE0); // level 14, low bits clear
+        GuestPtr<MemberStatus>{static_cast<uint32_t>(status)}->status = 0xE0; // level 14, low bits clear
         return status;
     }
 
@@ -632,12 +625,12 @@ namespace mm
     // 12th month levels 12 and 13 rise once more.
     void MemberStatus_Tick(int clock, int month)
     {
-        for (uint32_t i = 0; i < 256; ++i)
+        for (int i = 0; i < 256; ++i)
         {
-            const uint32_t entry = globals::kMemberStatus + 4u * i;
-            if (port::load<int16_t>(entry) == 0)
+            const GuestPtr<MemberStatus> entry = globals::memberStatus + i;
+            if (entry->family == 0)
                 continue;
-            const GuestPtr<uint8_t> status{entry + 3u};
+            const GuestPtr<uint8_t> status = entry.field(&MemberStatus::status);
             if (clock % 600 == 0)
                 TalkStatus_Tick(status);
             if (clock % kSecondsPerDay == 0 && ((*status & 0xFu) >> 2) != 0)
@@ -655,7 +648,7 @@ namespace mm
     void StaticInit_MemberStatus()
     {
         for (uint32_t i = 0; i < 0x100; ++i)
-            TalkStatus_ctor(static_cast<int>(globals::kMemberStatus + 4u * i));
+            TalkStatus_ctor(static_cast<int>((globals::memberStatus + static_cast<int32_t>(i)).address));
     }
 
     uint8_t MemberStatus_RecentTalks(int family, int member) { return *MemberStatus_Lookup(family, member) & 3u; }
@@ -703,22 +696,22 @@ namespace mm
     // reset to level 14 and both fields 0; its family and member stay as they were.
     GuestPtr<uint8_t> MemberStatus_Lookup(int family, int member)
     {
-        const auto entry = [](uint32_t i) { return globals::kMemberStatus + 4u * i; };
-        for (uint32_t i = 0; i < 256; ++i)
-            if (static_cast<int>(port::load<uint16_t>(entry(i))) == family && static_cast<int>(port::load<uint8_t>(entry(i) + 2u)) == member)
-                return GuestPtr<uint8_t>{entry(i) + 3u};
-        for (uint32_t i = 0; i < 256; ++i)
+        const GuestPtr<MemberStatus> entries = globals::memberStatus;
+        for (int i = 0; i < 256; ++i)
+            if (entries[i].family == family && entries[i].member == member)
+                return (entries + i).field(&MemberStatus::status);
+        for (int i = 0; i < 256; ++i)
         {
-            if (port::load<uint16_t>(entry(i)) != 0)
+            if (entries[i].family != 0)
                 continue;
-            port::store<uint16_t>(entry(i), static_cast<uint16_t>(family));
-            port::store<uint8_t>(entry(i) + 2u, static_cast<uint8_t>(member));
-            return GuestPtr<uint8_t>{entry(i) + 3u};
+            entries[i].family = static_cast<uint16_t>(family);
+            entries[i].member = static_cast<uint8_t>(member);
+            return (entries + i).field(&MemberStatus::status);
         }
-        uint32_t worst = 0;
-        for (uint32_t i = 1; i < 256; ++i)
+        int worst = 0;
+        for (int i = 1; i < 256; ++i)
         {
-            const uint8_t mine = port::load<uint8_t>(entry(i) + 3u), theirs = port::load<uint8_t>(entry(worst) + 3u);
+            const uint8_t mine = entries[i].status, theirs = entries[worst].status;
             if ((theirs >> 4) < (mine >> 4))
                 worst = i;
             else if ((theirs >> 4) == (mine >> 4))
@@ -729,9 +722,9 @@ namespace mm
                     worst = i;
             }
         }
-        const uint32_t status = entry(worst) + 3u;
-        port::store<uint8_t>(status, 0xE0);
-        return GuestPtr<uint8_t>{status};
+        const GuestPtr<uint8_t> status = (entries + worst).field(&MemberStatus::status);
+        *status = 0xE0;
+        return status;
     }
 
     // Counts the member bytes (all 60000, friend flag included) by band: 2 to 24, 25 to 48, 49 to 100, 101 and up.

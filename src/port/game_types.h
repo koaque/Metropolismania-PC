@@ -79,6 +79,7 @@ struct PhoneCallEntry;
 struct EventMgr;
 struct EventSlot;
 struct EventQueueEntry;
+struct EventTypeId;
 struct EventQueue;
 struct EventTest;
 struct ActorRef;
@@ -1079,6 +1080,11 @@ struct EventMgr {
        (mm_Event_CheckCondition). */
     GuestPtr<EventData> talks[3];       /* +0xA4 */
 };
+/* An event type's id as the saved list keeps it (2 bytes, the table at 0x1C5790, mm_Event_InitForCity): EventType.id. */
+struct EventTypeId {
+    uint8_t group;             /* +0x00 */
+    uint8_t number;            /* +0x01 */
+};
 /* An entry of the event queue (2 bytes); event slots and event records start with the same pair. */
 struct EventQueueEntry {
     uint8_t type;              /* +0x00 row of the event table */
@@ -1534,6 +1540,9 @@ struct WordsBank;
 struct WordsTypeBase;
 struct WordsTables;
 struct WordsBlock;
+struct WordsBlockData;
+struct WordsEventData;
+struct MemberPointer;
 struct Stamina;
 struct MemberStatus;
 struct SeRequest;
@@ -2166,6 +2175,24 @@ struct WordsTables {
 struct WordsBlock {
     int32_t number;            /* +0x00 the block held (0 while empty); block n starts at 4 + (n - 1) * the block size */
     GuestPtr<uint8_t> data;             /* +0x04 one block: its first word the offset of its script words */
+};
+
+/* The start of a script block of WORDS.BIN (one per character type), byte offsets from the block's start. */
+struct WordsBlockData {
+    uint32_t words;            /* +0x00 the script's words */
+    uint32_t bank[6];          /* +0x04 bank 0's six tables */
+};
+/* The start of a block of WORDSEVE.BIN (one per event kind). */
+struct WordsEventData {
+    uint32_t firstWords;       /* +0x00 a halfword per script block: the first of its words here, or below 0 (it keeps its own) */
+    uint32_t words;            /* +0x04 the words */
+    uint32_t bank[6];          /* +0x08 bank 3's six tables */
+};
+/* A pointer to a member function as the compiler stores it (12 bytes): the script callbacks' tables (mm_Words_CallCond). */
+struct MemberPointer {
+    int32_t delta;             /* +0x00 added to the object */
+    int32_t slot;              /* +0x04 a virtual function's place in the vtable, or -1 */
+    uint32_t function;         /* +0x08 the function, or for a virtual one where the object keeps its vtable */
 };
 
 /* The claim meter limits at the start of the claim data (gp 0x1BDA50). */
@@ -3453,6 +3480,8 @@ static_assert(offsetof(EventMgr, minute) == 0x00, "EventMgr.minute");
 static_assert(offsetof(EventMgr, rank) == 0x02, "EventMgr.rank");
 static_assert(offsetof(EventMgr, slots) == 0x04, "EventMgr.slots");
 static_assert(offsetof(EventMgr, talks) == 0xA4, "EventMgr.talks");
+static_assert(offsetof(EventTypeId, group) == 0x00, "EventTypeId.group");
+static_assert(offsetof(EventTypeId, number) == 0x01, "EventTypeId.number");
 static_assert(offsetof(EventQueueEntry, type) == 0x00, "EventQueueEntry.type");
 static_assert(offsetof(EventQueueEntry, wait) == 0x01, "EventQueueEntry.wait");
 static_assert(sizeof(EventQueue) == 0x224, "EventQueue size");
@@ -4087,6 +4116,14 @@ static_assert(offsetof(WordsTables, answerRemap) == 0x6C, "WordsTables.answerRem
 static_assert(offsetof(WordsTables, stringRemap) == 0x70, "WordsTables.stringRemap");
 static_assert(offsetof(WordsBlock, number) == 0x00, "WordsBlock.number");
 static_assert(offsetof(WordsBlock, data) == 0x04, "WordsBlock.data");
+static_assert(offsetof(WordsBlockData, words) == 0x00, "WordsBlockData.words");
+static_assert(offsetof(WordsBlockData, bank) == 0x04, "WordsBlockData.bank");
+static_assert(offsetof(WordsEventData, firstWords) == 0x00, "WordsEventData.firstWords");
+static_assert(offsetof(WordsEventData, words) == 0x04, "WordsEventData.words");
+static_assert(offsetof(WordsEventData, bank) == 0x08, "WordsEventData.bank");
+static_assert(offsetof(MemberPointer, delta) == 0x00, "MemberPointer.delta");
+static_assert(offsetof(MemberPointer, slot) == 0x04, "MemberPointer.slot");
+static_assert(offsetof(MemberPointer, function) == 0x08, "MemberPointer.function");
 static_assert(offsetof(ClaimThresholds, low) == 0x00, "ClaimThresholds.low");
 static_assert(offsetof(ClaimThresholds, high) == 0x02, "ClaimThresholds.high");
 static_assert(offsetof(ClaimThresholds, step) == 0x04, "ClaimThresholds.step");

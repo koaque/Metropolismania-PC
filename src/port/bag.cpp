@@ -601,15 +601,17 @@ namespace mm
         File_ctor(file, 0);
         globals::goodsData.set(static_cast<uint32_t>(File_LoadWhole(file, GuestPtr<char>{globals::kPathGoodsBin},
                                                                     GuestPtr<int32_t>{0u})));
-        const auto word = [](uint32_t index) { return port::load<int32_t>(globals::goodsData.get() + 4u * index); };
-        const auto section = [&](uint32_t index) { return globals::goodsData.get() + static_cast<uint32_t>(word(index)) * 4u; };
-        globals::goodsSectionA.set(globals::goodsData.get() + static_cast<uint32_t>(word(0)) * 4u);
+        const auto section = [](int index) {
+            const GuestPtr<uint32_t> data{globals::goodsData.get()};
+            return data.address + data[index] * 4u;
+        };
+        globals::goodsSectionA.set(section(0));
         globals::goodsSectionB.set(section(1));
         globals::goodsSectionC.set(section(2));
         globals::goodsSectionD.set(section(3));
         globals::goodsSectionE.set(section(4));
-        globals::goodsTextCount.set(port::load<int32_t>(globals::goodsData.get() + static_cast<uint32_t>(word(5)) * 4u));
-        globals::shoppingTexts.set(globals::goodsData.get() + static_cast<uint32_t>(word(5)) * 4u + 4u);
+        globals::goodsTextCount.set(*GuestPtr<int32_t>{section(5)}); // the shopping lists: their count, then the lists
+        globals::shoppingTexts.set(section(5) + 4u);
         File_dtor(file, -1);
     }
 

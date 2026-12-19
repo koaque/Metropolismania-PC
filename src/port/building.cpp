@@ -157,12 +157,11 @@ namespace mm
     {
         for (int32_t i = 0; i < globals::buildingTypeCount.get(); ++i)
         {
-            const uint32_t slot = globals::buildingTypeTable.get() + 4u * static_cast<uint32_t>(i);
-            const GuestPtr<BuildingType> object{port::load<uint32_t>(slot)};
+            const GuestPtr<BuildingType> object = globals::buildingTypes()[i];
             if (!object)
                 continue;
             port::callGuest<void>(object->vtable->dtor, object, 1);
-            port::store<uint32_t>(globals::buildingTypeTable.get() + 4u * static_cast<uint32_t>(i), 0u);
+            globals::buildingTypes()[i] = GuestPtr<BuildingType>{0u};
         }
         sdk::mw_DeleteArray(globals::buildingTypeTable.get());
     }
@@ -228,7 +227,7 @@ namespace mm
     {
         for (int i = 0; i < globals::buildingTypeCount.get(); ++i)
         {
-            const GuestPtr<BuildingType> btype{port::load<uint32_t>(globals::buildingTypeTable.get() + 4u * static_cast<uint32_t>(i))};
+            const GuestPtr<BuildingType> btype = globals::buildingTypes()[i];
             if (!btype)
                 continue;
             port::callGuest<void>(btype->vtable->animate, btype, time);
@@ -337,9 +336,9 @@ namespace mm
     // post group (the type's postGroup), each group an offset table by post.
     GuestPtr<char> BldgType_GetPostName(GuestPtr<BuildingType> btype, int post)
     {
-        const uint32_t names = globals::buildingTypeShared.get();
-        const uint32_t group = names + port::load<uint16_t>(names + 2u * btype->postGroup);
-        return GuestPtr<char>{names + port::load<uint16_t>(group + 2u * static_cast<uint32_t>(post))};
+        const GuestPtr<uint16_t> groups{globals::buildingTypeShared.get()};
+        const GuestPtr<uint16_t> group{groups.address + groups[btype->postGroup]};
+        return GuestPtr<char>{groups.address + group[post]};
     }
 
     int BldgType_RayHit(GuestPtr<BuildingType>) { return 0; }
@@ -422,12 +421,14 @@ namespace mm
         const uint32_t data = static_cast<uint32_t>(File_LoadWhole(GuestPtr<GameFile>{file},
                                                                    GuestPtr<char>{globals::kPathStrTypeBin},
                                                                    GuestPtr<int32_t>{size}));
-        const uint32_t count = port::load<uint32_t>(size) / 0x9Cu;
+        const uint32_t count = *GuestPtr<uint32_t>{size} / sizeof(BuildingRecord);
         globals::buildingTypeCount.set(static_cast<int32_t>(count));
         globals::buildingTypeTable.set(sdk::mw_NewArray(static_cast<uint32_t>(globals::buildingTypeCount.get()) << 2));
-        for (uint32_t i = 0; i < static_cast<uint32_t>(globals::buildingTypeCount.get()); ++i)
-            port::store<uint32_t>(globals::buildingTypeTable.get() + 4u * i,
-                                  BldgType_Create(static_cast<int>(i), GuestPtr<BuildingRecord>{data + 0x9Cu * i}).address);
+        for (int32_t i = 0; i < globals::buildingTypeCount.get(); ++i)
+        {
+            const GuestPtr<BuildingType> type = BldgType_Create(i, GuestPtr<BuildingRecord>{data} + i);
+            globals::buildingTypes()[i] = type;
+        }
         if (data != 0u)
             sdk::free(data);
         File_dtor(GuestPtr<GameFile>{file}, -1);

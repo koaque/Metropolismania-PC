@@ -39,7 +39,7 @@ namespace mm
         const GuestPtr<MyHomeView> view = home(talkView);
         TalkView_ctor(talkView, city);
         view->base.base.vtable = globals::kMyHomeVtable;
-        view->collision = GuestPtr<void>{port::load<uint32_t>(globals::kMyHomeBlocks)};
+        view->collision = GuestPtr<void>{globals::myHomeBlocks[0]};
         view->base.targetObject = object;
         const GuestPtr<MapObject> record = Map_GetRecord(view->base.city->map, view->base.targetObject);
         const GuestPtr<BuildingType> btype = typeOf(record);

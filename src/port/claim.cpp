@@ -16,7 +16,7 @@ namespace mm
     // Supply list `index` (CLAIM.BIN section C; word offsets from the start of the file).
     GuestPtr<ClaimSupply> Claim_GetSupplies(int index)
     {
-        const uint32_t offset = port::load<uint32_t>(globals::claimSupplyOffsets.get() + 4u * static_cast<uint32_t>(index));
+        const uint32_t offset = GuestPtr<uint32_t>{globals::claimSupplyOffsets.get()}[index];
         return GuestPtr<ClaimSupply>{globals::claimData.get() + offset * 4u};
     }
 
@@ -25,9 +25,9 @@ namespace mm
         // The claim texts (0x1BDA74): two halfword tables of offsets into the texts, the second for codes with bit 15.
         int claimText(uint32_t code)
         {
-            const uint32_t texts = globals::claimTexts.get();
-            const uint32_t table = texts + 2u * port::load<uint16_t>(texts + ((code & 0x8000u) != 0 ? 2u : 0u));
-            return static_cast<int>(texts + port::load<uint16_t>(table + 2u * (code & 0xFFFF7FFFu)));
+            const GuestPtr<uint16_t> texts{globals::claimTexts.get()};
+            const GuestPtr<uint16_t> table = texts + texts[(code & 0x8000u) != 0 ? 1 : 0];
+            return static_cast<int>(texts.address + table[static_cast<int32_t>(code & 0xFFFF7FFFu)]);
         }
     }
 
@@ -36,12 +36,12 @@ namespace mm
     // Claim list `index` (CLAIM.BIN section B) and item group `index` (section D, from 0x8000; 0-ended ids).
     GuestPtr<ClaimEntry> Claim_GetList(int index)
     {
-        return GuestPtr<ClaimEntry>{globals::claimData.get() + 4u * port::load<uint32_t>(globals::claimListOffsets.get() + 4u * static_cast<uint32_t>(index))};
+        return GuestPtr<ClaimEntry>{globals::claimData.get() + 4u * GuestPtr<uint32_t>{globals::claimListOffsets.get()}[index]};
     }
 
     GuestPtr<uint16_t> Claim_GetGroup(uint32_t index)
     {
-        return GuestPtr<uint16_t>{globals::claimData.get() + 4u * port::load<uint32_t>(globals::claimGroupOffsets.get() + 4u * (index & 0x7FFFu))};
+        return GuestPtr<uint16_t>{globals::claimData.get() + 4u * GuestPtr<uint32_t>{globals::claimGroupOffsets.get()}[static_cast<int32_t>(index & 0x7FFFu)]};
     }
 
     // The text of the item of entry `line` of claim list `claim`.
@@ -60,17 +60,17 @@ namespace mm
         struct Section
         {
             uint32_t global;
-            uint32_t offsetWord;
+            int32_t word;
         };
         const Section sections[] = {
-            {globals::claimListOffsets.address, 0x08u}, {globals::claimSupplyOffsets.address, 0x0Cu}, {globals::claimGroupOffsets.address, 0x10u},
-            {globals::eventClaimLists.address, 0x14u},  {globals::claimIconSets.address, 0x18u},  {globals::claimIconColours.address, 0x1Cu},
-            {globals::claimTexts.address, 0x20u},
+            {globals::claimListOffsets.address, 2}, {globals::claimSupplyOffsets.address, 3}, {globals::claimGroupOffsets.address, 4},
+            {globals::eventClaimLists.address, 5},  {globals::claimIconSets.address, 6},  {globals::claimIconColours.address, 7},
+            {globals::claimTexts.address, 8},
         };
         for (const Section &section : sections)
         {
-            const uint32_t data = globals::claimData.get();
-            port::store<uint32_t>(section.global, data + static_cast<uint32_t>(port::load<int32_t>(data + section.offsetWord)) * 4u);
+            const GuestPtr<uint32_t> data{globals::claimData.get()};
+            *GuestPtr<uint32_t>{section.global} = data.address + data[section.word] * 4u;
         }
         File_dtor(file, -1);
     }
@@ -93,12 +93,12 @@ namespace mm
     {
         if (level == 0)
         {
-            *colour = port::load<Vec4>(globals::kClaimIconNoColour);
+            *colour = *GuestPtr<Vec4>{globals::kClaimIconNoColour};
             return;
         }
         const uint32_t id = (icon & 0x8000u) ? (icon & 0x7FFFu) + 0x40u : icon & 0xFFFFu;
-        const uint32_t set = port::load<uint8_t>(globals::claimIconSets.get() + id);
-        *colour = port::load<Vec4>(globals::claimIconColours.get() + 16u * static_cast<uint32_t>(level - 1 + static_cast<int>(set) * 2));
+        const int set = GuestPtr<uint8_t>{globals::claimIconSets.get()}[static_cast<int32_t>(id)];
+        *colour = GuestPtr<Vec4>{globals::claimIconColours.get()}[level - 1 + set * 2];
     }
 
     // ---- a building's claims

@@ -184,7 +184,7 @@ namespace mm
         GuestPtr<BuildingType> typeAt(int index) { return GuestPtr<BuildingType>{globals::buildingTypeAddress(static_cast<uint32_t>(index))}; }
         // Row `kind` of the event table (0x4C bytes each).
         // Bit `index` of a bitset of 32-bit words, with C's signed division for the word.
-        uint32_t bitWord(uint32_t bitset, int index) { return bitset + static_cast<uint32_t>(4 * (index / 32)); }
+        GuestPtr<uint32_t> bitWord(GuestPtr<uint32_t> bitset, int index) { return bitset + index / 32; }
         uint32_t bitMask(int index) { return 1u << (static_cast<uint32_t>(index) & 31u); }
         int32_t lowWord(int64_t value) { return static_cast<int32_t>(value); }
         // The EE's remainder (the dividend itself for a zero divisor).
@@ -278,23 +278,23 @@ namespace mm
     // sets or clears either set, and no code sets A.
     namespace
     {
-        uint32_t scriptFlagsA() { return GuestPtr<uint32_t>::of(globals::stageState()->scriptFlagsA[0]).address; }
-        uint32_t scriptFlagsB() { return GuestPtr<uint32_t>::of(globals::stageState()->scriptFlagsB[0]).address; }
+        GuestPtr<uint32_t> scriptFlagsA() { return GuestPtr<uint32_t>::of(globals::stageState()->scriptFlagsA[0]); }
+        GuestPtr<uint32_t> scriptFlagsB() { return GuestPtr<uint32_t>::of(globals::stageState()->scriptFlagsB[0]); }
     }
-    int WordsFn_ScriptFlagA(GuestPtr<WordsCtx> ctx) { return static_cast<int>(port::load<uint32_t>(bitWord(scriptFlagsA(), ctx->arg)) & bitMask(ctx->arg)); }
-    int WordsFn_ScriptFlagB(GuestPtr<WordsCtx> ctx) { return static_cast<int>(port::load<uint32_t>(bitWord(scriptFlagsB(), ctx->arg)) & bitMask(ctx->arg)); }
+    int WordsFn_ScriptFlagA(GuestPtr<WordsCtx> ctx) { return static_cast<int>(*bitWord(scriptFlagsA(), ctx->arg) & bitMask(ctx->arg)); }
+    int WordsFn_ScriptFlagB(GuestPtr<WordsCtx> ctx) { return static_cast<int>(*bitWord(scriptFlagsB(), ctx->arg) & bitMask(ctx->arg)); }
 
     int WordsFn_SetScriptFlagB(GuestPtr<WordsCtx> ctx)
     {
-        const uint32_t word = bitWord(scriptFlagsB(), ctx->arg);
-        port::store<uint32_t>(word, port::load<uint32_t>(word) | bitMask(ctx->arg));
+        const GuestPtr<uint32_t> word = bitWord(scriptFlagsB(), ctx->arg);
+        *word = *word | bitMask(ctx->arg);
         return port::guestV0();
     }
 
     int WordsFn_ClearScriptFlagB(GuestPtr<WordsCtx> ctx)
     {
-        const uint32_t word = bitWord(scriptFlagsB(), ctx->arg);
-        port::store<uint32_t>(word, port::load<uint32_t>(word) & ~bitMask(ctx->arg));
+        const GuestPtr<uint32_t> word = bitWord(scriptFlagsB(), ctx->arg);
+        *word = *word & ~bitMask(ctx->arg);
         return port::guestV0();
     }
 
@@ -1445,9 +1445,8 @@ namespace mm
                 bool fits = false;
                 if (arg < 0)
                 {
-                    for (uint32_t type = globals::residentTypeLists[arg];
-                         port::load<uint8_t>(type) != 0; ++type)
-                        if (person->charType == port::load<uint8_t>(type))
+                    for (GuestPtr<uint8_t> type{globals::residentTypeLists[arg]}; *type != 0; ++type)
+                        if (person->charType == *type)
                         {
                             fits = true;
                             break;
@@ -1715,7 +1714,7 @@ namespace mm
         const int32_t z0 = zOf(building->tile);
         const int32_t size = typeOf(building)->size;
         const GuestPtr<Family> family = Family_Get(ctx->familyA, 0);
-        const int32_t range = port::load<int32_t>(globals::kLookRanges + 4u * memberAt(family, ctx->memberA)->look);
+        const int32_t range = globals::lookRanges[memberAt(family, ctx->memberA)->look];
         const int32_t xStart = x0 - range, xEnd = x0 + size + range, zEnd = z0 + size + range;
         uint16_t homes[80];
         int32_t found = 0;
@@ -1863,11 +1862,10 @@ namespace mm
     int WordsFn_FindOutsideAcquaintance(GuestPtr<WordsCtx> ctx)
     {
         const MemberRef who = ctx->arg == 0 ? MemberRef{ctx->familyA, ctx->memberA} : MemberRef{ctx->familyB, ctx->memberB};
-        const uint32_t list = GuestPtr<uint16_t>::of(memberAt(Family_Get(who.family, 0), who.member)->acquaintances[0]).address;
-        const uint32_t end = list + 0x20u;
-        for (uint32_t at = list; port::load<uint16_t>(at) != 0 && at < end; at += 2u)
+        const GuestPtr<uint16_t> list = memberAt(Family_Get(who.family, 0), who.member).field(&FamilyMember::acquaintances), end = list + 16;
+        for (GuestPtr<uint16_t> at = list; *at != 0 && at < end; ++at)
         {
-            const uint32_t acquaintance = port::load<uint16_t>(at);
+            const uint32_t acquaintance = *at;
             const uint32_t type = static_cast<uint32_t>(Family_GetTypeIndex(static_cast<int>(acquaintance)));
             if (globals::buildingType(type)->category != category::kHome)
                 continue;
@@ -1898,10 +1896,11 @@ namespace mm
             charType = ctx->personA->charType;
         else
             charType = memberAt(Family_Get(ctx->familyA, 0), ctx->memberA)->charType;
-        const uint32_t likes = globals::goodsSectionD.get() + 2u * charType;
-        const uint32_t list = globals::goodsSectionE.get();
-        for (uint32_t at = list + 2u * port::load<uint16_t>(likes); at < list + 2u * port::load<uint16_t>(likes + 2u); at += 2u)
-            if (port::load<uint16_t>(at) == item)
+        // The liked items of all the types in one list, and per type where its own begin (they end at the next type's).
+        const GuestPtr<uint16_t> starts = GuestPtr<uint16_t>{globals::goodsSectionD.get()} + static_cast<int32_t>(charType);
+        const GuestPtr<uint16_t> liked{globals::goodsSectionE.get()};
+        for (GuestPtr<uint16_t> at = liked + starts[0]; at < liked + starts[1]; ++at)
+            if (*at == item)
                 return 1;
         return 0;
     }
@@ -1949,34 +1948,33 @@ namespace mm
     // are bound again on the next step (Words bound cleared). Returns the first slot's word.
     GuestPtr<uint32_t> Words_ReadBlock(int block)
     {
-        constexpr uint32_t kList = globals::kWordsBlockCache, kListEnd = globals::kWordsBlockCacheEnd;
-        const auto entryAt = [](uint32_t slot) { return GuestPtr<WordsBlock>{port::load<uint32_t>(port::load<uint32_t>(slot))}; };
+        const GuestPtr<GuestPtr<GuestPtr<WordsBlock>>> cache = globals::wordsBlockCache, cacheEnd = cache + 8;
         if (block == 0)
         {
-            block = entryAt(kList)->number;
+            block = (**cache)->number;
             if (block == 0)
                 block = 0x16;
         }
-        uint32_t slot = kList;
-        while (slot < kListEnd && block != entryAt(slot)->number)
-            slot += 4u;
-        if (slot != kList)
+        GuestPtr<GuestPtr<GuestPtr<WordsBlock>>> slot = cache;
+        while (slot < cacheEnd && block != (**slot)->number)
+            ++slot;
+        if (slot != cache)
         {
-            if (slot == kListEnd)
+            if (slot == cacheEnd)
             {
-                slot -= 4u;
-                const GuestPtr<WordsBlock> entry = entryAt(slot);
+                slot = slot - 1;
+                const GuestPtr<WordsBlock> entry = **slot;
                 entry->number = block;
                 const int32_t size = globals::wordsBlockSize.get();
                 File_Seek(globals::wordsFile.get(), size * (entry->number - 1) + 4, 0, 0);
                 globals::wordsPendingRead.set(File_Read(globals::wordsFile.get(), static_cast<int>(entry->data.address), 1, size, 0));
             }
-            const uint32_t moved = port::load<uint32_t>(slot);
-            sdk::memmove(kList + 4u, kList, slot - kList);
-            port::store<uint32_t>(kList, moved);
+            const GuestPtr<GuestPtr<WordsBlock>> moved = *slot;
+            sdk::memmove((cache + 1).address, cache.address, slot.address - cache.address);
+            *cache = moved;
             globals::words()->bound = 0;
         }
-        return GuestPtr<uint32_t>{port::load<uint32_t>(kList)};
+        return cache->as<uint32_t>();
     }
 
     // The static Words object (0x1BDDF0) is constructed at start-up and registered to be destroyed at exit.
@@ -2030,15 +2028,20 @@ namespace mm
     // of the script can take part in it (mm_Event_FindForFamily); the result is its code plus one.
     int Words_SelectEvent(GuestPtr<Words> words, int choice)
     {
-        port::GuestFrame<0x20> frame;
+        struct Locals
+        {
+            uint8_t gap_00[0x1C];
+            MemberId who;              // +0x1C
+        };
+        static_assert(sizeof(Locals) == 0x20);
+        port::GuestFrameOf<Locals> frame;
         if (choice == 0)
             return 0;
         words->ctx->eventSlot = static_cast<int16_t>(choice - 1);
-        const uint32_t pair = frame.ptr().address + 0x1Cu;
-        port::store<uint16_t>(pair, words->ctx->familyA);
-        port::store<uint16_t>(pair + 2u, words->ctx->memberA);
+        frame->who.family = words->ctx->familyA;
+        frame->who.member = words->ctx->memberA;
         const GuestPtr<CityScene> city = words->ctx->city;
-        return Event_FindForFamily(city->events, city, words->ctx->eventSlot, GuestPtr<int16_t>{pair}) + 1;
+        return Event_FindForFamily(city->events, city, words->ctx->eventSlot, frame.at(&Locals::who).as<int16_t>()) + 1;
     }
 
     PORT_FN(Words_SelectEvent);
@@ -2144,15 +2147,19 @@ namespace mm
     // plays at the end.
     void WordsFn_BuyGoods(GuestPtr<WordsCtx> ctx)
     {
-        port::GuestFrame<0x40> frame;
-        const uint32_t offsetAt = frame.ptr().address + 0x3Cu;
-        port::store<int32_t>(offsetAt, ctx->arg);
+        struct Locals
+        {
+            uint8_t gap_00[0x3C];
+            int32_t offset;            // +0x3C the goods record offset: the pass, advanced by mm_Goods_GetRecordOffset
+        };
+        static_assert(sizeof(Locals) == 0x40);
+        port::GuestFrameOf<Locals> frame;
+        frame->offset = ctx->arg;
         const GuestPtr<CityScene> city = ctx->city;
-        const uint32_t c = city.address;
         int32_t month = remainder(city->monthCount, 12);
         if (month < 0)
             month += 3;
-        const GuestPtr<GoodsRecord> record{static_cast<uint32_t>(Goods_GetRecordOffset(ctx->buildingTypeB, ctx->familyB, month >> 2, GuestPtr<int32_t>{offsetAt}))};
+        const GuestPtr<GoodsRecord> record{static_cast<uint32_t>(Goods_GetRecordOffset(ctx->buildingTypeB, ctx->familyB, month >> 2, frame.at(&Locals::offset)))};
         const int32_t price = Goods_GetPrice(static_cast<int>(record.address));
         const int32_t money = static_cast<int32_t>(static_cast<uint32_t>(globals::stageState()->money) - static_cast<uint32_t>(price));
         globals::stageState()->money = money;
@@ -2171,9 +2178,9 @@ namespace mm
             points = 5;
         else
             points = price < 0xC351 ? 0x14 : 0x1E;
-        Family_AddFriendship(ctx->familyA, ctx->memberA, GuestPtr<int32_t>{c + 0x8Cu}, points);
+        Family_AddFriendship(ctx->familyA, ctx->memberA, city.field(&CityScene::approval), points);
         const GuestPtr<Laptop> laptop{city->laptop.address};
-        const uint32_t bag = city->bag.address;
+        const GuestPtr<Bag> bag = city->bag;
         const uint32_t kind = record->kind;
         switch (kind)
         {
@@ -2188,8 +2195,8 @@ namespace mm
         case laptop_entry::kBigBag:
         case laptop_entry::kPrettyBag:
             Laptop_AddEntry(laptop, static_cast<int>(kind));
-            if (port::load<uint16_t>(bag) < record->value)
-                port::store<uint16_t>(bag, record->value);
+            if (bag->size < record->value)
+                bag->size = record->value;
             break;
         case goods::kPresent:
         case goods::kFood:
@@ -2200,9 +2207,9 @@ namespace mm
         case goods::kToPlaceB:
         case goods::kToPlaceC:
         case goods::kToPlaceD:
-            if (port::load<uint16_t>(bag) == 0)
+            if (bag->size == 0)
                 Laptop_AddEntry(laptop, laptop_entry::kSmallBag);
-            Bag_AddItem(GuestPtr<Bag>{bag}, ctx->buildingTypeB, port::load<int32_t>(offsetAt), static_cast<int16_t>(globals::stageState()->stage),
+            Bag_AddItem(bag, ctx->buildingTypeB, frame->offset, static_cast<int16_t>(globals::stageState()->stage),
                         city->monthCount, static_cast<int16_t>(ctx->buildingB->family), 0xFF, 0);
             break;
         case goods::kMeal:
@@ -2210,7 +2217,7 @@ namespace mm
             Stamina_Eat(city->stamina, record);
             break;
         case goods::kMusic:
-            Bag_AddMusicTrack(GuestPtr<Bag>{bag}, ctx->buildingTypeB, port::load<int32_t>(offsetAt));
+            Bag_AddMusicTrack(bag, ctx->buildingTypeB, frame->offset);
             break;
         case goods::kHouse:
             Applicants_Add(city->applicants, record->value, city->monthCount, applicant_state::kBoughtHouse);
@@ -2223,6 +2230,20 @@ namespace mm
 
     PORT_FN(WordsFn_BuyGoods);
 
+    namespace
+    {
+        // Whether the home type of `family` supplies one of the items of a 0-ended list.
+        bool suppliesOneOf(GuestPtr<uint16_t> items, uint32_t family)
+        {
+            const uint32_t type = static_cast<uint32_t>(Family_GetTypeIndex(static_cast<int>(family))) & 0xFFFFu;
+            for (GuestPtr<ClaimSupply> supply = Claim_GetSupplies(globals::buildingType(type)->claimC); supply->id != 0; ++supply)
+                for (GuestPtr<uint16_t> item = items; *item != 0; ++item)
+                    if (supply->id == *item)
+                        return true;
+            return false;
+        }
+    }
+
     // Looks through the acquaintances (up to 16 families, the script person's member record) of the script's family
     // for one that can apply to the city and whose home type claims something the building A supplies: the claim list of the
     // building (a single value, or the list of section D when the value has bit 15) is compared with the type's claims (section
@@ -2230,35 +2251,30 @@ namespace mm
     // gives 1. 0 when there is none.
     int WordsFn_AcquaintanceSuppliesClaim(GuestPtr<WordsCtx> ctx)
     {
-        port::GuestFrame<0x60> frame;
-        const uint32_t local = frame.ptr().address + 0x5Cu;
-        const uint32_t building = ctx->buildingA.address;
-        const GuestPtr<ClaimEntry> entry = Claim_GetList(globals::buildingType(port::load<uint16_t>(building))->claimB) +
-                                           GuestPtr<MapObject>{building}->claimSlot;
-        port::store<uint32_t>(local, globals::acquaintanceSupplyStart.get());
-        port::store<uint16_t>(local, entry->id);
-        uint32_t claims = local;
-        if (entry->id >= 0x8000)
-            claims = Claim_GetGroup(port::load<uint16_t>(local)).address;
-        const uint32_t member = (Family_Get(ctx->familyA, 0).field(&Family::members) + ctx->memberA).field(&FamilyMember::acquaintances).address;
-        const uint32_t end = member + 0x20u;
-        for (uint32_t at = member;; at += 2u)
+        struct Locals
         {
-            const uint32_t family = port::load<uint16_t>(at);
-            if (family == 0 || at >= end)
-                return 0;
-            if (Family_CanApply(family, ctx->city) == 0)
+            uint8_t gap_00[0x5C];
+            uint16_t oneClaim[2];      // +0x5C a list of one claim (from 0x1BDC20: the id, then the 0 that ends it)
+        };
+        static_assert(offsetof(Locals, oneClaim) == 0x5C && sizeof(Locals) == 0x60);
+        port::GuestFrameOf<Locals> frame;
+        const GuestPtr<MapObject> building = ctx->buildingA;
+        const GuestPtr<ClaimEntry> entry = Claim_GetList(globals::buildingType(building->type)->claimB) + building->claimSlot;
+        GuestPtr<uint16_t> claims = frame.at(&Locals::oneClaim);
+        *claims.as<uint32_t>() = globals::acquaintanceSupplyStart.get();
+        frame->oneClaim[0] = entry->id;
+        if (entry->id >= 0x8000)
+            claims = Claim_GetGroup(frame->oneClaim[0]);
+        const GuestPtr<uint16_t> list = memberAt(Family_Get(ctx->familyA, 0), ctx->memberA).field(&FamilyMember::acquaintances), end = list + 16;
+        for (GuestPtr<uint16_t> at = list; *at != 0 && at < end; ++at)
+        {
+            if (Family_CanApply(*at, ctx->city) == 0 || !suppliesOneOf(claims, *at))
                 continue;
-            const uint32_t type = static_cast<uint32_t>(Family_GetTypeIndex(static_cast<int>(port::load<uint16_t>(at)))) & 0xFFFFu;
-            for (uint32_t want = Claim_GetSupplies(globals::buildingType(type)->claimC).address; port::load<uint16_t>(want) != 0; want += 4u)
-                for (uint32_t have = claims; port::load<uint16_t>(have) != 0; have += 2u)
-                    if (port::load<uint16_t>(want) == port::load<uint16_t>(have))
-                    {
-                        ctx->personA->introduces = port::load<uint16_t>(at);
-                        ctx->result = port::load<uint16_t>(at);
-                        return 1;
-                    }
+            ctx->personA->introduces = *at;
+            ctx->result = *at;
+            return 1;
         }
+        return 0;
     }
 
     PORT_FN(WordsFn_AcquaintanceSuppliesClaim);
@@ -2324,24 +2340,48 @@ namespace mm
             words->eventLoaded = 1;
         }
 
-        // Once the banks are bound, the script runs its block's own words or, with event words loaded, the words the
-        // event block gives for that block (the event block's first header word leads to an entry per block number, its
-        // second to the words; an entry below 0 keeps the block's own). `slot` is the cache slot's word
-        // (mm_Words_ReadBlock).
+        // The script runs its block's own words or, with event words loaded, those the event block gives for that block (an entry
+        // below 0 keeps the block's own).
+        void useScriptWords(GuestPtr<Words> words, GuestPtr<WordsBlock> entry)
+        {
+            const GuestPtr<WordsBlockData> block = entry->data.as<WordsBlockData>();
+            words->scriptWords = GuestPtr<int16_t>{block.address + block->words};
+            if (words->eventLoaded == 0)
+                return;
+            const GuestPtr<WordsEventData> event{words->eventBlock.address};
+            const int32_t first = GuestPtr<int16_t>{event.address + event->firstWords}[entry->number];
+            if (first >= 0)
+                words->scriptWords = GuestPtr<int16_t>{event.address + event->words} + first;
+        }
+
+        // Binds the banks of a block just read: its own six tables as bank 0 and, with event words loaded, the event's as bank 3.
+        void bindBanks(GuestPtr<Words> words, GuestPtr<WordsBlock> entry)
+        {
+            if (globals::wordsPendingRead.get() >= 0)
+            {
+                FileQueue_WaitAll(0);
+                globals::wordsPendingRead.set(-1);
+            }
+            const GuestPtr<WordsBlockData> block = entry->data.as<WordsBlockData>();
+            const GuestPtr<uint32_t> bank0 = globals::wordsBank(0).as<uint32_t>(), bank3 = globals::wordsBank(3).as<uint32_t>();
+            for (int32_t i = 0; i < 6; ++i)
+                bank0[i] = block.address + block->bank[i];
+            if (words->eventLoaded != 0)
+            {
+                const GuestPtr<WordsEventData> event{words->eventBlock.address};
+                for (int32_t i = 0; i < 6; ++i)
+                    bank3[i] = event.address + event->bank[i];
+            }
+            useScriptWords(words, entry);
+            words->bound = 1;
+        }
+
+        // For a script whose banks are already bound; `slot` is the cache slot's word (mm_Words_ReadBlock).
         void pickScriptWords(GuestPtr<uint32_t> slot)
         {
             const GuestPtr<Words> words = globals::words();
-            if (words->bound == 0)
-                return;
-            const GuestPtr<WordsBlock> entry{port::load<uint32_t>(slot.address)};
-            const uint32_t data = entry->data.address;
-            words->scriptWords = GuestPtr<int16_t>{data + port::load<uint32_t>(data)};
-            if (words->eventLoaded == 0)
-                return;
-            const uint32_t event = words->eventBlock.address;
-            const int32_t first = port::load<int16_t>(event + port::load<uint32_t>(event) + 2u * static_cast<uint32_t>(entry->number));
-            if (first >= 0)
-                words->scriptWords = GuestPtr<int16_t>{event + port::load<uint32_t>(event + 4u) + 2u * static_cast<uint32_t>(first)};
+            if (words->bound != 0)
+                useScriptWords(words, *slot.as<GuestPtr<WordsBlock>>());
         }
     }
 
@@ -2426,14 +2466,14 @@ namespace mm
         readWhole(globals::kPathWordsComBin, words->commonData);
         for (int32_t i = 0; i < 6; ++i)
         {
-            const uint32_t block = words->commonData.address;
-            bank1[i] = block + port::load<uint32_t>(block + 4u * static_cast<uint32_t>(i));
+            const GuestPtr<uint32_t> offsets{words->commonData.address};
+            bank1[i] = offsets.address + offsets[i];
         }
         readWhole(globals::kPathWordsTenBin, words->typeData);
         for (int32_t i = 0; i < 11; ++i)
         {
-            const uint32_t block = words->typeData.address;
-            (i < 5 ? remaps[i] : bank2[i - 5]) = block + port::load<uint32_t>(block + 4u * static_cast<uint32_t>(i));
+            const GuestPtr<uint32_t> offsets{words->typeData.address};
+            (i < 5 ? remaps[i] : bank2[i - 5]) = offsets.address + offsets[i];
         }
         File_Open(file, GuestPtr<char>{globals::kPathWordsEveBin});
         File_Read(file, static_cast<int>(globals::wordsEventBlockSize.address), 1, 4, 0);
@@ -2441,17 +2481,17 @@ namespace mm
         words->eventBlock = GuestPtr<void>{sdk::mw_NewArray(static_cast<uint32_t>(globals::wordsEventBlockSize.get()))};
         File_Open(file, GuestPtr<char>{globals::kPathWordsBin});
         File_Read(file, static_cast<int>(globals::wordsBlockSize.address), 1, 4, 0);
-        for (uint32_t i = 0; i < 8; ++i)
+        for (int32_t i = 0; i < 8; ++i)
         {
-            const uint32_t holder = sdk::operator_new(4u);
-            if (holder != 0u)
+            const GuestPtr<GuestPtr<WordsBlock>> holder{sdk::operator_new(sizeof(GuestPtr<WordsBlock>))};
+            if (holder)
             {
-                uint32_t record = sdk::operator_new(8u);
-                if (record != 0u)
-                    record = WordsBlock_ctor(GuestPtr<WordsBlock>{record}).address;
-                port::store<uint32_t>(holder, record);
+                GuestPtr<WordsBlock> record{sdk::operator_new(sizeof(WordsBlock))};
+                if (record)
+                    record = WordsBlock_ctor(record);
+                *holder = record;
             }
-            port::store<uint32_t>(globals::kWordsBlockCache + 4u * i, holder);
+            globals::wordsBlockCache[i] = holder;
         }
         File_dtor(file, -1);
     }
@@ -2584,35 +2624,12 @@ namespace mm
         Words_SetFamily(words, 0, 0, 4, city);
         words->scriptPos = 0;
         words->column = 0;
-        port::store<uint8_t>(out.address, 0);
+        *out = 0;
         loadEventWords(kind);
+        const GuestPtr<GuestPtr<WordsBlock>> entry = block.as<GuestPtr<WordsBlock>>();
         if (words->bound == 0)
-        {
-            const GuestPtr<WordsBlock> entry{port::load<uint32_t>(block.address)};
-            if (globals::wordsPendingRead.get() >= 0)
-            {
-                FileQueue_WaitAll(0);
-                globals::wordsPendingRead.set(-1);
-            }
-            const uint32_t data = entry->data.address;
-            const GuestPtr<uint32_t> bank0 = globals::wordsBank(0).as<uint32_t>(), bank3 = globals::wordsBank(3).as<uint32_t>();
-            for (int32_t i = 0; i < 6; ++i)
-                bank0[i] = data + port::load<uint32_t>(data + 4u + 4u * static_cast<uint32_t>(i));
-            const bool eventLoaded = words->eventLoaded != 0;
-            const uint32_t event = words->eventBlock.address;
-            if (eventLoaded)
-                for (int32_t i = 0; i < 6; ++i)
-                    bank3[i] = event + port::load<uint32_t>(event + 8u + 4u * static_cast<uint32_t>(i));
-            words->scriptWords = GuestPtr<int16_t>{data + port::load<uint32_t>(data)};
-            if (eventLoaded)
-            {
-                const int32_t first = port::load<int16_t>(event + port::load<uint32_t>(event) + 2u * static_cast<uint32_t>(entry->number));
-                if (first >= 0)
-                    words->scriptWords = GuestPtr<int16_t>{event + port::load<uint32_t>(event + 4u) + 2u * static_cast<uint32_t>(first)};
-            }
-            words->bound = 1;
-        }
-        Words_ExpandLine(GuestPtr<int32_t>{port::load<uint32_t>(block.address)}, line + 3000, out);
+            bindBanks(words, *entry);
+        Words_ExpandLine(entry->as<int32_t>(), line + 3000, out);
     }
 
     PORT_FN(Words_LoadForWants);
@@ -2638,10 +2655,9 @@ namespace mm
         static_assert(offsetof(Locals, oneClaim) == 0x9C && offsetof(Locals, iterator) == 0xA0 &&
                       offsetof(Locals, object) == 0xAC && sizeof(Locals) == 0xB0);
         port::GuestFrameOf<Locals> frame;
-        const uint32_t local = frame.at(&Locals::oneClaim).address;
-        port::store<uint32_t>(local, globals::wantBodyStart.get());
+        GuestPtr<uint16_t> claims = frame.at(&Locals::oneClaim);
+        *claims.as<uint32_t>() = globals::wantBodyStart.get();
         frame->iterator = 0;
-        uint32_t claims = local;
         for (int index = 0; Wants_Find(ctx->city->wants, ctx->city, frame.at(&Locals::claimSlot), frame.at(&Locals::object),
                                        frame.at(&Locals::person), frame.at(&Locals::iterator)) != 0;
              ++index)
@@ -2655,7 +2671,7 @@ namespace mm
             if (static_cast<int32_t>(value) < 0x8000)
                 frame->oneClaim[0] = static_cast<uint16_t>(value);
             else
-                claims = Claim_GetGroup(value).address;
+                claims = Claim_GetGroup(value);
             ctx->personB = ctx->city->map->people + frame->person;
             ctx->familyB = ctx->personB->family;
             ctx->memberB = ctx->personB->member;
@@ -2663,34 +2679,23 @@ namespace mm
             ctx->buildingTypeB = ctx->buildingB->type;
             break;
         }
-        // Whether the home type of `family` claims one of the claims supplied; the types' claim section C lists end with a 0 value.
-        const auto wantsOneOf = [&](uint32_t family) {
-            const uint32_t type = static_cast<uint32_t>(Family_GetTypeIndex(static_cast<int>(family))) & 0xFFFFu;
-            for (uint32_t want = Claim_GetSupplies(globals::buildingType(type)->claimC).address;
-                 port::load<uint16_t>(want) != 0; want += 4u)
-                for (uint32_t have = claims; port::load<uint16_t>(have) != 0; have += 2u)
-                    if (port::load<uint16_t>(want) == port::load<uint16_t>(have))
-                        return true;
-            return false;
-        };
         if (mode == 0)
-            return Family_CanApply(ctx->familyA, ctx->city) != 0 && wantsOneOf(ctx->familyA) ? 1 : 0;
+            return Family_CanApply(ctx->familyA, ctx->city) != 0 && suppliesOneOf(claims, ctx->familyA) ? 1 : 0;
         const GuestPtr<Family> family = Family_Get(ctx->familyA, 0);
-        const uint32_t first = family.field(&Family::members).address;
-        uint32_t member = mode == 2 ? first : first + 0x48u * ctx->memberA;
-        const uint32_t end = mode == 2 ? member + 0x48u * family->memberCount : member + 0x48u;
-        for (; member < end; member += 0x48u)
+        const GuestPtr<FamilyMember> members = family.field(&Family::members);
+        const int32_t first = mode == 2 ? 0 : ctx->memberA, end = mode == 2 ? family->memberCount : first + 1;
+        for (int32_t member = first; member < end; ++member)
         {
-            const uint32_t list = member + 8u;
-            for (uint32_t at = list; port::load<uint16_t>(at) != 0 && at < list + 0x20u; at += 2u)
+            const GuestPtr<uint16_t> list = (members + member).field(&FamilyMember::acquaintances);
+            for (GuestPtr<uint16_t> at = list; *at != 0 && at < list + 16; ++at)
             {
-                if (Family_CanApply(port::load<uint16_t>(at), ctx->city) == 0 || !wantsOneOf(port::load<uint16_t>(at)))
+                if (Family_CanApply(*at, ctx->city) == 0 || !suppliesOneOf(claims, *at))
                     continue;
                 if (ctx->personA && mode == 1)
-                    ctx->personA->introduces = port::load<uint16_t>(at);
-                ctx->result = port::load<uint16_t>(at);
+                    ctx->personA->introduces = *at;
+                ctx->result = *at;
                 if (mode == 2)
-                    ctx->memberIndex = static_cast<uint16_t>(static_cast<int32_t>(member - first) / 0x48);
+                    ctx->memberIndex = static_cast<uint16_t>(member);
                 return 1;
             }
         }
@@ -2726,13 +2731,12 @@ namespace mm
         static_assert(offsetof(Locals, oneClaim) == 0xFC && offsetof(Locals, want) == 0x100 && sizeof(Locals) == 0x110);
         port::GuestFrameOf<Locals> frame;
         const GuestPtr<WantCursor> want = frame.at(&Locals::want);
-        const uint32_t local = frame.at(&Locals::oneClaim).address;
         Words_CollectNearbyHomes(ctx, ctx->buildingA);
         if (ctx->candidateCount == 0)
             return 0;
-        port::store<uint32_t>(local, globals::claimResidentStart.get());
+        GuestPtr<uint16_t> claims = frame.at(&Locals::oneClaim);
+        *claims.as<uint32_t>() = globals::claimResidentStart.get();
         want->iterator = 0;
-        uint32_t claims = local;
         int result = 0;
         for (int index = 0; nextWant(ctx->city, want) != 0; ++index)
         {
@@ -2744,47 +2748,37 @@ namespace mm
             if (static_cast<int32_t>(value) < 0x8000)
                 frame->oneClaim[0] = static_cast<uint16_t>(value);
             else
-                claims = Claim_GetGroup(value).address;
+                claims = Claim_GetGroup(value);
             break;
         }
-        if (port::load<uint16_t>(claims) != 0)
+        if (*claims != 0)
         {
             for (int k = 0; k < ctx->candidateCount; ++k)
             {
                 const GuestPtr<MapObject> home = Map_GetRecord(ctx->city->map, ctx->candidates[k]);
-                const uint32_t family = static_cast<uint32_t>(Family_IsCached(home->family));
-                if (family == 0)
+                const GuestPtr<Family> family{static_cast<uint32_t>(Family_IsCached(home->family))};
+                if (!family)
                     continue;
-                const uint32_t first = memberAt(GuestPtr<Family>{family}, 0).address;
-                const uint32_t end = memberAt(GuestPtr<Family>{family}, GuestPtr<Family>{family}->memberCount).address;
-                for (uint32_t member = first; member < end; member += 0x48u)
+                const int32_t memberCount = family->memberCount;
+                for (int32_t member = 0; member < memberCount; ++member)
                 {
-                    const uint32_t memberIndex = static_cast<uint32_t>(static_cast<int32_t>(member - first) / 0x48);
-                    const uint32_t list = member + 8u;
-                    for (uint32_t at = list; port::load<uint16_t>(at) != 0 && at < list + 0x20u; at += 2u)
+                    const GuestPtr<uint16_t> list = memberAt(family, member).field(&FamilyMember::acquaintances);
+                    for (GuestPtr<uint16_t> at = list; *at != 0 && at < list + 16; ++at)
                     {
-                        if (Family_CanApply(port::load<uint16_t>(at), ctx->city) == 0)
+                        // (The original goes through this once for every item in common; the outcome is the same each time.)
+                        if (Family_CanApply(*at, ctx->city) == 0 || !suppliesOneOf(claims, *at))
                             continue;
-                        const uint32_t type = static_cast<uint32_t>(Family_GetTypeIndex(static_cast<int>(port::load<uint16_t>(at)))) & 0xFFFFu;
-                        for (uint32_t want = Claim_GetSupplies(globals::buildingType(type)->claimC).address;
-                             port::load<uint16_t>(want) != 0; want += 4u)
-                            for (uint32_t have = claims; port::load<uint16_t>(have) != 0; have += 2u)
-                            {
-                                if (port::load<uint16_t>(want) != port::load<uint16_t>(have))
-                                    continue;
-                                ctx->familyB = home->family;
-                                ctx->memberB = static_cast<uint16_t>(memberIndex);
-                                ctx->personB = Map_FindPersonEntry(ctx->city->map, static_cast<int16_t>(ctx->familyB), ctx->memberB);
-                                if (!ctx->personB)
-                                    continue;
-                                ctx->buildingB = home;
-                                ctx->buildingTypeB = home->type;
-                                ctx->result = port::load<uint16_t>(at);
-                                const int agrees = Family_FriendAgrees(ctx->familyB, ctx->memberB, ctx->city->approval);
-                                result = 3;
-                                if (agrees != 0)
-                                    return 4;
-                            }
+                        ctx->familyB = home->family;
+                        ctx->memberB = static_cast<uint16_t>(member);
+                        ctx->personB = Map_FindPersonEntry(ctx->city->map, static_cast<int16_t>(ctx->familyB), ctx->memberB);
+                        if (!ctx->personB)
+                            continue;
+                        ctx->buildingB = home;
+                        ctx->buildingTypeB = home->type;
+                        ctx->result = *at;
+                        result = 3;
+                        if (Family_FriendAgrees(ctx->familyB, ctx->memberB, ctx->city->approval) != 0)
+                            return 4;
                     }
                 }
             }
@@ -2832,34 +2826,8 @@ namespace mm
         const GuestPtr<WordsBlock> entry{script.address};
         const GuestPtr<Words> words = globals::words();
         if (words->bound == 0)
-        {
-            if (globals::wordsPendingRead.get() >= 0)
-            {
-                FileQueue_WaitAll(0);
-                globals::wordsPendingRead.set(-1);
-            }
-            const uint32_t data = entry->data.address;
-            const int32_t eventLoaded = words->eventLoaded;
-            const GuestPtr<uint32_t> bank0 = globals::wordsBank(0).as<uint32_t>(), bank3 = globals::wordsBank(3).as<uint32_t>();
-            for (int32_t i = 0; i < 6; ++i)
-                bank0[i] = data + port::load<uint32_t>(data + 4u + 4u * static_cast<uint32_t>(i));
-            if (eventLoaded != 0)
-            {
-                const uint32_t event = words->eventBlock.address;
-                for (int32_t i = 0; i < 6; ++i)
-                    bank3[i] = event + port::load<uint32_t>(event + 8u + 4u * static_cast<uint32_t>(i));
-            }
-            words->scriptWords = GuestPtr<int16_t>{data + port::load<uint32_t>(data)};
-            if (eventLoaded != 0)
-            {
-                const uint32_t event = words->eventBlock.address;
-                const int32_t first = port::load<int16_t>(event + port::load<uint32_t>(event) + 2u * static_cast<uint32_t>(entry->number));
-                if (first >= 0)
-                    words->scriptWords = GuestPtr<int16_t>{event + port::load<uint32_t>(event + 4u) + 2u * static_cast<uint32_t>(first)};
-            }
-            words->bound = 1;
-        }
-        port::store<uint8_t>(buffer.address, 0);
+            bindBanks(words, entry);
+        *buffer = 0;
         int32_t result = -0x1779;
         for (;;)
         {
@@ -2897,7 +2865,7 @@ namespace mm
                 }
                 result = Words_ExpandLine(script, token - 0x1388, buffer);
                 if (separated && length + 1 == sdk::strlen(buffer.address))
-                    port::store<uint8_t>(buffer.address + static_cast<uint32_t>(length), 0);
+                    buffer[length] = 0;
                 if (words->column != 0)
                     return static_cast<int16_t>(result);
             }
@@ -2909,8 +2877,8 @@ namespace mm
                 port::callGuest<int>(addr::Words_CallAct, words, token + 0x1B58);
             else
             {
-                const uint32_t data = entry->data.address;
-                words->scriptWords = GuestPtr<int16_t>{data + port::load<uint32_t>(data)};
+                const GuestPtr<WordsBlockData> block = entry->data.as<WordsBlockData>();
+                words->scriptWords = GuestPtr<int16_t>{block.address + block->words};
                 words->scriptPos = 0xFFFFu;
             }
             words->scriptPos = static_cast<uint16_t>(words->scriptPos + 1u);
@@ -2923,7 +2891,7 @@ namespace mm
     // which points at its WordsBlock.
     int16_t Words_Step(GuestPtr<int32_t> script, GuestPtr<char> buffer)
     {
-        return Words_StepImpl(GuestPtr<int32_t>{port::load<uint32_t>(script.address)}, buffer);
+        return Words_StepImpl(*script.as<GuestPtr<int32_t>>(), buffer);
     }
 
     PORT_FN(Words_StepImpl);
@@ -2936,10 +2904,10 @@ namespace mm
         // finds the table's address in v0 (the callbacks that never set v0 hand it back).
         int callMember(uint32_t table, uint32_t index, uint32_t object)
         {
-            const uint32_t entry = table + 12u * index;
-            const uint32_t self = object + port::load<uint32_t>(entry);
-            const int32_t slot = port::load<int32_t>(entry + 4u);
-            uint32_t target = port::load<uint32_t>(entry + 8u);
+            const GuestPtr<MemberPointer> entry = GuestPtr<MemberPointer>{table} + static_cast<int32_t>(index);
+            const uint32_t self = object + static_cast<uint32_t>(entry->delta);
+            const int32_t slot = entry->slot;
+            uint32_t target = entry->function;
             if (slot >= 0)
                 target = port::load<uint32_t>(port::load<uint32_t>(self + target) + static_cast<uint32_t>(slot));
             port::setGuestV0(static_cast<int32_t>(table));

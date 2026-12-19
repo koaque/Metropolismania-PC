@@ -2245,6 +2245,6 @@ address,name,size,origin,subsystem,status,blocking,callers,callees,notes
 0x001AC688,sdk_kpatch_CopyOsdConfig,192,sdk,sdk:libkernl,named,no,0,0,(provisional) kernel patch: copies 0x26 bytes of OSD config into kernel RAM
 0x001AC868,sdk_kpatch_ResetHardware,208,sdk,sdk:libkernl,named,indirect,0,0,"(provisional) kernel patch: waits for the timer interrupt, then resets through kernel calls"
 0x001AC938,sdk_kpatch_TerminateThreads,484,sdk,sdk:libkernl,named,indirect,0,0,(provisional) kernel patch: terminates and deletes threads 1..255
-0x001BAEA0,mm_StaticInit_MemberStatus,32,game,core,verified,no,0,1,constructs the 256 member status entries (kMemberStatus): mm_TalkStatus_ctor on each 4-byte entry
+0x001BAEA0,mm_StaticInit_MemberStatus,32,game,core,verified,no,0,1,constructs the 256 member status entries (memberStatus): mm_TalkStatus_ctor on each 4-byte entry
 0x001BAEC0,mm_StaticInit_WordsTable,7884,game,talk,verified,no,0,0,copies the WORDS member function table template (0x1B1B48) to 0x1B9100
 0x001BCD90,mm_StaticInit_Words,52,game,talk,verified,yes,0,2,constructs the WORDS object (0x1BDDF0) and registers its destructor

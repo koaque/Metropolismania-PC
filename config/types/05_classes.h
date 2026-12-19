@@ -45,6 +45,7 @@ typedef struct PhoneCallEntry PhoneCallEntry;
 typedef struct EventMgr EventMgr;
 typedef struct EventSlot EventSlot;
 typedef struct EventQueueEntry EventQueueEntry;
+typedef struct EventTypeId EventTypeId;
 typedef struct EventQueue EventQueue;
 typedef struct EventTest EventTest;
 typedef struct ActorRef ActorRef;
@@ -1044,6 +1045,11 @@ struct EventMgr {
        1 the system event (group 6: paydays, hunger, population milestones), 2 a level 2 event's while its Check runs
        (mm_Event_CheckCondition). */
     EventData *talks[3];       /* +0xA4 */
+};
+/* An event type's id as the saved list keeps it (2 bytes, the table at 0x1C5790, mm_Event_InitForCity): EventType.id. */
+struct EventTypeId {
+    uint8_t group;             /* +0x00 */
+    uint8_t number;            /* +0x01 */
 };
 /* An entry of the event queue (2 bytes); event slots and event records start with the same pair. */
 struct EventQueueEntry {

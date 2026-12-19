@@ -35,12 +35,12 @@ namespace mm
     // Counts down the 25 character type slot timers and frees a slot (6000) when its time is up.
     void CharType_TickSlots()
     {
-        for (uint32_t i = 0; i < 25; ++i)
+        for (int32_t i = 0; i < 25; ++i)
         {
-            const uint32_t timer = globals::charTypeTimers.address + 4u * i;
-            if (port::load<int32_t>(timer) != 0)
-                port::store<int32_t>(timer, port::load<int32_t>(timer) - 1);
-            if (port::load<int32_t>(timer) == 0)
+            int32_t &timer = globals::charTypeTimers[i];
+            if (timer != 0)
+                timer = timer - 1;
+            if (timer == 0)
                 globals::charTypeSlots[i] = kNoPerson;
         }
     }
@@ -98,7 +98,7 @@ namespace mm
                 const uint32_t memory = sdk::operator_new(0x24u);
                 cls = memory != 0u ? CharType_ctor(GuestPtr<CharClass>{memory}, record).address : 0u;
             }
-            port::store<uint32_t>(globals::charClassTable.get() + 4u * static_cast<uint32_t>(i), cls);
+            GuestPtr<uint32_t>{globals::charClassTable.get()}[i] = cls;
         }
         if (data != 0u)
             sdk::free(data);
@@ -354,8 +354,8 @@ namespace mm
         }
         if (city->applicants->count < 0x20 && Family_CanApply(person->introduces, city) != 0)
         {
-            const uint32_t type = port::load<uint32_t>(globals::buildingTypeTable.get() + 4u * static_cast<uint32_t>(Family_GetTypeIndex(person->introduces)));
-            if (GuestPtr<BuildingType>{type}->callFlags < 0 && PhoneCall_Post(city->phoneCalls, kNoPerson, person->introduces, 0, 1) != 0)
+            const GuestPtr<BuildingType> type = globals::buildingType(static_cast<uint32_t>(Family_GetTypeIndex(person->introduces)));
+            if (type->callFlags < 0 && PhoneCall_Post(city->phoneCalls, kNoPerson, person->introduces, 0, 1) != 0)
             {
                 globals::introCallCount.set(globals::introCallCount.get() + 1);
                 if (globals::introCallCount.get() >= 4)
@@ -390,7 +390,7 @@ namespace mm
         const GuestPtr<Vec4> matrix = row0.ptr();
         const int walkTile = person->walkTile;
         const GuestPtr<MapObject> obj = Map_GetTileFirstObject(city->map, walkTile);
-        const GuestPtr<BuildingType> type{port::load<uint32_t>(globals::buildingTypeTable.get() + 4u * obj->type)};
+        const GuestPtr<BuildingType> type = typeOf(obj);
         const ps2f size = fromInt(type->size);
         facing->w = 1.0f;
         facing->z = (fromInt(128 - (walkTile >> 7)) - ps2f(64.0f)) - size / ps2f(2.0f);
@@ -937,7 +937,7 @@ namespace mm
         int row = (city->flags & city_flag::kHolidayMonth) != 0 ? 2 : 0;
         if (city->weatherToday != 0)
             row += 1;
-        *activity = port::load<uint8_t>(static_cast<uint32_t>(entry + shifted / 3600 + 24 * row)) & 0x1Fu;
+        *activity = GuestPtr<uint8_t>{static_cast<uint32_t>(entry)}[shifted / kSecondsPerHour + 24 * row] & 0x1Fu;
         person->activity = static_cast<uint8_t>(*activity);
         const int16_t skip = static_cast<int16_t>(exclude);
         const auto findIn = [&](int list, int mode, int16_t skipB) {
@@ -1067,14 +1067,11 @@ namespace mm
             return cost + globals::instanceCount.get() < 0x708 && cost + globals::instanceLimitedCount.get() < globals::instanceLimit.get();
         }
 
-        // Whether the claim meter of the person's home has reached the first threshold of the table at 0x1BDA50 (+2).
+        // Whether the claim meter of the person's home has reached the second threshold.
         int homeClaimed(GuestPtr<CityScene> city, GuestPtr<MapPerson> person)
         {
-            return Map_GetRecord(city->map,
-                                 person->home)->claimMeter >= port::load<uint16_t>(globals::claimData.get() + 2u) ? 1 : 0;
+            return Map_GetRecord(city->map, person->home)->claimMeter >= globals::claimThresholds()->high ? 1 : 0;
         }
-
-        float floatAt(uint32_t address) { return std::bit_cast<float>(port::load<uint32_t>(address)); }
     }
 
     // Draws a person with a pose of the class's model. The model's matrix is turned by the heading in the position block (t1:
@@ -1116,41 +1113,40 @@ namespace mm
                     person->y = height;
             }
         }
-        if (!(ps2f(floatAt(position.address + 4u)) <= ps2f(0.5f)))
+        const GuestPtr<Vec4> place = position.as<Vec4>(); // x, y, z and the heading
+        if (!(ps2f(place->y) <= ps2f(0.5f)))
             return;
         const GuestPtr<A3DObject> drawn{model};
-        const GuestPtr<Vec4> place = position.as<Vec4>(); // x, y, z and the heading
         sdk::sceVu0RotMatrixY(port::guest(drawn->matrix), globals::kIdentityMatrix, place->w);
         drawn->matrix[3].x = place->x;
         drawn->matrix[3].y = place->y;
         drawn->matrix[3].z = place->z;
-        const uint32_t frameAt = port::guest(&person->animFrame);
+        uint16_t &animFrame = person->animFrame;
         if ((person->flags & person_flag::kWalking) == 0)
         {
             if (animation < 2)
                 animation = 7;
             else if (animation == 6)
-                port::store<uint16_t>(frameAt, 0);
+                animFrame = 0;
         }
         const int length = sdk::fptosi(A3D_GetAnimLength(GuestPtr<A3DObject>{model}, animation));
-        port::store<uint16_t>(frameAt, static_cast<uint16_t>(port::load<uint16_t>(frameAt) +
-                                                             port::load<uint16_t>(globals::kAnimFrameSteps + 4u * static_cast<uint32_t>(animation))));
-        if (!(static_cast<int32_t>(port::load<uint16_t>(frameAt)) < length))
+        animFrame = static_cast<uint16_t>(animFrame + static_cast<uint16_t>(globals::animFrameSteps[animation]));
+        if (!(static_cast<int32_t>(animFrame) < length))
         {
             const int32_t restart = globals::animRestarts[animation];
             if (restart == -1)
-                port::store<uint16_t>(frameAt, static_cast<uint16_t>(length / 5));
+                animFrame = static_cast<uint16_t>(length / 5);
             else if (restart == -2)
-                port::store<uint16_t>(frameAt, (GuestPtr<uint16_t>::of(cls->restartFrames[0]) + (person->flags & person_flag::kLook))[0]); // look 3 reads on
+                animFrame = GuestPtr<uint16_t>::of(cls->restartFrames[0])[person->flags & person_flag::kLook]; // look 3 reads on
             else
-                port::store<uint16_t>(frameAt, static_cast<uint16_t>(restart));
+                animFrame = static_cast<uint16_t>(restart);
         }
         const int umbrella = animation == 6 ? 0 : animation == 5 ? 1 : 4;
         const int claimed = homeClaimed(city, person);
         const uint32_t activity = Schedule_GetActivity(city, person);
         const int shifted = (activity & 0x80u) != 0 ? 1 : 0;
         const int cult = (person->flags & person_flag::kCultRecruit) != 0 ? 1 : 0;
-        A3D_AnimateCharacter(GuestPtr<A3DObject>{model}, animation, fromInt(port::load<uint16_t>(frameAt)));
+        A3D_AnimateCharacter(GuestPtr<A3DObject>{model}, animation, fromInt(animFrame));
         A3DObject_UpdateMatrices(GuestPtr<A3DObject>{model});
         if (animation != 5 && Family_GetFriendship(person->family, person->member) >= 0x30)
             Person_TurnToPlayer(cls, city, person);
@@ -1166,15 +1162,20 @@ namespace mm
     void Person_DrawAt(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> person, uint32_t family, uint32_t member,
                       GuestPtr<Vec4> matrix, int colour, GuestPtr<int32_t> mesh, GuestPtr<ps2f> phase)
     {
-        port::GuestFrame<0xB0> frame;
-        const uint32_t local = frame.ptr().address + 0xACu;
+        struct Locals
+        {
+            uint8_t gap_00[0xAC];
+            uint32_t claimed;          // +0xAC whether the home has a claim, or the pose the talk has for them (mm_Talk_LookupPose)
+        };
+        static_assert(sizeof(Locals) == 0xB0);
+        port::GuestFrameOf<Locals> frame;
         uint32_t model;
         uint32_t activity;
         if (person)
         {
             model = personPart(cls, person);
-            port::store<int32_t>(local, homeClaimed(city, person));
-            Talk_LookupPose(city->talk, person->family, person->member, GuestPtr<uint32_t>{local});
+            frame->claimed = static_cast<uint32_t>(homeClaimed(city, person));
+            Talk_LookupPose(city->talk, person->family, person->member, frame.at(&Locals::claimed));
             activity = Schedule_GetActivity(city, person);
         }
         else
@@ -1183,30 +1184,30 @@ namespace mm
             const uint32_t index = part != 0 ? part : ((family & 1u) != 0 ? 0u : 3u); // any look, as the original reads it
             model = (GuestPtr<GuestPtr<void>>::of(cls->parts[0]) + static_cast<int32_t>(index))->address;
             activity = Schedule_BusinessActivity(city, family, static_cast<int>(member));
-            port::store<int32_t>(local, 0);
-            Talk_LookupPose(city->talk, family, member, GuestPtr<uint32_t>{local});
+            frame->claimed = 0;
+            Talk_LookupPose(city->talk, family, member, frame.at(&Locals::claimed));
         }
         for (int row = 0; row < 4; ++row)
             GuestPtr<A3DObject>{model}->matrix[row] = matrix[row];
-        const ps2f now{floatAt(phase.address)};
+        const ps2f now = *phase;
         if (!(now < ps2f(0.0f)))
         {
-            const ps2f length = A3D_GetAnimLength(GuestPtr<A3DObject>{model}, port::load<int32_t>(mesh.address));
-            const ps2f next = ps2f(floatAt(phase.address)) + ps2f(2.0f);
-            port::store<uint32_t>(phase.address, std::bit_cast<uint32_t>(next.v));
+            const ps2f length = A3D_GetAnimLength(GuestPtr<A3DObject>{model}, *mesh);
+            const ps2f next = *phase + ps2f(2.0f);
+            *phase = next;
             if (!(next < length))
             {
-                port::store<uint32_t>(phase.address, 0u);
-                port::store<int32_t>(mesh.address, port::load<int32_t>(mesh.address) == 2 ? 3 : 2);
+                *phase = 0.0f;
+                *mesh = *mesh == 2 ? 3 : 2;
             }
         }
         const int shifted = (activity & 0x80u) != 0 ? 1 : 0;
         const int cult = person && (person->flags & person_flag::kCultRecruit) != 0 ? 1 : 0;
         if (!withinDrawBudget(model))
             return;
-        A3D_AnimateCharacter(GuestPtr<A3DObject>{model}, port::load<int32_t>(mesh.address), ps2f(floatAt(phase.address)));
+        A3D_AnimateCharacter(GuestPtr<A3DObject>{model}, *mesh, *phase);
         A3DObject_UpdateMatrices(GuestPtr<A3DObject>{model});
-        Instance_DrawModelEx(GuestPtr<A3DObject>{model}, GuestPtr<Vec4>{static_cast<uint32_t>(colour)}, 0, port::load<int32_t>(local),
+        Instance_DrawModelEx(GuestPtr<A3DObject>{model}, GuestPtr<Vec4>{static_cast<uint32_t>(colour)}, 0, static_cast<int>(frame->claimed),
                              static_cast<int>(activity & 0x7Fu), shifted, cult, 4);
     }
 
@@ -1573,8 +1574,8 @@ namespace mm
             using namespace vu0;
             const auto put = [](GuestPtr<Vec4> slot, uint32_t tile) {
                 const int t = static_cast<int>(tile & 0xFFFFu);
-                port::store<int32_t>(slot.address, t % 128);
-                port::store<int32_t>(slot.address + 8u, t / 128);
+                slot.as<int32_t>()[0] = t % 128;
+                slot.as<int32_t>()[2] = t / 128;
             };
             put(from, tileA);
             put(to, tileB);
@@ -1900,7 +1901,7 @@ namespace mm
             int variant = (city->flags & city_flag::kHolidayMonth) != 0 ? 2 : 0;
             if (city->weatherToday != 0)
                 variant += 1;
-            return port::load<uint8_t>(globals::scheduleData.get() + 96u * row + static_cast<uint32_t>(shifted / 3600 + 24 * variant));
+            return GuestPtr<uint8_t>{globals::scheduleData.get() + 96u * row}[shifted / kSecondsPerHour + 24 * variant];
         }
 
         // The row of a schedule: its own number, or for kHomeType the type's row, counted on from there.

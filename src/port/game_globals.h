@@ -32,7 +32,7 @@ namespace mm::globals
     // random: Knuth's subtractive generator. Entries 1..55 of an int64_t table (entry 0 unused) and the
     // index of the last value handed out (gp-0x7CD4).
     inline constexpr GuestPtr<int64_t> randomTable{0x001F55D0u};
-    inline constexpr uint32_t kRandomNext = 0x001BDC9Cu;
+    inline constexpr GuestVar<int32_t> randomNext{0x001BDC9Cu};
     // Five words that mm_Random_TimerMix runs as a cascade (each adds the one before it), with timer 0 mixed
     // into the first.
     inline constexpr uint32_t kTimerMix = 0x001B2520u;
@@ -166,6 +166,7 @@ namespace mm::globals
 
     // city: the building type objects, one per type id (STRTYPE.BIN), and the schedule data.
     inline constexpr GuestVar<uint32_t> buildingTypeTable{0x001BDBF8u}; // array of BuildingType pointers
+    inline GuestPtr<GuestPtr<BuildingType>> buildingTypes() { return GuestPtr<GuestPtr<BuildingType>>{buildingTypeTable.get()}; }
     inline constexpr GuestVar<int32_t> buildingTypeCount{0x001BDBFCu};
     inline constexpr GuestVar<uint32_t> scheduleData{0x001BDBACu};      // 0x60-byte entries
 
@@ -202,8 +203,8 @@ namespace mm::globals
         return GuestPtr<GuestPtr<CharClass>>{charClassTable.get()}[static_cast<int32_t>(type)];
     }
 
-    // family: the 256 member status entries (MemberStatus, 4 bytes each).
-    inline constexpr uint32_t kMemberStatus = 0x001F32F0u;
+    // family: the 256 member status entries.
+    inline constexpr GuestPtr<MemberStatus> memberStatus{0x001F32F0u};
 
     // laptop: the active entries (one word each) and their count.
     inline constexpr GuestPtr<int32_t> laptopEntries{0x001F36F0u};
@@ -243,7 +244,7 @@ namespace mm::globals
     inline constexpr GuestVar<int32_t> wordsEventBlockSize{0x001BDDECu};
     inline constexpr GuestVar<int32_t> wordsPendingRead{0x001BD9F4u}; // File_Read's result; -1 once the queue is waited for
     inline constexpr GuestVar<uint8_t> wordsHiddenChoices{0x001BDE18u};
-    inline constexpr uint32_t kWordsBlockCache = 0x00718190u, kWordsBlockCacheEnd = 0x007181B0u;
+    inline constexpr GuestPtr<GuestPtr<GuestPtr<WordsBlock>>> wordsBlockCache{0x00718190u}; // eight
 
     // bag: the slots of each bag size (bytes 0, 4, 10, 20 for sizes 0 to 3).
     inline constexpr GuestPtr<uint8_t> bagSlotsBySize{0x001B5B08u};
@@ -253,12 +254,12 @@ namespace mm::globals
     inline constexpr GuestVar<int32_t> familiesInCity{0x001F32E0u};
     inline constexpr GuestVar<int32_t> familiesJoinedSincePayday{0x001F32E4u};
     inline constexpr GuestVar<int32_t> familiesLeftSincePayday{0x001F32E8u};
-    inline constexpr uint32_t kFamilyTableA = 0x001F26E0u; // 256 words, cleared by mm_Family_ResetState
-    inline constexpr GuestPtr<uint32_t> familyTableB{0x001F2AE0u}; // 256 words
-    // The family record cache (mm_Family_Get, mm_Family_Prefetch): 256 slots; for each slot the family number
-    // (kFamilyTableA), the frame it was last used (familyTableB) and the file queue request still reading it or -1 (kFamilyTableC).
-    inline constexpr uint32_t kFamilyTableC = 0x001F2EE0u;
-    inline constexpr uint32_t kFamilyRecords = 0x001D52E0u;  // 0x1D4 bytes each; the halfword at +0x20 is 0 while it loads
+    // The family record cache (mm_Family_Get, mm_Family_Prefetch), 256 slots: the record (its homeType is 0 while it loads), the
+    // family's number, the frame it was last used and the file queue request still reading it or -1.
+    inline constexpr GuestPtr<Family> familyRecords{0x001D52E0u};
+    inline constexpr GuestPtr<int32_t> cachedFamilies{0x001F26E0u};
+    inline constexpr GuestPtr<uint32_t> familyUsedAt{0x001F2AE0u};
+    inline constexpr GuestPtr<int32_t> familyRequests{0x001F2EE0u};
     inline constexpr GuestVar<uint32_t> familyFile{0x001BDA94u};        // the GameFile of FAMILY.BIN (asynchronous)
     // The MYHOME model files loaded a step per call (mm_CityAssets_LoadMyHome): step, file index, loads finished, the file,
     // the request that closes it, reads started; the blocks, their sizes and the three paths (0x20 bytes each).
@@ -268,8 +269,8 @@ namespace mm::globals
     inline constexpr GuestVar<uint32_t> myHomeFile{0x001BDB4Cu};
     inline constexpr GuestVar<int32_t> myHomeRequest{0x001BDB50u};
     inline constexpr GuestVar<int32_t> myHomeReads{0x001BDB54u};
-    inline constexpr uint32_t kMyHomeBlocks = 0x001F3CE0u;
-    inline constexpr uint32_t kMyHomeSizes = 0x001B0B80u;
+    inline constexpr GuestPtr<uint32_t> myHomeBlocks{0x001F3CE0u};
+    inline constexpr GuestPtr<uint32_t> myHomeSizes{0x001B0B80u};
     inline constexpr uint32_t kMyHomePaths = 0x001B0B20u;
     // The whole asset load (mm_CityAssets_LoadStep) shares those words: which load is running (myHomeLoadsDone: 0 file object, 1
     // characters, 2 objects, 3 character objects, 4 the MYHOME files, 5 close), then for the model list loads the step, the model
@@ -628,7 +629,7 @@ namespace mm::globals
     inline constexpr GuestVar<GuestPtr<A3DObject>> lastAttachedPart{0x001BDA38u};
 
     // models: the player and the boss (entries 81 and 54 of charParts) and the MYHOME files' blocks after the first
-    // (kMyHomeBlocks: MYHOME.A3L, COLLI.A3L, PROFILE.BIN); the building types keep the collision block
+    // (myHomeBlocks: MYHOME.A3L, COLLI.A3L, PROFILE.BIN); the building types keep the collision block
     // (mm_BldgType_BaseCtor; collide.cpp reads it).
     inline constexpr GuestVar<GuestPtr<A3DObject>> playerModel{0x001F3CD4u};
     // Entry 54 of charParts: the boss in the briefing
@@ -706,7 +707,7 @@ namespace mm::globals
     inline constexpr uint32_t kWordsTexts = 0x001B9570u;
     inline constexpr uint32_t kWordsActs = 0x001B9630u;
     // Int per member look: how far mm_Words_CollectNearbyHomes looks
-    inline constexpr uint32_t kLookRanges = 0x001B97F0u;
+    inline constexpr GuestPtr<int32_t> lookRanges{0x001B97F0u};
     // Per argument a pointer to a zero-ended list of character types (mm_Words_PickResidentByType)
     inline constexpr GuestPtr<uint32_t> residentTypeLists{0x001BE950u};
     // The starting word the want iterators copy into their locals (gp statics)
@@ -861,7 +862,7 @@ namespace mm::globals
     // char: people: an animation's frame step and restart frame (by animation), the schedule's destinations (8 bytes
     // per schedule state), the farm fields' block steps and tile steps, the building list's first distance (halfword
     // per list).
-    inline constexpr uint32_t kAnimFrameSteps = 0x001AF080u;
+    inline constexpr GuestPtr<int32_t> animFrameSteps{0x001AF080u};
     inline constexpr GuestPtr<int32_t> animRestarts{0x001AF050u};
     inline constexpr GuestPtr<uint8_t> scheduleDestinations{0x001B0BD0u};
     inline constexpr GuestPtr<int32_t> fieldBlockStepX{0x001B0C50u};

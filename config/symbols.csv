@@ -2202,7 +2202,7 @@ address,name,kind,source
 0x001AEFF0,neighbourStepX,label,manual
 0x001AF020,neighbourStepZ,label,manual
 0x001AF050,animRestarts,label,manual
-0x001AF080,kAnimFrameSteps,label,manual
+0x001AF080,animFrameSteps,label,manual
 0x001AF0B0,kWalkStep,label,manual
 0x001AF0C0,kWalkStride,label,manual
 0x001AF0D0,eventHandlers,label,manual
@@ -2251,7 +2251,7 @@ address,name,kind,source
 0x001B0920,kPauseWindowClosed,label,manual
 0x001B0930,kPickStep,label,manual
 0x001B0B20,kMyHomePaths,label,manual
-0x001B0B80,kMyHomeSizes,label,manual
+0x001B0B80,myHomeSizes,label,manual
 0x001B0B8C,monthNames,label,manual
 0x001B0BC0,numberSuffixes,label,manual
 0x001B0BD0,scheduleDestinations,label,manual
@@ -2571,7 +2571,7 @@ address,name,kind,source
 0x001B9100,kWordsConds,label,manual
 0x001B9570,kWordsTexts,label,manual
 0x001B9630,kWordsActs,label,manual
-0x001B97F0,kLookRanges,label,manual
+0x001B97F0,lookRanges,label,manual
 0x001B98E0,kLoadTextLoading,label,manual
 0x001B9940,kPathReportTex,label,manual
 0x001B9960,kLoadTextNoCard,label,manual
@@ -2828,7 +2828,7 @@ address,name,kind,source
 0x001BDC90,fileQueueCount,label,manual
 0x001BDC94,fileQueueIoctl,label,manual
 0x001BDC98,fontData,label,manual
-0x001BDC9C,kRandomNext,label,manual
+0x001BDC9C,randomNext,label,manual
 0x001BDCA0,padHeld,label,manual
 0x001BDCA4,padPressed,label,manual
 0x001BDCA8,padHeldBefore,label,manual
@@ -2900,14 +2900,14 @@ address,name,kind,source
 0x001D4410,familiesInCityBits,label,manual
 0x001D4900,familiesKnown,label,manual
 0x001D4DF0,familiesLeftBits,label,manual
-0x001D52E0,kFamilyRecords,label,manual
-0x001F26E0,kFamilyTableA,label,manual
-0x001F2AE0,familyTableB,label,manual
-0x001F2EE0,kFamilyTableC,label,manual
+0x001D52E0,familyRecords,label,manual
+0x001F26E0,cachedFamilies,label,manual
+0x001F2AE0,familyUsedAt,label,manual
+0x001F2EE0,familyRequests,label,manual
 0x001F32E0,familiesInCity,label,manual
 0x001F32E4,familiesJoinedSincePayday,label,manual
 0x001F32E8,familiesLeftSincePayday,label,manual
-0x001F32F0,kMemberStatus,label,manual
+0x001F32F0,memberStatus,label,manual
 0x001F36F0,laptopEntries,label,manual
 0x001F3730,kTelopBankSqName,label,manual
 0x001F3750,kTelopBankHdName,label,manual
@@ -2948,7 +2948,7 @@ address,name,kind,source
 0x001F3B90,charParts,label,manual
 0x001F3C68,bossModel,label,manual
 0x001F3CD4,playerModel,label,manual
-0x001F3CE0,kMyHomeBlocks,label,manual
+0x001F3CE0,myHomeBlocks,label,manual
 0x001F3CE4,colliBlock,label,manual
 0x001F3CE8,profileBlock,label,manual
 0x001F3CF0,kSaveSlotFolders,label,manual
@@ -2991,6 +2991,6 @@ address,name,kind,source
 0x0020B8A0,kEventMoneyTextA,label,manual
 0x0020B8C0,kEventMoneyTextB,label,manual
 0x0020B8D0,kReportersStart,label,manual
-0x00718190,kWordsBlockCache,label,manual
+0x00718190,wordsBlockCache,label,manual
 0x007181C0,kWordsTables,label,manual
 0x00718240,kWordsGoodsText,label,manual

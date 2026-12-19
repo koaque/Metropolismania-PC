@@ -117,7 +117,7 @@ namespace mm
         const bool official = homeType == 8 || homeType == 7 || homeType == 6 || homeType == 5;
         if (official)
         {
-            if (port::load<int8_t>(globals::kMayorGivenName) == 0 && port::load<int8_t>(globals::kMayorName) == 0)
+            if (*GuestPtr<char>{globals::kMayorGivenName} == 0 && *GuestPtr<char>{globals::kMayorName} == 0)
                 sdk::strcpy(globals::kApplicantText, globals::kApplicantTextPlayer);
             else
                 sdk::sprintf(globals::kApplicantText, globals::kApplicantTextName, globals::kMayorGivenName, globals::kMayorName);
@@ -126,10 +126,11 @@ namespace mm
             // the first member's names
             sdk::sprintf(globals::kApplicantText, globals::kApplicantTextName,
                          port::guest(family->members[0].givenName), port::guest(family->members[0].surname));
-        port::store<uint8_t>(globals::kApplicantText + 0x19u, 0);
+        const GuestPtr<char> card{globals::kApplicantText};
+        card[0x19] = 0;
         int length = sdk::strlen(globals::kApplicantText);
         sdk::memset(globals::kApplicantText + static_cast<uint32_t>(length), 0x20, 0x1E - length);
-        port::store<uint8_t>(globals::kApplicantText + 0x1Eu, 0);
+        card[0x1E] = 0;
         if (official)
             sdk::strcat(globals::kApplicantText, globals::kApplicantTextUnknown);
         else
@@ -153,13 +154,13 @@ namespace mm
         sdk::strcat(globals::kApplicantText, globals::kApplicantTextNewline);
         const int base = sdk::strlen(globals::kApplicantText);
         const uint32_t line = globals::kApplicantText + static_cast<uint32_t>(base);
-        const uint32_t table = globals::claimTexts.get();
+        const GuestPtr<uint16_t> texts{globals::claimTexts.get()};
         const uint32_t claim = applicants->claims[applicants->top];
-        sdk::memcpy(line, table + port::load<uint16_t>(table + 2u * port::load<uint16_t>(table + 4u) + 2u * claim), 0x1A);
-        port::store<uint8_t>(globals::kApplicantText + 0x1Au + static_cast<uint32_t>(base), 0);
+        sdk::memcpy(line, texts.address + (texts + texts[2])[static_cast<int32_t>(claim)], 0x1A);
+        card[base + 0x1A] = 0;
         const int total = sdk::strlen(globals::kApplicantText);
         sdk::memset(globals::kApplicantText + static_cast<uint32_t>(total), 0x20, base + 0x1E - total);
-        port::store<uint8_t>(globals::kApplicantText + 0x1Eu + static_cast<uint32_t>(base), 0);
+        card[base + 0x1E] = 0;
         sdk::sprintf(line + 0x1Eu, globals::kApplicantTextMetres, size);
         const uint32_t state = static_cast<uint16_t>(entry->state);
         applicants->stateColour = state < 8 ? globals::applicantStateColours[state] : 0;

@@ -1279,7 +1279,7 @@ namespace mm
         else if (group == 2)
         {
             const GuestPtr<MapObject> obj = Map_GetRecord(city->map, static_cast<int>(object & 0xFFFFu));
-            const GuestPtr<BuildingType> btype{port::load<uint32_t>(globals::buildingTypeTable.get() + 4u * obj->type)};
+            const GuestPtr<BuildingType> btype = typeOf(obj);
             if ((sound & 0xFFu) == 0xFF)
                 sound = btype->ambientSound;
             if ((sound & 0xFFu) == 0xFF || alreadyRequested())
@@ -1741,26 +1741,26 @@ namespace mm
             return;
         for (uint32_t voice = 0; voice < 16; ++voice)
         {
-            const uint32_t slot = globals::kSeVoices + 0x30u * voice;
-            if (port::load<uint8_t>(slot) != id)
+            const GuestPtr<SeVoice> slot = globals::seVoice(voice);
+            if (slot->sound != id)
                 continue;
             SoundCmd_WaveFade(static_cast<uint8_t>(voice), 0, 0, 0x800, 0x800, 0);
-            port::store<uint8_t>(slot, 0xFF);
+            slot->sound = 0xFF;
         }
         for (uint32_t voice = 0; voice < 15; ++voice)
         {
-            const uint32_t slot = globals::kSeVoices + 0x300u + 0x30u * voice;
-            if (port::load<uint8_t>(slot) != id)
+            const GuestPtr<SeVoice> slot = globals::seVoice(16 + voice);
+            if (slot->sound != id)
                 continue;
             SoundCmd_MidiStop(voice & 0xFFu, 0);
-            port::store<uint8_t>(slot, 0xFF);
+            slot->sound = 0xFF;
         }
         const int count = globals::seRequestCount.get();
         for (int i = 0; i < count; ++i)
         {
-            const uint32_t request = globals::kSeRequests + 0x1Cu * static_cast<uint32_t>(i);
-            if (port::load<uint8_t>(request) == id)
-                port::store<uint8_t>(request, 0xFF);
+            const GuestPtr<SeRequest> request = GuestPtr<SeRequest>{globals::kSeRequests} + i;
+            if (request->sound == id)
+                request->sound = 0xFF;
         }
     }
 

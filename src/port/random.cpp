@@ -45,19 +45,19 @@ namespace mm
         Random_Stir();
         Random_Stir();
         Random_Stir();
-        port::store<int32_t>(globals::kRandomNext, 55);
+        globals::randomNext.set(55);
     }
 
     // The next value. Callers keep the low 32 bits; the full 64-bit entry is what v0 holds.
     int64_t Random_Next()
     {
-        int32_t next = port::load<int32_t>(globals::kRandomNext) + 1;
+        int32_t next = globals::randomNext.get() + 1;
         if (next > 55)
         {
             Random_Stir();
             next = 1;
         }
-        port::store<int32_t>(globals::kRandomNext, next);
+        globals::randomNext.set(next);
         return randomEntry(next);
     }
 

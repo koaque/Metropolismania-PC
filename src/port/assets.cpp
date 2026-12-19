@@ -80,15 +80,13 @@ namespace mm
         }
         else if (state == 0)
         {
-            const uint32_t index = static_cast<uint32_t>(globals::myHomeLoadIndex.get());
-            const uint32_t size = port::load<uint32_t>(globals::kMyHomeSizes + index * 4u);
-            const uint32_t block = sdk::malloc(size);
-            port::store<uint32_t>(globals::kMyHomeBlocks + static_cast<uint32_t>(globals::myHomeLoadIndex.get()) * 4u, block);
+            const int32_t index = globals::myHomeLoadIndex.get();
+            const uint32_t block = sdk::malloc(globals::myHomeSizes[index]);
+            globals::myHomeBlocks[globals::myHomeLoadIndex.get()] = block;
             const GuestPtr<GameFile> file{globals::myHomeFile.get()};
-            File_Open(file, GuestPtr<char>{globals::kMyHomePaths + index * 0x20u});
-            const uint32_t current = static_cast<uint32_t>(globals::myHomeLoadIndex.get());
-            File_Read(file, port::load<int32_t>(globals::kMyHomeBlocks + current * 4u), 1,
-                      port::load<int32_t>(globals::kMyHomeSizes + current * 4u), 0);
+            File_Open(file, GuestPtr<char>{globals::kMyHomePaths + static_cast<uint32_t>(index) * 0x20u});
+            const int32_t current = globals::myHomeLoadIndex.get();
+            File_Read(file, static_cast<int>(globals::myHomeBlocks[current]), 1, static_cast<int>(globals::myHomeSizes[current]), 0);
             globals::myHomeRequest.set(File_Close(file));
             globals::myHomeLoadState.set(globals::myHomeLoadState.get() + 1);
             globals::myHomeReads.set(globals::myHomeReads.get() + 1);
@@ -138,28 +136,30 @@ namespace mm
         // is no memory) and filled from the file one per call. A result of 1 means it is complete and the next model is made, -1
         // that the file has no more, and the load goes on to closing the file.
         template <typename Construct>
-        void loadModelList(uint32_t path, uint32_t table, Construct construct)
+        void loadModelList(uint32_t path, GuestPtr<uint32_t> models, Construct construct)
         {
             switch (globals::assetLoadStep.get())
             {
             case 0:
-                port::store<uint32_t>(table + 4u * static_cast<uint32_t>(globals::assetLoadIndex.get()), construct());
+            {
+                const uint32_t model = construct();
+                models[globals::assetLoadIndex.get()] = model;
                 assetOpenFile(path);
                 break;
+            }
             case 1:
                 if (assetRequestDone())
                     assetStepOn();
                 break;
             case 2:
             {
-                const uint32_t index = static_cast<uint32_t>(globals::assetLoadIndex.get());
-                const int result = A3DObject_LoadAsync(GuestPtr<A3DObject>{port::load<uint32_t>(table + 4u * index)},
+                const int result = A3DObject_LoadAsync(GuestPtr<A3DObject>{models[globals::assetLoadIndex.get()]},
                                                        GuestPtr<GameFile>{globals::assetLoadFile.get()}, 1);
                 if (result == 1)
                 {
                     globals::assetLoadIndex.set(globals::assetLoadIndex.get() + 1);
                     const uint32_t model = construct();
-                    port::store<uint32_t>(table + 4u * static_cast<uint32_t>(globals::assetLoadIndex.get()), model);
+                    models[globals::assetLoadIndex.get()] = model;
                     globals::assetLoadCount.set(globals::assetLoadCount.get() + 1);
                 }
                 else if (result == -1)
@@ -244,7 +244,7 @@ namespace mm
     // Loads DATA\A3D\CHAROBJ.A3D into the table at 0x1F3B40 (models of 0x60 bytes).
     void CityAssets_LoadCharObjs()
     {
-        loadModelList(globals::kPathCharObjA3d, globals::kCharObjectModels, []() {
+        loadModelList(globals::kPathCharObjA3d, GuestPtr<uint32_t>{globals::kCharObjectModels}, []() {
             uint32_t model = sdk::operator_new(0x60u);
             if (model != 0u)
                 model = InstanceModel_ctor(GuestPtr<A3DObject>{model}).address;
@@ -257,7 +257,7 @@ namespace mm
     // Loads DATA\A3D\OBJECT.A3D into the table at 0x1F3B00 (base objects of 0x60 bytes).
     void CityAssets_LoadObjects()
     {
-        loadModelList(globals::kPathObjectA3d, globals::kObjectModels, []() {
+        loadModelList(globals::kPathObjectA3d, GuestPtr<uint32_t>{globals::kObjectModels}, []() {
             uint32_t model = sdk::operator_new(0x60u);
             if (model != 0u)
                 model = InstanceBase_ctor(GuestPtr<A3DObject>{model}).address;

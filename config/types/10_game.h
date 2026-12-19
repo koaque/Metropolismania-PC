@@ -33,6 +33,9 @@ typedef struct WordsBank WordsBank;
 typedef struct WordsTypeBase WordsTypeBase;
 typedef struct WordsTables WordsTables;
 typedef struct WordsBlock WordsBlock;
+typedef struct WordsBlockData WordsBlockData;
+typedef struct WordsEventData WordsEventData;
+typedef struct MemberPointer MemberPointer;
 typedef struct Stamina Stamina;
 typedef struct MemberStatus MemberStatus;
 typedef struct SeRequest SeRequest;
@@ -665,6 +668,24 @@ struct WordsTables {
 struct WordsBlock {
     int32_t number;            /* +0x00 the block held (0 while empty); block n starts at 4 + (n - 1) * the block size */
     uint8_t *data;             /* +0x04 one block: its first word the offset of its script words */
+};
+
+/* The start of a script block of WORDS.BIN (one per character type), byte offsets from the block's start. */
+struct WordsBlockData {
+    uint32_t words;            /* +0x00 the script's words */
+    uint32_t bank[6];          /* +0x04 bank 0's six tables */
+};
+/* The start of a block of WORDSEVE.BIN (one per event kind). */
+struct WordsEventData {
+    uint32_t firstWords;       /* +0x00 a halfword per script block: the first of its words here, or below 0 (it keeps its own) */
+    uint32_t words;            /* +0x04 the words */
+    uint32_t bank[6];          /* +0x08 bank 3's six tables */
+};
+/* A pointer to a member function as the compiler stores it (12 bytes): the script callbacks' tables (mm_Words_CallCond). */
+struct MemberPointer {
+    int32_t delta;             /* +0x00 added to the object */
+    int32_t slot;              /* +0x04 a virtual function's place in the vtable, or -1 */
+    uint32_t function;         /* +0x08 the function, or for a virtual one where the object keeps its vtable */
 };
 
 /* The claim meter limits at the start of the claim data (gp 0x1BDA50). */
