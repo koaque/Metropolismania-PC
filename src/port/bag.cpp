@@ -610,8 +610,8 @@ namespace mm
         globals::goodsSectionC.set(section(2));
         globals::goodsSectionD.set(section(3));
         globals::goodsSectionE.set(section(4));
-        globals::goodsTextCount.set(*GuestPtr<int32_t>{section(5)}); // the shopping lists: their count, then the lists
-        globals::shoppingTexts.set(section(5) + 4u);
+        globals::shoppingListCount.set(*GuestPtr<int32_t>{section(5)}); // the shopping lists: their count, then the lists
+        globals::shoppingLists.set(section(5) + 4u);
         File_dtor(file, -1);
     }
 

@@ -910,7 +910,7 @@ struct EvShoppingData {
 /* A shopping list of the shopping event (0x28 bytes, from GOODS.BIN; the table at 0x1BDAB4, its count at 0x1BDAB0),
    taken in turn (mm_EvShopping_Check). */
 struct ShoppingList {
-    uint8_t unk_00[0x20];      /* +0x00 (the event's text 4 is the table's start) */
+    char reason[0x20];         /* +0x00 what it is for: "because" in all 15 lists on the disc, never filled in */
     uint16_t goods[4];         /* +0x20 the goods wanted by name (their ids for mm_Bag_FindItem), 0 ends */
 };
 /* A dish of a delivery catalogue (0x20 bytes). */
@@ -3401,7 +3401,7 @@ static_assert(offsetof(EvShoppingData, refund) == 0x50, "EvShoppingData.refund")
 static_assert(offsetof(EvShoppingData, callMinutes) == 0x54, "EvShoppingData.callMinutes");
 static_assert(offsetof(EvShoppingData, endMinutes) == 0x58, "EvShoppingData.endMinutes");
 static_assert(sizeof(ShoppingList) == 0x28, "ShoppingList size");
-static_assert(offsetof(ShoppingList, unk_00) == 0x00, "ShoppingList.unk_00");
+static_assert(offsetof(ShoppingList, reason) == 0x00, "ShoppingList.reason");
 static_assert(offsetof(ShoppingList, goods) == 0x20, "ShoppingList.goods");
 static_assert(sizeof(DeliveryItem) == 0x20, "DeliveryItem size");
 static_assert(offsetof(DeliveryItem, name) == 0x00, "DeliveryItem.name");

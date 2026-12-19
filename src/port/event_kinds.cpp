@@ -3466,7 +3466,7 @@ namespace mm
         shopping->shop = serial;
         const GuestPtr<ShoppingList> list = globals::shoppingList(serial);
         globals::shoppingSerial.set(serial + 1);
-        if (!(serial + 1 < globals::goodsTextCount.get()))
+        if (!(serial + 1 < globals::shoppingListCount.get()))
             globals::shoppingSerial.set(0);
         sdk::memcpy(frame.at(&Locals::wanted).address, GuestPtr<uint16_t>::of(list->goods[0]).address, 8);
         int remaining = 0;
@@ -3596,7 +3596,7 @@ namespace mm
         unmarkActorBuildings(city, data, shopping_cast::kCount);
     }
 
-    // Texts 0 to 3: the goods of the shop (shop); 4: the texts table itself; above: the bill as money.
+    // Texts 0 to 3: the goods of the shop (shop); 4: what the shopping is for (a word never filled in); above: the bill as money.
     GuestPtr<char> EvShopping_Text(GuestPtr<EventData> data, GuestPtr<CityScene>, int index)
     {
         const GuestPtr<EvShoppingData> shopping = data.as<EvShoppingData>();
@@ -3606,7 +3606,7 @@ namespace mm
             return GuestPtr<char>{globals::goodsSectionC.get() + list->goods[index]};
         }
         if (index == 4)
-            return GuestPtr<char>{globals::shoppingTexts.get()};
+            return globals::shoppingList(0).field(&ShoppingList::reason); // always the first list's, as in the original
         Text_FormatMoney(GuestPtr<char>{globals::kEventMoneyTextB}, static_cast<int>(static_cast<uint32_t>(shopping->bill)), 7, 1);
         return GuestPtr<char>{globals::kEventMoneyTextB};
     }

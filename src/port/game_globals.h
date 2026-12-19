@@ -140,7 +140,7 @@ namespace mm::globals
     inline constexpr GuestVar<uint32_t> goodsSectionC{0x001BDAA4u};
     inline constexpr GuestVar<uint32_t> goodsSectionD{0x001BDAA8u};
     inline constexpr GuestVar<uint32_t> goodsSectionE{0x001BDAACu};
-    inline constexpr GuestVar<int32_t> goodsTextCount{0x001BDAB0u};
+    inline constexpr GuestVar<int32_t> shoppingListCount{0x001BDAB0u};
     // The goods group of building type `group` (section A), and its record `index` (from the group's first).
     inline GuestPtr<GoodsGroup> goodsGroup(uint32_t group)
     {
@@ -516,9 +516,9 @@ namespace mm::globals
     inline constexpr GuestPtr<uint32_t> kAlienBuildingsStart{0x0020B880u};
     inline constexpr uint32_t kEventMoneyTextA = 0x0020B8A0u;
     inline constexpr uint32_t kEventMoneyTextB = 0x0020B8C0u;
-    // event: the shopping event's goods texts (0x28 bytes per shop, halfword offsets into the names from +0x20).
-    inline constexpr GuestVar<uint32_t> shoppingTexts{0x001BDAB4u};
-    inline GuestPtr<ShoppingList> shoppingList(int32_t index) { return GuestPtr<ShoppingList>{shoppingTexts.get()} + index; }
+    // event: the shopping lists (GOODS.BIN's last section).
+    inline constexpr GuestVar<uint32_t> shoppingLists{0x001BDAB4u};
+    inline GuestPtr<ShoppingList> shoppingList(int32_t index) { return GuestPtr<ShoppingList>{shoppingLists.get()} + index; }
 
     // title: the "[SELECT]SoundTest" hint, and a function static of mm_Title_PressStart (word, then its byte flag).
     inline constexpr uint32_t kSoundTestHint = 0x001B89E0u;

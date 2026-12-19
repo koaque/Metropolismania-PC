@@ -876,7 +876,7 @@ struct EvShoppingData {
 /* A shopping list of the shopping event (0x28 bytes, from GOODS.BIN; the table at 0x1BDAB4, its count at 0x1BDAB0),
    taken in turn (mm_EvShopping_Check). */
 struct ShoppingList {
-    uint8_t unk_00[0x20];      /* +0x00 (the event's text 4 is the table's start) */
+    char reason[0x20];         /* +0x00 what it is for: "because" in all 15 lists on the disc, never filled in */
     uint16_t goods[4];         /* +0x20 the goods wanted by name (their ids for mm_Bag_FindItem), 0 ends */
 };
 /* A dish of a delivery catalogue (0x20 bytes). */

@@ -2737,8 +2737,8 @@ address,name,kind,source
 0x001BDAA4,goodsSectionC,label,manual
 0x001BDAA8,goodsSectionD,label,manual
 0x001BDAAC,goodsSectionE,label,manual
-0x001BDAB0,goodsTextCount,label,manual
-0x001BDAB4,shoppingTexts,label,manual
+0x001BDAB0,shoppingListCount,label,manual
+0x001BDAB4,shoppingLists,label,manual
 0x001BDAB8,laptopEntryCount,label,manual
 0x001BDABC,laptopDefaultCount,label,manual
 0x001BDAC0,laptopDefaultSet,label,manual
