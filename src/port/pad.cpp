@@ -137,38 +137,36 @@ namespace mm
     {
         for (int port = 0; port < 2; ++port)
         {
-            const uint32_t at = 4u * static_cast<uint32_t>(port);
-            const uint32_t stateWord = globals::padPortStates.address + at;
-            const uint32_t faultWord = globals::padFault.address + at;
+            int32_t &state = globals::padPortStates[port], &fault = globals::padFault[port];
             const int64_t status = sdk::scePadGetState(port, 0);
             if (status == 0)
-                port::store<int32_t>(stateWord, 0);
-            switch (port::load<int32_t>(stateWord))
+                state = 0;
+            switch (state)
             {
             case EnterPressModeWait:
                 if (sdk::scePadGetReqState(port, 0) == 1)
-                    port::store<int32_t>(stateWord, port::load<int32_t>(stateWord) - 1);
+                    state = state - 1;
                 if (sdk::scePadGetReqState(port, 0) == 0)
                 {
-                    port::store<int32_t>(stateWord, Failed);
-                    port::store<int32_t>(faultWord, 0x71);
+                    state = Failed;
+                    fault = 0x71;
                 }
                 break;
             case EnterPressMode:
                 if (sdk::scePadEnterPressMode(port, 0) == 1)
-                    port::store<int32_t>(stateWord, port::load<int32_t>(stateWord) + 1);
+                    state = state + 1;
                 break;
             case InfoPressModeWait:
                 if (sdk::scePadGetReqState(port, 0) == 1)
-                    port::store<int32_t>(stateWord, port::load<int32_t>(stateWord) - 1);
+                    state = state - 1;
                 if (sdk::scePadGetReqState(port, 0) == 0)
                 {
                     if (sdk::scePadInfoPressMode(port, 0) == 1)
-                        port::store<int32_t>(stateWord, EnterPressMode);
+                        state = EnterPressMode;
                     else
                     {
-                        port::store<int32_t>(stateWord, Failed);
-                        port::store<int32_t>(faultWord, 0x70);
+                        state = Failed;
+                        fault = 0x70;
                     }
                 }
                 break;
@@ -178,29 +176,29 @@ namespace mm
                 for (uint32_t i = 2; i < 6u; ++i)
                     globals::padActAlignData[i] = 0xFF;
                 if (sdk::scePadSetActAlign(0, 0, globals::padActAlignData.address) != 0)
-                    port::store<int32_t>(stateWord, port::load<int32_t>(stateWord) + 1);
+                    state = state + 1;
                 break;
             case SetModeWait:
                 if (sdk::scePadGetReqState(port, 0) == 1)
-                    port::store<int32_t>(stateWord, port::load<int32_t>(stateWord) - 1);
+                    state = state - 1;
                 if (sdk::scePadGetReqState(port, 0) == 0)
-                    port::store<int32_t>(stateWord, 0);
+                    state = 0;
                 break;
             case SetMainMode:
                 if (sdk::scePadSetMainMode(port, 0, 1, 2) == 1)
-                    port::store<int32_t>(stateWord, port::load<int32_t>(stateWord) + 1);
+                    state = state + 1;
                 break;
             case QueryDualShock:
                 if (sdk::scePadInfoMode(port, 0, 4, -1) != 0)
                 {
-                    port::store<int32_t>(stateWord, port::load<int32_t>(stateWord) + 1);
+                    state = state + 1;
                     if (sdk::scePadSetMainMode(port, 0, 1, 2) == 1)
-                        port::store<int32_t>(stateWord, port::load<int32_t>(stateWord) + 1);
+                        state = state + 1;
                 }
                 else
                 {
-                    port::store<int32_t>(stateWord, Failed);
-                    port::store<int32_t>(faultWord, 0x40);
+                    state = Failed;
+                    fault = 0x40;
                 }
                 break;
             case None:
@@ -213,13 +211,13 @@ namespace mm
                         if (0 < term)
                             mode = term;
                         if (mode == 7)
-                            port::store<int32_t>(stateWord, ActAlign);
+                            state = ActAlign;
                         else if (mode == 4)
-                            port::store<int32_t>(stateWord, QueryDualShock);
+                            state = QueryDualShock;
                         else
                         {
-                            port::store<int32_t>(stateWord, Failed);
-                            port::store<int32_t>(faultWord, 0x20);
+                            state = Failed;
+                            fault = 0x20;
                         }
                     }
                 }
@@ -227,13 +225,13 @@ namespace mm
             default:
                 if (status == 6 || status == 2)
                 {
-                    port::store<int32_t>(stateWord, Ready);
+                    state = Ready;
                     sdk::scePadRead(port, 0, globals::kPadBuffers + 0x20u * static_cast<uint32_t>(port));
                     const int32_t last = globals::padLastFrame[port];
                     if (last != 0 && globals::padFrame[port] != last)
                     {
                         globals::padLastFrame[port] = 0;
-                        port::store<int32_t>(stateWord, 0);
+                        state = 0;
                     }
                     globals::padLastFrame[port] = globals::padFrame[port];
                 }
@@ -259,12 +257,12 @@ namespace mm
         uint32_t held = 0;
         if (data != 0)
         {
-            const uint32_t at = static_cast<uint32_t>(data);
-            held = ((static_cast<uint32_t>(port::load<uint8_t>(at + 2u)) << 8) | port::load<uint8_t>(at + 3u)) ^ 0xFFFFu;
-            if ((port::load<uint8_t>(at + 1u) & 0xF0u) == 0x70u)
+            const GuestPtr<uint8_t> buffer{static_cast<uint32_t>(data)};
+            held = ((static_cast<uint32_t>(buffer[2]) << 8) | buffer[3]) ^ 0xFFFFu;
+            if ((buffer[1] & 0xF0u) == 0x70u)
             {
-                const auto axis = [&](uint32_t offset, uint32_t low, uint32_t high) {
-                    const uint32_t value = port::load<uint8_t>(at + offset);
+                const auto axis = [&](int32_t at, uint32_t low, uint32_t high) {
+                    const uint32_t value = buffer[at];
                     if (value < 0x40u)
                         held |= low;
                     else if (value >= 0xC1u)

@@ -544,11 +544,11 @@ namespace mm
         static_assert(offsetof(PlayerDistanceFrame, playerMatrix) == 0x20 && sizeof(PlayerDistanceFrame) == 0x60);
 
         // The horizontal distance between a point and the player (the player matrix in `matrix`).
-        ps2f distanceToPlayer(GuestPtr<CityScene> city, GuestPtr<Vec4> matrix, uint32_t point)
+        ps2f distanceToPlayer(GuestPtr<CityScene> city, GuestPtr<Vec4> matrix, GuestPtr<float> point)
         {
             Player_GetMatrix(city->player, matrix);
-            const ps2f dx = ps2f(port::load<float>(point)) - ps2f(matrix[3].x);
-            const ps2f dz = ps2f(port::load<float>(point + 8u)) - ps2f(matrix[3].z);
+            const ps2f dx = ps2f(point[0]) - ps2f(matrix[3].x);
+            const ps2f dz = ps2f(point[2]) - ps2f(matrix[3].z);
             return sdk::sqrtf(dx * dx + dz * dz);
         }
     }
@@ -556,13 +556,13 @@ namespace mm
     ps2f Player_DistanceToPerson(GuestPtr<CityScene> city, GuestPtr<ActorRef> actor)
     {
         port::GuestFrameOf<PlayerDistanceFrame> frame;
-        return distanceToPlayer(city, frame.at(&PlayerDistanceFrame::playerMatrix), (city->map->people + actor->person).address);
+        return distanceToPlayer(city, frame.at(&PlayerDistanceFrame::playerMatrix), (city->map->people + actor->person).as<float>());
     }
 
     ps2f Player_DistanceToPoint(GuestPtr<CityScene> city, GuestPtr<ps2f> point)
     {
         port::GuestFrameOf<PlayerDistanceFrame> frame;
-        return distanceToPlayer(city, frame.at(&PlayerDistanceFrame::playerMatrix), point.address);
+        return distanceToPlayer(city, frame.at(&PlayerDistanceFrame::playerMatrix), point.as<float>());
     }
 
     namespace

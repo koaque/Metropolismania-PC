@@ -186,7 +186,7 @@ namespace mm
                                     laptop_entry::kExpulsionOrder, laptop_entry::kNotebook, laptop_entry::kResignationLetter})
                 Laptop_AddEntry(laptop, added);
             Laptop_RemoveEntry(laptop, laptop_entry::kScan);
-            port::store<uint16_t>(city->bag.address, 3);
+            city->bag->size = 3; // the biggest
             globals::stageState()->money = 1000000000;
             return mode;
         default:
@@ -211,11 +211,10 @@ namespace mm
         DmaList_QueueClearZ();
         if (laptop->text.address != 0u)
             TextBox_Draw(laptop->text);
-        uint32_t node = globals::laptopEntries.address;
-        for (int32_t i = 0; i < globals::laptopEntryCount.get(); ++i, node += 4u)
+        for (int32_t i = 0; i < globals::laptopEntryCount.get(); ++i)
         {
             const uint32_t model = laptop->model.address;
-            const int32_t nodeIndex = port::load<int32_t>(node);
+            const int32_t nodeIndex = globals::laptopEntries[i]; // an entry's model node has its number
             const GuestPtr<A3DNode> target = laptop->model->model->nodes + nodeIndex;
             const GuestPtr<Vec4> rows = laptop.field(&Laptop::entryMatrices) + 4 * i;
             for (int32_t row = 0; row < 4; ++row)
@@ -225,13 +224,13 @@ namespace mm
             {
                 frame->selected = *GuestPtr<Vec4>{globals::kLaptopSelectedColour};
                 port::store<int32_t>(packet::addressOf(frame->selected.w), 0xC);
-                A3DObject_ChangeLuminosity(laptop->model, frame.at(&Locals::selected), port::load<int32_t>(node));
+                A3DObject_ChangeLuminosity(laptop->model, frame.at(&Locals::selected), globals::laptopEntries[i]);
             }
             else
             {
                 frame->other = *GuestPtr<Vec4>{globals::kLaptopOtherColour};
                 port::store<int32_t>(packet::addressOf(frame->other.w), 0);
-                A3DObject_ChangeLuminosity(laptop->model, frame.at(&Locals::other), port::load<int32_t>(node));
+                A3DObject_ChangeLuminosity(laptop->model, frame.at(&Locals::other), globals::laptopEntries[i]);
             }
         }
     }
@@ -532,8 +531,8 @@ namespace mm
         pages->bookMatrix[3].y = bookPlace->y;
         pages->bookMatrix[3].z = bookPlace->z;
         pages->openTime = 0.0f;
-        for (uint32_t offset = 4u; offset <= 0x18u; offset += 4u)
-            port::store<uint32_t>(pages.address + offset, 0u);
+        for (GuestPtr<TextBox> &text : pages->text)
+            text = GuestPtr<TextBox>{0u};
         pages->index = GuestPtr<TownPagesIndex>{0u};
         pages->page = 0;
         pages->targetRow = 0;
@@ -642,10 +641,10 @@ namespace mm
         sdk::sprintf(text, globals::kTownPagesMarkName,
                      GuestPtr<char>::of(globals::buildingType(static_cast<uint32_t>(type))->name[0]).address);
         if (sdk::strlen(text) >= 0x13)
-            port::store<uint8_t>(text + 0x12u, 0xCD);
+            GuestPtr<uint8_t>{text}[0x12] = 0xCD;
         else
             sdk::strcat(text, globals::kTownPagesMark);
-        port::store<uint8_t>(text + 0x13u, 0);
+        GuestPtr<uint8_t>{text}[0x13] = 0;
         TextBox_SetText(pages->text[2], GuestPtr<char>{text}, 0);
         TextBox_SetText(pages->text[5], GuestPtr<char>{globals::kTownPagesIndex}, 0);
         const GuestPtr<TownPagesIndex> entry = entryAt(type);
@@ -668,15 +667,16 @@ namespace mm
             {
                 const GuestPtr<Family> record = Family_Get(static_cast<int>(family), 1);
                 Text_FormatPadded(GuestPtr<char>{number}, Family_MakePhoneNumber(static_cast<int>(family)), 8);
-                for (uint32_t k = 7; k >= 4; --k)
-                    port::store<uint8_t>(number + k + 1u, port::load<uint8_t>(number + k));
-                port::store<uint8_t>(number + 4u, '-');
-                port::store<uint8_t>(number + 9u, 0);
+                const GuestPtr<char> digits{number}; // 1234-5678
+                for (int k = 7; k >= 4; --k)
+                    digits[k + 1] = digits[k];
+                digits[4] = '-';
+                digits[9] = 0;
                 sdk::strcpy(name, record.address);
                 if (sdk::strlen(record.address) >= 0x13)
                 {
-                    port::store<uint8_t>(name + 0x12u, 0xCD);
-                    port::store<uint8_t>(name + 0x13u, 0);
+                    GuestPtr<uint8_t>{name}[0x12] = 0xCD;
+                    GuestPtr<uint8_t>{name}[0x13] = 0;
                 }
                 sdk::sprintf(text, globals::kTownPagesEntry, name, number);
                 TextBox_AppendText(pages->text[rows < 5 ? 0 : 1], GuestPtr<char>{text}, 0);
@@ -709,7 +709,7 @@ namespace mm
         const auto book = [pages]() { return pages->book; };
         const auto state = [pages](int32_t value) { pages->mode = value; };
         const auto place = [&](int32_t row, uint32_t axis) {
-            return port::load<int32_t>(globals::kTownPagesCursor + 8u * static_cast<uint32_t>(row) + axis);
+            return GuestPtr<int32_t>{globals::kTownPagesCursor + axis}[2 * row];
         };
         const auto clearBoxes = [&]() {
             for (const uint32_t at : {0x4u, 0x8u, 0xCu, 0x10u, 0x14u, 0x18u})
@@ -1122,13 +1122,13 @@ namespace mm
                 break;
             const uint32_t name = port::guest(globals::buildingType(static_cast<uint32_t>(type))->name);
             Text_FormatPadded(GuestPtr<char>{number}, pages->index[type].startPage * 2 + 1, 4);
-            for (uint32_t c = number; port::load<int8_t>(c) == ' '; ++c)
-                port::store<uint8_t>(c, '-');
+            for (GuestPtr<char> c{number}; *c == ' '; ++c)
+                *c = '-';
             sdk::strcpy(line, name);
             if (static_cast<uint32_t>(sdk::strlen(name)) >= 19)
             {
-                port::store<uint8_t>(line + 18u, 0xCD);
-                port::store<uint8_t>(line + 19u, 0);
+                GuestPtr<uint8_t>{line}[18] = 0xCD;
+                GuestPtr<uint8_t>{line}[19] = 0;
             }
             sdk::strcat(line, globals::kTownPagesDashes);
             sdk::strcat(line, number);
@@ -1141,8 +1141,8 @@ namespace mm
             TextBox_AppendText(pages->text[1], GuestPtr<char>{globals::kTownPagesEmptyRight}, 0);
             pages->targetRow = 10;
             pages->row = 10;
-            pages->cursorX = port::load<int32_t>(globals::kTownPagesCursor + 8u * static_cast<uint32_t>(pages->row));
-            pages->cursorY = port::load<int32_t>(globals::kTownPagesCursor + 4u + 8u * static_cast<uint32_t>(pages->row));
+            pages->cursorX = GuestPtr<int32_t>{globals::kTownPagesCursor}[2 * pages->row];
+            pages->cursorY = GuestPtr<int32_t>{globals::kTownPagesCursor}[2 * pages->row + 1];
         }
         pages->pageEntries = row;
     }
@@ -1337,7 +1337,7 @@ namespace mm
         const ps2f panScale = fromInt(scene->pan) / ps2f(10.0f);
         const ps2f distance = fromInt(scene->distance);
         const uint8_t effect = scene->effect;
-        const bool onPress = (port::load<uint8_t>(globals::kSoundTable + 0x10u * effect) & 0x10u) != 0;
+        const bool onPress = (globals::seSound(effect)->flags & 0x10u) != 0;
         if (onPress ? pressed == 0x40 : (held & 0x40u) != 0)
             Sound_PlaySe(effect, scene->pitch, scene->note, panScale, distance);
         if (pressed == 0x10)

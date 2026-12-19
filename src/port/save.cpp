@@ -271,19 +271,20 @@ namespace mm
     {
         const uint32_t out = title.address;
         sdk::strcpy(out, globals::kSaveTitlePrefix);
-        if (port::load<int8_t>(globals::kStageState) == 0)
+        const GuestPtr<char> cityName{globals::kStageState};
+        if (*cityName == 0)
             sdk::strcat(out, globals::kSaveTitleDefault);
         else
         {
             uint32_t dst = out + static_cast<uint32_t>(sdk::strlen(out));
-            for (uint32_t src = globals::kStageState; port::load<int8_t>(src) != 0; ++src, dst += 2u)
+            for (GuestPtr<char> src = cityName; *src != 0; ++src, dst += 2u)
             {
-                const int8_t c = port::load<int8_t>(src);
+                const char c = *src;
                 const uint32_t glyph = c < 0x20 || c >= 0x7E ? globals::kFullWidthUnknown
                                                              : globals::kFullWidthAscii + 2u * static_cast<uint32_t>(c - 0x20);
                 sdk::memcpy(dst, glyph, 2);
             }
-            port::store<uint8_t>(dst, 0);
+            *GuestPtr<char>{dst} = 0;
         }
         const auto putShort = [](uint8_t (&bytes)[2], int32_t value) {
             bytes[0] = static_cast<uint8_t>(value);
@@ -390,11 +391,11 @@ namespace mm
         {
             for (int i = 0; i < pairs; ++i)
             {
-                const uint32_t at = text + 2u * static_cast<uint32_t>(i);
-                if (static_cast<int32_t>(port::load<int8_t>(at)) != 0x82 || port::load<int8_t>(at + 1u) != 0x4F)
+                const GuestPtr<int8_t> digit = GuestPtr<int8_t>{text} + 2 * i;
+                if (static_cast<int32_t>(digit[0]) != 0x82 || digit[1] != 0x4F)
                     break;
-                port::store<uint8_t>(at, 0x81);
-                port::store<uint8_t>(at + 1u, 0x40);
+                digit.as<uint8_t>()[0] = 0x81;
+                digit.as<uint8_t>()[1] = 0x40;
             }
         }
 
@@ -407,6 +408,26 @@ namespace mm
         int32_t titlePopulation(GuestPtr<SaveTitle> title)
         {
             return static_cast<int32_t>(title->population[0]) + (static_cast<int32_t>(static_cast<int8_t>(title->population[1])) << 8);
+        }
+    }
+
+    namespace
+    {
+        // Appends the city's name from a title to `out`: the full-width characters past the title's prefix mapped back to ASCII by
+        // their place in the full-width table.
+        void appendCityName(GuestPtr<char> out, GuestPtr<SaveTitle> title)
+        {
+            GuestPtr<char> dst = out + sdk::strlen(out.address);
+            const GuestPtr<char> name = title.as<char>() + sdk::strlen(globals::kSaveTitlePrefix);
+            for (GuestPtr<uint16_t> src = name.as<uint16_t>(); *src.as<char>() != 0; ++src)
+            {
+                int code = 0;
+                for (GuestPtr<uint16_t> table{globals::kFullWidthAscii}; *table.as<char>() != 0 && *src != *table; ++table)
+                    ++code;
+                *dst = static_cast<char>(code + 0x20);
+                ++dst;
+            }
+            *dst = 0;
         }
     }
 
@@ -428,17 +449,7 @@ namespace mm
         Text_FormatPadded(GuestPtr<char>{number}, remainder(titleStage(title) + 1, 100), 2);
         blankLeadingZeros(number, 1);
         append(globals::kSlotLineName);
-        uint32_t dst = out.address + static_cast<uint32_t>(sdk::strlen(out.address));
-        const uint32_t nameStart = title.address + static_cast<uint32_t>(sdk::strlen(globals::kSaveTitlePrefix));
-        for (uint32_t src = nameStart; port::load<int8_t>(src) != 0; src += 2u)
-        {
-            uint32_t code = 0;
-            for (uint32_t table = globals::kFullWidthAscii; port::load<int8_t>(table) != 0 && port::load<uint16_t>(src) != port::load<uint16_t>(table); table += 2u)
-                ++code;
-            port::store<uint8_t>(dst, static_cast<uint8_t>(code + 0x20u));
-            ++dst;
-        }
-        port::store<uint8_t>(dst, 0);
+        appendCityName(out, title);
         append(globals::kSlotLinePopulation);
         Text_FormatPadded(GuestPtr<char>{number}, remainder(titlePopulation(title), 10000), 4);
         blankLeadingZeros(number, 3);
@@ -449,7 +460,7 @@ namespace mm
             const int32_t magnitude = -approval;
             Text_FormatPadded(GuestPtr<char>{number}, magnitude, 3);
             blankLeadingZeros(number, 2);
-            port::store<uint8_t>(number + (magnitude < 10 ? 1u : 0u), '-');
+            GuestPtr<char>{number}[magnitude < 10 ? 1 : 0] = '-';
         }
         else
         {
@@ -468,14 +479,14 @@ namespace mm
     void McManager_NewSaveName(GuestPtr<McManager>, uint32_t card)
     {
         port::GuestFrame<0x70> frame;
-        const uint32_t clock = frame.ptr().address + 0x68u;
+        const GuestPtr<uint8_t> clock{frame.ptr().address + 0x68u};
         uint32_t value;
-        if (sdk::sceCdReadClock(clock) == 0)
+        if (sdk::sceCdReadClock(clock.address) == 0)
             value = static_cast<uint32_t>(Random_TimerMix());
         else
         {
-            const auto decimal = [&](uint32_t offset) {
-                const uint32_t bcd = port::load<uint8_t>(clock + offset);
+            const auto decimal = [&](int at) {
+                const uint32_t bcd = clock[at];
                 return (bcd & 0xFu) + (bcd >> 4) * 10u;
             };
             value = decimal(6) * 0x28DE80u + decimal(5) * 0x15180u + decimal(3) * 0xE10u + decimal(2) * 0x3Cu + decimal(1);
@@ -483,13 +494,13 @@ namespace mm
         const uint32_t name = globals::saveSlotFolder(card & 0xFFu);
         const uint32_t prefix = globals::saveFolderPrefix.get();
         sdk::strcpy(name, prefix);
-        const uint32_t length = static_cast<uint32_t>(sdk::strlen(prefix));
-        for (uint32_t digit = length + 7u; digit >= length; --digit)
+        const GuestPtr<char> digits = GuestPtr<char>{name} + sdk::strlen(prefix);
+        for (int digit = 7; digit >= 0; --digit)
         {
-            port::store<uint8_t>(name + digit, static_cast<uint8_t>('0' + value % 10u));
+            digits[digit] = static_cast<char>('0' + value % 10u);
             value /= 10u;
         }
-        port::store<uint8_t>(name + length + 8u, 0);
+        digits[8] = 0;
     }
 
     namespace
@@ -523,7 +534,7 @@ namespace mm
         }
         if (found == -1)
         {
-            port::store<uint8_t>(out.address, 0);
+            *out = 0;
             return;
         }
         const GuestPtr<SaveTitle> title = globals::saveSlotTitle(static_cast<uint32_t>(found));
@@ -542,17 +553,7 @@ namespace mm
         Text_FormatPadded(GuestPtr<char>{number}, remainder(divide(months, 12), 1000) + 1, 3);
         blankLeadingZeros(number, 2);
         append(globals::kSaveInfoYear);
-        uint32_t dst = out.address + static_cast<uint32_t>(sdk::strlen(out.address));
-        const uint32_t nameStart = title.address + static_cast<uint32_t>(sdk::strlen(globals::kSaveTitlePrefix));
-        for (uint32_t src = nameStart; port::load<int8_t>(src) != 0; src += 2u)
-        {
-            uint32_t code = 0;
-            for (uint32_t table = globals::kFullWidthAscii; port::load<int8_t>(table) != 0 && port::load<uint16_t>(src) != port::load<uint16_t>(table); table += 2u)
-                ++code;
-            port::store<uint8_t>(dst, static_cast<uint8_t>(code + 0x20u));
-            ++dst;
-        }
-        port::store<uint8_t>(dst, 0);
+        appendCityName(out, title);
         sdk::strcat(out.address, globals::kSaveInfoPopulation);
         Text_FormatPadded(GuestPtr<char>{number}, remainder(titlePopulation(title), 10000), 4);
         blankLeadingZeros(number, 3);
@@ -564,7 +565,7 @@ namespace mm
             const int32_t magnitude = -approval;
             Text_FormatPadded(GuestPtr<char>{number}, magnitude, 3);
             blankLeadingZeros(number, 2);
-            port::store<uint8_t>(number + (magnitude < 10 ? 1u : 0u), '-');
+            GuestPtr<char>{number}[magnitude < 10 ? 1 : 0] = '-';
         }
         else
         {
@@ -892,7 +893,7 @@ namespace mm
                 break;
             }
             sdk::strcpy(nameBuffer, static_cast<uint32_t>(entryName));
-            port::store<uint8_t>(nameBuffer + static_cast<uint32_t>(sdk::strlen(globals::saveFolderPrefix.get())), 0);
+            GuestPtr<char>{nameBuffer}[sdk::strlen(globals::saveFolderPrefix.get())] = 0;
             if (sdk::strcmp(nameBuffer, globals::saveFolderPrefix.get()) == 0)
                 ++state;
             else
@@ -1041,7 +1042,7 @@ namespace mm
             McQueue_Pump();
             port::checkpoint();
         }
-        const int fd = port::load<int32_t>(globals::kIconSysFile);
+        const int fd = *GuestPtr<int32_t>{globals::kIconSysFile};
         McQueue_Write(0, fd, static_cast<int>(globals::kIconSysImage), 0x3C4, GuestPtr<int32_t>{0});
         McQueue_Close(0, fd, GuestPtr<int32_t>{static_cast<uint32_t>(result)});
         return globals::mcQueueTail.get();

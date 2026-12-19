@@ -1272,7 +1272,9 @@ namespace mm
     {
         port::GuestFrame<0x100> frame;
         const uint32_t sp = frame.ptr().address;
-        const uint32_t cursorAt = sp + 0xF8u, newestAt = sp + 0xFCu, textAt = sp + 0x60u;
+        const GuestPtr<int32_t> cursorAt{sp + 0xF8u};
+        const GuestPtr<uint32_t> newestAt{sp + 0xFCu};
+        const GuestPtr<char> textAt{sp + 0x60u};
         const uint32_t s = scene.address;
         const auto menu = [scene]() { return scene->loadMenu; };
         const auto mc = [scene]() { return scene->mc; };
@@ -1289,7 +1291,7 @@ namespace mm
         }
         else if (step != 1 && step != 2)
             return -1;
-        port::store<int32_t>(cursorAt, 0);
+        *cursorAt = 0;
         int count = 0, newest = 0;
         const int first = McManager_GetCardStatus(mc(), 0);
         const int second = McManager_GetCardStatus(mc(), 1);
@@ -1302,11 +1304,11 @@ namespace mm
             ListMenu_ClearItem(menu(), -1);
             return -1;
         }
-        while (McManager_FormatSlotText(mc(), GuestPtr<int32_t>{cursorAt}, GuestPtr<char>{textAt}, GuestPtr<uint32_t>{newestAt}) != 0)
+        while (McManager_FormatSlotText(mc(), cursorAt, textAt, newestAt) != 0)
         {
-            if (port::load<int32_t>(newestAt) != 0)
+            if (*newestAt != 0)
                 newest = count;
-            ListMenu_SetItemText(menu(), GuestPtr<char>{textAt}, count);
+            ListMenu_SetItemText(menu(), textAt, count);
             ++count;
         }
         if (scene->pressStep == 1)
@@ -1334,9 +1336,9 @@ namespace mm
         TextBox_SetText(message(), GuestPtr<char>{globals::kEmptyText}, 0);
         ListMenu_Draw(menu());
         scene->introFrame = 0;
-        if (ListMenu_HandleInput(menu(), GuestPtr<int32_t>{cursorAt}) == 0)
+        if (ListMenu_HandleInput(menu(), cursorAt) == 0)
             return -1;
-        const int32_t choice = port::load<int32_t>(cursorAt);
+        const int32_t choice = *cursorAt;
         if (choice == -1)
             return 0;
         const GuestPtr<CardDirEntry> entry = McManager_GetSaveEntry(mc(), choice, GuestPtr<int32_t>{globals::loadGameCard.address});

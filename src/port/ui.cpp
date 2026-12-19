@@ -114,8 +114,9 @@ namespace mm
     GuestPtr<Frame> Frame_ctor(GuestPtr<Frame> frame, int style, int x, int y, int width, int height, uint32_t depth)
     {
         BaseObject_ctor(static_cast<int>(frame.address));
-        for (uint32_t i = 0; i < 0xB0u; i += 4)
-            port::store<uint32_t>(frame.address + i, port::load<uint32_t>(globals::kFrameTemplate + i));
+        const GuestPtr<uint32_t> words = frame.as<uint32_t>(), source{globals::kFrameTemplate};
+        for (int32_t i = 0; i < 0xB0 / 4; ++i)
+            words[i] = source[i];
         Frame_SetStyle(frame, style);
         frame->width = width;
         frame->height = height;
@@ -232,25 +233,27 @@ namespace mm
     // dropped; a word that ends exactly at the line's end drops the character after it; CR and LF end a line.
     void TextBox_AppendText(GuestPtr<TextBox> textbox, GuestPtr<char> text, int raw)
     {
-        const auto cellAt = [&](int index) { return textbox->cells + 0x60u * static_cast<uint32_t>(index) + 0x50u; };
+        // The cells of the packet (0x60 bytes each) from the glyph's register on: the second word is the glyph.
+        constexpr int32_t kCellWords = 0x60 / 4;
+        const auto cellAt = [&](int index) { return GuestPtr<uint32_t>{textbox->cells + 0x50u} + kCellWords * index; };
         const auto capacity = [&] { return textbox->columns * textbox->rows; };
         const auto blankFrom = [&](int from, int to) {
-            uint32_t cell = cellAt(from);
-            for (int i = from; i < to; ++i, cell += 0x60u)
-                port::store<uint32_t>(cell + 4u, globals::fontData.get());
+            GuestPtr<uint32_t> cell = cellAt(from);
+            for (int i = from; i < to; ++i, cell = cell + kCellWords)
+                cell[1] = globals::fontData.get();
         };
-        uint32_t cell = cellAt(textbox->cursor);
-        const auto put = [&](uint8_t c) {
-            port::store<uint32_t>(cell + 4u, static_cast<uint32_t>(Font_GetGlyph(c)));
-            cell += 0x60u;
+        GuestPtr<uint32_t> cell = cellAt(textbox->cursor);
+        const auto put = [&](char c) {
+            cell[1] = static_cast<uint32_t>(Font_GetGlyph(static_cast<uint8_t>(c)));
+            cell = cell + kCellWords;
             ++textbox->cursor;
         };
-        uint32_t p = text.address;
+        GuestPtr<char> p = text;
         if (raw != 0)
         {
-            while (port::load<int8_t>(p) != 0 && textbox->cursor < capacity())
+            while (*p != 0 && textbox->cursor < capacity())
             {
-                const uint8_t c = port::load<uint8_t>(p);
+                const char c = *p;
                 ++p;
                 put(c);
             }
@@ -258,12 +261,12 @@ namespace mm
         else
         {
             bool skipNext = false;
-            uint32_t wordEnd = p;
-            for (; port::load<int8_t>(p) != 0 && textbox->cursor < capacity(); ++p)
+            GuestPtr<char> wordEnd = p;
+            for (; *p != 0 && textbox->cursor < capacity(); ++p)
             {
                 if (p != wordEnd)
                 {
-                    put(port::load<uint8_t>(p));
+                    put(*p);
                     continue;
                 }
                 if (skipNext)
@@ -272,21 +275,21 @@ namespace mm
                     ++wordEnd;
                     continue;
                 }
-                const int8_t c = port::load<int8_t>(p);
+                const char c = *p;
                 bool lineBreak = true;
                 if (c == '\n' || c == '\r')
                     ++wordEnd;
                 else
                 {
-                    wordEnd += static_cast<uint32_t>(sdk::strcspn(p + 1u, globals::kWordDelimiters)) + 1u;
-                    const int reach = static_cast<int32_t>(wordEnd + static_cast<uint32_t>(remainder(textbox->cursor, textbox->columns)) - p);
+                    wordEnd = wordEnd + (sdk::strcspn((p + 1).address, globals::kWordDelimiters) + 1);
+                    const int reach = static_cast<int32_t>(wordEnd.address - p.address) + remainder(textbox->cursor, textbox->columns);
                     lineBreak = textbox->columns < reach;
                     if (!lineBreak && reach == textbox->columns)
                         skipNext = true;
                 }
                 if (!lineBreak)
                 {
-                    put(port::load<uint8_t>(p));
+                    put(*p);
                     continue;
                 }
                 const int start = textbox->cursor;
@@ -296,7 +299,7 @@ namespace mm
                 if (end == -1)
                     end = capacity();
                 blankFrom(start, end);
-                cell += 0x60u * static_cast<uint32_t>(fill);
+                cell = cell + kCellWords * fill;
                 textbox->cursor = textbox->cursor + fill;
             }
         }
@@ -451,9 +454,9 @@ namespace mm
         TextBox_Build(textbox, textbox->clut);
         textbox->cursor = 0;
         const int32_t count = textbox->columns * textbox->rows;
-        uint32_t cell = textbox->cells + 0x50u;
-        for (int32_t i = 0; i < count; ++i, cell += 0x60u)
-            port::store<uint32_t>(cell + 4u, globals::fontData.get());
+        GuestPtr<uint32_t> cell{textbox->cells + 0x50u};
+        for (int32_t i = 0; i < count; ++i, cell = cell + 0x60 / 4)
+            cell[1] = globals::fontData.get();
         return textbox;
     }
 
@@ -632,16 +635,16 @@ namespace mm
     // the text the state becomes 3 and the last line is padded. With four lines full, the oldest scrolls away.
     void MsgWin_TypeNext(GuestPtr<MsgWin> msgwin)
     {
-        uint32_t cursor = msgwin->readAt.address;
-        const auto typeAt = [](uint32_t at) { return port::load<int8_t>(at); };
-        if (typeAt(cursor) != 0)
+        GuestPtr<char> cursor = msgwin->readAt;
+        const auto first = [](uint32_t text) { return *GuestPtr<char>{text}; };
+        if (*cursor != 0)
         {
             if (msgwin->bracketed == 0)
             {
-                if (typeAt(cursor) == typeAt(globals::kMsgWinOpenAngle) || typeAt(cursor) == typeAt(globals::kMsgWinOpenParen))
+                if (*cursor == first(globals::kMsgWinOpenAngle) || *cursor == first(globals::kMsgWinOpenParen))
                     msgwin->bracketed = 1;
             }
-            else if (typeAt(cursor) == typeAt(globals::kMsgWinCloseAngle) || typeAt(cursor) == typeAt(globals::kMsgWinCloseParen))
+            else if (*cursor == first(globals::kMsgWinCloseAngle) || *cursor == first(globals::kMsgWinCloseParen))
                 msgwin->bracketed = 0;
             if (msgwin->bracketed == 0)
                 Se_PlayMessageSound(static_cast<char>(static_cast<int8_t>(msgwin->sound)));
@@ -655,16 +658,18 @@ namespace mm
         if (msgwin->typeDelay > globals::msgWinTypeFrames.get())
             return;
         globals::msgWinTypeFrames.set(0);
-        cursor = msgwin->readAt.address;
-        const uint32_t text = msgwin->writeAt.address;
+        cursor = msgwin->readAt;
+        const GuestPtr<char> typed = msgwin->writeAt; // what this call adds begins here
         const uint32_t lines = port::guest(msgwin->lines);
+        const auto write = [&](char c) {
+            const GuestPtr<char> at = msgwin->writeAt;
+            msgwin->writeAt = at + 1;
+            *at = c;
+        };
         bool newLine = false;
-        if (cursor < msgwin->wordEnd.address)
-        {
-            msgwin->writeAt = GuestPtr<char>{text + 1u};
-            port::store<int8_t>(text, typeAt(cursor));
-        }
-        else if (typeAt(cursor) == 0)
+        if (cursor < msgwin->wordEnd)
+            write(*cursor);
+        else if (*cursor == 0)
         {
             msgwin->bracketed = 0;
             msgwin->base.state = widget_state::kActive;
@@ -673,38 +678,30 @@ namespace mm
             {
                 const int32_t pad = 0x24 - column;
                 sdk::memset(msgwin->writeAt.address, 0x20, pad);
-                msgwin->writeAt = GuestPtr<char>{msgwin->writeAt.address + static_cast<uint32_t>(pad)};
+                msgwin->writeAt = msgwin->writeAt + pad;
             }
             msgwin->exactFit = 0;
         }
         else
         {
-            int word = sdk::strcspn(cursor + 1u, globals::kMsgWinWordBreaks) + 1;
+            int word = sdk::strcspn((cursor + 1).address, globals::kMsgWinWordBreaks) + 1;
             if (word > 0x23)
                 word = 0x23;
             if (msgwin->exactFit == 0)
             {
-                const uint32_t at = msgwin->writeAt.address;
-                const int8_t c = typeAt(msgwin->readAt.address);
-                const int32_t room = 0x24 - static_cast<int32_t>(at - lines) % 0x24;
+                const char c = *msgwin->readAt;
+                const int32_t room = 0x24 - static_cast<int32_t>(msgwin->writeAt.address - lines) % 0x24;
                 if (c == '\n' || c == '\r' || room - word < 0)
                 {
-                    sdk::memset(at, 0x20, room);
+                    sdk::memset(msgwin->writeAt.address, 0x20, room);
                     newLine = true;
-                    msgwin->writeAt = GuestPtr<char>{msgwin->writeAt.address + static_cast<uint32_t>(room)};
-                }
-                else if (room == word)
-                {
-                    msgwin->exactFit = 1;
-                    const uint32_t write = msgwin->writeAt.address;
-                    const int8_t next = typeAt(msgwin->readAt.address);
-                    msgwin->writeAt = GuestPtr<char>{write + 1u};
-                    port::store<int8_t>(write, next);
+                    msgwin->writeAt = msgwin->writeAt + room;
                 }
                 else
                 {
-                    msgwin->writeAt = GuestPtr<char>{at + 1u};
-                    port::store<int8_t>(at, c);
+                    if (room == word)
+                        msgwin->exactFit = 1;
+                    write(c);
                 }
             }
             else
@@ -712,18 +709,18 @@ namespace mm
                 msgwin->exactFit = 0;
                 newLine = true;
             }
-            msgwin->wordEnd = GuestPtr<char>{msgwin->wordEnd.address + static_cast<uint32_t>(word)};
+            msgwin->wordEnd = msgwin->wordEnd + word;
         }
-        msgwin->readAt = GuestPtr<char>{msgwin->readAt.address + 1u};
-        port::store<int8_t>(msgwin->writeAt.address, 0);
-        if (newLine && static_cast<int32_t>(msgwin->writeAt.address - lines) / 0x24 > 3 && typeAt(msgwin->readAt.address) != 0)
+        msgwin->readAt = msgwin->readAt + 1;
+        *msgwin->writeAt = 0;
+        if (newLine && static_cast<int32_t>(msgwin->writeAt.address - lines) / 0x24 > 3 && *msgwin->readAt != 0)
         {
             sdk::memmove(lines, port::guest(msgwin->lines) + 0x24u, 0x6D);
             TextBox_SetText(msgwin->text, GuestPtr<char>{lines}, 1);
             msgwin->writeAt = GuestPtr<char>{msgwin->writeAt.address - 0x24u};
         }
         else
-            TextBox_AppendText(msgwin->text, GuestPtr<char>{text}, 1);
+            TextBox_AppendText(msgwin->text, typed, 1);
     }
 
     // The windows fade in and out by a tenth a frame: when the step ends they are open (state 3) or gone (0).
@@ -1389,9 +1386,9 @@ namespace mm
                     sdk::strcat(name.address, globals::kNameEntryMark);
                 if (entry->blink == 0x10)
                 {
-                    const uint32_t cursor = name.address + static_cast<uint32_t>(entry->length);
-                    if (port::load<int8_t>(cursor) != 0)
-                        port::store<int8_t>(cursor, port::load<int8_t>(cursor) == ' ' ? '*' : ' ');
+                    char &cursor = name[entry->length];
+                    if (cursor != 0)
+                        cursor = cursor == ' ' ? '*' : ' ';
                 }
                 TextBox_SetText(entry->nameText, name, 1);
             }
@@ -1403,7 +1400,7 @@ namespace mm
                     entry->hintStep = 0;
                     sdk::strcpy(scroll.address, port::guest(entry->hint) + static_cast<uint32_t>(entry->hintScroll));
                     sdk::strcat(scroll.address, port::guest(entry->hint));
-                    port::store<uint8_t>(scroll.address + 10u, 0);
+                    scroll[10] = 0;
                     TextBox_SetText(entry->hintText, scroll, 1);
                     entry->hintScroll = entry->hintScroll + 1;
                     if (static_cast<uint32_t>(sdk::strlen(port::guest(entry->hint))) <= static_cast<uint32_t>(entry->hintScroll))
@@ -1620,8 +1617,7 @@ namespace mm
             erase();
         else if ((pressed & pad::kCross) != 0)
         {
-            const uint32_t key = keys() + static_cast<uint32_t>(entry->column + entry->row * 6);
-            const uint8_t code = port::load<uint8_t>(key);
+            const uint8_t code = GuestPtr<uint8_t>{keys()}[entry->column + entry->row * 6];
             if (code == 0xFF)
             {
                 entry->state = kEntryDone;
@@ -1636,7 +1632,7 @@ namespace mm
                 entry->blink = 0;
                 const int32_t at = entry->length;
                 entry->length = at + 1;
-                entry->name[at] = static_cast<char>(port::load<uint8_t>(key));
+                entry->name[at] = static_cast<char>(code);
                 if (!(entry->length < entry->maxLength))
                     entry->length = entry->length - 1;
                 click(0);
@@ -2238,14 +2234,15 @@ namespace mm
     void CityCursor_LayoutInfo(GuestPtr<CityCursor> cursor, GuestPtr<Vec4> point, GuestPtr<Vec4> matrix)
     {
         port::GuestLocal<Vec4> screen;
-        const uint32_t sx = screen.ptr().address, sy = sx + 4u;
+        const GuestPtr<int32_t> projected = screen.ptr().as<int32_t>(); // the point on the screen, as integers
+        int32_t &sx = projected[0], &sy = projected[1];
         Math_ProjectPoint(static_cast<int>(cursor.address), screen, point, matrix);
-        int x = port::load<int32_t>(sx);
+        int x = sx;
         x = x < 0x7080 ? 0x7080 : x > 0x9140 ? 0x9140 : x;
-        port::store<int32_t>(sx, x);
+        sx = x;
         const int column = (x & 0xFFF0);
         cursor->frameX = column - 0x6C0;
-        const int pixelY = port::load<int32_t>(sy) / 16;
+        const int pixelY = sy / 16;
         cursor->frameY = (pixelY - 24) * 16;
         int windowTop = pixelY - 12;
         int lineY = pixelY - 24;
@@ -2253,15 +2250,15 @@ namespace mm
         if (windowTop - lines * 12 < 0x7A6)
         {
             if (windowTop < 0x7A6)
-                port::store<int32_t>(sy, 0x7A60);
-            const int below = port::load<int32_t>(sy) / 16;
+                sy = 0x7A60;
+            const int below = sy / 16;
             windowTop = below + 12;
             lineY = below + lines * 12;
             cursor->frameY = lineY * 16;
         }
         else if (windowTop >= 0x865)
         {
-            port::store<int32_t>(sy, 0x8700);
+            sy = 0x8700;
             windowTop = 0x864;
             lineY = 0x864 - lines * 12;
             cursor->frameY = lineY * 16;
@@ -2277,8 +2274,8 @@ namespace mm
             Frame_SetCorners(GuestPtr<Frame>{lineFrames[i]}, column - 0x580, y, column - 0x400, y + 0xC0);
             y -= 0xC0;
         }
-        x = port::load<int32_t>(sx);
-        Frame_SetCorners(view->frame, x - 0x180, windowTop << 4, x, port::load<int32_t>(sy));
+        x = sx;
+        Frame_SetCorners(view->frame, x - 0x180, windowTop << 4, x, sy);
     }
 
     void CityCursor_SetTarget(GuestPtr<CityCursor> cursor, uint16_t target, int isPerson, GuestPtr<Vec4> position)
@@ -2387,9 +2384,9 @@ namespace mm
             return;
         const GuestPtr<CityMap> map{city->map.address};
         const uint32_t person = cursor->target;
-        const uint32_t record = (map->people + static_cast<int32_t>(person)).address;
-        const int x = sdk::fptosi(ps2f(64.0f) + ps2f(std::bit_cast<float>(port::load<uint32_t>(record))));
-        const int z = sdk::fptosi(ps2f(64.0f) - ps2f(std::bit_cast<float>(port::load<uint32_t>(record + 8u))));
+        const GuestPtr<MapPerson> record = map->people + static_cast<int32_t>(person);
+        const int x = sdk::fptosi(ps2f(64.0f) + ps2f(record->x));
+        const int z = sdk::fptosi(ps2f(64.0f) - ps2f(record->z));
         const GuestPtr<MapObject> object = Map_FindPersonObjectOnTile(map, person, static_cast<uint16_t>(x + (z << 7)));
         CityScene_StartTalk(city, 0, object->id, cursor->target, 0);
     }

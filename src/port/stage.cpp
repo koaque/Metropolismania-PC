@@ -45,7 +45,7 @@ namespace mm
     // is the static stage state (0x1C5380), and making one clears its first byte, the city's name (no city yet).
     int Stage_ctor(int stage)
     {
-        port::store<uint8_t>(globals::kStageState, 0);
+        *GuestPtr<char>{globals::kStageState} = 0;
         return stage;
     }
 
@@ -332,7 +332,7 @@ namespace mm
             sdk::strcpy(name, globals::kLoadedSaveInfo);
             const uint32_t lineBreak = sdk::strchr(name, 0xA);
             if (lineBreak != 0u)
-                port::store<uint8_t>(lineBreak, 0);
+                *GuestPtr<char>{lineBreak} = 0;
             TextBox_SetText(scene->caption, GuestPtr<char>{name}, 0);
             nextCaptionPhase(s);
         }
@@ -377,11 +377,12 @@ namespace mm
             for (uint32_t i = 0; i < 4u; ++i)
             {
                 TextBox_AppendText(text(), GuestPtr<char>{globals::kStageTextIndent}, 0);
-                sdk::strcpy(line, port::load<uint32_t>(globals::kFriendshipNames + 4u + 4u * i));
-                uint32_t end = line + static_cast<uint32_t>(sdk::strlen(line));
-                for (; end < line + 0x10u; ++end)
-                    port::store<uint8_t>(end, 0x20);
-                port::store<uint8_t>(end, 0);
+                sdk::strcpy(line, GuestPtr<uint32_t>{globals::kFriendshipNames}[static_cast<int32_t>(i) + 1]);
+                const GuestPtr<char> name{line};
+                int length = sdk::strlen(line);
+                for (; length < 16; ++length)
+                    name[length] = ' ';
+                name[length] = 0;
                 TextBox_AppendText(text(), GuestPtr<char>{line}, 1);
                 Text_FormatPadded(GuestPtr<char>{line}, globals::friendshipCounts[i], 5);
                 TextBox_AppendText(text(), GuestPtr<char>{line}, 1);
@@ -432,7 +433,7 @@ namespace mm
             else
             {
                 TextBox_SetText(text(), GuestPtr<char>{globals::kTelopTextThanks}, 0);
-                if (port::load<int8_t>(globals::kMayorGivenName) == 0 && port::load<int8_t>(globals::kMayorName) == 0)
+                if (*GuestPtr<char>{globals::kMayorGivenName} == 0 && *GuestPtr<char>{globals::kMayorName} == 0)
                     append(globals::kTelopTextYour);
                 else
                 {
@@ -440,8 +441,8 @@ namespace mm
                     append(globals::kMayorGivenName);
                     append(globals::kMayorName);
                     append(globals::kTelopTextApostrophe);
-                    if (port::load<int8_t>(globals::kMayorName) == 0 ||
-                        port::load<int8_t>(globals::kMayorName + static_cast<uint32_t>(sdk::strlen(globals::kMayorName)) - 1u) != 0x73)
+                    const GuestPtr<char> surname{globals::kMayorName};
+                    if (*surname == 0 || surname[sdk::strlen(globals::kMayorName) - 1] != 's')
                         append(globals::kTelopTextS);
                 }
                 append(globals::telopTexts[2]);
@@ -576,7 +577,7 @@ namespace mm
                     scene->phase = 7;
                 break;
             case 5:
-                if (port::load<int32_t>(window()) != 6)
+                if (GuestPtr<Widget>{window()}->state != 6)
                     scene->phase = static_cast<int32_t>(step) + 1;
                 break;
             case 6:

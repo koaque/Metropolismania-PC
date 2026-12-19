@@ -217,7 +217,7 @@ namespace mm
     void Talk_ChooseInput(GuestPtr<TalkSession> talk)
     {
         port::GuestFrame<0x30> frame;
-        const uint32_t choiceAt = frame.ptr().address + 0x2Cu;
+        const GuestPtr<uint32_t> choiceAt{frame.ptr().address + 0x2Cu};
         const auto closeSlot = [](uint32_t object) {
             port::callGuest<int64_t>(widgetMethod(object, &WidgetVtable::close), object);
         };
@@ -231,16 +231,16 @@ namespace mm
         }
         if (!forced && (Pad_Pressed(0) & pad::kCross) == 0)
             return;
-        if (TalkView_GetChoice(talk->view, GuestPtr<uint32_t>{choiceAt}, talk.field(&TalkSession::slot).as<uint32_t>()) == 0)
+        if (TalkView_GetChoice(talk->view, choiceAt, talk.field(&TalkSession::slot).as<uint32_t>()) == 0)
             return;
         if (talk->building == kNoObject)
         {
-            talk->member = port::load<int32_t>(choiceAt);
+            talk->member = *choiceAt.as<int32_t>();
             TalkConv_Start(GuestPtr<TalkConv>{talk->conversation.address}, 1, talk->family, talk->member, talk->slot, talk->origin);
         }
         else
         {
-            talk->person = port::load<int32_t>(choiceAt);
+            talk->person = *choiceAt.as<int32_t>();
             const GuestPtr<MapPerson> person = talk->city->map->people + talk->person;
             talk->family = person->family;
             talk->member = person->member;
@@ -714,7 +714,7 @@ namespace mm
                 {
                     if (sdk::strncmp(last, globals::kTalkTextBlank, 1) != 0)
                         break;
-                    port::store<uint8_t>(last, 0);
+                    *GuestPtr<char>{last} = 0;
                 }
                 const uint32_t mode = static_cast<uint32_t>(Words_GetEntryMode()) & 0xFFu;
                 NameEntry_Setup(entry, mode, static_cast<uint8_t>(sdk::strlen(text.address)), 0, 0,
@@ -932,9 +932,9 @@ namespace mm
                      GuestPtr<char>::of(member->surname[0]).address, number);
         TextBox_SetText(card->upperText, GuestPtr<char>{line}, 0);
         sdk::sprintf(line, globals::kTalkCardLine, globals::talkTierTexts[tier]);
-        const uint32_t table = globals::profileBlock.get();
+        const GuestPtr<uint16_t> profiles{globals::profileBlock.get()};
         sdk::sprintf(line + static_cast<uint32_t>(sdk::strlen(line)), globals::kTalkCardLine,
-                     table + port::load<uint16_t>(table + 2u * (variant + charType * 3u)));
+                     profiles.address + profiles[static_cast<int32_t>(variant + charType * 3u)]);
         if (card->person == kNoPerson)
             sdk::strcat(line, globals::kTalkCardNextTown);
         else

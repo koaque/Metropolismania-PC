@@ -58,8 +58,7 @@ namespace mm
     // The pause menu starts cleared, with the default save name from 0x1B73D0 (Shift-JIS).
     GuestPtr<PauseMenu> PauseMenu_ctor(GuestPtr<PauseMenu> pause)
     {
-        for (uint32_t offset = 0; offset < 0x14; offset += 4)
-            port::store<uint32_t>(pause.address + offset, 0);
+        sdk::memset(pause.address, 0, 0x14); // up to openTime
         pause->openTime = 0.0f;
         sdk::strcpy(pause.field(&PauseMenu::saveTitle).address, globals::kPauseSaveTitle);
         return pause;
@@ -208,7 +207,7 @@ namespace mm
     void PauseMenu_StateWait(GuestPtr<PauseMenu> pause)
     {
         port::GuestFrame<0x30> frame;
-        const uint32_t choiceAt = frame.ptr().address + 0x2Cu;
+        const GuestPtr<int32_t> choiceAt{frame.ptr().address + 0x2Cu};
         const GuestPtr<McManager> mc{pause->mc.address};
         McManagerUpdate(mc);
         if (McManager_GetCardStatus(pause->mc, pause->cardPort) == card_status::kNoCard)
@@ -216,9 +215,9 @@ namespace mm
             PauseMenu_ShowCardMessage(pause, kCardGone);
             return;
         }
-        if (ListMenu_HandleInput(pause->mainMenu, GuestPtr<int32_t>{choiceAt}) == 0)
+        if (ListMenu_HandleInput(pause->mainMenu, choiceAt) == 0)
             return;
-        const int32_t choice = port::load<int32_t>(choiceAt);
+        const int32_t choice = *choiceAt;
         const GuestPtr<TextBox> message{pause->message.address};
         if (choice == kNo || choice == kCancelled)
         {
@@ -335,7 +334,7 @@ namespace mm
     void PauseMenu_StateFormat(GuestPtr<PauseMenu> pause)
     {
         port::GuestFrame<0x30> frame;
-        const uint32_t choiceAt = frame.ptr().address + 0x2Cu;
+        const GuestPtr<int32_t> choiceAt{frame.ptr().address + 0x2Cu};
         const auto mc = [pause]() { return pause->mc; };
         const auto menu = [pause]() { return pause->mainMenu; };
         const auto message = [pause]() { return pause->message; };
@@ -350,9 +349,9 @@ namespace mm
                 PauseMenu_ShowCardMessage(pause, kCardGone);
                 return;
             }
-            if (ListMenu_HandleInput(menu(), GuestPtr<int32_t>{choiceAt}) == 0)
+            if (ListMenu_HandleInput(menu(), choiceAt) == 0)
                 return;
-            const int32_t choice = port::load<int32_t>(choiceAt);
+            const int32_t choice = *choiceAt;
             if (choice == kNo || choice == kCancelled)
             {
                 Pad_TakeFocus(1, 0x10);
@@ -437,13 +436,15 @@ namespace mm
     {
         port::GuestFrame<0x110> frame;
         const uint32_t sp = frame.ptr().address;
-        const uint32_t cursorAt = sp + 0x108u, newestAt = sp + 0x10Cu, textAt = sp + 0x70u;
+        const GuestPtr<int32_t> cursorAt{sp + 0x108u};
+        const GuestPtr<uint32_t> newestAt{sp + 0x10Cu};
+        const GuestPtr<char> textAt{sp + 0x70u};
         const uint32_t p = pause.address;
         const auto mc = [pause]() { return pause->mc; };
         const auto slots = [pause]() { return pause->slotMenu; };
         const auto main = [pause]() { return pause->mainMenu; };
         const auto message = [pause]() { return pause->message; };
-        port::store<int32_t>(cursorAt, 0);
+        *cursorAt = 0;
         int newest = 0, count = 0;
         const int first = McManager_GetCardStatus(mc(), 0);
         const int second = McManager_GetCardStatus(mc(), 1);
@@ -456,13 +457,13 @@ namespace mm
             return 0;
         }
         TextBox_SetText(message(), GuestPtr<char>{globals::kPauseEmptyText}, 0);
-        for (uint32_t name = p; McManager_FormatSlotText(mc(), GuestPtr<int32_t>{cursorAt}, GuestPtr<char>{textAt}, GuestPtr<uint32_t>{newestAt}) != 0;
+        for (uint32_t name = p; McManager_FormatSlotText(mc(), cursorAt, textAt, newestAt) != 0;
              name += 0x92u, ++count)
         {
-            if (port::load<int32_t>(newestAt) != 0)
+            if (*newestAt != 0)
                 newest = count;
-            ListMenu_SetItemText(slots(), GuestPtr<char>{textAt}, count);
-            sdk::strcpy(name + 0x78u, textAt);
+            ListMenu_SetItemText(slots(), textAt, count);
+            sdk::strcpy(name + 0x78u, textAt.address);
         }
         pause->savesListed = count;
         if ((first == card_status::kReady || first == card_status::kUnformatted) && McManager_PrepareNewSlot(mc(), 0) != 0)
@@ -487,9 +488,9 @@ namespace mm
             PauseMenu_ShowCardMessage(pause, reason);
             return newest;
         }
-        if (ListMenu_HandleInput(slots(), GuestPtr<int32_t>{cursorAt}) == 0)
+        if (ListMenu_HandleInput(slots(), cursorAt) == 0)
             return newest;
-        const int32_t choice = port::load<int32_t>(cursorAt);
+        const int32_t choice = *cursorAt;
         if (choice == kCancelled)
         {
             ListMenu_ClearItem(main(), -1);
