@@ -38,8 +38,8 @@ namespace mm
             person->walkTile = kNoTile;
             person->previousTile = kNoTile;
             person->cooldown = 0;
-            person->flags &= ~(person_flag::kAwayByCar | person_flag::kHeldByEvent | person_flag::kUmbrella | person_flag::kRuns |
-                               person_flag::kWalking | person_flag::kWaitsForFollow);
+            person->flags &= ~(person_flag::kAwayByCar | person_flag::kFollows | person_flag::kUmbrella | person_flag::kRuns |
+                               person_flag::kWalking | person_flag::kLeads);
             const GuestPtr<CharClass> cls = globals::charClass(person->charType);
             person->target = (cls->flags & class_flag::kVehicle) != 0 ? kNoPerson : kNoObject;
         }

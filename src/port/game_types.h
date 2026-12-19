@@ -96,7 +96,7 @@ struct TownPagesIndex;
 struct EventData;
 struct EventHeader;
 struct EvCultData;
-struct AdoptionChild;
+struct ClaimSpecialist;
 struct EvAdoptionData;
 struct EvShoppingData;
 struct EvDeliveryData;
@@ -116,7 +116,7 @@ struct EvShoppingTogetherData;
 struct EvMessageData;
 struct EvEscortData;
 struct EvAlienData;
-struct AlienSite;
+struct ChiliRestaurant;
 struct EvMissingChildrenData;
 struct CharClass;
 struct CharTypeRecord;
@@ -776,7 +776,7 @@ struct PhoneCalls {
 /* Event manager (0xB0 bytes); +0xA4 and +0xA8 are the events the talk script works with. */
 /* One actor of a running event (8 bytes). */
 /* A person as the event code passes them around (8 bytes): the person record, the building, the family and the
-   member. The talk callbacks build one for person A in their stack frame (mm_WordsFn_ActorDetach). */
+   member. The talk callbacks build one for person A in their stack frame (mm_WordsFn_FollowPlayer). */
 struct ActorRef {
     uint16_t person;           /* +0x00 person record, 6000 = none */
     uint16_t object;           /* +0x02 building, 0x3F80 = none */
@@ -862,120 +862,124 @@ struct EventHeader {
     uint8_t var;               /* +0x0A the phase, for most types */
     uint8_t unk_0B;
 };
-/* The Crazy Cult event's record (type 18, mm_EvCrazyCult_*): residents join the cult one by one while its members are
-   found and told in turn. */
+/* The Crazy Cult event's record (type 18, mm_EvCrazyCult_*): residents join the cult one by one while its members move
+   in, each brought by the one before. */
 struct EvCultData {
     EventHeader header;        /* +0x00 */
-    ActorRef actors[6];        /* +0x0C its leaders (family entries 0xAB, 0xAC) and four members (0xAD on) */
+    ActorRef actors[6];        /* +0x0C 0 Harapa (the Zen Monk, on the player's side), 1 the guru Dora bieda (the Shadow
+                                  Monk), 2 to 5 the members Asuka, Rouran, Uru and Menphis */
     int32_t waitMonth;         /* +0x3C the month count to wait for */
     int32_t waitTime;          /* +0x40 and the time of day, in seconds */
-    int32_t tellMinutes;       /* +0x44 minutes after an actor is told (60, counted down) */
+    int32_t callMinutes;       /* +0x44 minutes the actor's phone call still waits (60, counted down) */
     int32_t spreadMinutes;     /* +0x48 every 30 minutes another resident joins (person flag 0x400) */
     int32_t allJoined;         /* +0x4C every resident has joined */
-    int32_t metBits;           /* +0x50 the members the player has talked to (bit k for the actor in the list at 0x1B37C0);
-                                  at 7 the leader is told next (mm_EvCrazyCult_Answer) */
+    int32_t metBits;           /* +0x50 which of Uru, Menphis and the guru the player has met (bit k for the actor in the list
+                                  at 0x1B37C0); at 7 Harapa phones next (mm_EvCrazyCult_Answer) */
 };
-/* One of the children of the adoption event (4 bytes, the table at 0x1B37D0). */
-struct AdoptionChild {
-    uint8_t claim;             /* +0x0 the claim it is placed by; 0 ends the list */
+/* Somebody the boss can introduce to settle a kind of complaint (4 bytes, the table at 0x1B37D0: Internal Medicine, Police
+   Station, Playground, Printing Company, Daycare Center, Primary School). */
+struct ClaimSpecialist {
+    uint8_t claim;             /* +0x0 the claim they settle; 0 ends the list */
     uint8_t seen;              /* +0x1 buildings seen with the claim this check (low 7 bits), bit 7 one of them pressing */
-    uint16_t familyType;       /* +0x2 entry + 1 of the family type table its family comes from */
+    uint16_t familyType;       /* +0x2 their building type (globals::firstFamily gives the family) */
 };
-/* The adoption event's record (mm_EvAdoption_*). */
+/* The "adoption" event's record (mm_EvAdoption_*): the boss' lessons to the beginner, and the specialists he brings in. */
 struct EvAdoptionData {
     EventHeader header;        /* +0x00 */
-    ActorRef actor;            /* +0x0C the adoption's contact (family entry 0xB1, member 0) */
+    ActorRef actor;            /* +0x0C the boss (the first member of the Boss' Home family) */
     int32_t minutes;           /* +0x14 a timer, or every tenth minute a check */
-    int32_t toldCount;         /* +0x18 times the contact was told, six at most */
+    int32_t callCount;         /* +0x18 times he phoned about the lesson, six at most */
     int32_t month;             /* +0x1C the month count noted (phases 17 and 20) */
-    int32_t pick;              /* +0x20 the child whose claim the city met */
+    int32_t pick;              /* +0x20 the specialist the town needs first */
     int32_t applicants[10];    /* +0x24 the families applying when it started, 0 ends */
-    AdoptionChild children[6]; /* +0x4C from 0x1B37D0; placed ones are removed */
+    ClaimSpecialist specialists[6]; /* +0x4C from 0x1B37D0; those introduced are removed */
 };
-/* The shopping event's record (mm_EvShopping_*): a resident is sent round the shops for up to four goods. */
+/* The shopping event's record (mm_EvShopping_*): a resident sends the player round the shops for up to four goods. */
 struct EvShoppingData {
     EventHeader header;        /* +0x00 */
-    ActorRef actors[5];        /* +0x0C the shopper, then the seller of each of the goods */
-    int32_t shop;              /* +0x34 the shop's record (0x28 bytes each in the table at 0x1BDAB4; goods at +0x20) */
+    ActorRef actors[5];        /* +0x0C the resident who asks, then the seller of each of the goods */
+    int32_t shop;              /* +0x34 the number of the ShoppingList (the table at 0x1BDAB4) */
     int32_t goodsCount;        /* +0x38 goods on its list */
     int32_t prices[4];         /* +0x3C */
     int32_t bill;              /* +0x4C their total, rounded up to the next thousand */
     int32_t refund;            /* +0x50 the prices of the goods taken back out of the bag (mm_EvShopping_Answer mode 9) */
-    int32_t tellMinutes;       /* +0x54 minutes after the shopper is told (60, counted down) */
+    int32_t callMinutes;       /* +0x54 minutes the resident's phone call still waits (60, counted down) */
     int32_t endMinutes;        /* +0x58 the event ends after 240 */
 };
-/* The delivery man event's record (type 3, mm_EvDeliveryMan_*): in rain or snow a delivery comes from a nearby shop. */
 /* A shopping list of the shopping event (0x28 bytes, from GOODS.BIN; the table at 0x1BDAB4, its count at 0x1BDAB0),
    taken in turn (mm_EvShopping_Check). */
 struct ShoppingList {
     uint8_t unk_00[0x20];      /* +0x00 (the event's text 4 is the table's start) */
     uint16_t goods[4];         /* +0x20 the goods wanted by name (their ids for mm_Bag_FindItem), 0 ends */
 };
-/* An item of the delivery man's catalogue (0x20 bytes). */
+/* A dish of a delivery catalogue (0x20 bytes). */
 struct DeliveryItem {
     char name[0x1E];           /* +0x00 */
     uint16_t price;            /* +0x1E */
 };
-/* A delivery man's catalogue (0x184 bytes, four at 0x1BA090): the building type that delivers, an item a month. */
+/* What a restaurant has delivered (0x184 bytes, four at 0x1BA090: Noodle Bar, Sushi Bar, Pizza Bar, Chinese Noodle Bar), a
+   dish a month. */
 struct DeliveryCatalogue {
     uint32_t buildingType;     /* +0x000 */
     DeliveryItem items[12];    /* +0x004 by the month of the year */
 };
+/* The delivery man event's record (type 3, mm_EvDeliveryMan_*): in rain or snow a restaurant asks the player to deliver a dish
+   and bring the money back. */
 struct EvDeliveryData {
     EventHeader header;        /* +0x00 */
-    ActorRef actors[2];        /* +0x0C the customer, then the delivery man (his building and person) */
+    ActorRef actors[2];        /* +0x0C the shop (its worker), the customer */
     int32_t entry;             /* +0x1C the catalogue (DeliveryCatalogue) */
     int32_t month;             /* +0x20 the month of the year, which picks the item */
-    int32_t tellMinutes;       /* +0x24 minutes after the customer is told (60, counted down) */
-    int32_t walkMinutes;       /* +0x28 the delivery man walks for 120 */
-    int32_t waitMinutes;       /* +0x2C then waits 60 */
+    int32_t callMinutes;       /* +0x24 minutes the shop's phone call still waits (60, counted down) */
+    int32_t deliveryMinutes;   /* +0x28 the customer waits 120 */
+    int32_t moneyMinutes;      /* +0x2C and the shop 60 more for the money */
     int32_t endMinutes;        /* +0x30 the event ends after 240 */
-    int32_t state;             /* +0x34 2 at the start, 0 once he has walked, 1 once he has waited (talk value 5) */
+    int32_t outcome;           /* +0x34 how it went (talk value 5): 2 well, 1 the money came late, 0 nothing was delivered */
 };
-/* The farewell party event's record (mm_EvFarewellParty_*): a family leaves, and the residents who are friends come. */
+/* The farewell party event's record (mm_EvFarewellParty_*): the player leaves for the next town, and friends come. */
 struct EvPartyData {
     EventHeader header;        /* +0x00 */
-    ActorRef actors[3];        /* +0x0C the leaving family, the closest friend among the grown-up guests (their home
-                                  marked), the friend the player points at */
-    int32_t tellMinutes;       /* +0x24 minutes after an actor is told (60, counted down) */
+    ActorRef actors[3];        /* +0x0C the boss, the player's best friend among the grown-up guests (their home marked), the
+                                  guest who spoke to the player last */
+    int32_t callMinutes;       /* +0x24 minutes a phone call still waits (60, counted down) */
     int32_t guests;            /* +0x28 residents who are friends enough to come (a quarter of the population fills it) */
-    int32_t partyTime;         /* +0x2C the party's time of day in seconds: 13:00 plus an hour per 50 guests, 19:00 at most */
+    int32_t partyTime;         /* +0x2C when the party ends, in seconds of the day: 13:00 plus an hour per 50 guests, 19:00 at most */
     int32_t stageStep;         /* +0x30 the step of the party's staging (fade, clock, overlay, music) */
     int32_t endStep;           /* +0x34 the step of the end's staging */
 };
 /* The thief event's record (mm_EvThief_*). */
 struct EvThiefData {
     EventHeader header;        /* +0x00 */
-    ActorRef actors[4];        /* +0x0C */
+    ActorRef actors[4];        /* +0x0C the thief, the two police officers, the family robbed */
     int32_t nextMonth;         /* +0x2C the month count of the next strike */
     int32_t unk_30;
-    int32_t countdown;         /* +0x34 60 minutes between some phases */
+    int32_t callMinutes;       /* +0x34 minutes a phone call still waits (60, counted down) */
     int32_t timer;             /* +0x38 minutes, counted down until the next search for a building to rob (60),
                                   before the officer calls (180, phase 10) and before the end (720, phase 29); up to ten
                                   in phase 18 (a check every tenth) */
     int32_t strikes;           /* +0x3C buildings robbed (mm_EvThief_Answer) */
-    int32_t minutes;           /* +0x40 phase 3's: the thief is pointed at every tenth, met within a tile from 180 */
+    int32_t minutes;           /* +0x40 phase 3's: the thief speaks to the player every tenth, and close by from 180 */
 };
 /* A family member by family and member number (4 bytes; in lists 0 ends them). */
 struct MemberId {
     uint16_t family;           /* +0x0 */
     uint16_t member;           /* +0x2 */
 };
-/* The advertisement event's record (mm_EvAdvertise_*): residents are sent to the event building. */
+/* The advertisement event's record (mm_EvAdvertise_*): the player sends residents to a new shop. */
 struct EvAdvertiseData {
     EventHeader header;        /* +0x00 */
-    ActorRef actor;            /* +0x0C the event building and its contact */
-    int32_t tellMinutes;       /* +0x14 minutes after the contact is told (60, counted down) */
+    ActorRef actor;            /* +0x0C the shop and its owner */
+    int32_t callMinutes;       /* +0x14 minutes the owner's phone call still waits (60, counted down) */
     int32_t unk_18;
     int32_t endMinutes;        /* +0x1C the event ends after 240 */
     int32_t visitorCount;      /* +0x20 up to 15 */
-    MemberId visitors[15];     /* +0x24 the family members it brought */
+    MemberId visitors[15];     /* +0x24 who was told of the shop */
 };
-/* The noodle shop event's record (type 13, mm_EvNoodles_*): three shops' workers and their buildings. */
+/* The noodle shop event's record (type 13, mm_EvNoodles_*). */
 struct EvNoodlesData {
     EventHeader header;        /* +0x00 */
-    ActorRef actors[10];       /* +0x0C 1 to 3 the story's first, second and third; 4 to 6 the workers found, 7 to 9 their
-                                  partners at their buildings */
+    ActorRef actors[10];       /* +0x0C 1 the owner, 2 his son Jin, 3 Anzu; 4 to 6 the reporters of a magazine, a
+                                  newspaper and a TV station, 7 to 9 their offices (0 is not used) */
     int32_t month;             /* +0x5C the month count to wait for */
     int32_t time;              /* +0x60 and the time of day, in seconds */
     int32_t timer;             /* +0x64 minutes, counted down or up */
@@ -983,19 +987,20 @@ struct EvNoodlesData {
 /* The cave man event's record (type 15, mm_EvCaveMan_*). */
 struct EvCaveManData {
     EventHeader header;        /* +0x00 */
-    ActorRef actors[8];        /* +0x0C 0 to 3 the families that join (mm_EvCaveMan_Answer), 4 the leader, 5, 6 the cave
-                                  and its owner, 7 */
-    int32_t counter;           /* +0x4C actors found (phase 3); the talk's count of families joined */
+    ActorRef actors[8];        /* +0x0C the children Hikaru, Sayaka and Yamazaki, 3 Mama Shibata, 4 Hikaru's mother, 5 the
+                                  professor, 6 the playground (its keeper), 7 the cave man */
+    int32_t counter;           /* +0x4C families that applied, then those that have moved in (phase 3); at the end 1 once
+                                  the cave man has */
     int32_t minutes;           /* +0x50 counted down or up */
-    int32_t month;             /* +0x54 the month count noted; actors are told after it */
+    int32_t month;             /* +0x54 the month count noted; the next phone call comes after it */
 };
 /* The shopping together event's record (mm_EvShoppingTogether_*). */
 struct EvShoppingTogetherData {
     EventHeader header;        /* +0x00 */
-    ActorRef actors[2];        /* +0x0C the one to take shopping, the shop's worker */
+    ActorRef actors[2];        /* +0x0C the resident who asks the way, the shop's worker */
     int32_t countdown;         /* +0x1C 180 at the start, one a call in phases 1 and 3 */
-    int32_t offTileCalls;      /* +0x20 calls near both with actor 0 off an open tile (pointed at after ten) */
-    int32_t farCalls;          /* +0x24 calls too far from actor 0 (pointed at every tenth) */
+    int32_t offTileCalls;      /* +0x20 minutes at the shop with the resident not in the open (thanks after ten) */
+    int32_t farCalls;          /* +0x24 minutes the player is too far ahead (called after every tenth) */
     int32_t outcome;           /* +0x28 the talk's value: 0 met with 121 or more left, 1 with less, 2 met in phase 3, 3 sent
                                   on alone */
     int32_t minutes;           /* +0x2C the event ends after 180 */
@@ -1003,16 +1008,15 @@ struct EvShoppingTogetherData {
 /* The alien event's record (mm_EvAlien_*). */
 struct EvAlienData {
     EventHeader header;        /* +0x00 */
-    ActorRef actors[6];        /* +0x0C 0 the resident it takes, 1 to 4 the families of the four buildings (2 the place it
-                                  lands, moved by mm_EvAlien_PickTarget, 3 its footprint is the goal), 5 the family of the
-                                  record at 0x1BDA8C */
+    ActorRef actors[6];        /* +0x0C 0 the child who hides it, 1 the supermarket, 2 the restaurant (the one the player
+                                  shows the child, mm_EvAlien_FindRestaurantAt), 3 the school, 4 the police, 5 the alien */
     int32_t month;             /* +0x3C the month count to wait for */
     int32_t time;              /* +0x40 the clock to wait for on that day */
     int32_t minutes;           /* +0x44 counted down between phases, up at the end (720) */
 };
-/* A place the alien can land (4 bytes): a tile list and a building type in it (globals::kAlienSites, ended by list 0,
-   mm_EvAlien_PickTarget). */
-struct AlienSite {
+/* A kind of restaurant that uses chili peppers (4 bytes): its tile list and building type (globals::kChiliRestaurants, ended by
+   list 0, mm_EvAlien_FindRestaurantAt). */
+struct ChiliRestaurant {
     uint16_t list;             /* +0x00 */
     uint16_t type;             /* +0x02 */
 };
@@ -1026,12 +1030,12 @@ struct EvMessageData {
     int32_t callCount;         /* +0x18 calls made; after the fifth the message is through (the payday then pays) */
     int32_t callPosted;        /* +0x1C mm_EvMsg_End withdraws the call */
 };
-/* The escort event's record (types 2 "Forgetful Granny" and 5 "Bodyguard", mm_EvEscort_*): the actor follows the
-   player to its building. */
+/* The escort event's record (types 2 "Forgetful Granny" and 5 "Bodyguard", mm_EvEscort_*): the player walks a
+   resident home. */
 struct EvEscortData {
     EventHeader header;        /* +0x00 */
     ActorRef actor;            /* +0x0C */
-    int32_t minutes;           /* +0x14 counted 0 to 9 and round again; phase 1 points at an actor far off on 0 */
+    int32_t minutes;           /* +0x14 counted 0 to 9 and round again; on 0 a resident left behind calls out (phase 1) */
     int32_t distance;          /* +0x18 the player's distance from the actor's building last time, in tiles
                                   (mm_EvBodyguard_Answer) */
 };
@@ -1039,16 +1043,17 @@ struct EvEscortData {
 struct EvMissingChildrenData {
     EventHeader header;        /* +0x00 */
     ActorRef actors[3];        /* +0x0C the parent, the child, the family's first member */
-    int32_t counter;           /* +0x24 minutes after the parent is told, or minutes searching */
-    int32_t outcome;           /* +0x28 how the child was found: 1 near both, 2 stopped by the player (talk value) */
+    int32_t counter;           /* +0x24 minutes the parent's phone call still waits, or minutes near or far from the child */
+    int32_t outcome;           /* +0x28 how the child came home (talk value): 0 by itself, 1 the parent met the two on the
+                                  way, 2 the player brought it */
     int32_t minutes;           /* +0x2C the event ends after 180 */
 };
 /* The useless middle-aged man event's record (type 7, mm_EvUselessMiddleAged_*). */
 struct EvMiddleAgedData {
     EventHeader header;        /* +0x00 */
     ActorRef actor;            /* +0x0C */
-    int32_t month;             /* +0x14 the month it started; he is told on a later one */
-    int32_t minutes;           /* +0x18 minutes after he is told (60, counted down) */
+    int32_t month;             /* +0x14 the month it started; he phones on a later one */
+    int32_t minutes;           /* +0x18 minutes his phone call still waits (60, counted down) */
     int32_t answer;            /* +0x1C the talk's choice, modes 0 to 3 (mm_EvUselessMiddleAged_Answer) */
 };
 /* One of the event manager's five event slots (0x20 bytes, filled from the front): an event a talk script started
@@ -1636,7 +1641,7 @@ struct MapObject {
             uint16_t entranceTile;     /* +0x14 the walkable tile beside its footprint that people go in and out by, 0x4000 = none
                                           (mm_BldgType_FindEntrance) */
             uint8_t headingHere;       /* +0x16 people whose target it is (mm_MapPeople_RemoveForObject) */
-            uint8_t occupants;         /* +0x17 people inside, kept by types with flag 0x40 (mm_EvActor_Release) */
+            uint8_t occupants;         /* +0x17 people inside, kept by types with flag 0x40 (mm_EvActor_Stand) */
         };
         int32_t openSize;              /* +0x10 leveled land: the side of the open square of leveled land from here towards +x and
                                           +z, one more than the least of the three neighbours' (none with flag 1); a family's house
@@ -1685,8 +1690,8 @@ struct MapPerson {
     uint16_t follow;           /* +0x20 follow target */
     uint16_t flags;            /* +0x22 bits 0-1 the look (the member's look, 0 to 2: the class's model part, 0 taking part 0
                                   or 3 by the family's parity), 4 gone off in its car, 8 has a car (member flag 4), 0x10 ill today (schedule row
-                                  30), 0x20 held by an event (stays, or follows `follow` when set; mm_EvActor_Detach, mm_EvActor_Follow),
-                                  0x40 under an umbrella, 0x80 runs, 0x100 walking (clear: standing), 0x200 waits for
+                                  30), 0x20 follows `follow`, or the player when there is none (mm_EvActor_Follow, mm_EvActor_FollowPlayer),
+                                  0x40 under an umbrella, 0x80 runs, 0x100 walking (clear: standing), 0x200 leads
                                   `follow`, 0x400 joined the Crazy Cult, 0x800 in no object's people list (put back on the
                                   tile it stands on by the next update), 0x1000 drawn since the last update */
     uint8_t charType;          /* +0x24 index into the character type table (gp 0x1BDA3C) */
@@ -3329,21 +3334,21 @@ static_assert(offsetof(EvCultData, header) == 0x00, "EvCultData.header");
 static_assert(offsetof(EvCultData, actors) == 0x0C, "EvCultData.actors");
 static_assert(offsetof(EvCultData, waitMonth) == 0x3C, "EvCultData.waitMonth");
 static_assert(offsetof(EvCultData, waitTime) == 0x40, "EvCultData.waitTime");
-static_assert(offsetof(EvCultData, tellMinutes) == 0x44, "EvCultData.tellMinutes");
+static_assert(offsetof(EvCultData, callMinutes) == 0x44, "EvCultData.callMinutes");
 static_assert(offsetof(EvCultData, spreadMinutes) == 0x48, "EvCultData.spreadMinutes");
 static_assert(offsetof(EvCultData, allJoined) == 0x4C, "EvCultData.allJoined");
 static_assert(offsetof(EvCultData, metBits) == 0x50, "EvCultData.metBits");
-static_assert(offsetof(AdoptionChild, claim) == 0x0, "AdoptionChild.claim");
-static_assert(offsetof(AdoptionChild, seen) == 0x1, "AdoptionChild.seen");
-static_assert(offsetof(AdoptionChild, familyType) == 0x2, "AdoptionChild.familyType");
+static_assert(offsetof(ClaimSpecialist, claim) == 0x0, "ClaimSpecialist.claim");
+static_assert(offsetof(ClaimSpecialist, seen) == 0x1, "ClaimSpecialist.seen");
+static_assert(offsetof(ClaimSpecialist, familyType) == 0x2, "ClaimSpecialist.familyType");
 static_assert(offsetof(EvAdoptionData, header) == 0x00, "EvAdoptionData.header");
 static_assert(offsetof(EvAdoptionData, actor) == 0x0C, "EvAdoptionData.actor");
 static_assert(offsetof(EvAdoptionData, minutes) == 0x14, "EvAdoptionData.minutes");
-static_assert(offsetof(EvAdoptionData, toldCount) == 0x18, "EvAdoptionData.toldCount");
+static_assert(offsetof(EvAdoptionData, callCount) == 0x18, "EvAdoptionData.callCount");
 static_assert(offsetof(EvAdoptionData, month) == 0x1C, "EvAdoptionData.month");
 static_assert(offsetof(EvAdoptionData, pick) == 0x20, "EvAdoptionData.pick");
 static_assert(offsetof(EvAdoptionData, applicants) == 0x24, "EvAdoptionData.applicants");
-static_assert(offsetof(EvAdoptionData, children) == 0x4C, "EvAdoptionData.children");
+static_assert(offsetof(EvAdoptionData, specialists) == 0x4C, "EvAdoptionData.specialists");
 static_assert(offsetof(EvShoppingData, header) == 0x00, "EvShoppingData.header");
 static_assert(offsetof(EvShoppingData, actors) == 0x0C, "EvShoppingData.actors");
 static_assert(offsetof(EvShoppingData, shop) == 0x34, "EvShoppingData.shop");
@@ -3351,7 +3356,7 @@ static_assert(offsetof(EvShoppingData, goodsCount) == 0x38, "EvShoppingData.good
 static_assert(offsetof(EvShoppingData, prices) == 0x3C, "EvShoppingData.prices");
 static_assert(offsetof(EvShoppingData, bill) == 0x4C, "EvShoppingData.bill");
 static_assert(offsetof(EvShoppingData, refund) == 0x50, "EvShoppingData.refund");
-static_assert(offsetof(EvShoppingData, tellMinutes) == 0x54, "EvShoppingData.tellMinutes");
+static_assert(offsetof(EvShoppingData, callMinutes) == 0x54, "EvShoppingData.callMinutes");
 static_assert(offsetof(EvShoppingData, endMinutes) == 0x58, "EvShoppingData.endMinutes");
 static_assert(sizeof(ShoppingList) == 0x28, "ShoppingList size");
 static_assert(offsetof(ShoppingList, unk_00) == 0x00, "ShoppingList.unk_00");
@@ -3366,14 +3371,14 @@ static_assert(offsetof(EvDeliveryData, header) == 0x00, "EvDeliveryData.header")
 static_assert(offsetof(EvDeliveryData, actors) == 0x0C, "EvDeliveryData.actors");
 static_assert(offsetof(EvDeliveryData, entry) == 0x1C, "EvDeliveryData.entry");
 static_assert(offsetof(EvDeliveryData, month) == 0x20, "EvDeliveryData.month");
-static_assert(offsetof(EvDeliveryData, tellMinutes) == 0x24, "EvDeliveryData.tellMinutes");
-static_assert(offsetof(EvDeliveryData, walkMinutes) == 0x28, "EvDeliveryData.walkMinutes");
-static_assert(offsetof(EvDeliveryData, waitMinutes) == 0x2C, "EvDeliveryData.waitMinutes");
+static_assert(offsetof(EvDeliveryData, callMinutes) == 0x24, "EvDeliveryData.callMinutes");
+static_assert(offsetof(EvDeliveryData, deliveryMinutes) == 0x28, "EvDeliveryData.deliveryMinutes");
+static_assert(offsetof(EvDeliveryData, moneyMinutes) == 0x2C, "EvDeliveryData.moneyMinutes");
 static_assert(offsetof(EvDeliveryData, endMinutes) == 0x30, "EvDeliveryData.endMinutes");
-static_assert(offsetof(EvDeliveryData, state) == 0x34, "EvDeliveryData.state");
+static_assert(offsetof(EvDeliveryData, outcome) == 0x34, "EvDeliveryData.outcome");
 static_assert(offsetof(EvPartyData, header) == 0x00, "EvPartyData.header");
 static_assert(offsetof(EvPartyData, actors) == 0x0C, "EvPartyData.actors");
-static_assert(offsetof(EvPartyData, tellMinutes) == 0x24, "EvPartyData.tellMinutes");
+static_assert(offsetof(EvPartyData, callMinutes) == 0x24, "EvPartyData.callMinutes");
 static_assert(offsetof(EvPartyData, guests) == 0x28, "EvPartyData.guests");
 static_assert(offsetof(EvPartyData, partyTime) == 0x2C, "EvPartyData.partyTime");
 static_assert(offsetof(EvPartyData, stageStep) == 0x30, "EvPartyData.stageStep");
@@ -3381,7 +3386,7 @@ static_assert(offsetof(EvPartyData, endStep) == 0x34, "EvPartyData.endStep");
 static_assert(offsetof(EvThiefData, header) == 0x00, "EvThiefData.header");
 static_assert(offsetof(EvThiefData, actors) == 0x0C, "EvThiefData.actors");
 static_assert(offsetof(EvThiefData, nextMonth) == 0x2C, "EvThiefData.nextMonth");
-static_assert(offsetof(EvThiefData, countdown) == 0x34, "EvThiefData.countdown");
+static_assert(offsetof(EvThiefData, callMinutes) == 0x34, "EvThiefData.callMinutes");
 static_assert(offsetof(EvThiefData, timer) == 0x38, "EvThiefData.timer");
 static_assert(offsetof(EvThiefData, strikes) == 0x3C, "EvThiefData.strikes");
 static_assert(offsetof(EvThiefData, minutes) == 0x40, "EvThiefData.minutes");
@@ -3389,7 +3394,7 @@ static_assert(offsetof(MemberId, family) == 0x0, "MemberId.family");
 static_assert(offsetof(MemberId, member) == 0x2, "MemberId.member");
 static_assert(offsetof(EvAdvertiseData, header) == 0x00, "EvAdvertiseData.header");
 static_assert(offsetof(EvAdvertiseData, actor) == 0x0C, "EvAdvertiseData.actor");
-static_assert(offsetof(EvAdvertiseData, tellMinutes) == 0x14, "EvAdvertiseData.tellMinutes");
+static_assert(offsetof(EvAdvertiseData, callMinutes) == 0x14, "EvAdvertiseData.callMinutes");
 static_assert(offsetof(EvAdvertiseData, endMinutes) == 0x1C, "EvAdvertiseData.endMinutes");
 static_assert(offsetof(EvAdvertiseData, visitorCount) == 0x20, "EvAdvertiseData.visitorCount");
 static_assert(offsetof(EvAdvertiseData, visitors) == 0x24, "EvAdvertiseData.visitors");
@@ -3415,8 +3420,8 @@ static_assert(offsetof(EvAlienData, actors) == 0x0C, "EvAlienData.actors");
 static_assert(offsetof(EvAlienData, month) == 0x3C, "EvAlienData.month");
 static_assert(offsetof(EvAlienData, time) == 0x40, "EvAlienData.time");
 static_assert(offsetof(EvAlienData, minutes) == 0x44, "EvAlienData.minutes");
-static_assert(offsetof(AlienSite, list) == 0x00, "AlienSite.list");
-static_assert(offsetof(AlienSite, type) == 0x02, "AlienSite.type");
+static_assert(offsetof(ChiliRestaurant, list) == 0x00, "ChiliRestaurant.list");
+static_assert(offsetof(ChiliRestaurant, type) == 0x02, "ChiliRestaurant.type");
 static_assert(offsetof(EvMessageData, header) == 0x00, "EvMessageData.header");
 static_assert(offsetof(EvMessageData, actor) == 0x0C, "EvMessageData.actor");
 static_assert(offsetof(EvMessageData, callMinutes) == 0x14, "EvMessageData.callMinutes");

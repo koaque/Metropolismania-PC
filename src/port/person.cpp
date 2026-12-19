@@ -474,7 +474,7 @@ namespace mm
         goal->z = (fromInt(128 - person->walkTile / 128) - centre) - size / two;
         goal->y = 0.0f;
         goal->x = (fromInt(person->walkTile % 128) - centre) + size / two;
-        if ((person->flags & person_flag::kHeldByEvent) != 0)
+        if ((person->flags & person_flag::kFollows) != 0)
         {
             ps2f fx, fz;
             if (person->follow == kNoPerson)
@@ -706,7 +706,7 @@ namespace mm
     }
 
     // Takes a child to daycare: a daycare-age child of the family at home (a resident in schedule state 2) heads for
-    // their target (or their school, mm_Person_TargetSchool) and follows the person (flag 0x20), who waits for them
+    // their target (or their school, mm_Person_TargetSchool) and follows the person (flag 0x20), who leads them
     // (flag 0x200). Returns the target, 0x3F80 when nobody fits.
     int16_t Person_TakeToDaycare(GuestPtr<CityScene> city, GuestPtr<MapPerson> person)
     {
@@ -722,9 +722,9 @@ namespace mm
                 target = Person_TargetSchool(city, member);
             if (target == kNoObject)
                 continue;
-            member->flags |= person_flag::kHeldByEvent;
+            member->flags |= person_flag::kFollows;
             member->follow = person->index;
-            person->flags |= person_flag::kWaitsForFollow;
+            person->flags |= person_flag::kLeads;
             person->follow = member->index;
             return static_cast<int16_t>(target);
         }
@@ -877,7 +877,7 @@ namespace mm
     }
 
     // Picks a child up from daycare: at the building on tile (x, z), unless it is home, a daycare-age child of the
-    // family (schedule state 2) follows the person, who waits (flag 0x200), and home is the target. Otherwise the first
+    // family (schedule state 2) follows the person, who leads (flag 0x200), and home is the target. Otherwise the first
     // daycare with such a child there; 0x3F80 for none.
     uint16_t Person_PickUpFromDaycare(GuestPtr<CityScene> city, GuestPtr<MapPerson> person, int x, int z)
     {
@@ -887,9 +887,9 @@ namespace mm
         {
             if (const GuestPtr<MapPerson> member = companionAt(city, here, person, cursor))
             {
-                member->flags |= person_flag::kHeldByEvent;
+                member->flags |= person_flag::kFollows;
                 member->follow = person->index;
-                person->flags |= person_flag::kWaitsForFollow;
+                person->flags |= person_flag::kLeads;
                 person->follow = member->index;
                 return person->home;
             }
@@ -920,11 +920,11 @@ namespace mm
         const int z = sdk::fptosi(ps2f(64.0f) - person->z);
         uint32_t destination = kNoObject;
         const int32_t timer = static_cast<int32_t>(port::readHardware32(0x10000000u));
-        if ((person->flags & person_flag::kWaitsForFollow) != 0)
+        if ((person->flags & person_flag::kLeads) != 0)
         {
-            person->flags = static_cast<uint16_t>(person->flags & ~person_flag::kWaitsForFollow);
+            person->flags = static_cast<uint16_t>(person->flags & ~person_flag::kLeads);
             const GuestPtr<MapPerson> other = city->map->people + person->follow;
-            other->flags = static_cast<uint16_t>(other->flags & ~person_flag::kHeldByEvent);
+            other->flags = static_cast<uint16_t>(other->flags & ~person_flag::kFollows);
         }
         if (person->schedState == schedule::kNotChosen)
             person->schedState = Schedule_Evaluate(person->family, person->member);
@@ -1337,7 +1337,7 @@ namespace mm
             bool walk = false;
             if (building->tile == here->tile)
             {
-                if ((person->flags & person_flag::kHeldByEvent) != 0)
+                if ((person->flags & person_flag::kFollows) != 0)
                 {
                     ps2f fx, fz;
                     followedPosition(fx, fz);
@@ -1367,7 +1367,7 @@ namespace mm
                     Path_NextWaypoint(cls, city, person, tile);
                 else
                 {
-                    if ((person->flags & person_flag::kHeldByEvent) != 0)
+                    if ((person->flags & person_flag::kFollows) != 0)
                     {
                         ps2f fx, fz;
                         followedPosition(fx, fz);
@@ -1391,7 +1391,7 @@ namespace mm
 
         if (person->inside == kNoObject)
         {
-            if ((person->flags & person_flag::kHeldByEvent) != 0)
+            if ((person->flags & person_flag::kFollows) != 0)
             {
                 ps2f fx, fz;
                 followedPosition(fx, fz);
@@ -1493,23 +1493,23 @@ namespace mm
         person->flags = static_cast<uint16_t>(person->flags & ~person_flag::kDrawn);
     }
 
-    // A person inside a building (not 0x3F80) is checked against the schedule: nothing happens for a person with flag 0x20 or 4, or
-    // with flag 0x200 while the city's clock is below 0xC4E0, or whose activity is the building's one. Otherwise a
-    // person with flag 0x200 walks on from the building's tile, and any other leaves the building (outside, walking to nowhere,
+    // A person inside a building (not 0x3F80) is checked against the schedule: nothing happens for a person who follows someone or is
+    // away by car, or who leads someone before 14:00, or whose activity is the building's one. Otherwise a
+    // person who leads someone walks on from the building's tile, and any other leaves the building (outside, walking to nowhere,
     // flag 0x100 and the cool-down cleared).
     void Person_CheckBuilding(GuestPtr<CharClass>, GuestPtr<CityScene> city, GuestPtr<MapPerson> person)
     {
         if (person->inside == kNoObject)
             return;
-        if ((person->flags & person_flag::kHeldByEvent) != 0)
+        if ((person->flags & person_flag::kFollows) != 0)
             return;
-        if ((person->flags & person_flag::kWaitsForFollow) != 0 && city->clock < clockTime(14))
+        if ((person->flags & person_flag::kLeads) != 0 && city->clock < clockTime(14))
             return;
         if ((person->flags & person_flag::kAwayByCar) != 0)
             return;
         if (Schedule_GetBuildingActivity(city, person) == person->activity)
             return;
-        if ((person->flags & person_flag::kWaitsForFollow) != 0)
+        if ((person->flags & person_flag::kLeads) != 0)
             person->walkTile = Map_GetRecord(city->map, person->inside)->tile;
         else
         {

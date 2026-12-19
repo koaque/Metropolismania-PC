@@ -16,20 +16,95 @@
 
 namespace mm
 {
+    // The stories' casts: an actor's place in the event's list (ActorRef, 0 is EventData::actor). The talk scripts ask for the
+    // actors by the same numbers (mm_WordsFn_EventActorIs), as they set and test the phases (EventData::var), so both stay numbers
+    // in the records. Who they are is on the disc: the lines in WORDSEVE.BIN (tools/words_dump.py), the names in FAMILY.BIN.
+    namespace
+    {
+        namespace alien_cast // a chili pepper theft
+        {
+            constexpr int kChild = 0;       // hides the alien and feeds it chili peppers
+            constexpr int kSupermarket = 1; // robbed first
+            constexpr int kRestaurant = 2;  // the one the child is shown, robbed next
+            constexpr int kSchool = 3;      // with the old shed behind it
+            constexpr int kPolice = 4;
+            constexpr int kAlien = 5;
+            constexpr int kCount = 6;
+        }
+        namespace cave_cast // the children's secret: a hole in the playground
+        {
+            constexpr int kHikaru = 0, kSayaka = 1, kYamazaki = 2; // the three children
+            constexpr int kShibata = 3;                            // a mother, president of the parents' association
+            constexpr int kMother = 4;                             // Hikaru's
+            constexpr int kProfessor = 5;
+            constexpr int kPlayground = 6; // its keeper: the building is what counts
+            constexpr int kCaveMan = 7;
+            constexpr int kCount = 8;
+        }
+        namespace cult_cast
+        {
+            constexpr int kHarapa = 0; // the Zen Monk, who wrote the script the cult abuses: on the player's side
+            constexpr int kGuru = 1;   // Dora bieda, the Shadow Monk
+            constexpr int kAsuka = 2, kRouran = 3, kUru = 4, kMenphis = 5; // the members, in the order they come
+            constexpr int kCount = 6;
+        }
+        namespace delivery_cast
+        {
+            constexpr int kShop = 0, kCustomer = 1;
+        }
+        namespace missing_cast
+        {
+            constexpr int kParent = 0, kChild = 1, kFirstMember = 2; // of one family
+        }
+        namespace noodle_cast
+        {
+            constexpr int kOwner = 1, kSon = 2;                          // of the noodle shop: Ittetsu and Jin Ganko
+            constexpr int kAnzu = 3;                                     // Ayukawa, a reporter who grew up with Jin
+            constexpr int kMagazine = 4, kNewspaper = 5, kTvStation = 6; // the three reporters
+            constexpr int kReporters = kMagazine;                        // the first of them
+            constexpr int kOffices = 7;                                  // 7 to 9: where they work, in the same order
+            constexpr int kCount = 10;
+            constexpr int32_t kOfficesOpen = clockTime(8), kAnzuFallsIll = clockTime(10);
+        }
+        namespace party_cast
+        {
+            constexpr int kBoss = 0;
+            constexpr int kFriend = 1; // the player's best friend in town
+            constexpr int kGuest = 2;  // the one who spoke to the player last
+            constexpr int32_t kStarts = clockTime(10), kEndsAtTheLatest = clockTime(19);
+        }
+        namespace shopping_cast
+        {
+            constexpr int kCustomer = 0, kSellers = 1; // 1 to 4: the seller of each of the goods
+            constexpr int kCount = 5;
+        }
+        namespace thief_cast
+        {
+            constexpr int kThief = 0, kOfficer = 1, kPartner = 2, kVictim = 3, kCount = 4;
+        }
+        namespace together_cast
+        {
+            constexpr int kResident = 0, kShop = 1;
+        }
+    }
+
     // ---- adoption
 
-    // The adoption comes from the boss (the first member of the Boss' Home family); the applicants (families 0 to 9999 with an
-    // application) are listed as words in applicants, then 24 bytes from 0x1B37D0 are copied to children (through the
-    // original stack, then by memcpy, whose result, the destination, is what the start slot returns).
+    // The disc's "Adoption" is recruitment: the boss (the first member of the Boss' Home family) phones the beginner, teaches the
+    // roads, the applicants and the talks, and brings in six specialists who can settle the residents' complaints: internal
+    // medicine, a police station, a playground, a printing company, a daycare center and a primary school.
+
+    // The families 0 to 9999 with an application are listed as words in applicants, then the specialists are copied from their
+    // table (through the original stack, then by memcpy, whose result, the destination, is what the start slot returns).
     uint32_t EvAdoption_Start(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         struct Locals
         {
             uint8_t gap_00[0x50];
-            AdoptionChild children[6]; // +0x50 the children, copied in from their table
+            ClaimSpecialist specialists[6]; // +0x50 copied in from their table
             uint8_t gap_68[8];
         };
-        static_assert(offsetof(Locals, children) == 0x50 && sizeof(Locals) == 0x70);
+        static_assert(offsetof(Locals, specialists) == 0x50 && sizeof(Locals) == 0x70);
         port::GuestFrameOf<Locals> frame;
         const GuestPtr<EvAdoptionData> adoption = data.as<EvAdoptionData>();
         data->actor.person = kNoPerson;
@@ -45,30 +120,30 @@ namespace mm
             ++out;
         }
         for (int i = 0; i < 6; ++i)
-            frame->children[i] = GuestPtr<AdoptionChild>{globals::kAdoptionStart}[i];
-        return sdk::memcpy(port::guest(adoption->children), frame.at(&Locals::children).address, 0x18);
+            frame->specialists[i] = GuestPtr<ClaimSpecialist>{globals::kClaimSpecialists}[i];
+        return sdk::memcpy(port::guest(adoption->specialists), frame.at(&Locals::specialists).address, 0x18);
     }
 
-    // The adoption's phases (jump table 0x1BA780). 1, 4, 7, 10, 13 and 15 wait until actor 0 can be told (then 60
-    // minutes, plus those until 6:00 or 360 more from 23:00); 2, 5, 8, 11, 14, 16 and 19 count those down and go
-    // back to telling until the sixth time (toldCount), then on; 22 likewise, ending the event after the sixth. Every
-    // tenth minute (minutes) 3 waits for an object of type 3 or 4, 6 for any residents, 9 for any friend, and 12 for
-    // 101 residents and twice the applicants (then phase 15) or, with fewer than 32 applicants, for a claim of the list
-    // in children seen ten times with one of them pressing (claim meter level 2 and up; pick takes its place). 17 and
-    // 20 note the month (month); 18 and 21 tell actor 0 from noon of a later month.
+    // The boss' lessons (jump table 0x1BA780). He phones about each (phases 1, 4, 7, 10, 13 and 15: the call waits 60 minutes, plus
+    // those until 6:00 or 360 more from 23:00) and, unanswered, again up to six times (2, 5, 8, 11, 14, 16; callCount), then goes on.
+    // In between, every tenth minute, the next lesson waits for its moment: 3 for the first leveled land or road, 6 for the first
+    // residents, 9 for the first friend. 12 waits for 101 residents, two counted for each applicant (then the specialists, phase
+    // 15), or, with room on the list, for a complaint one of the specialists could settle, seen ten times and once pressing (claim
+    // meter level 2 and up): that one is introduced (pick, phase 13). When the list has no room for all of them, 17 and 20 note the
+    // month and 18 and 21 have him phone again from noon of a later one; the sixth unanswered call of 22 ends the event.
     void EvAdoption_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         const GuestPtr<EvAdoptionData> adoption = data.as<EvAdoptionData>();
-        const GuestPtr<ActorRef> actor = GuestPtr<ActorRef>::of(data->actor);
-        const auto told = [&] {
-            if (EvActor_Notify(city, actor) == 0)
+        const GuestPtr<ActorRef> boss = GuestPtr<ActorRef>::of(data->actor);
+        const auto phones = [&] {
+            if (EvActor_Phone(city, boss) == 0)
                 return false;
             ++data->var;
             adoption->minutes = 60;
             return true;
         };
         const auto advance = [&] {
-            adoption->toldCount = 0;
+            adoption->callCount = 0;
             ++data->var;
         };
         const auto tenth = [&] { return ++adoption->minutes >= 10; };
@@ -79,8 +154,8 @@ namespace mm
         case 7:
         case 10:
         case 13:
-        case 15:
-            if (told())
+        case 15: // a lesson: the boss phones
+            if (phones())
             {
                 const int32_t clock = city->clock;
                 if (clock < clockTime(6))
@@ -96,24 +171,24 @@ namespace mm
         case 14:
         case 16:
         case 19:
-        case 22:
+        case 22: // nobody answered: again, or on to what comes next
             if (--adoption->minutes > 0)
                 break;
-            if (++adoption->toldCount < 6)
+            if (++adoption->callCount < 6)
                 --data->var;
             else if (data->var == 22)
                 Event_Finish(city->events, city, 0);
             else
                 ++data->var;
             break;
-        case 3:
+        case 3: // until there is a road, or land leveled for one
         {
             if (!tenth())
                 break;
             const GuestPtr<MapObject> first = Map_GetRecord(city->map, 0);
             for (GuestPtr<MapObject> record = first; record != first + kObjectSlots; ++record)
             {
-                if (record->type == types::kLeveledLand || record->type == 4)
+                if (record->type == types::kLeveledLand || record->type == types::kRoad)
                 {
                     advance();
                     break;
@@ -122,14 +197,14 @@ namespace mm
             adoption->minutes = 0;
             break;
         }
-        case 6:
+        case 6: // until somebody lives in town
             if (!tenth())
                 break;
             if (city->map->population != 0)
                 advance();
             adoption->minutes = 0;
             break;
-        case 9:
+        case 9: // until the player has a friend
         {
             if (!tenth())
                 break;
@@ -147,14 +222,14 @@ namespace mm
             adoption->minutes = 0;
             break;
         }
-        case 12:
+        case 12: // until the town needs the specialists, or one of them
         {
             if (!tenth())
                 break;
             const int applicants = city->applicants->count;
             if (city->map->population + 2 * applicants >= 101)
             {
-                adoption->toldCount = 0;
+                adoption->callCount = 0;
                 data->var = 15;
                 adoption->minutes = 0;
                 break;
@@ -165,7 +240,7 @@ namespace mm
                 break;
             }
             port::GuestLocal<uint32_t> count;
-            const GuestPtr<AdoptionChild> children = GuestPtr<AdoptionChild>::of(adoption->children[0]);
+            const GuestPtr<ClaimSpecialist> specialists = GuestPtr<ClaimSpecialist>::of(adoption->specialists[0]);
             for (int list = 0; list < 0x50; ++list)
             {
                 const GuestPtr<uint16_t> items = Map_GetTileList(city->map, list, count);
@@ -178,72 +253,69 @@ namespace mm
                     const GuestPtr<ClaimEntry> claim = Claim_GetList(typeOf(building)->claimB) + building->claimSlot;
                     if (claim->wish != 0)
                         continue;
-                    for (GuestPtr<AdoptionChild> child = children; child->claim != 0; ++child)
+                    for (GuestPtr<ClaimSpecialist> specialist = specialists; specialist->claim != 0; ++specialist)
                     {
-                        if (child->claim != claim->id)
+                        if (specialist->claim != claim->id)
                             continue;
-                        uint8_t seen = child->seen;
+                        uint8_t seen = specialist->seen;
                         if ((seen & 0x80u) == 0 && ClaimMeter_Level(building->claimMeter) >= 2)
                             seen |= 0x80u;
                         seen = static_cast<uint8_t>((seen & 0x80u) | ((seen + 1u) & 0x7Fu));
-                        child->seen = seen;
+                        specialist->seen = seen;
                         if ((seen & 0x7Fu) >= 10 && (seen & 0x80u) != 0)
                         {
-                            adoption->pick = static_cast<int32_t>(child.address - children.address) / 4;
+                            adoption->pick = static_cast<int32_t>(specialist.address - specialists.address) / 4;
                             advance();
                             return;
                         }
                     }
                 }
             }
-            for (GuestPtr<AdoptionChild> child = children; child->claim != 0; ++child)
-                child->seen = 0;
+            for (GuestPtr<ClaimSpecialist> specialist = specialists; specialist->claim != 0; ++specialist)
+                specialist->seen = 0;
             adoption->minutes = 0;
             break;
         }
         case 17:
-        case 20:
+        case 20: // no room on the applicant list
             adoption->month = city->monthCount;
             advance();
             break;
         case 18:
-        case 21:
+        case 21: // a day later
             if (adoption->month < city->monthCount && city->clock >= clockTime(12))
-                told();
+                phones();
             break;
         default:
             break;
         }
     }
 
-    // The claim variant text of the chosen applicant's claim (the claim bytes of children, picked by pick); 0 for other
-    // indexes.
+    // Text 0: the complaint the introduced specialist settles (pick), in one of its wordings; 0 for other indexes.
     int EvAdoption_Text(GuestPtr<EventData> data, GuestPtr<CityScene>, int index)
     {
         const GuestPtr<EvAdoptionData> adoption = data.as<EvAdoptionData>();
         if (index != 0)
             return 0;
         const uint32_t pick = static_cast<uint32_t>(adoption->pick);
-        return Claim_PickVariant((GuestPtr<AdoptionChild>::of(adoption->children[0]) + static_cast<int32_t>(pick))->claim);
+        return Claim_PickVariant((GuestPtr<ClaimSpecialist>::of(adoption->specialists[0]) + static_cast<int32_t>(pick))->claim);
     }
 
-    // Type 12 (adoption) answers the talk. The list (children) has up to six entries of four bytes (a byte flag, claim, and
-    // the building type, familyType); the family tried is that type's first family (globals::firstFamily), or the next
-    // one the city lets apply.
-    //   0: 1 when no orphanage (type 4) exists, 0 when there is one but no building of a type with flag 8, else 2
-    //   1: 1 when the asked actor's family is in the zero-ended family list (applicants)
-    //   2: 1 while the sixth entry (children[5]) is 0
-    //   3: the family of list entry `pick` is added to the applicants, the entry removed (list shifted down)
-    //   4: 1 while the first entry's building type (children[0].familyType) is 0
-    //   5: 0 when one of the list's entries from the second on has no flag byte, checked once more than there is room
-    //      for applicants, else 1
-    //   6: the families of all list entries are added to the applicants
+    // The talk's questions and actions. A specialist's family is the first of its building type (globals::firstFamily) that the city
+    // lets apply.
+    //   0: how far the town is: 1 without a road, 0 with one but no building a family could move into, else 2
+    //   1: 1 when the asked actor's family had applied when the event began (applicants)
+    //   2: 1 while the list has lost one (specialists[5] is 0): somebody was introduced before
+    //   3: the picked specialist applies and leaves the list
+    //   4: 1 when none are left
+    //   5: 0 when the applicant list has room for all that are left, else 1
+    //   6: all that are left apply
     int EvAdoption_Answer(GuestPtr<EventData> data, GuestPtr<CityScene> city, GuestPtr<ActorRef> actor, int mode)
     {
         const GuestPtr<EvAdoptionData> adoption = data.as<EvAdoptionData>();
         // The first family at or after the entry's table family that the city lets apply.
-        const auto familyFor = [&](GuestPtr<AdoptionChild> child) {
-            uint32_t family = globals::firstFamily(child->familyType);
+        const auto familyFor = [&](GuestPtr<ClaimSpecialist> specialist) {
+            uint32_t family = globals::firstFamily(specialist->familyType);
             while (Family_CanApply(family & 0xFFFFu, city) == 0)
                 family = (family + 1u) & 0xFFFFu;
             return family & 0xFFFFu;
@@ -252,27 +324,27 @@ namespace mm
         {
         case 0:
         {
-            bool orphanage = false, special = false;
+            bool road = false, housing = false;
             const GuestPtr<MapObject> first = Map_GetRecord(city->map, 0);
             for (GuestPtr<MapObject> object = first; object < first + kObjectSlots; ++object)
             {
                 const uint32_t type = object->type;
-                if (!orphanage && type == 4)
+                if (!road && type == types::kRoad)
                 {
-                    orphanage = true;
-                    if (special)
+                    road = true;
+                    if (housing)
                         break;
                 }
-                if (special)
+                if (housing)
                     continue;
                 if ((globals::buildingTypeFlags(type) & type_flag::kFamilyMovesIn) != 0)
                 {
-                    special = true;
-                    if (orphanage)
+                    housing = true;
+                    if (road)
                         break;
                 }
             }
-            return !orphanage ? 1 : !special ? 0 : 2;
+            return !road ? 1 : !housing ? 0 : 2;
         }
         case 1:
             for (GuestPtr<int32_t> entry = GuestPtr<int32_t>::of(adoption->applicants[0]); *entry != 0; ++entry)
@@ -280,29 +352,29 @@ namespace mm
                     return 1;
             return 0;
         case 2:
-            return adoption->children[5].claim == 0 ? 1 : 0;
+            return adoption->specialists[5].claim == 0 ? 1 : 0;
         case 3:
         {
-            const GuestPtr<AdoptionChild> children = GuestPtr<AdoptionChild>::of(adoption->children[0]);
+            const GuestPtr<ClaimSpecialist> specialists = GuestPtr<ClaimSpecialist>::of(adoption->specialists[0]);
             const int32_t index = adoption->pick;
-            const GuestPtr<AdoptionChild> child = children + index;
-            CityScene_AddApplicantFamily(city, familyFor(child), 1);
-            sdk::memmove(child.address, (child + 1).address, (6 - index) * 4); // the later children move up
+            const GuestPtr<ClaimSpecialist> specialist = specialists + index;
+            CityScene_AddApplicantFamily(city, familyFor(specialist), 1);
+            sdk::memmove(specialist.address, (specialist + 1).address, (6 - index) * 4); // the later ones move up
             return 0;
         }
         case 4:
-            return adoption->children[0].familyType == 0 ? 1 : 0;
+            return adoption->specialists[0].familyType == 0 ? 1 : 0;
         case 5:
         {
             int32_t room = 0x20 - city->applicants->count;
-            for (GuestPtr<AdoptionChild> child = GuestPtr<AdoptionChild>::of(adoption->children[1]); room >= 0; ++child, --room)
-                if (child->claim == 0)
+            for (GuestPtr<ClaimSpecialist> specialist = GuestPtr<ClaimSpecialist>::of(adoption->specialists[1]); room >= 0; ++specialist, --room)
+                if (specialist->claim == 0)
                     return 0;
             return 1;
         }
         case 6:
-            for (GuestPtr<AdoptionChild> child = GuestPtr<AdoptionChild>::of(adoption->children[0]); child->claim != 0; ++child)
-                CityScene_AddApplicantFamily(city, familyFor(child), 1);
+            for (GuestPtr<ClaimSpecialist> specialist = GuestPtr<ClaimSpecialist>::of(adoption->specialists[0]); specialist->claim != 0; ++specialist)
+                CityScene_AddApplicantFamily(city, familyFor(specialist), 1);
             return 0;
         default:
             return 0;
@@ -376,8 +448,9 @@ namespace mm
         return 0;
     }
 
-    // The advertisement's phases (var): 1 waits for the event type's time (finishAt), 2 and 4 wait until the
-    // actor can be told, 3 and 5 count 60 minutes back down a phase, 6 ends the event after 240 minutes.
+    // The owner of a new shop asks the player to promote it around town: each resident told goes there (mm_EvAdvertise_Answer). The
+    // phases (var): 1 runs until the event type's time (finishAt); then the owner phones that it is enough (2, or 4 once fifteen have
+    // come), the call waits 60 minutes and comes again (3, 5); 6 ends the event after 240 minutes.
     void EvAdvertise_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         const GuestPtr<EvAdvertiseData> ad = data.as<EvAdvertiseData>();
@@ -390,14 +463,14 @@ namespace mm
             break;
         case 2:
         case 4:
-            if (EvActor_Notify(city, GuestPtr<ActorRef>::of(data->actor)) == 0)
+            if (EvActor_Phone(city, GuestPtr<ActorRef>::of(data->actor)) == 0)
                 break;
-            ad->tellMinutes = 60;
+            ad->callMinutes = 60;
             ++data->var;
             break;
         case 3:
         case 5:
-            if (--ad->tellMinutes <= 0)
+            if (--ad->callMinutes <= 0)
                 --data->var;
             break;
         case 6:
@@ -446,12 +519,12 @@ namespace mm
     }
 
     // The advertisement keeps the families told (visitors, fifteen (family, member) pairs, a zero family ends them) and
-    // their count (visitorCount). Argument 0: whether the actor was told. 1: for an actor told, where it stands (4 on the
-    // event building, 3 inside it, else 5); else 0 once the list runs out, or at the first free place 2 (1 when the
-    // event building is full, 15 occupants) if the actor's building claims what the event building offers; 6 with
-    // the list full (the phase becomes 4). 2: adds the actor (once), moves it into the event building and counts it
+    // their count (visitorCount). Argument 0: whether the actor was told. 1: for an actor told, where they are (4 on the
+    // shop, 3 inside it, else 5); else 0 once the list runs out, or at the first free place 2 (1 when the
+    // shop is full, 15 occupants) if the actor's building claims what the shop offers; 6 with
+    // the list full (the phase becomes 4). 2: adds the actor (once), sends them to the shop and counts it
     // (phase 4 at fifteen). 3: 2 from ten told, 1 from five. 4: the actor's family gains three friendship points
-    // per family told.
+    // per resident told.
     int EvAdvertise_Answer(GuestPtr<EventData> data, GuestPtr<CityScene> city, GuestPtr<ActorRef> actor, int mode)
     {
         const GuestPtr<EvAdvertiseData> ad = data.as<EvAdvertiseData>();
@@ -609,11 +682,14 @@ namespace mm
         }
     }
 
-    // The alien needs four buildings anywhere on the map: of type 0xE7 (tile list 0xB), one of the types of
-    // globals::kAlienSecondTypes (lists 0x12, then 0x13), 0x10A (list 0x18) and 0x104 (list 0x16); and a resident of
-    // character type 3 to 6 whose home is none of them, has its claim meter at level 0 and is not taken (flags 0x240).
-    // That resident becomes actor 0 and the families' first members (and buildings) actors 1 to 4, the buildings marked
-    // (0x200); actor 5 is the first Spaceman's Home family, with no person or building.
+    // The alien story: somebody steals all the chili peppers of the supermarket, then breaks into a restaurant, and the police catch
+    // children. One of them had asked the player for the way to a restaurant that uses chili peppers, and in the end leads them to the
+    // shed behind the school, where the one the peppers are for is hiding: an alien, who then wants to live in town.
+    // 
+    // It needs a Supermarket (tile list 0xB), one of the restaurants with chili peppers (globals::kChiliRestaurantTypes, lists 0x12,
+    // then 0x13), a Primary School and a Police Station anywhere on the map, and a child (character types 3 to 6) whose home is none
+    // of them, has its claim meter at level 0 and is in no other event. The families' first members stand for the buildings, which are
+    // marked (0x200); the alien is the first Spaceman's Home family, with no person or building yet.
     int EvAlien_Check(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         struct Locals
@@ -625,24 +701,26 @@ namespace mm
         port::GuestFrameOf<Locals> frame;
         const GuestPtr<TileRect> whole = frame.at(&Locals::whole);
         *whole = TileRect{0, 0, 128, 128};
-        uint32_t found[4];
+        uint32_t found[4]; // the buildings of actors 1 to 4
+        constexpr int supermarket = alien_cast::kSupermarket - 1, restaurant = alien_cast::kRestaurant - 1;
+        constexpr int school = alien_cast::kSchool - 1, police = alien_cast::kPolice - 1;
         for (uint32_t k = 0; k < 4; ++k)
             found[k] = globals::kAlienBuildingsStart[static_cast<int32_t>(k)];
-        if (!(found[3] = EvAlien_FindBuilding(city, 0x16, 0x104, whole).address))
+        if (!(found[police] = EvAlien_FindBuilding(city, tile_list::kPoliceStations, types::kPoliceStation104, whole).address))
             return 0;
-        if (!(found[2] = EvAlien_FindBuilding(city, 0x18, 0x10A, whole).address))
+        if (!(found[school] = EvAlien_FindBuilding(city, tile_list::kPrimarySchools, types::kPrimarySchool, whole).address))
             return 0;
-        if (!(found[0] = EvAlien_FindBuilding(city, 0xB, 0xE7, whole).address))
+        if (!(found[supermarket] = EvAlien_FindBuilding(city, tile_list::kFoodShops, types::kSupermarket, whole).address))
             return 0;
-        for (GuestPtr<uint16_t> type = globals::kAlienSecondTypes; found[1] == 0 && *type != 0; ++type)
+        for (GuestPtr<uint16_t> type = globals::kChiliRestaurantTypes; found[restaurant] == 0 && *type != 0; ++type)
         {
-            found[1] = EvAlien_FindBuilding(city, 0x12, *type, whole).address;
-            if (found[1] == 0)
-                found[1] = EvAlien_FindBuilding(city, 0x13, *type, whole).address;
+            found[restaurant] = EvAlien_FindBuilding(city, tile_list::kRestaurants, *type, whole).address;
+            if (found[restaurant] == 0)
+                found[restaurant] = EvAlien_FindBuilding(city, tile_list::kRestaurantsB, *type, whole).address;
         }
-        if (found[1] == 0)
+        if (found[restaurant] == 0)
             return 0;
-        uint16_t chosen[4] = {kNoPerson, kNoObject, 0, 0};
+        uint16_t chosen[4] = {kNoPerson, kNoObject, 0, 0}; // the child
         const GuestPtr<MapPerson> people = city->map->people;
         for (GuestPtr<MapPerson> person = people; person != people + kPersonSlots; ++person)
         {
@@ -669,14 +747,14 @@ namespace mm
         for (uint32_t k = 0; k < 4; ++k)
         {
             const GuestPtr<MapObject> building{found[k]};
-            setActorFromPerson(actorAt(data, 1 + static_cast<int>(k)), Map_FindPersonEntry(city->map, static_cast<int16_t>(building->family), 0));
+            setActorFromPerson(actorAt(data, alien_cast::kSupermarket + static_cast<int>(k)), Map_FindPersonEntry(city->map, static_cast<int16_t>(building->family), 0));
             building->flags |= object_flag::kInEvent;
         }
-        const GuestPtr<ActorRef> last = actorAt(data, 5);
-        last->person = kNoPerson;
-        last->object = kNoObject;
-        last->family = globals::firstFamily(types::kSpacemansHome);
-        last->member = 0;
+        const GuestPtr<ActorRef> alien = actorAt(data, alien_cast::kAlien);
+        alien->person = kNoPerson;
+        alien->object = kNoObject;
+        alien->family = globals::firstFamily(types::kSpacemansHome);
+        alien->member = 0;
         return 1;
     }
 
@@ -719,10 +797,10 @@ namespace mm
         bool holds(const TileRect &r, int x, int z) { return x >= r.x0 && x < r.x1 && z >= r.z0 && z < r.z1; }
     }
 
-    // The building the alien lands on at (x, z): of the places in globals::kAlienSites (ended by list 0), the
-    // first building whose family lives in the city, without a maxed meter, whose footprint widened by 1 holds the
-    // point.
-    GuestPtr<MapObject> EvAlien_PickTarget(GuestPtr<CityScene> city, int x, int z)
+    // The restaurant with chili peppers the tile (x, z) belongs to: of the types in globals::kChiliRestaurants (each with its tile
+    // list, ended by list 0), the first building whose family lives in the city, without a maxed meter, whose footprint widened by 1
+    // holds the point.
+    GuestPtr<MapObject> EvAlien_FindRestaurantAt(GuestPtr<CityScene> city, int x, int z)
     {
         struct Locals
         {
@@ -734,14 +812,14 @@ namespace mm
         static_assert(offsetof(Locals, footprint) == 0xA0 && offsetof(Locals, count) == 0xBC && sizeof(Locals) == 0xC0);
         port::GuestFrameOf<Locals> frame;
         const GuestPtr<uint32_t> count = frame.at(&Locals::count);
-        for (GuestPtr<AlienSite> site = globals::kAlienSites; site->list != 0; ++site)
+        for (GuestPtr<ChiliRestaurant> place = globals::kChiliRestaurants; place->list != 0; ++place)
         {
-            const GuestPtr<uint16_t> items = Map_GetTileList(city->map, site->list, count);
+            const GuestPtr<uint16_t> items = Map_GetTileList(city->map, place->list, count);
             const GuestPtr<uint16_t> end = items + static_cast<int32_t>(*count);
             for (GuestPtr<uint16_t> item = items; item < end; ++item)
             {
                 const GuestPtr<MapObject> building = Map_GetRecord(city->map, *item);
-                if (building->type != site->type || Family_InCity(building->family) == 0 || (building->flags & object_flag::kMeterMaxed) != 0)
+                if (building->type != place->type || Family_InCity(building->family) == 0 || (building->flags & object_flag::kMeterMaxed) != 0)
                     continue;
                 Building_GetFootprint(building, 1, frame.at(&Locals::footprint));
                 if (holds(frame->footprint, x, z))
@@ -751,32 +829,26 @@ namespace mm
         return GuestPtr<MapObject>{0};
     }
 
-    // The alien event's phases (EvAlienData; the phase in var). 1 plays sound 0x45 and notes the next day; 2 moves on
-    // when it comes; 3 from 10:00 tells actor 1 and waits 60 minutes; 4, 10 and 12 count the 60 down and go back a
-    // phase. 7 needs actor 0 on an open tile within a tile of the player and a building picked for its tile
-    // (EvAlien_PickTarget): the place becomes that building (marked 0x200, the old one's mark cleared). 9 and 11 tell
-    // the place's actor on the noted day and time (noon of the next day after 9). 22 points at actor 0 within a tile of
-    // the player once it stands on the footprint of actor 3's building, 24 points at actor 5 and 26 ends the event
-    // after 720 minutes.
+    // The phases (EvAlienData; the phase in var, the missing ones are the talks'). A call waits 60 minutes and comes again.
     void EvAlien_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         const GuestPtr<EvAlienData> ev = data.as<EvAlienData>();
         const auto actor = [&](int i) { return GuestPtr<ActorRef>::of(ev->actors[i]); };
-        const GuestPtr<ActorRef> witness = actor(0);
+        const GuestPtr<ActorRef> child = actor(alien_cast::kChild);
         const auto advance = [&] { data->var = static_cast<uint8_t>(data->var + 1); };
         switch (data->var)
         {
-        case 1:
+        case 1: // a crash in the night
             Sound_PlaySe(se::kAlien, 0, 0x3C, 0.0f, 0.0f);
             advance();
             ev->month = city->monthCount + 1;
             break;
-        case 2:
+        case 2: // the second day after it
             if (ev->month < city->monthCount)
                 data->var = 3;
             break;
-        case 3:
-            if (city->clock >= clockTime(10) && EvActor_Notify(city, actor(1)) != 0)
+        case 3: // the supermarket: somebody stole all the chili peppers
+            if (city->clock >= clockTime(10) && EvActor_Phone(city, actor(alien_cast::kSupermarket)) != 0)
             {
                 advance();
                 ev->minutes = 60;
@@ -784,83 +856,83 @@ namespace mm
             break;
         case 4:
         case 10:
-        case 12:
+        case 12: // the call waits
             ev->minutes = ev->minutes - 1;
             if (ev->minutes <= 0)
                 data->var = static_cast<uint8_t>(data->var - 1);
             break;
-        case 7:
+        case 7: // the child follows the player: is this a restaurant with chili peppers? Whichever it is takes part from now on
         {
-            if (Person_IsOnOpenTile(city, witness) == 0 || !(Player_DistanceToPerson(city, witness) <= ps2f(1.0f)))
+            if (Person_IsOnOpenTile(city, child) == 0 || !(Player_DistanceToPerson(city, child) <= ps2f(1.0f)))
                 break;
-            const GuestPtr<MapPerson> person = city->map->people + witness->person;
+            const GuestPtr<MapPerson> person = city->map->people + child->person;
             const int z = sdk::fptosi(ps2f(64.0f) - person->z);
             const int x = sdk::fptosi(ps2f(64.0f) + person->x);
-            const GuestPtr<MapObject> target = EvAlien_PickTarget(city, x, z);
-            if (!target || EvActor_PointCursor(city, witness) == 0)
+            const GuestPtr<MapObject> target = EvAlien_FindRestaurantAt(city, x, z);
+            if (!target || EvActor_StartTalk(city, child) == 0)
                 break;
             advance();
             ev->month = city->monthCount + 1;
-            ev->time = 0x8CA0;
-            const GuestPtr<ActorRef> place = actor(2);
-            if (place->object == target->id)
+            ev->time = clockTime(10);
+            const GuestPtr<ActorRef> restaurant = actor(alien_cast::kRestaurant);
+            if (restaurant->object == target->id)
                 break;
-            const GuestPtr<MapObject> old = Map_GetRecord(city->map, place->object);
+            const GuestPtr<MapObject> old = Map_GetRecord(city->map, restaurant->object);
             old->flags = static_cast<uint16_t>(old->flags & ~object_flag::kInEvent);
-            place->object = target->id;
-            place->family = target->family;
-            place->member = 0;
-            place->person = Map_FindPersonEntry(city->map, static_cast<int16_t>(place->family), place->member)->index;
+            restaurant->object = target->id;
+            restaurant->family = target->family;
+            restaurant->member = 0;
+            restaurant->person = Map_FindPersonEntry(city->map, static_cast<int16_t>(restaurant->family), restaurant->member)->index;
             target->flags = static_cast<uint16_t>(target->flags | object_flag::kInEvent);
             break;
         }
-        case 9:
+        case 9: // the restaurant, from 10:00 the next day: broken into
             if (city->monthCount < ev->month || city->clock < ev->time)
                 break;
-            if (EvActor_Notify(city, actor(2)) != 0)
+            if (EvActor_Phone(city, actor(alien_cast::kRestaurant)) != 0)
             {
                 advance();
                 ev->minutes = 60;
                 ev->month = city->monthCount + 1;
-                ev->time = 0xA8C0;
+                ev->time = clockTime(12);
             }
             break;
-        case 11:
+        case 11: // the police, from noon the next day: the chili thieves are caught
             if (city->monthCount < ev->month || city->clock < ev->time)
                 break;
-            if (EvActor_Notify(city, actor(4)) != 0)
+            if (EvActor_Phone(city, actor(alien_cast::kPolice)) != 0)
             {
                 advance();
                 ev->minutes = 60;
             }
             break;
-        case 22:
+        case 22: // the child, following with the chili peppers, at the school
         {
-            if (!(Player_DistanceToPerson(city, witness) <= ps2f(1.0f)))
+            if (!(Player_DistanceToPerson(city, child) <= ps2f(1.0f)))
                 break;
             struct Locals
             {
                 uint8_t gap_00[0x50];
-                TileRect goal;         // +0x50 actor 3's building widened by 1
+                TileRect goal;         // +0x50 the school widened by 1
             };
             static_assert(offsetof(Locals, goal) == 0x50 && sizeof(Locals) == 0x60);
             port::GuestFrameOf<Locals> frame;
-            Building_GetFootprint(Map_GetRecord(city->map, ev->actors[3].object), 1, frame.at(&Locals::goal));
-            const GuestPtr<MapPerson> person = city->map->people + witness->person;
+            Building_GetFootprint(Map_GetRecord(city->map, ev->actors[alien_cast::kSchool].object), 1, frame.at(&Locals::goal));
+            const GuestPtr<MapPerson> person = city->map->people + child->person;
             const int z = sdk::fptosi(ps2f(64.0f) - person->z);
             const int x = sdk::fptosi(ps2f(64.0f) + person->x);
-            if (holds(frame->goal, x, z) && EvActor_PointCursor(city, witness) != 0)
+            if (holds(frame->goal, x, z) && EvActor_StartTalk(city, child) != 0)
                 advance();
             break;
         }
-        case 24:
-            if (EvActor_PointCursor(city, actor(5)) != 0)
+        case 24: // the alien in the shed
+            if (EvActor_StartTalk(city, actor(alien_cast::kAlien)) != 0)
             {
                 advance();
                 ev->minutes = 0;
             }
             break;
-        case 26:
+        case 26: // the end, half a day later
             ev->minutes = ev->minutes + 1;
             if (ev->minutes >= 720)
                 Event_Finish(city->events, city, 0);
@@ -880,10 +952,9 @@ namespace mm
         }
     }
 
-    void EvAlien_End(GuestPtr<EventData> data, GuestPtr<CityScene> city) { unmarkActorBuildings(city, data, 6); }
+    void EvAlien_End(GuestPtr<EventData> data, GuestPtr<CityScene> city) { unmarkActorBuildings(city, data, alien_cast::kCount); }
 
-    // The alien event's Answer slot (called with mode 0 at its start): the first Spaceman's Home family is added to the
-    // applicants, selected. The result is 0.
+    // Mode 0: the alien (the first Spaceman's Home family) applies to live in town. The result is 0.
     int EvAlien_Answer(GuestPtr<EventData> data, GuestPtr<CityScene> city, GuestPtr<ActorRef> actor, int mode)
     {
         (void)data;
@@ -897,8 +968,8 @@ namespace mm
 
     int EvBodyguard_Check(GuestPtr<EventData>, GuestPtr<CityScene>) { return 1; }
 
-    // How near the player is to the actor's building, where the escort ends: 4 within 2 tiles, 3 within 6, else 1
-    // nearer than last time, 2 farther, 0 the same; the distance is kept (distance).
+    // How near the player is to the actor's home, for what the escorted says on the way: 4 within 2 tiles, 3 within 6, else 1 nearer
+    // than last time, 2 farther, 0 the same; the distance is kept (distance).
     int EvBodyguard_Answer(GuestPtr<EventData> data, GuestPtr<CityScene> city, GuestPtr<ActorRef>, int mode)
     {
         if (mode != 0)
@@ -949,15 +1020,19 @@ namespace mm
 
     // ---- cave man
 
-    // The event starts at a Playground (type 0x113, tile list 0x15) that is built (flag 0x20), not held by another event
-    // (0x200) nor with its meter maxed (0x40), with its claim meter at level 0, and whose family's first member has a person
-    // record: actor 6 becomes that person at the playground, actor 5 the third member of the first University family, actor
-    // 7 the first Caveman's Home family (the other actors none), and the playground is marked.
+    // The cave man story: Hikaru Ijuin takes tomatoes and sausages from the fridge, and his mother asks the player to find out why. The
+    // children drop them into a hole, out of which came a red stone; it goes round between Hikaru, Sayaka Morimoto and Hiroya Yamazaki
+    // and has to be explained (Mama Shibata, the president of the parents' association, knows a professor) before Hikaru shows the
+    // player the hole in the playground, and who lives in it.
+    // 
+    // It starts at a built Playground (tile list 0x15) in no other event, without a maxed meter, with its claim meter at level 0, and
+    // whose family's first member has a person record; the professor is the third member of the first University family, the cave man
+    // the first Caveman's Home family. The children's families, all of Staff Accom, move in as it begins (mm_EvCaveMan_Answer).
     int EvCaveMan_Check(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         port::GuestFrame<0x70> frame;
         const GuestPtr<uint32_t> count{frame.ptr().address + 0x6Cu};
-        const GuestPtr<uint16_t> items = Map_GetTileList(city->map, 0x15, count);
+        const GuestPtr<uint16_t> items = Map_GetTileList(city->map, tile_list::kParks, count);
         const GuestPtr<uint16_t> end = items + static_cast<int32_t>(*count);
         for (GuestPtr<uint16_t> item = items; item < end; ++item)
         {
@@ -969,19 +1044,19 @@ namespace mm
                                                                                         static_cast<int>(playground->family), 0);
             if (!person)
                 continue;
-            for (int i = 0; i < 8; ++i)
+            for (int i = 0; i < cave_cast::kCount; ++i)
             {
                 actorAt(data, i)->person = kNoPerson;
                 actorAt(data, i)->object = kNoObject;
             }
-            actorAt(data, 6)->person = person->index;
-            actorAt(data, 6)->object = playground->id;
-            actorAt(data, 6)->family = playground->family;
-            actorAt(data, 6)->member = 0;
+            actorAt(data, cave_cast::kPlayground)->person = person->index;
+            actorAt(data, cave_cast::kPlayground)->object = playground->id;
+            actorAt(data, cave_cast::kPlayground)->family = playground->family;
+            actorAt(data, cave_cast::kPlayground)->member = 0;
             playground->flags |= object_flag::kInEvent;
-            actorAt(data, 5)->family = globals::firstFamily(types::kUniversity);
-            actorAt(data, 5)->member = 2;
-            actorAt(data, 7)->family = globals::firstFamily(types::kCavemansHome);
+            actorAt(data, cave_cast::kProfessor)->family = globals::firstFamily(types::kUniversity);
+            actorAt(data, cave_cast::kProfessor)->member = 2;
+            actorAt(data, cave_cast::kCaveMan)->family = globals::firstFamily(types::kCavemansHome);
             return 1;
         }
         return 0;
@@ -991,27 +1066,19 @@ namespace mm
     // it on): the record they marked last, or the register as found.
     int64_t EvCaveMan_Start(GuestPtr<EventData>, GuestPtr<CityScene>) { return port::guestV0Wide(); }
 
-    // The cave man event's phases (phase in var; EvCaveManData: eight actors, 4 the leader; the counter, a countdown
-    // and a month). 2 marks the first four buildings of type 0xB0 (flag 0x200), giving their families' actors the
-    // building, and moves on once four are found (and again for each further one); 3 finds the person entries of the
-    // actors one by one (the leader's from its family and member) and notes the month; 4 and 10 wait for a day after
-    // the noted one between 10:00 and 17:00 with the leader at its building and tell actor 4 or 3 (60 minutes); 5 and
-    // 11 send them off and count the 60 down back to the phase before; 6 to 9, 20 and 21 keep actors 0 and 4 where they
-    // are; 18 finds actor 5's building or person entry; 24 sends actor 0 to actor 6 and marks it, 25 does so with the
-    // activity 10 and points at it (on an open tile after ten tries, three tiles or more from the player; else once it
-    // is at actor 6's building: the talk's view lit and phase 27); 26 releases it and points at it within a tile; 28
-    // points at actor 7; 30 ends the event after 720 minutes.
+    // The phases (var; the missing ones are the talks'). A call waits 60 minutes and comes again.
     void EvCaveMan_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         const GuestPtr<EvCaveManData> ev = data.as<EvCaveManData>();
-        const GuestPtr<ActorRef> first = actorAt(data, 0), third = actorAt(data, 3), leader = actorAt(data, 4), atPlayground = actorAt(data, 6);
+        const GuestPtr<ActorRef> hikaru = actorAt(data, cave_cast::kHikaru), shibata = actorAt(data, cave_cast::kShibata);
+        const GuestPtr<ActorRef> mother = actorAt(data, cave_cast::kMother), playground = actorAt(data, cave_cast::kPlayground);
         const auto advance = [&](int step) { data->var = static_cast<uint8_t>(data->var + step); };
         // A day after the noted one, between 10:00 and 17:00.
-        const auto timeToTell = [&] { return ev->month < city->monthCount && city->clock >= clockTime(10) && city->clock < clockTime(17); };
+        const auto timeToCall = [&] { return ev->month < city->monthCount && city->clock >= clockTime(10) && city->clock < clockTime(17); };
         const auto person = [&](GuestPtr<ActorRef> actor) { return city->map->people + actor->person; };
         switch (data->var)
         {
-        case 2:
+        case 2: // until the four families have their homes
         {
             const GuestPtr<MapObject> begin = Map_GetRecord(city->map, 0);
             int found = 0;
@@ -1023,7 +1090,7 @@ namespace mm
                 if ((flags & object_flag::kInEvent) == 0)
                 {
                     record->flags = static_cast<uint16_t>(flags | object_flag::kInEvent);
-                    // The actor of the building's family (the families are numbered on from the first actor's).
+                    // The actor of the building's family (the families are numbered on from the hikaru actor's).
                     actorAt(data, record->family - data->actor.family)->object = record->id;
                 }
                 ++found;
@@ -1032,7 +1099,7 @@ namespace mm
             }
             break;
         }
-        case 3:
+        case 3: // and have moved in
         {
             const uint32_t index = static_cast<uint32_t>(ev->counter);
             const GuestPtr<ActorRef> actor = actorAt(data, static_cast<int>(index));
@@ -1042,8 +1109,8 @@ namespace mm
             actor->person = entry->index;
             if (ev->counter == 0)
             {
-                ev->actors[4].object = actor->object;
-                ev->actors[4].person = Map_FindPersonEntry(city->map, static_cast<int16_t>(ev->actors[4].family), ev->actors[4].member)->index;
+                ev->actors[cave_cast::kMother].object = actor->object;
+                ev->actors[cave_cast::kMother].person = Map_FindPersonEntry(city->map, static_cast<int16_t>(ev->actors[cave_cast::kMother].family), ev->actors[cave_cast::kMother].member)->index;
             }
             ev->counter = ev->counter + 1;
             if (ev->counter >= 4)
@@ -1054,16 +1121,16 @@ namespace mm
             }
             break;
         }
-        case 4:
-            if (timeToTell() && Person_IsAtBuilding(city, leader, leader) != 0 && EvActor_Notify(city, leader) != 0)
+        case 4: // Hikaru's mother phones, a day later
+            if (timeToCall() && Person_IsAtBuilding(city, mother, mother) != 0 && EvActor_Phone(city, mother) != 0)
             {
                 ev->minutes = 60;
                 advance(1);
             }
             break;
-        case 5:
-            EvActor_MoveTo(city, leader, leader, 0);
-            EvActor_MoveTo(city, first, leader, 0);
+        case 5: // the call waits; she keeps Hikaru at home
+            EvActor_MoveTo(city, mother, mother, 0);
+            EvActor_MoveTo(city, hikaru, mother, 0);
             ev->minutes = ev->minutes - 1;
             if (ev->minutes <= 0)
                 advance(-1);
@@ -1071,95 +1138,95 @@ namespace mm
         case 6:
         case 7:
         case 8:
-        case 9:
-            EvActor_MoveTo(city, first, first, 0);
-            EvActor_MoveTo(city, leader, leader, 0);
+        case 9: // what does he do with the food? The player asks around
+            EvActor_MoveTo(city, hikaru, hikaru, 0);
+            EvActor_MoveTo(city, mother, mother, 0);
             ev->month = city->monthCount;
             break;
-        case 10:
-            if (timeToTell() && Person_IsAtBuilding(city, leader, leader) != 0 && EvActor_Notify(city, third) != 0)
+        case 10: // Mama Shibata phones, a day after that
+            if (timeToCall() && Person_IsAtBuilding(city, mother, mother) != 0 && EvActor_Phone(city, shibata) != 0)
             {
                 ev->minutes = 60;
                 advance(1);
             }
             break;
-        case 11:
-            EvActor_MoveTo(city, third, third, 0);
+        case 11: // the call waits
+            EvActor_MoveTo(city, shibata, shibata, 0);
             ev->minutes = ev->minutes - 1;
             if (ev->minutes <= 0)
                 advance(-1);
             break;
-        case 18:
+        case 18: // until the professor lives in town
         {
-            const GuestPtr<ActorRef> fifth = actorAt(data, 5);
-            if (fifth->object == kNoObject)
+            const GuestPtr<ActorRef> professor = actorAt(data, cave_cast::kProfessor);
+            if (professor->object == kNoObject)
             {
-                const GuestPtr<MapObject> home = Map_FindFamilyHome(city->map, fifth->family);
+                const GuestPtr<MapObject> home = Map_FindFamilyHome(city->map, professor->family);
                 if (!home)
                     break;
-                fifth->object = home->id;
+                professor->object = home->id;
                 home->flags = static_cast<uint16_t>(home->flags | object_flag::kInEvent);
                 break;
             }
-            const GuestPtr<MapPerson> entry = Map_FindPersonEntry(city->map, static_cast<int16_t>(fifth->family), fifth->member);
+            const GuestPtr<MapPerson> entry = Map_FindPersonEntry(city->map, static_cast<int16_t>(professor->family), professor->member);
             if (!entry)
                 break;
-            fifth->person = entry->index;
+            professor->person = entry->index;
             advance(1);
             break;
         }
         case 20:
-        case 21:
-            EvActor_MoveTo(city, first, first, 0);
-            EvActor_MoveTo(city, leader, leader, 0);
+        case 21: // the stone goes back, from child to child
+            EvActor_MoveTo(city, hikaru, hikaru, 0);
+            EvActor_MoveTo(city, mother, mother, 0);
             break;
-        case 24:
+        case 24: // caught: Hikaru runs to the playground, the player after him
         {
-            EvActor_MoveTo(city, first, atPlayground, 1);
-            const GuestPtr<MapPerson> p = person(first);
+            EvActor_MoveTo(city, hikaru, playground, 1);
+            const GuestPtr<MapPerson> p = person(hikaru);
             p->flags = static_cast<uint16_t>(p->flags | person_flag::kRuns);
             advance(1);
             break;
         }
-        case 25:
+        case 25: // the player must keep up: ten minutes in all three tiles or more behind, and he waits
         {
-            EvActor_MoveTo(city, first, atPlayground, 1);
-            const GuestPtr<MapPerson> p = person(first);
-            p->activity = 0xA;
+            EvActor_MoveTo(city, hikaru, playground, 1);
+            const GuestPtr<MapPerson> p = person(hikaru);
+            p->activity = activity::kGoingOut;
             p->flags = static_cast<uint16_t>(p->flags | person_flag::kRuns);
-            if (Person_IsOnOpenTile(city, first) != 0)
+            if (Person_IsOnOpenTile(city, hikaru) != 0)
             {
-                if (Player_DistanceToPerson(city, first) < ps2f(3.0f))
+                if (Player_DistanceToPerson(city, hikaru) < ps2f(3.0f))
                     break;
                 ev->minutes = ev->minutes + 1;
-                if (ev->minutes < 10 || EvActor_PointCursor(city, first) == 0)
+                if (ev->minutes < 10 || EvActor_StartTalk(city, hikaru) == 0)
                     break;
-                EvActor_Release(city, first);
+                EvActor_Stand(city, hikaru);
                 advance(1);
             }
-            else if (Person_IsAtBuilding(city, first, atPlayground) != 0 && EvActor_PointCursor(city, first) != 0)
+            else if (Person_IsAtBuilding(city, hikaru, playground) != 0 && EvActor_StartTalk(city, hikaru) != 0)
             {
                 Talk_SetViewLit(city->talk);
-                data->var = 0x1B;
+                data->var = 27;
             }
             break;
         }
-        case 26:
-            EvActor_Release(city, first);
-            if (Player_DistanceToPerson(city, first) <= ps2f(1.0f) && EvActor_PointCursor(city, first) != 0)
+        case 26: // until the player is there
+            EvActor_Stand(city, hikaru);
+            if (Player_DistanceToPerson(city, hikaru) <= ps2f(1.0f) && EvActor_StartTalk(city, hikaru) != 0)
             {
                 ev->minutes = 0;
                 advance(-1);
             }
             break;
-        case 28:
-            if (EvActor_PointCursor(city, actorAt(data, 7)) != 0)
+        case 28: // out of the hole
+            if (EvActor_StartTalk(city, actorAt(data, cave_cast::kCaveMan)) != 0)
             {
                 advance(1);
                 ev->minutes = 0;
             }
             break;
-        case 30:
+        case 30: // the end, half a day later; the count tells the talk that the cave man lives in town
             ev->minutes = ev->minutes + 1;
             if (ev->minutes >= 720)
             {
@@ -1168,7 +1235,7 @@ namespace mm
             }
             if (ev->counter != 0)
                 break;
-            if (Map_FindPersonEntry(city->map, static_cast<int16_t>(actorAt(data, 7)->family), actorAt(data, 7)->member))
+            if (Map_FindPersonEntry(city->map, static_cast<int16_t>(actorAt(data, cave_cast::kCaveMan)->family), actorAt(data, cave_cast::kCaveMan)->member))
                 ev->counter = ev->counter + 1;
             break;
         default:
@@ -1179,14 +1246,14 @@ namespace mm
     void EvCaveMan_End(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         releaseWantHolds(data, city, 4);
-        unmarkActorBuildings(city, data, 8);
+        unmarkActorBuildings(city, data, cave_cast::kCount);
     }
 
-    // The cave man event's Answer slot (jump table 0x1BA060; modes above 8 give 0). Modes 0 to 3 add Staff Accom family `mode` (the
-    // type's first family plus the mode) to the applicants, play sound 0x17 and make it the event's actor `mode` (member 2; for the
-    // fourth member 1): mode 0 also makes the family actor 4's (member 1) and sets the counter to 1, 1 and 2 count it to 2
-    // and 3, 3 moves the event on (var) and clears it. 4 and 8 give the counter. 5 adds actor 5's family (the sound too), 7 the
-    // first Caveman's Home family. 6 asks whether actors 0 and 4 stand at their buildings and neither is asleep (activity 5).
+    // The talk's questions and actions (jump table 0x1BA060; modes above 8 give 0). Modes 0 to 3 bring in the families of Hikaru, Sayaka,
+    // Yamazaki (their third members) and Mama Shibata (a second member), one after the other: Staff Accom family `mode`, with the new
+    // applicant's sound; the hikaru one's second member is Hikaru's mother. The counter tells how many have come, and after the fourth the
+    // event goes on. 4 and 8 give the counter. 5 brings in the professor's family, 7 the cave man's. 6 asks whether Hikaru and his
+    // mother are both at home and awake.
     int EvCaveMan_Answer(GuestPtr<EventData> data, GuestPtr<CityScene> city, GuestPtr<ActorRef> actor, int mode)
     {
         (void)actor;
@@ -1212,8 +1279,8 @@ namespace mm
                 ev->counter = mode + 1;
                 if (mode == 0)
                 {
-                    ev->actors[4].family = static_cast<uint16_t>(family);
-                    ev->actors[4].member = 1;
+                    ev->actors[cave_cast::kMother].family = static_cast<uint16_t>(family);
+                    ev->actors[cave_cast::kMother].member = 1;
                 }
             }
             else
@@ -1228,17 +1295,17 @@ namespace mm
         case 8:
             return ev->counter;
         case 5:
-            addFamily(ev->actors[5].family);
+            addFamily(ev->actors[cave_cast::kProfessor].family);
             return 0;
         case 6:
         {
-            const GuestPtr<ActorRef> first = actorAt(data, 0), last = actorAt(data, 4);
-            if (Person_IsAtBuilding(city, first, last) == 0 || Person_IsAtBuilding(city, last, last) == 0)
+            const GuestPtr<ActorRef> hikaru = actorAt(data, cave_cast::kHikaru), mother = actorAt(data, cave_cast::kMother);
+            if (Person_IsAtBuilding(city, hikaru, mother) == 0 || Person_IsAtBuilding(city, mother, mother) == 0)
                 return 0;
             const GuestPtr<MapPerson> people = city->map->people;
-            if ((people + first->person)->activity == 5)
+            if ((people + hikaru->person)->activity == activity::kAsleep)
                 return 0;
-            return (people + last->person)->activity != 5 ? 1 : 0;
+            return (people + mother->person)->activity != activity::kAsleep ? 1 : 0;
         }
         case 7:
             addFamily(globals::firstFamily(types::kCavemansHome));
@@ -1250,16 +1317,19 @@ namespace mm
 
     // ---- crazy cult
 
-    // Six actors without person or building: the Zen Monk's and the Shadow Monk's families, then the first four Crazy Cult
-    // families (members unchanged).
+    // The cult: a resident who has joined it introduces Asuka, Asuka brings Rouran, and once everyone in town has joined, Rouran brings
+    // Uru, Menphis and the guru, Dora bieda. Harapa, the Zen Monk whose script the cult abuses, then moves in and teaches it to the
+    // player, who beats the five of them at it one after the other (docs/GAME_NOTES.md).
+    // 
+    // None has a person or building yet; the members' families are the first four of the Crazy Cult (their member numbers stay).
     int64_t EvCrazyCult_Start(GuestPtr<EventData> data, GuestPtr<CityScene>)
     {
         const int64_t found = port::guestV0Wide();
-        actorAt(data, 0)->family = globals::firstFamily(types::kZenMonksHome);
-        actorAt(data, 1)->family = globals::firstFamily(types::kShadowMonksHome);
+        actorAt(data, cult_cast::kHarapa)->family = globals::firstFamily(types::kZenMonksHome);
+        actorAt(data, cult_cast::kGuru)->family = globals::firstFamily(types::kShadowMonksHome);
         for (int i = 0; i < 4; ++i)
-            actorAt(data, 2 + i)->family = static_cast<uint16_t>(globals::firstFamily(types::kCrazyCult) + i);
-        for (int i = 0; i < 6; ++i)
+            actorAt(data, cult_cast::kAsuka + i)->family = static_cast<uint16_t>(globals::firstFamily(types::kCrazyCult) + i);
+        for (int i = 0; i < cult_cast::kCount; ++i)
         {
             actorAt(data, i)->person = kNoPerson;
             actorAt(data, i)->object = kNoObject;
@@ -1275,63 +1345,62 @@ namespace mm
             return port::callGuest<GuestPtr<MapPerson>>(addr::Map_FindPersonEntry, city->map, static_cast<int>(family), static_cast<int>(member));
         }
 
-        // The crazy cult's waiting phases (mm_EvCrazyCult_TellFirstMember, TellSecondMember and TellLeader): wait for
-        // the month (waitMonth) and the time (waitTime), tell the actor (then 60 minutes, and the time six hours later),
-        // or count those minutes back down a phase (the time six hours back).
-        void cultWait(GuestPtr<EventData> data, GuestPtr<CityScene> city, GuestPtr<ActorRef> actor)
+        // One of them phones, from the day (waitMonth) and the time (waitTime) on: the call waits 60 minutes, and the time moves
+        // six hours on for the call after a refusal. Unanswered, it comes again (the time back, a phase back).
+        void cultPhones(GuestPtr<EventData> data, GuestPtr<CityScene> city, GuestPtr<ActorRef> actor)
         {
             const GuestPtr<EvCultData> cult = data.as<EvCultData>();
             if (city->monthCount < cult->waitMonth || city->clock < cult->waitTime)
                 return;
-            if (EvActor_Notify(city, actor) == 0)
+            if (EvActor_Phone(city, actor) == 0)
                 return;
             ++data->var;
-            cult->tellMinutes = 60;
-            cult->waitTime = cult->waitTime + 21600;
+            cult->callMinutes = 60;
+            cult->waitTime = cult->waitTime + clockTime(6);
         }
 
-        void cultCountDown(GuestPtr<EventData> data)
+        void cultCallWaits(GuestPtr<EventData> data)
         {
             const GuestPtr<EvCultData> cult = data.as<EvCultData>();
-            const int32_t minutes = cult->tellMinutes - 1;
-            cult->tellMinutes = minutes;
+            const int32_t minutes = cult->callMinutes - 1;
+            cult->callMinutes = minutes;
             if (minutes > 0)
                 return;
-            cult->waitTime = cult->waitTime - 21600;
+            cult->waitTime = cult->waitTime - clockTime(6);
             --data->var;
         }
     }
 
-    // Phases 4 to 9: actor 2 waits and is told (4 to 7), then actor 3's family home is found (8) and its person (9,
-    // which sets the next wait to the next month at 7:00).
-    void EvCrazyCult_TellFirstMember(GuestPtr<EventData> data, GuestPtr<CityScene> city)
+    // Phases 4 to 9: Asuka phones to bring in a friend (again six hours later if he was put off), then Rouran moves in, whose calls
+    // start at 7:00 the next day.
+    void EvCrazyCult_AsukaCalls(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         const GuestPtr<EvCultData> cult = data.as<EvCultData>();
         switch (data->var)
         {
         case 4:
         case 6:
-            cultWait(data, city, actorAt(data, 2));
+            cultPhones(data, city, actorAt(data, cult_cast::kAsuka));
             break;
         case 5:
         case 7:
-            cultCountDown(data);
+            cultCallWaits(data);
             break;
-        case 8:
-            if (const GuestPtr<MapObject> home = Map_FindFamilyHome(city->map, cult->actors[3].family))
+        case 8: // until Rouran has a home
+            if (const GuestPtr<MapObject> home = Map_FindFamilyHome(city->map, cult->actors[cult_cast::kRouran].family))
             {
-                cult->actors[3].object = home->id;
+                cult->actors[cult_cast::kRouran].object = home->id;
                 home->flags |= object_flag::kInEvent;
                 data->var = 9;
             }
             break;
-        case 9:
-            if (const GuestPtr<MapPerson> person = findPerson(city, cult->actors[3].family, cult->actors[3].member))
+        case 9: // and has moved in
+            if (const GuestPtr<MapPerson> person = findPerson(city, cult->actors[cult_cast::kRouran].family, cult->actors[cult_cast::kRouran].member))
             {
-                cult->actors[3].person = person->index;
+                cult->actors[cult_cast::kRouran].person = person->index;
                 data->var = 10;
                 cult->waitMonth = city->monthCount + 1;
-                cult->waitTime = 25200;
+                cult->waitTime = clockTime(7);
             }
             break;
         default:
@@ -1339,31 +1408,30 @@ namespace mm
         }
     }
 
-    // Phases 0x12 to 0x15: actor 0 waits and is told (0x12, 0x13), then its family home is found (0x14) and its
-    // person (0x15).
-    void EvCrazyCult_TellLeader(GuestPtr<EventData> data, GuestPtr<CityScene> city)
+    // Phases 18 to 21: Harapa phones to move in, then does.
+    void EvCrazyCult_HarapaCalls(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         switch (data->var)
         {
-        case 0x12:
-            cultWait(data, city, actorAt(data, 0));
+        case 18:
+            cultPhones(data, city, actorAt(data, cult_cast::kHarapa));
             break;
-        case 0x13:
-            cultCountDown(data);
+        case 19:
+            cultCallWaits(data);
             break;
-        case 0x14:
+        case 20:
             if (const GuestPtr<MapObject> home = Map_FindFamilyHome(city->map, data->actor.family))
             {
                 data->actor.object = home->id;
                 home->flags |= object_flag::kInEvent;
-                data->var = 0x15;
+                data->var = 21;
             }
             break;
-        case 0x15:
+        case 21:
             if (const GuestPtr<MapPerson> person = findPerson(city, data->actor.family, data->actor.member))
             {
                 data->actor.person = person->index;
-                data->var = 0x16;
+                data->var = 22;
             }
             break;
         default:
@@ -1373,9 +1441,9 @@ namespace mm
 
     namespace
     {
-        // The actors of a zero-ended table of their numbers (globals::kCultHomesActors and kCultPeopleActors: 4, 5, 1).
+        // Uru, Menphis and the guru, from a zero-ended table of their numbers (globals::kCultTrioForHomes and kCultTrioForPeople).
         template <typename Each>
-        bool eachCultActor(GuestPtr<EventData> data, GuestPtr<int32_t> table, Each each)
+        bool eachOfTrio(GuestPtr<EventData> data, GuestPtr<int32_t> table, Each each)
         {
             for (GuestPtr<int32_t> k = table; *k != 0; ++k)
                 if (!each(actorAt(data, *k)))
@@ -1384,10 +1452,9 @@ namespace mm
         }
     }
 
-    // Phases 10 to 16: 10 waits until everyone has been reached (allJoined), 11 and 13 tell actor 3 when its time comes
-    // and 12 and 14 count those minutes back, 15 finds the homes of actors 4, 5 and 1 (marked 0x200; back to 15 while
-    // one is missing) and 16 their persons (back to 16).
-    void EvCrazyCult_TellSecondMember(GuestPtr<EventData> data, GuestPtr<CityScene> city)
+    // Phases 10 to 16: once everyone in town has joined (allJoined), Rouran phones to bring in the last three (again six hours later if
+    // put off); 15 waits for their homes, 16 for them to move in.
+    void EvCrazyCult_RouranCalls(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         const GuestPtr<EvCultData> cult = data.as<EvCultData>();
         switch (data->var)
@@ -1398,21 +1465,21 @@ namespace mm
             break;
         case 11:
         case 13:
-            cultWait(data, city, actorAt(data, 3));
+            cultPhones(data, city, actorAt(data, cult_cast::kRouran));
             break;
         case 12:
         case 14:
-            cultCountDown(data);
+            cultCallWaits(data);
             break;
         case 15:
-            data->var = 0x10;
-            eachCultActor(data, globals::kCultHomesActors, [&](GuestPtr<ActorRef> actor) {
+            data->var = 16;
+            eachOfTrio(data, globals::kCultTrioForHomes, [&](GuestPtr<ActorRef> actor) {
                 if (actor->object != kNoObject)
                     return true;
                 const GuestPtr<MapObject> home = Map_FindFamilyHome(city->map, actor->family);
                 if (!home)
                 {
-                    data->var = 0xF;
+                    data->var = 15;
                     return false;
                 }
                 actor->object = home->id;
@@ -1421,14 +1488,14 @@ namespace mm
             });
             break;
         case 16:
-            data->var = 0x11;
-            eachCultActor(data, globals::kCultPeopleActors, [&](GuestPtr<ActorRef> actor) {
+            data->var = 17;
+            eachOfTrio(data, globals::kCultTrioForPeople, [&](GuestPtr<ActorRef> actor) {
                 if (actor->person != kNoPerson)
                     return true;
                 const GuestPtr<MapPerson> person = Map_FindPersonEntry(city->map, static_cast<int16_t>(actor->family), actor->member);
                 if (!person)
                 {
-                    data->var = 0x10;
+                    data->var = 16;
                     return false;
                 }
                 actor->person = person->index;
@@ -1442,8 +1509,8 @@ namespace mm
 
     namespace
     {
-        // The next resident (not a vehicle) without flag 0x400 takes it; false when all have it.
-        bool flagNextResident(GuestPtr<CityScene> city)
+        // One more resident joins (person flag 0x400), in the order of the people table; false when everyone has.
+        bool recruitNextResident(GuestPtr<CityScene> city)
         {
             const GuestPtr<MapPerson> people = city->map->people;
             for (GuestPtr<MapPerson> person = people; person != people + kPersonSlots; ++person)
@@ -1460,10 +1527,10 @@ namespace mm
         }
     }
 
-    // While the cult runs, every 30 minutes (spreadMinutes) one more resident takes flag 0x400; in phases 10 to 16
-    // allJoined then tells whether everyone has it. Phases 2 and 3 find actor 2's home and person (then waiting for the
-    // next month at 7:00); 4 to 9, 10 to 16 and 0x12 to 0x15 go to the phase handlers; 0x1B sets the next wait, 0x1C
-    // tells actor 0 when its time comes and 0x1D counts 60 minutes back.
+    // The phases (var; 1, 17 and 22 to 27 are the talks'). Until the last three have moved in, a resident joins every 30 minutes
+    // (spreadMinutes). 2 and 3 wait for Asuka to move in; 4 to 9, 10 to 16 and 18 to 21 are Asuka's, Rouran's and Harapa's calls; in 17
+    // the player meets the last three (mm_EvCrazyCult_Answer). 22 is Harapa's lesson, 23 to 27 the contests: Asuka, Uru, Rouran, Menphis,
+    // the guru. After the last one Harapa phones again, from 7:00 the next day, and that talk ends the event.
     void EvCrazyCult_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         const GuestPtr<EvCultData> cult = data.as<EvCultData>();
@@ -1477,69 +1544,69 @@ namespace mm
         {
             if (due())
             {
-                flagNextResident(city);
+                recruitNextResident(city);
                 cult->spreadMinutes = 30;
             }
             if (var >= 4)
             {
-                EvCrazyCult_TellFirstMember(data, city);
+                EvCrazyCult_AsukaCalls(data, city);
                 return;
             }
-            const GuestPtr<ActorRef> actor = actorAt(data, 2);
+            const GuestPtr<ActorRef> asuka = actorAt(data, cult_cast::kAsuka);
             if (data->var == 3)
             {
-                if (const GuestPtr<MapPerson> person = Map_FindPersonEntry(city->map, static_cast<int16_t>(actor->family), actor->member))
+                if (const GuestPtr<MapPerson> person = Map_FindPersonEntry(city->map, static_cast<int16_t>(asuka->family), asuka->member))
                 {
-                    actor->person = person->index;
+                    asuka->person = person->index;
                     data->var = 4;
                     cult->waitMonth = city->monthCount + 1;
-                    cult->waitTime = 25200;
+                    cult->waitTime = clockTime(7);
                 }
             }
             else if (data->var == 2)
             {
-                if (const GuestPtr<MapObject> home = Map_FindFamilyHome(city->map, actor->family))
+                if (const GuestPtr<MapObject> home = Map_FindFamilyHome(city->map, asuka->family))
                 {
-                    actor->object = home->id;
+                    asuka->object = home->id;
                     home->flags |= object_flag::kInEvent;
                     data->var = 3;
                 }
             }
             return;
         }
-        if (var < 0x11)
+        if (var < 17)
         {
             if (due())
             {
-                cult->allJoined = flagNextResident(city) ? 0 : 1;
+                cult->allJoined = recruitNextResident(city) ? 0 : 1;
                 cult->spreadMinutes = 30;
             }
-            EvCrazyCult_TellSecondMember(data, city);
+            EvCrazyCult_RouranCalls(data, city);
             return;
         }
-        if (var < 0x16)
+        if (var < 22)
         {
-            EvCrazyCult_TellLeader(data, city);
+            EvCrazyCult_HarapaCalls(data, city);
             return;
         }
         switch (var)
         {
-        case 0x1B:
+        case 27: // the last contest: Harapa phones the day after it
             cult->waitMonth = city->monthCount + 1;
-            cult->waitTime = 25200;
+            cult->waitTime = clockTime(7);
             break;
-        case 0x1C:
+        case 28: // he does
             if (city->monthCount < cult->waitMonth || city->clock < cult->waitTime)
                 break;
-            if (EvActor_Notify(city, GuestPtr<ActorRef>::of(data->actor)) == 0)
+            if (EvActor_Phone(city, GuestPtr<ActorRef>::of(data->actor)) == 0)
                 break;
             ++data->var;
-            cult->tellMinutes = 60;
+            cult->callMinutes = 60;
             break;
-        case 0x1D:
+        case 29: // the call waits
         {
-            const int32_t minutes = cult->tellMinutes - 1;
-            cult->tellMinutes = minutes;
+            const int32_t minutes = cult->callMinutes - 1;
+            cult->callMinutes = minutes;
             if (minutes <= 0)
                 --data->var;
             break;
@@ -1549,7 +1616,7 @@ namespace mm
         }
     }
 
-    // Residents lose person flag 0x400 and the six buildings are released.
+    // Everyone leaves the cult, and the six buildings are released.
     void EvCrazyCult_End(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         const GuestPtr<MapPerson> people = city->map->people;
@@ -1561,13 +1628,12 @@ namespace mm
             if ((cls->flags & class_flag::kVehicle) == 0)
                 person->flags &= ~person_flag::kCultRecruit;
         }
-        unmarkActorBuildings(city, data, 6);
+        unmarkActorBuildings(city, data, cult_cast::kCount);
     }
 
-    // Type 18 (the crazy cult) answers the talk: 0, 1, 3 and 4 add the families stored in the event data to the
-    // applicants, 2 asks whether at least three more applicants fit, 5 counts the asked actor's family among the three
-    // actors (list at 0x1B37C0, as for the event's phases): the first time each one is asked bit k of metBits is set (the
-    // answer 0); asking again answers 1, and with all three bits set (7) the event moves to its next var (0x12) and sets waitTime.
+    // The talk's questions and actions: 0 Asuka applies, 1 Rouran, 3 the last three at once, 4 Harapa; 2 asks whether three more
+    // applicants fit. 5: whether the player has met the asked one of the last three before (0 the first time, then 1; a bit each in
+    // metBits); with all three met the event goes on to Harapa's call, from 7:00.
     int EvCrazyCult_Answer(GuestPtr<EventData> data, GuestPtr<CityScene> city, GuestPtr<ActorRef> actor, int mode)
     {
         const GuestPtr<EvCultData> cult = data.as<EvCultData>();
@@ -1576,25 +1642,25 @@ namespace mm
         switch (static_cast<uint32_t>(mode))
         {
         case 0:
-            apply(2);
+            apply(cult_cast::kAsuka);
             return 0;
         case 1:
-            apply(3);
+            apply(cult_cast::kRouran);
             return 0;
         case 2:
             return 0x20 - city->applicants->count >= 3 ? 1 : 0;
         case 3:
-            apply(4);
-            apply(5);
-            apply(1);
+            apply(cult_cast::kUru);
+            apply(cult_cast::kMenphis);
+            apply(cult_cast::kGuru);
             return 0;
         case 4:
-            apply(0);
+            apply(cult_cast::kHarapa);
             return 0;
         case 5:
             for (uint32_t k = 0;; ++k)
             {
-                const int32_t number = globals::kCultAnswerActors[static_cast<int32_t>(k)];
+                const int32_t number = globals::kCultTrioForAnswer[static_cast<int32_t>(k)];
                 if (number == 0)
                     return 0;
                 if (actor->family != (GuestPtr<ActorRef>::of(cult->actors[0]) + number)->family)
@@ -1606,8 +1672,8 @@ namespace mm
                 cult->metBits = bits | bit;
                 if (cult->metBits >= 7)
                 {
-                    data->var = 0x12;
-                    cult->waitTime = 0x6270;
+                    data->var = 18;
+                    cult->waitTime = clockTime(7);
                 }
                 return 0;
             }
@@ -1618,22 +1684,21 @@ namespace mm
 
     // ---- delivery man
 
-    // The delivery man comes in rain or snow (weather 2 or 3) for a person with a target building of a type in the
-    // delivery catalogue (0x1BA090, four entries of 0x184 bytes, the type first). From a random entry of the tile
-    // lists (the five of globals::kDeliveryHolidayLists in holiday months, else the two of kDeliveryWorkdayLists) and
-    // a random item on, a building outside the
-    // target's footprint widened by 10 but inside it widened by 30, whose family's first member stands on it. That
-    // building and person become actor 1; entry takes the catalogue entry and month the month.
+    // In rain and snow a Noodle Bar, Sushi Bar, Pizza Bar or Chinese Noodle Bar asks the player to deliver an order and bring the money
+    // back. The person asked about works there (their target); the customer is looked for from a random entry of the tile lists (the
+    // five of globals::kDeliveryHolidayLists in holiday months, else the two of kDeliveryWorkdayLists) and a random item on: a building
+    // outside the shop's footprint widened by 10 but inside it widened by 30, whose family's first member is there. entry takes the
+    // shop's catalogue (DeliveryCatalogue, by building type) and month the month, which picks the dish.
     int EvDeliveryMan_Check(GuestPtr<EventData> data, GuestPtr<CityScene> city, GuestPtr<MapPerson> person)
     {
         const GuestPtr<EvDeliveryData> delivery = data.as<EvDeliveryData>();
         if (person->target == kNoObject)
             return 0;
-        if (city->weatherToday != 2 && city->weatherToday != 3)
+        if (city->weatherToday != weather::kRain && city->weatherToday != weather::kSnow)
             return 0;
         struct Locals
         {
-            TileRect near;             // +0x00 the target widened by 10
+            TileRect near;             // +0x00 the shop widened by 10
             TileRect wide;             // +0x10 and by 30
             TileRect footprint;        // +0x20 a building's
             uint32_t count;            // +0x30 the tile list's length
@@ -1646,9 +1711,9 @@ namespace mm
         const bool holiday = (city->flags & city_flag::kHolidayMonth) != 0;
         const GuestPtr<int32_t> table = holiday ? globals::kDeliveryHolidayLists : globals::kDeliveryWorkdayLists;
         const int lists = holiday ? 5 : 2;
-        const GuestPtr<MapObject> target = Map_GetRecord(city->map, person->target);
-        const uint16_t targetType = target->type;
-        Building_GetFootprint(target, 10, frame.at(&Locals::near));
+        const GuestPtr<MapObject> shop = Map_GetRecord(city->map, person->target);
+        const uint16_t shopType = shop->type;
+        Building_GetFootprint(shop, 10, frame.at(&Locals::near));
         frame->wide.x0 = frame->near.x0 - 20;
         frame->wide.z0 = frame->near.z0 - 20;
         frame->wide.x1 = frame->near.x1 + 20;
@@ -1678,7 +1743,7 @@ namespace mm
                     continue;
                 int entry = -1;
                 for (int32_t e = 0; e < 4; ++e)
-                    if (globals::deliveryCatalogue(e)->buildingType == targetType)
+                    if (globals::deliveryCatalogue(e)->buildingType == shopType)
                     {
                         entry = e;
                         break;
@@ -1687,65 +1752,64 @@ namespace mm
                     return 0;
                 delivery->entry = entry;
                 delivery->month = city->monthCount % 12;
-                const GuestPtr<ActorRef> actor = actorAt(data, 1);
-                actor->object = building->id;
-                actor->family = building->family;
-                actor->member = 0;
-                actor->person = member->index;
+                const GuestPtr<ActorRef> customer = actorAt(data, delivery_cast::kCustomer);
+                customer->object = building->id;
+                customer->family = building->family;
+                customer->member = 0;
+                customer->person = member->index;
                 return 1;
             }
         }
         return 0;
     }
 
-    // Marks both actors' buildings; the delivery state (state) starts at 2.
+    // Marks the shop and the customer's building.
     GuestPtr<MapObject> EvDeliveryMan_Start(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         const GuestPtr<EvDeliveryData> delivery = data.as<EvDeliveryData>();
-        markBuilding(city, actorAt(data, 0)->object);
-        const GuestPtr<MapObject> second = markBuilding(city, actorAt(data, 1)->object);
-        delivery->state = 2;
-        return second;
+        markBuilding(city, actorAt(data, delivery_cast::kShop)->object);
+        const GuestPtr<MapObject> customer = markBuilding(city, actorAt(data, delivery_cast::kCustomer)->object);
+        delivery->outcome = 2;
+        return customer;
     }
 
-    // The delivery man's phases (jump table 0x1BA6C0): 1 walks to actor 1 for 120 minutes, 2 and 5 tell actor 0
-    // (60 minutes), 3 and 6 count down, 4 waits 60 minutes, 7 ends the event after 240.
+    // The phases (jump table 0x1BA6C0; the talk at the customer's door moves 1 to 4). A call waits 60 minutes and comes again.
     void EvDeliveryMan_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         const GuestPtr<EvDeliveryData> delivery = data.as<EvDeliveryData>();
         const auto tick = [](int32_t &minutes) { return ++minutes; };
         switch (data->var)
         {
-        case 1:
-            EvActor_MoveTo(city, actorAt(data, 1), actorAt(data, 1), 0);
-            if (tick(delivery->walkMinutes) < 120)
+        case 1: // the customer waits at home for two hours
+            EvActor_MoveTo(city, actorAt(data, delivery_cast::kCustomer), actorAt(data, delivery_cast::kCustomer), 0);
+            if (tick(delivery->deliveryMinutes) < 120)
                 break;
-            delivery->state = 0;
+            delivery->outcome = 0;
             ++data->var;
             break;
         case 2:
-        case 5:
-            if (EvActor_Notify(city, GuestPtr<ActorRef>::of(data->actor)) == 0)
+        case 5: // too late: the shop phones
+            if (EvActor_Phone(city, GuestPtr<ActorRef>::of(data->actor)) == 0) // the shop
                 break;
-            delivery->tellMinutes = 60;
+            delivery->callMinutes = 60;
             ++data->var;
             break;
         case 3:
-        case 6:
+        case 6: // the call waits
         {
-            const int32_t minutes = delivery->tellMinutes - 1;
-            delivery->tellMinutes = minutes;
+            const int32_t minutes = delivery->callMinutes - 1;
+            delivery->callMinutes = minutes;
             if (minutes <= 0)
                 --data->var;
             break;
         }
-        case 4:
-            if (tick(delivery->waitMinutes) < 60)
+        case 4: // delivered: an hour to bring the money back
+            if (tick(delivery->moneyMinutes) < 60)
                 break;
-            delivery->state = 1;
+            delivery->outcome = 1;
             ++data->var;
             break;
-        case 7:
+        case 7: // the end
             if (tick(delivery->endMinutes) >= 240)
                 Event_Finish(city->events, city, 0);
             break;
@@ -1757,8 +1821,8 @@ namespace mm
     void EvDeliveryMan_End(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         releaseWantHolds(data, city, 2);
-        unmarkBuilding(city, actorAt(data, 0)->object);
-        unmarkBuilding(city, actorAt(data, 1)->object);
+        unmarkBuilding(city, actorAt(data, delivery_cast::kShop)->object);
+        unmarkBuilding(city, actorAt(data, delivery_cast::kCustomer)->object);
     }
 
     // Text 0: the catalogue item's name; 1: its price as money; 0 for others.
@@ -1788,9 +1852,8 @@ namespace mm
         }
     }
 
-    // Type 3 (the delivery man) answers the talk: 0 the catalogue entry (entry), 1 and 2 whether the player is within 1 of
-    // actor 1 / actor 0, 3 and 4 add / take the price of the delivered goods (the catalogue's item for the month) to / from the
-    // money, 5 reads the delivery state.
+    // The talk's questions and actions: 0 the catalogue (entry), 1 and 2 whether the player is within 1 tile of the customer's building and
+    // of the shop, 3 and 4 add the price of the dish to the money (the customer pays) and take it (the shop is given it), 5 the outcome.
     int EvDeliveryMan_Answer(GuestPtr<EventData> data, GuestPtr<CityScene> city, GuestPtr<ActorRef>, int mode)
     {
         const GuestPtr<EvDeliveryData> delivery = data.as<EvDeliveryData>();
@@ -1802,9 +1865,9 @@ namespace mm
         case 0:
             return delivery->entry;
         case 1:
-            return Player_DistanceToBuilding(city, actorAt(data, 1)) < 2 ? 1 : 0;
+            return Player_DistanceToBuilding(city, actorAt(data, delivery_cast::kCustomer)) < 2 ? 1 : 0;
         case 2:
-            return Player_DistanceToBuilding(city, actorAt(data, 0)) < 2 ? 1 : 0;
+            return Player_DistanceToBuilding(city, actorAt(data, delivery_cast::kShop)) < 2 ? 1 : 0;
         case 3:
             changeMoney(price());
             return 0;
@@ -1812,7 +1875,7 @@ namespace mm
             changeMoney(-price());
             return 0;
         case 5:
-            return delivery->state;
+            return delivery->outcome;
         default:
             return 0;
         }
@@ -1820,66 +1883,64 @@ namespace mm
 
     // ---- escort
 
-    // Marks the building, detaches the actor and keeps the player's distance from the building (distance).
+    // The resident asks to be walked home (afraid of the dark, or having forgotten the way) and follows the player from now on; their
+    // home is marked, and the player's distance from it kept (distance).
     int EvEscort_Start(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         markBuilding(city, data->actor.object);
         const GuestPtr<ActorRef> actor = GuestPtr<ActorRef>::of(data->actor);
-        EvActor_Detach(city, actor);
+        EvActor_FollowPlayer(city, actor);
         const int distance = Player_DistanceToBuilding(city, actor);
         data.as<EvEscortData>()->distance = distance;
         return distance;
     }
 
-    // The escort event (EvEscortData; phase in var; minutes wraps at ten). Phase 1: before 22:00 the escort is met once
-    // the player is within one tile of the actor's building and a tile of the person (then phase 4); failing that, on
-    // every tenth call, an actor on open tile more than three tiles away is pointed at. From 22:00 (an actor off open
-    // tiles only from 22:10) pointing at the actor moves it to phase 2. Phase 2: before 23:00 the same meeting gives
-    // phase 5; from 23:00 (23:10 for an actor off open tiles) a point at the actor stops its following, moves it to its
-    // own spot, marks the person (flag 0x80) and moves on to phase 3. A meeting also stops the following and moves the
-    // actor to its spot.
+    // The phases (var; minutes counts to ten and round again). 1: before 22:00 the resident is home once the player is within one tile
+    // of it and of them (phase 4); until then, every tenth minute, they call after a player more than three tiles ahead. From 22:00 (from
+    // 22:10 wherever they are) they complain (phase 2). 2: before 23:00 the same arrival gives phase 5; from 23:00 (23:10) they give up and
+    // run home alone (phase 3).
     void EvEscort_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         const GuestPtr<EvEscortData> escort = data.as<EvEscortData>();
         const GuestPtr<ActorRef> actor = GuestPtr<ActorRef>::of(data->actor);
-        bool met = false;
+        bool arrived = false;
         escort->minutes = escort->minutes + 1;
         if (escort->minutes >= 10)
             escort->minutes = 0;
         const int32_t minutes = city->clock / 60;
-        const auto closeEnough = [&] {
-            return Player_DistanceToBuilding(city, actor) < 2 && Player_DistanceToPerson(city, actor) <= ps2f(1.0f) && EvActor_PointCursor(city, actor) != 0;
+        const auto atHome = [&] {
+            return Player_DistanceToBuilding(city, actor) < 2 && Player_DistanceToPerson(city, actor) <= ps2f(1.0f) && EvActor_StartTalk(city, actor) != 0;
         };
         if (data->var == 1)
         {
-            if (minutes < 0x528)
+            if (minutes < 22 * 60)
             {
-                if (closeEnough())
+                if (atHome())
                 {
-                    met = true;
+                    arrived = true;
                     data->var = 4;
                 }
                 else if (escort->minutes == 0 && Person_IsOnOpenTile(city, actor) != 0 &&
                          !(Player_DistanceToPerson(city, actor) <= ps2f(3.0f)))
-                    EvActor_PointCursor(city, actor);
+                    EvActor_StartTalk(city, actor);
             }
-            else if (Person_IsOnOpenTile(city, actor) != 0 || minutes >= 0x532)
+            else if (Person_IsOnOpenTile(city, actor) != 0 || minutes >= 22 * 60 + 10)
             {
-                if (EvActor_PointCursor(city, actor) != 0)
+                if (EvActor_StartTalk(city, actor) != 0)
                     data->var = 2;
             }
         }
         else if (data->var == 2)
         {
-            if (minutes < 0x564)
+            if (minutes < 23 * 60)
             {
-                if (closeEnough())
+                if (atHome())
                 {
-                    met = true;
+                    arrived = true;
                     data->var = 5;
                 }
             }
-            else if ((Person_IsOnOpenTile(city, actor) != 0 || minutes >= 0x56E) && EvActor_PointCursor(city, actor) != 0)
+            else if ((Person_IsOnOpenTile(city, actor) != 0 || minutes >= 23 * 60 + 10) && EvActor_StartTalk(city, actor) != 0)
             {
                 EvActor_StopFollowing(city, actor);
                 EvActor_MoveTo(city, actor, actor, 0);
@@ -1888,7 +1949,7 @@ namespace mm
                 data->var = 3;
             }
         }
-        if (met)
+        if (arrived)
         {
             EvActor_StopFollowing(city, actor);
             EvActor_MoveTo(city, actor, actor, 0);
@@ -1904,11 +1965,11 @@ namespace mm
 
     // ---- farewell party
 
-    // The farewell party (the boss leaves): the phone calls are cleared; actor 0 is the Boss' Home family.
-    // Residents (character types 1 to 0x1D) with friendship band 3 and up, living in a building other than types
-    // 0xB9 and 0x105 with its claim meter at level 0, are the guests (guests counts them); of those in schedule state
-    // 6 and up the best friend is actor 1 (the first on a tie) and their home is marked. The party starts at
-    // 13:00 plus an hour per 50 guests (partyTime, seconds, 19:00 at the latest); actor 2's person becomes 0xFFFF.
+    // The farewell party is the player's own: the town is a success and the next one waits. The phone calls are cleared. The guests are the
+    // residents (character types 1 to 0x1D) with friendship band 3 and up, living in a building other than types 0xB9 and 0x105 (the
+    // thief's and the officers') with its claim meter at level 0 (guests counts them); of those in schedule state 6 and up the best
+    // friend (the first on a tie) is the one who phones, and their home is marked. The party goes on until 13:00 plus an hour per 50
+    // guests (partyTime, seconds, 19:00 at the latest).
     GuestPtr<MapObject> EvFarewellParty_Start(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         const GuestPtr<EvPartyData> party = data.as<EvPartyData>();
@@ -1926,7 +1987,7 @@ namespace mm
             if (Family_GetFriendshipBand(person->family, person->member) < 3)
                 continue;
             const GuestPtr<MapObject> home = Map_GetRecord(city->map, person->home);
-            if (home->type == types::kStudioAppartmentB9 || home->type == 0x105 || ClaimMeter_Level(home->claimMeter) != 0)
+            if (home->type == types::kStudioAppartmentB9 || home->type == types::kPoliceStation105 || ClaimMeter_Level(home->claimMeter) != 0)
                 continue;
             party->guests = party->guests + 1;
             if (person->schedState < schedule::kUniversity)
@@ -1940,27 +2001,23 @@ namespace mm
             if (Family_GetFriendship(best->family, best->member) < mine)
                 best = person;
         }
-        setActorFromPerson(actorAt(data, 1), best);
-        const GuestPtr<MapObject> record = markBuilding(city, actorAt(data, 1)->object);
-        party->partyTime = (party->guests / 50 + 13) * 3600;
-        if (68400 < party->partyTime)
-            party->partyTime = 68400;
-        party->actors[2].person = 0xFFFF;
+        setActorFromPerson(actorAt(data, party_cast::kFriend), best);
+        const GuestPtr<MapObject> record = markBuilding(city, actorAt(data, party_cast::kFriend)->object);
+        party->partyTime = (party->guests / 50 + 13) * kSecondsPerHour;
+        if (party_cast::kEndsAtTheLatest < party->partyTime)
+            party->partyTime = party_cast::kEndsAtTheLatest;
+        party->actors[party_cast::kGuest].person = 0xFFFF; // nobody yet
         return record;
     }
 
-    // The farewell party's phases (jump table 0x1BA6E0; phase in var; actor 1, the countdown tellMinutes, the time to
-    // wait to partyTime and the steps of the staging stageStep and endStep). 1 tells actor 1 between 6:00 and 23:00 (60
-    // minutes, phase 2); 2 counts the 60 down back to phase 1. 3 stages the party by stageStep: 0 fades out (and sets
-    // the two voice levels at 0x1BDD14/18 to 100), 1 (when the fade is done) moves the clock to 10:00 (a day on when it
-    // was later), brings the people home, pushes the party mode (12), makes the party's overlay (an 8-byte object with
-    // a frame of 0xC0 bytes, the city's overlay) and starts the party sound, 2 fades back in with the music on, 3
-    // (done) closes the overlay and goes to phase 4. 4 until the time: finds the people on the tile under the player
-    // when it is a type 4 building, and points at the first friend (friendship band 4 or more, no vehicle)
-    // within a tile of the player that is not already the one chosen (actor 2); after it phase 5. 5 points at actor 0
-    // or 1 (by 0x1C5548) at night, tells them by day and waits 60 minutes; 6 counts them down to phase 5. 7 stages the
-    // end by endStep and finishes the event. The pending approval is limited so the approval stays within 100 on every
-    // call.
+    // The phases (jump table 0x1BA6E0; phase in var). 1 and 2: the best friend phones between 6:00 and 23:00 (the call waits 60 minutes
+    // and comes again). 3 stages the party by stageStep: 0 fades out (and sets the two voice levels at 0x1BDD14/18 to 100), 1 (when the
+    // fade is done) moves the clock to 10:00 (a day on when it was later), brings the people home, pushes the party mode (12), makes the
+    // party's overlay (an 8-byte object with a frame of 0xC0 bytes, the city's overlay) and starts the party sound, 2 fades back in with
+    // the music on, 3 (done) closes the overlay. 4 is the party, until its time: on the road, each good friend (band 4 or more) who comes
+    // within a tile of the player says goodbye, unless they were the last to. 5 and 6: after it the friend, or after the last mission
+    // (stage 4) the boss, talks to the player at night or phones by day, again after 60 minutes. 7 stages the end by endStep and finishes the event. The
+    // pending approval is limited so the approval stays within 100 on every call.
     void EvFarewellParty_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         struct Locals
@@ -1980,15 +2037,15 @@ namespace mm
         switch (data->var)
         {
         case 1:
-            if (city->clock >= clockTime(6) && city->clock < clockTime(23) && EvActor_Notify(city, actorAt(data, 1)) != 0)
+            if (city->clock >= clockTime(6) && city->clock < clockTime(23) && EvActor_Phone(city, actorAt(data, party_cast::kFriend)) != 0)
             {
                 data->var = 2;
-                party->tellMinutes = 60;
+                party->callMinutes = 60;
             }
             break;
         case 2:
-            party->tellMinutes = party->tellMinutes - 1;
-            if (party->tellMinutes <= 0)
+            party->callMinutes = party->callMinutes - 1;
+            if (party->callMinutes <= 0)
                 data->var = static_cast<uint8_t>(data->var - 1);
             break;
         case 3:
@@ -2003,11 +2060,11 @@ namespace mm
             {
                 if (CityScene_GetFade(city) != 0)
                     break;
-                if (0x8CA0 < city->clock)
+                if (party_cast::kStarts < city->clock)
                     city->monthCount = city->monthCount + 1;
-                city->clock = 0x8CA0;
+                city->clock = party_cast::kStarts;
                 Map_ReturnPeopleHome(city->map);
-                CityScene_PushMode(city, 0xC);
+                CityScene_PushMode(city, city_mode::kFarewellParty);
                 uint32_t overlay = sdk::operator_new(8u);
                 if (overlay != 0u)
                 {
@@ -2064,38 +2121,38 @@ namespace mm
             if (under->type != types::kRoad)
                 break;
             frame->cursor = under->firstPerson;
-            const GuestPtr<ActorRef> chosen = actorAt(data, 2);
+            const GuestPtr<ActorRef> guest = actorAt(data, party_cast::kGuest);
             while (const GuestPtr<MapPerson> candidate = People_Next(city->map, frame.at(&Locals::cursor)))
             {
                 const GuestPtr<CharClass> cls = globals::charClass(candidate->charType);
                 if ((cls->flags & class_flag::kVehicle) != 0 || Family_GetFriendshipBand(candidate->family, candidate->member) < 4)
                     continue;
-                if (!(Player_DistanceToPoint(city, GuestPtr<ps2f>{candidate.address}) <= ps2f(1.0f)) || chosen->person == candidate->index)
+                if (!(Player_DistanceToPoint(city, GuestPtr<ps2f>{candidate.address}) <= ps2f(1.0f)) || guest->person == candidate->index)
                     continue;
-                chosen->person = candidate->index;
-                chosen->object = candidate->home;
-                chosen->family = candidate->family;
-                chosen->member = candidate->member;
-                if (EvActor_PointCursor(city, chosen) != 0)
+                guest->person = candidate->index;
+                guest->object = candidate->home;
+                guest->family = candidate->family;
+                guest->member = candidate->member;
+                if (EvActor_StartTalk(city, guest) != 0)
                     break;
             }
             break;
         }
         case 5:
         {
-            const uint32_t which = globals::stageState()->stage == 4 ? 0u : 1u;
-            const GuestPtr<ActorRef> actor = actorAt(data, static_cast<int>(which));
+            const uint32_t which = globals::stageState()->stage == 4 ? party_cast::kBoss : party_cast::kFriend;
+            const GuestPtr<ActorRef> caller = actorAt(data, static_cast<int>(which));
             const bool night = city->clock >= clockTime(22) || city->clock < clockTime(6);
-            if ((night ? EvActor_PointCursor(city, actor) : EvActor_Notify(city, actor)) != 0)
+            if ((night ? EvActor_StartTalk(city, caller) : EvActor_Phone(city, caller)) != 0)
             {
                 data->var = 6;
-                party->tellMinutes = 60;
+                party->callMinutes = 60;
             }
             break;
         }
         case 6:
-            party->tellMinutes = party->tellMinutes - 1;
-            if (party->tellMinutes <= 0)
+            party->callMinutes = party->callMinutes - 1;
+            if (party->callMinutes <= 0)
                 data->var = 5;
             break;
         case 7:
@@ -2111,7 +2168,7 @@ namespace mm
                 if (CityScene_GetFade(city) != 0)
                     break;
                 Pad_ReleaseFocus(4);
-                CityScene_PushMode(city, 0xC);
+                CityScene_PushMode(city, city_mode::kFarewellParty);
                 city->flags = city->flags | city_flag::kSceneEnds;
                 city->flags = city->flags & ~city_flag::kFarewellParty;
                 Se_SetEnabled(1, 1);
@@ -2123,12 +2180,11 @@ namespace mm
         default:
             break;
         }
-        if (city->approval + city->pendingApproval >= 0x65)
-            city->pendingApproval = 0x64 - city->approval;
+        if (city->approval + city->pendingApproval >= 101)
+            city->pendingApproval = 100 - city->approval;
     }
 
-    // The farewell party's end: the city's overlay (the party object) is destroyed (vtable +8, flag 1) and the party
-    // building loses its event mark.
+    // The end: the city's overlay (the party object) is destroyed (vtable +8, flag 1) and the friend's home loses its event mark.
     void EvFarewellParty_End(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         const GuestPtr<EvPartyData> record = data.as<EvPartyData>();
@@ -2138,7 +2194,7 @@ namespace mm
             port::callGuest<void>(port::load<uint32_t>(port::load<uint32_t>(party) + 8u), party, 1);
             city->overlay = GuestPtr<void>{0u};
         }
-        Map_GetRecord(city->map, record->actors[1].object)->flags &= ~object_flag::kInEvent;
+        Map_GetRecord(city->map, record->actors[party_cast::kFriend].object)->flags &= ~object_flag::kInEvent;
     }
 
     // Whether the party (guests) has a quarter of the population.
@@ -2187,9 +2243,9 @@ namespace mm
 
     // ---- missing children
 
-    // The missing children event may start when the city has stage flag 2, the person's family has a member of character type
-    // 1 or 2 (the child) and a shop is found for the person: the event then names the person's home, the family and the
-    // child (member index) for actor 1 and the family's adult (member 0) for actor 2.
+    // A parent is on the phone and a small child walks off. It may start in a holiday month, when the person's family has a member of
+    // character type 1 or 2 (the child) and there is a shop the child can have gone to. The family's first member, who looks for the child
+    // inside, takes part by talk only.
     int EvMissingChildren_Check(GuestPtr<EventData> data, GuestPtr<CityScene> city, GuestPtr<MapPerson> person)
     {
         if ((city->flags & city_flag::kHolidayMonth) == 0)
@@ -2210,101 +2266,92 @@ namespace mm
             return 0;
         if (EvActor_FindShop(city, person) == 0)
             return 0;
-        const GuestPtr<ActorRef> lost = actorAt(data, 1), adult = actorAt(data, 2);
+        const GuestPtr<ActorRef> lost = actorAt(data, missing_cast::kChild), firstMember = actorAt(data, missing_cast::kFirstMember);
         lost->object = person->home;
         lost->family = person->family;
         lost->member = static_cast<uint16_t>(child);
         lost->person = Map_FindPersonEntry(city->map, static_cast<int16_t>(lost->family), lost->member)->index;
-        adult->object = person->home;
-        adult->family = person->family;
-        adult->member = 0;
-        adult->person = Map_FindPersonEntry(city->map, static_cast<int16_t>(adult->family), adult->member)->index;
+        firstMember->object = person->home;
+        firstMember->family = person->family;
+        firstMember->member = 0;
+        firstMember->person = Map_FindPersonEntry(city->map, static_cast<int16_t>(firstMember->family), firstMember->member)->index;
         return 1;
     }
 
     GuestPtr<MapObject> EvMissingChildren_Start(GuestPtr<EventData> data, GuestPtr<CityScene> city) { return markBuilding(city, data->actor.object); }
 
-    // The missing children event's phases (jump table 0x1BA800; phase in var; EvMissingChildrenData: actor 0 the
-    // parent, actor 1 the child, the counter, the outcome and a minute count). 1 keeps the parent where it is and the
-    // child wandering; from 13:00 to 15:00, if a shop is found for the parent, it is told (60 minutes), else the event
-    // ends. 2 and 6 count the 60 down back a phase; 3 lets the child wander until 18:00; 4 waits for the child to be at
-    // its building; 5 tells the parent; 7 is the search: before 20:00 the parent stays and the child is pointed at on
-    // open tiles three tiles or more away every tenth call, and within three tiles of the player and four of its
-    // building it is stopped and followed by the parent (outcome 2); from 20:00 the parent follows the child at once
-    // (phase 12). 8 releases the child and, near it, points at the parent and has it follow the child; 10 releases and
-    // points at the child; 12 does the same near both (outcome 1); 14 puts the parent inside the child's building; 16
-    // ends the event after 180 minutes.
+    // The phases (jump table 0x1BA800; phase in var, the missing ones are the talks').
     void EvMissingChildren_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         const GuestPtr<EvMissingChildrenData> ev = data.as<EvMissingChildrenData>();
-        const GuestPtr<ActorRef> parentActor = actorAt(data, 0), childActor = actorAt(data, 1);
+        const GuestPtr<ActorRef> parent = actorAt(data, missing_cast::kParent), child = actorAt(data, missing_cast::kChild);
         const auto advance = [&](int step) { data->var = static_cast<uint8_t>(data->var + step); };
         const auto person = [&](GuestPtr<ActorRef> actor) { return city->map->people + actor->person; };
         switch (data->var)
         {
-        case 1:
-            EvActor_MoveTo(city, parentActor, parentActor, 0);
-            EvActor_Wander(city, childActor);
+        case 1: // from 13:00 to 15:00, with the child off to the shops, the parent phones; too late, and nothing happened
+            EvActor_MoveTo(city, parent, parent, 0);
+            EvActor_Wander(city, child);
             if (city->clock < clockTime(13))
                 break;
-            if (city->clock < clockTime(15) && EvActor_FindShop(city, person(parentActor)) != 0)
+            if (city->clock < clockTime(15) && EvActor_FindShop(city, person(parent)) != 0)
             {
-                if (EvActor_Notify(city, parentActor) != 0)
+                if (EvActor_Phone(city, parent) != 0)
                 {
                     advance(1);
-                    ev->counter = 0x3C;
+                    ev->counter = 60;
                 }
                 break;
             }
             Event_Finish(city->events, city, 0);
             break;
-        case 2:
-            EvActor_MoveTo(city, parentActor, parentActor, 0);
-            EvActor_Wander(city, childActor);
+        case 2: // the call waits, then comes again
+            EvActor_MoveTo(city, parent, parent, 0);
+            EvActor_Wander(city, child);
             ev->counter = ev->counter - 1;
             if (ev->counter <= 0)
                 advance(-1);
             break;
-        case 3:
-            EvActor_MoveTo(city, parentActor, parentActor, 0);
+        case 3: // the search: until 18:00 the child wanders
+            EvActor_MoveTo(city, parent, parent, 0);
             if (city->clock >= clockTime(18))
                 advance(1);
             else
-                EvActor_Wander(city, childActor);
+                EvActor_Wander(city, child);
             break;
-        case 4:
-            EvActor_MoveTo(city, parentActor, parentActor, 0);
-            if (Person_IsAtBuilding(city, childActor, childActor) != 0)
+        case 4: // then goes home
+            EvActor_MoveTo(city, parent, parent, 0);
+            if (Person_IsAtBuilding(city, child, child) != 0)
                 advance(1);
             break;
-        case 5:
-            EvActor_MoveTo(city, parentActor, parentActor, 0);
-            if (EvActor_Notify(city, parentActor) != 0)
+        case 5: // found by itself: the parent phones
+            EvActor_MoveTo(city, parent, parent, 0);
+            if (EvActor_Phone(city, parent) != 0)
             {
-                ev->counter = 0x3C;
+                ev->counter = 60;
                 advance(1);
             }
             break;
-        case 6:
-            EvActor_MoveTo(city, parentActor, parentActor, 0);
+        case 6: // the call waits
+            EvActor_MoveTo(city, parent, parent, 0);
             ev->counter = ev->counter - 1;
             if (ev->counter <= 0)
                 advance(-1);
             break;
-        case 7:
+        case 7: // found: the child follows the player, crying after one more than three tiles ahead; from 20:00 the parent comes for it
             if (city->clock >= clockTime(20))
             {
-                EvActor_Follow(city, parentActor, childActor);
-                data->var = 0xC;
+                EvActor_Follow(city, parent, child);
+                data->var = 12;
                 break;
             }
-            EvActor_MoveTo(city, parentActor, parentActor, 0);
-            if (Player_DistanceToPerson(city, childActor) <= ps2f(3.0f))
+            EvActor_MoveTo(city, parent, parent, 0);
+            if (Player_DistanceToPerson(city, child) <= ps2f(3.0f))
             {
-                if (Player_DistanceToBuilding(city, childActor) < 4)
+                if (Player_DistanceToBuilding(city, child) < 4)
                 {
-                    EvActor_StopFollowing(city, childActor);
-                    EvActor_Follow(city, parentActor, childActor);
+                    EvActor_StopFollowing(city, child);
+                    EvActor_Follow(city, parent, child);
                     ev->outcome = 2;
                     advance(1);
                 }
@@ -2312,66 +2359,66 @@ namespace mm
                 break;
             }
             ev->counter = ev->counter + 1;
-            if (ev->counter < 10 || Person_IsOnOpenTile(city, childActor) == 0)
+            if (ev->counter < 10 || Person_IsOnOpenTile(city, child) == 0)
                 break;
-            EvActor_PointCursor(city, childActor);
+            EvActor_StartTalk(city, child);
             ev->counter = 0;
             break;
-        case 8:
+        case 8: // near home (outcome 2) the parent comes out; the child goes to them
         {
-            EvActor_Release(city, childActor);
-            if (!(Person_Distance(city, parentActor, childActor) <= ps2f(1.0f)))
+            EvActor_Stand(city, child);
+            if (!(Person_Distance(city, parent, child) <= ps2f(1.0f)))
             {
                 ev->counter = 0;
                 break;
             }
-            if (Person_IsOnOpenTile(city, parentActor) == 0)
+            if (Person_IsOnOpenTile(city, parent) == 0)
             {
                 ev->counter = ev->counter + 1;
                 if (ev->counter < 5)
                     break;
             }
-            if (EvActor_PointCursor(city, parentActor) == 0)
+            if (EvActor_StartTalk(city, parent) == 0)
                 break;
-            EvActor_StopFollowing(city, parentActor);
-            const GuestPtr<MapPerson> parent = person(parentActor);
-            parent->flags = static_cast<uint16_t>(parent->flags | person_flag::kWaitsForFollow);
-            parent->follow = childActor->person;
-            EvActor_MoveTo(city, parentActor, parentActor, 0);
-            EvActor_Follow(city, childActor, parentActor);
+            EvActor_StopFollowing(city, parent);
+            const GuestPtr<MapPerson> parentPerson = person(parent);
+            parentPerson->flags = static_cast<uint16_t>(parentPerson->flags | person_flag::kLeads);
+            parentPerson->follow = child->person;
+            EvActor_MoveTo(city, parent, parent, 0);
+            EvActor_Follow(city, child, parent);
             advance(1);
             break;
         }
-        case 10:
-            EvActor_Release(city, childActor);
-            if (EvActor_PointCursor(city, childActor) != 0)
+        case 10: // the child says thank you
+            EvActor_Stand(city, child);
+            if (EvActor_StartTalk(city, child) != 0)
                 advance(1);
             break;
-        case 12:
+        case 12: // the parent meets the two on the way (outcome 1)
             ev->counter = ev->counter + 1;
             if (ev->counter < 10)
                 break;
-            if (Player_DistanceToPerson(city, childActor) <= ps2f(1.0f) && Player_DistanceToPerson(city, parentActor) <= ps2f(1.0f) &&
-                EvActor_PointCursor(city, parentActor) != 0)
+            if (Player_DistanceToPerson(city, child) <= ps2f(1.0f) && Player_DistanceToPerson(city, parent) <= ps2f(1.0f) &&
+                EvActor_StartTalk(city, parent) != 0)
             {
-                EvActor_StopFollowing(city, parentActor);
-                const GuestPtr<MapPerson> parent = person(parentActor);
-                parent->flags = static_cast<uint16_t>(parent->flags | person_flag::kWaitsForFollow);
-                parent->follow = childActor->person;
-                EvActor_Follow(city, childActor, parentActor);
+                EvActor_StopFollowing(city, parent);
+                const GuestPtr<MapPerson> parentPerson = person(parent);
+                parentPerson->flags = static_cast<uint16_t>(parentPerson->flags | person_flag::kLeads);
+                parentPerson->follow = child->person;
+                EvActor_Follow(city, child, parent);
                 advance(1);
                 ev->outcome = 1;
             }
             ev->counter = 0;
             break;
-        case 14:
-            if (EvActor_PointCursor(city, childActor) != 0)
+        case 14: // the child says thank you
+            if (EvActor_StartTalk(city, child) != 0)
             {
-                person(parentActor)->inside = parentActor->object;
+                person(parent)->inside = parent->object;
                 advance(1);
             }
             break;
-        case 16:
+        case 16: // the end
             ev->minutes = ev->minutes + 1;
             if (ev->minutes >= 180)
                 Event_Finish(city->events, city, 0);
@@ -2381,16 +2428,16 @@ namespace mm
         }
     }
 
-    // The lost child (actor 0) stops following unless their person has flag 0x200; the parent (actor 1) is told to
-    // stop when their person follows nobody; the parent's building is released.
+    // The parent stops following unless they lead the child home (flag 0x200), the child stops following the player (it goes on after the
+    // parent); their home is released.
     void EvMissingChildren_End(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         releaseWantHolds(data, city, 1);
-        if ((city->map->people[actorAt(data, 0)->person].flags & person_flag::kWaitsForFollow) == 0)
-            EvActor_StopFollowing(city, actorAt(data, 0));
-        if (city->map->people[actorAt(data, 1)->person].follow == kNoPerson)
-            EvActor_StopFollowing(city, actorAt(data, 1));
-        unmarkBuilding(city, actorAt(data, 1)->object);
+        if ((city->map->people[actorAt(data, missing_cast::kParent)->person].flags & person_flag::kLeads) == 0)
+            EvActor_StopFollowing(city, actorAt(data, missing_cast::kParent));
+        if (city->map->people[actorAt(data, missing_cast::kChild)->person].follow == kNoPerson)
+            EvActor_StopFollowing(city, actorAt(data, missing_cast::kChild));
+        unmarkBuilding(city, actorAt(data, missing_cast::kChild)->object);
     }
 
     // Argument 0: the outcome. Argument 1: whether the actor's building and the event's (widened by 5) overlap.
@@ -2438,9 +2485,9 @@ namespace mm
 
     namespace
     {
-        // The message events' phases (var): 1 waits until the actor can be told (mm_EvActor_Notify), then a phone
-        // call is up for 60 minutes (callMinutes), plus those left until 6:00 when it comes before then, or 360 more
-        // from 23:00; phase 2 counts that down and returns true when it runs out (the call taken down).
+        // The boss' phone messages (var): 1 phones; the call waits 60 minutes (callMinutes), plus those left until 6:00 when it
+        // comes before then, or 360 more from 23:00; phase 2 counts that down and returns true when it runs out (the call taken
+        // down).
         bool messagePhase(GuestPtr<EventData> data, GuestPtr<CityScene> city)
         {
             const GuestPtr<EvMessageData> message = data.as<EvMessageData>();
@@ -2451,7 +2498,7 @@ namespace mm
                 message->callPosted = 0;
                 return true;
             }
-            if (data->var != 1 || EvActor_Notify(city, GuestPtr<ActorRef>::of(data->actor)) == 0)
+            if (data->var != 1 || EvActor_Phone(city, GuestPtr<ActorRef>::of(data->actor)) == 0)
                 return false;
             ++data->var;
             message->callPosted = 1;
@@ -2570,39 +2617,43 @@ namespace mm
 
     // ---- noodles
 
-    // The noodle stand: over every map object with its claim meter at level 0, the first idle worker of character
-    // type 0x17 at a building of type 0x28, 0x18 at type 0x29 and 0xC at type 0x2C, until all three are found. With
-    // any found, the event's ten actors lose their person and building, the workers become actors 4 to 6 and their
-    // buildings the buildings of actors 7 to 9 (the ones not found keep the original's starting values,
-    // globals::kNoodleWorkersStart and kNoodleBuildingsStart).
+    // The noodle shop story: a famous noodle shop moves into town, and its owner, Ittetsu Ganko, gives no interviews. The reporters of a
+    // magazine, a newspaper and a TV station each have the player take them there, for nothing. His son Jin, who wants to advertise, leaves
+    // after a quarrel. Anzu Ayukawa, the last reporter, grew up with Jin; she finds him, works in the shop in his place until she falls ill,
+    // and Jin comes back to it, and marries her.
+    // 
+    // It needs reporters: over every map object with its claim meter at level 0, the first idle worker of character type 23 at a Publishing
+    // Firm, 24 at a Newspaper Company and 12 at a T.V. Station, until all three are found; one is enough. The event's ten actors lose their
+    // person and building, then the reporters found and their offices are entered (those not found keep the original's starting values,
+    // globals::kReportersStart and kReporterOfficesStart).
     int EvNoodles_Check(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
-        static constexpr uint16_t kTypes[3] = {0x28, 0x29, 0x2C};
-        static constexpr uint32_t kWorkers[3] = {0x17, 0x18, 0xC};
-        uint32_t workers[3];
-        uint16_t buildings[3];
+        static constexpr uint16_t kOfficeTypes[3] = {types::kPublishingFirm, types::kNewspaperCompany, types::kTvStation};
+        static constexpr uint32_t kReporterTypes[3] = {23, 24, 12};
+        uint32_t reporters[3];
+        uint16_t offices[3];
         for (uint32_t k = 0; k < 3; ++k)
         {
-            workers[k] = globals::kNoodleWorkersStart[static_cast<int32_t>(k)];
-            buildings[k] = globals::kNoodleBuildingsStart[static_cast<int32_t>(k)];
+            reporters[k] = globals::kReportersStart[static_cast<int32_t>(k)];
+            offices[k] = globals::kReporterOfficesStart[static_cast<int32_t>(k)];
         }
         int found = 0;
         // From record 1, kObjectSlots records: the last is one past the table, as in the original.
         const GuestPtr<MapObject> first = Map_GetRecord(city->map, 1);
-        for (GuestPtr<MapObject> obj = first; !(workers[0] && workers[1] && workers[2]) && obj != first + kObjectSlots; ++obj)
+        for (GuestPtr<MapObject> obj = first; !(reporters[0] && reporters[1] && reporters[2]) && obj != first + kObjectSlots; ++obj)
         {
             if (obj->type == types::kNone || ClaimMeter_Level(obj->claimMeter) != 0)
                 continue;
             for (uint32_t k = 0; k < 3; ++k)
             {
-                if (obj->type != kTypes[k])
+                if (obj->type != kOfficeTypes[k])
                     continue;
-                if (workers[k] == 0)
+                if (reporters[k] == 0)
                 {
-                    workers[k] = Person_FindIdleOfType(city, obj, kWorkers[k]).address;
-                    if (workers[k] != 0)
+                    reporters[k] = Person_FindIdleOfType(city, obj, kReporterTypes[k]).address;
+                    if (reporters[k] != 0)
                     {
-                        buildings[k] = obj->id;
+                        offices[k] = obj->id;
                         found = 1;
                     }
                 }
@@ -2612,24 +2663,24 @@ namespace mm
         if (!found)
             return 0;
         const GuestPtr<EvNoodlesData> noodles = data.as<EvNoodlesData>();
-        for (GuestPtr<ActorRef> actor = GuestPtr<ActorRef>::of(noodles->actors[0]); actor.address < GuestPtr<ActorRef>::of(noodles->actors[9]).address + 8u; ++actor)
+        for (GuestPtr<ActorRef> actor = GuestPtr<ActorRef>::of(noodles->actors[0]); actor.address < GuestPtr<ActorRef>::of(noodles->actors[noodle_cast::kCount - 1]).address + 8u; ++actor)
         {
             actor->person = kNoPerson;
             actor->object = kNoObject;
         }
         for (uint32_t k = 0; k < 3; ++k)
         {
-            if (workers[k] == 0)
+            if (reporters[k] == 0)
                 continue;
-            const GuestPtr<MapPerson> worker{workers[k]};
-            const GuestPtr<ActorRef> actor = GuestPtr<ActorRef>::of(noodles->actors[4]) + static_cast<int32_t>(k);
-            actor->person = worker->index;
-            actor->object = worker->home;
-            actor->family = worker->family;
-            actor->member = worker->member;
+            const GuestPtr<MapPerson> reporter{reporters[k]};
+            const GuestPtr<ActorRef> actor = GuestPtr<ActorRef>::of(noodles->actors[noodle_cast::kReporters]) + static_cast<int32_t>(k);
+            actor->person = reporter->index;
+            actor->object = reporter->home;
+            actor->family = reporter->family;
+            actor->member = reporter->member;
         }
         for (uint32_t k = 0; k < 3; ++k)
-            (GuestPtr<ActorRef>::of(noodles->actors[7]) + static_cast<int32_t>(k))->object = buildings[k];
+            (GuestPtr<ActorRef>::of(noodles->actors[noodle_cast::kOffices]) + static_cast<int32_t>(k))->object = offices[k];
         return 1;
     }
 
@@ -2647,8 +2698,7 @@ namespace mm
         }
     }
 
-    // The noodle shop event lists its six buildings in actors 4 to 9.
-    int64_t EvNoodles_Start(GuestPtr<EventData> data, GuestPtr<CityScene> city) { return markActorBuildings(city, data, 4, 6); }
+    int64_t EvNoodles_Start(GuestPtr<EventData> data, GuestPtr<CityScene> city) { return markActorBuildings(city, data, noodle_cast::kReporters, 6); }
 
     namespace
     {
@@ -2670,45 +2720,41 @@ namespace mm
         }
     }
 
-    // Event type 13: the story is a state machine on `var` over three to four actors: actors 1, 2 and 3, and three more (4, 5
-    // and 6) each with a partner three on (7, 8 and 9) that go through the same steps one after the other (phases 4 to 9 and
-    // 0xC to 0x1C in threes: the group picks its actor by the phase). The timer is `timer`, the day to wait for `month` and
-    // the time of day `time`. State 1 finds the first actor's home and the people; 3 chooses which
-    // group goes on; 4/0xD/0x16 wait for the day and 10:00 then have the actor walk to its partner and phone; 5/0xE/0x17 wait out the
-    // timer; 6/0xF/0x18 send the actor home; 7/0x10/0x19 and 9/0x12/0x1B bring the player near; 0xA/0x13/0x1C walk the actor and the
-    // first one to the first one's building; 0xC, 0x15 and 0x1E move on once the actor is on the building; 0x1F to 0x58 are the
-    // scenes with the third actor (following, waiting at a building, the shop); 0x61 ends the event. From phase 0x20 up to 0x57 a
-    // building with people inside is emptied to 20 at 2:00 (clock / 60 == 0x78).
+    // The phases (var, set and tested by the talk scripts too: the phases that only keep people in place, or are missing, are the talks').
+    // The three visits of the reporters take nine phases each and share their code: 4 to 12 the magazine's, 13 to 21 the newspaper's, 22
+    // to 30 the TV station's. The timer (timer) counts minutes, month and time are a day and a time of day to wait for. A call waits 60
+    // minutes and comes again.
     void EvNoodles_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         const GuestPtr<EvNoodlesData> noodles = data.as<EvNoodlesData>();
         const GuestPtr<CityMap> map = city->map;
         const auto actor = [&](int index) { return actorAt(data, index); };
-        const auto partner = [&](GuestPtr<ActorRef> who) { return who + 3; };
+        const auto office = [&](GuestPtr<ActorRef> who) { return who + (noodle_cast::kOffices - noodle_cast::kReporters); };
         const auto advance = [&](int step = 1) { data->var = static_cast<uint8_t>(data->var + step); };
         const auto record = [&](GuestPtr<ActorRef> who) { return map->people + who->person; };
         const auto address = [](GuestPtr<ActorRef> who) { return static_cast<int>(who.address); };
-        // The actor of a group of three phases (a, middle, c): the first group member below the middle, the second at it, the third above.
-        const auto byPhase = [&](int middle) { return actor(data->var < middle ? 4 : (data->var > middle ? 6 : 5)); };
-        const GuestPtr<ActorRef> first = actor(1), second = actor(2), third = actor(3);
-        // The actor reached its partner's place and is stopped there: it walks to the partner, and once at the building (from 10:00)
-        // is told.
-        const auto standing = [&](GuestPtr<ActorRef> who) {
-            return Person_IsOnOpenTile(city, who) != 0 && EvActor_PointCursor(city, who) != 0;
+        // The reporter whose visit it is, by the phase the newspaper's has in the same place.
+        const auto reporterBy = [&](int middle) {
+            return actor(data->var < middle ? noodle_cast::kMagazine : (data->var > middle ? noodle_cast::kTvStation : noodle_cast::kNewspaper));
         };
-        // The third actor's person opens an umbrella in rain and snow and folds it otherwise. (The original tests the clock's minutes
-        // for 0 where a remainder was surely meant, so this only happens in the first minute after midnight.)
+        const GuestPtr<ActorRef> owner = actor(noodle_cast::kOwner), son = actor(noodle_cast::kSon), anzu = actor(noodle_cast::kAnzu);
+        // Speaks to the player, when out in the open.
+        const auto speaks = [&](GuestPtr<ActorRef> who) {
+            return Person_IsOnOpenTile(city, who) != 0 && EvActor_StartTalk(city, who) != 0;
+        };
+        // Anzu opens an umbrella in rain and snow and folds it otherwise. (The original tests the clock's minutes for 0 where a
+        // remainder was surely meant, so this only happens in the first minute after midnight.)
         const auto umbrella = [&] {
             if (city->clock / 60 != 0)
                 return;
-            const GuestPtr<MapPerson> who = record(third);
+            const GuestPtr<MapPerson> who = record(anzu);
             const bool wet = city->weatherToday == weather::kRain || city->weatherToday == weather::kSnow;
             if (wet && (who->flags & person_flag::kUmbrella) == 0)
                 who->flags = static_cast<uint16_t>(who->flags | person_flag::kUmbrella);
             else if (!wet && (who->flags & person_flag::kUmbrella) != 0)
                 who->flags = static_cast<uint16_t>(who->flags & ~person_flag::kUmbrella);
         };
-        // A person on the map keeps one building's heading count right.
+        // One person less is heading for the building.
         const auto leaveBuilding = [&](uint32_t building) {
             const GuestPtr<MapObject> old = Map_GetRecord(map, static_cast<int>(building));
             if (old->headingHere != 0)
@@ -2717,52 +2763,52 @@ namespace mm
 
         switch (data->var)
         {
-        case 1:
+        case 1: // the shop opens: until the owner has a home, then lives in it; his son stays in the shop
         {
-            if (first->object == kNoObject)
+            if (owner->object == kNoObject)
             {
-                const GuestPtr<MapObject> home = Map_FindFamilyHome(map, first->family);
+                const GuestPtr<MapObject> home = Map_FindFamilyHome(map, owner->family);
                 if (!home)
                     break;
-                first->object = home->id;
-                second->object = home->id;
+                owner->object = home->id;
+                son->object = home->id;
                 home->flags = static_cast<uint16_t>(home->flags | object_flag::kInEvent);
                 break;
             }
             noodles->timer = noodles->timer - 1;
             if (noodles->timer >= 1)
                 break;
-            const GuestPtr<MapPerson> entry = Map_FindPersonEntry(map, static_cast<int16_t>(first->family), first->member);
+            const GuestPtr<MapPerson> entry = Map_FindPersonEntry(map, static_cast<int16_t>(owner->family), owner->member);
             if (!entry)
             {
                 noodles->timer = 60;
                 break;
             }
-            first->person = entry->index;
-            const GuestPtr<MapPerson> other = Map_FindPersonEntry(map, static_cast<int16_t>(second->family), second->member);
-            second->person = other->index;
-            if (other->target != kNoObject)
-                leaveBuilding(other->target);
-            other->target = second->object;
-            ++Map_GetRecord(map, second->object)->headingHere;
+            owner->person = entry->index;
+            const GuestPtr<MapPerson> sonPerson = Map_FindPersonEntry(map, static_cast<int16_t>(son->family), son->member);
+            son->person = sonPerson->index;
+            if (sonPerson->target != kNoObject)
+                leaveBuilding(sonPerson->target);
+            sonPerson->target = son->object;
+            ++Map_GetRecord(map, son->object)->headingHere;
             data->var = 2;
             break;
         }
-        case 3:
-            if (actor(4)->person == kNoPerson)
-                data->var = actor(5)->person == kNoPerson ? 0x16 : 0xD;
+        case 3: // the first reporter there is
+            if (actor(noodle_cast::kMagazine)->person == kNoPerson)
+                data->var = actor(noodle_cast::kNewspaper)->person == kNoPerson ? 22 : 13;
             else
                 data->var = 4;
             noodles->month = city->monthCount;
             break;
         case 4:
-        case 0xD:
-        case 0x16:
-            if (noodles->month < city->monthCount && city->clock > 0x707F)
+        case 13:
+        case 22: // from 8:00 the next day at the office, and from 10:00 the reporter phones: where is the player?
+            if (noodles->month < city->monthCount && city->clock > noodle_cast::kOfficesOpen - 1)
             {
-                const GuestPtr<ActorRef> who = byPhase(0xD);
-                EvActor_MoveTo(city, who, partner(who), 0);
-                if (city->clock >= clockTime(10) && Person_IsAtBuilding(city, who, partner(who)) != 0 && EvActor_Notify(city, who) != 0)
+                const GuestPtr<ActorRef> who = reporterBy(13);
+                EvActor_MoveTo(city, who, office(who), 0);
+                if (city->clock >= clockTime(10) && Person_IsAtBuilding(city, who, office(who)) != 0 && EvActor_Phone(city, who) != 0)
                 {
                     advance();
                     noodles->timer = 60;
@@ -2770,207 +2816,207 @@ namespace mm
             }
             break;
         case 5:
-        case 0xE:
-        case 0x17:
+        case 14:
+        case 23: // the call waits
         {
-            const GuestPtr<ActorRef> who = byPhase(0xE);
-            EvActor_MoveTo(city, who, partner(who), 0);
+            const GuestPtr<ActorRef> who = reporterBy(14);
+            EvActor_MoveTo(city, who, office(who), 0);
             noodles->timer = noodles->timer - 1;
             if (noodles->timer < 1)
                 advance(-1);
             break;
         }
         case 6:
-        case 0xF:
-        case 0x18:
-            EvActor_Detach(city, byPhase(0xF));
+        case 15:
+        case 24: // the reporter sets out
+            EvActor_FollowPlayer(city, reporterBy(15));
             advance();
             break;
         case 7:
-        case 0x10:
-        case 0x19:
+        case 16:
+        case 25: // reaches the player
         {
-            const GuestPtr<ActorRef> who = byPhase(0x10);
-            if (Person_IsOnOpenTile(city, who) != 0 && Player_DistanceToPerson(city, who) <= ps2f(1.0f) && EvActor_PointCursor(city, who) != 0)
+            const GuestPtr<ActorRef> who = reporterBy(16);
+            if (Person_IsOnOpenTile(city, who) != 0 && Player_DistanceToPerson(city, who) <= ps2f(1.0f) && EvActor_StartTalk(city, who) != 0)
                 advance();
             break;
         }
         case 9:
-        case 0x12:
-        case 0x1B:
+        case 18:
+        case 27: // follows the player to the shop, calling after one three tiles ahead or more
         {
-            const GuestPtr<ActorRef> who = byPhase(0x12);
+            const GuestPtr<ActorRef> who = reporterBy(18);
             if (Person_IsOnOpenTile(city, who) == 0)
                 break;
             const ps2f away = Player_DistanceToPerson(city, who);
             if (!(away < ps2f(3.0f)))
             {
                 noodles->timer = noodles->timer + 1;
-                if (noodles->timer >= 10 && EvActor_PointCursor(city, who) != 0)
+                if (noodles->timer >= 10 && EvActor_StartTalk(city, who) != 0)
                     noodles->timer = 0;
             }
-            else if (away <= ps2f(1.0f) && Player_DistanceToBuilding(city, first) < 2 && EvActor_PointCursor(city, who) != 0)
+            else if (away <= ps2f(1.0f) && Player_DistanceToBuilding(city, owner) < 2 && EvActor_StartTalk(city, who) != 0)
             {
                 EvActor_StopFollowing(city, who);
-                EvActor_MoveTo(city, who, first, 1);
+                EvActor_MoveTo(city, who, owner, 1);
                 advance();
             }
             break;
         }
-        case 0xA:
-        case 0x13:
-        case 0x1C:
+        case 10:
+        case 19:
+        case 28: // inside, the owner too: no interview
         {
-            const GuestPtr<ActorRef> who = byPhase(0x13);
-            EvActor_MoveTo(city, who, first, 1);
-            EvActor_MoveTo(city, first, first, 0);
-            if (Person_IsAtBuilding(city, who, first) != 0 && Person_IsAtBuilding(city, first, first) != 0 &&
-                EvActor_PointAtBuilding(city, address(who), address(first)) != 0)
+            const GuestPtr<ActorRef> who = reporterBy(19);
+            EvActor_MoveTo(city, who, owner, 1);
+            EvActor_MoveTo(city, owner, owner, 0);
+            if (Person_IsAtBuilding(city, who, owner) != 0 && Person_IsAtBuilding(city, owner, owner) != 0 &&
+                EvActor_StartTalkAtBuilding(city, address(who), address(owner)) != 0)
             {
                 record(who)->activity = activity::kWork;
-                record(first)->activity = activity::kWork;
+                record(owner)->activity = activity::kWork;
                 advance();
             }
             break;
         }
-        case 0xC:
+        case 12: // back to the office, with a word to the player; then the next one, or on with the family
         {
-            const GuestPtr<MapObject> building = Map_GetRecord(map, first->object);
-            const GuestPtr<ActorRef> who = actor(4);
-            EvActor_MoveTo(city, who, partner(who), 0);
-            if (standing(who) || Person_IsNearBuilding(city, record(who), building, 6) != 0)
+            const GuestPtr<MapObject> building = Map_GetRecord(map, owner->object);
+            const GuestPtr<ActorRef> who = actor(noodle_cast::kMagazine);
+            EvActor_MoveTo(city, who, office(who), 0);
+            if (speaks(who) || Person_IsNearBuilding(city, record(who), building, 6) != 0)
             {
-                if (actor(5)->person != kNoPerson)
+                if (actor(noodle_cast::kNewspaper)->person != kNoPerson)
                 {
                     noodles->month = city->monthCount;
-                    data->var = 0xD;
+                    data->var = 13;
                 }
-                else if (actor(6)->person != kNoPerson)
+                else if (actor(noodle_cast::kTvStation)->person != kNoPerson)
                 {
                     noodles->month = city->monthCount;
-                    data->var = 0x16;
-                }
-                else
-                    data->var = 0x1F;
-            }
-            break;
-        }
-        case 0x15:
-        {
-            const GuestPtr<MapObject> building = Map_GetRecord(map, first->object);
-            const GuestPtr<ActorRef> who = actor(5);
-            EvActor_MoveTo(city, who, partner(who), 0);
-            if (standing(who) || Person_IsNearBuilding(city, record(who), building, 6) != 0)
-            {
-                if (actor(6)->person != kNoPerson)
-                {
-                    noodles->month = city->monthCount;
-                    data->var = 0x16;
+                    data->var = 22;
                 }
                 else
-                    data->var = 0x1F;
+                    data->var = 31;
             }
             break;
         }
-        case 0x1E:
+        case 21: // the same
         {
-            EvActor_MoveTo(city, second, second, 0);
-            const GuestPtr<MapObject> building = Map_GetRecord(map, first->object);
-            building->occupants = 0x14;
-            const GuestPtr<ActorRef> who = actor(6);
-            EvActor_MoveTo(city, who, partner(who), 0);
-            if (standing(who) || Person_IsNearBuilding(city, record(who), building, 6) != 0)
+            const GuestPtr<MapObject> building = Map_GetRecord(map, owner->object);
+            const GuestPtr<ActorRef> who = actor(noodle_cast::kNewspaper);
+            EvActor_MoveTo(city, who, office(who), 0);
+            if (speaks(who) || Person_IsNearBuilding(city, record(who), building, 6) != 0)
+            {
+                if (actor(noodle_cast::kTvStation)->person != kNoPerson)
+                {
+                    noodles->month = city->monthCount;
+                    data->var = 22;
+                }
+                else
+                    data->var = 31;
+            }
+            break;
+        }
+        case 30: // the same; the shop is full
+        {
+            EvActor_MoveTo(city, son, son, 0);
+            const GuestPtr<MapObject> building = Map_GetRecord(map, owner->object);
+            building->occupants = 20;
+            const GuestPtr<ActorRef> who = actor(noodle_cast::kTvStation);
+            EvActor_MoveTo(city, who, office(who), 0);
+            if (speaks(who) || Person_IsNearBuilding(city, record(who), building, 6) != 0)
                 advance();
             break;
         }
-        case 0x1F:
-            EvActor_MoveTo(city, second, second, 0);
-            EvActor_MoveTo(city, second, second, 0);
-            EvActor_MoveTo(city, first, first, 0);
-            if (Person_IsAtBuilding(city, second, second) != 0 && Person_IsAtBuilding(city, first, first) != 0 &&
-                EvActor_PointAtBuilding(city, address(second), address(second)) != 0)
+        case 31: // in the shop, father and son: the quarrel
+            EvActor_MoveTo(city, son, son, 0);
+            EvActor_MoveTo(city, son, son, 0);
+            EvActor_MoveTo(city, owner, owner, 0);
+            if (Person_IsAtBuilding(city, son, son) != 0 && Person_IsAtBuilding(city, owner, owner) != 0 &&
+                EvActor_StartTalkAtBuilding(city, address(son), address(son)) != 0)
             {
-                record(second)->activity = activity::kWork;
-                record(first)->activity = activity::kWork;
+                record(son)->activity = activity::kWork;
+                record(owner)->activity = activity::kWork;
                 advance();
             }
             break;
-        case 0x24:
-            EvActor_Wander(city, second);
+        case 36: // Jin has left
+            EvActor_Wander(city, son);
             noodles->timer = 10;
             advance();
             break;
-        case 0x25:
-            EvActor_Wander(city, second);
+        case 37: // and wanders about town from now on. Anzu phones: she wants an interview too
+            EvActor_Wander(city, son);
             noodles->timer = noodles->timer - 1;
-            if (noodles->timer < 1 && EvActor_Notify(city, third) != 0)
+            if (noodles->timer < 1 && EvActor_Phone(city, anzu) != 0)
             {
                 advance();
                 noodles->timer = 60;
             }
             break;
-        case 0x26:
-        case 0x2A:
-            EvActor_Wander(city, second);
+        case 38:
+        case 42: // the call waits
+            EvActor_Wander(city, son);
             noodles->timer = noodles->timer - 1;
             if (noodles->timer < 1)
                 advance(-1);
             break;
-        case 0x27:
+        case 39: // until Anzu has a home (she asks every morning at 7:00)
         {
-            EvActor_Wander(city, second);
-            const GuestPtr<MapObject> home = Map_FindFamilyHome(map, third->family);
+            EvActor_Wander(city, son);
+            const GuestPtr<MapObject> home = Map_FindFamilyHome(map, anzu->family);
             if (home)
             {
-                third->object = home->id;
+                anzu->object = home->id;
                 home->flags = static_cast<uint16_t>(home->flags | object_flag::kInEvent);
                 advance();
             }
-            else if (city->clock / 60 == 0x1A4)
-                EvActor_Notify(city, third);
+            else if (city->clock / 60 == 7 * 60)
+                EvActor_Phone(city, anzu);
             break;
         }
-        case 0x28:
+        case 40: // and has moved in
         {
-            EvActor_Wander(city, second);
+            EvActor_Wander(city, son);
             noodles->timer = noodles->timer - 1;
             if (noodles->timer >= 1)
                 break;
-            const GuestPtr<MapPerson> entry = Map_FindPersonEntry(map, static_cast<int16_t>(third->family), third->member);
+            const GuestPtr<MapPerson> entry = Map_FindPersonEntry(map, static_cast<int16_t>(anzu->family), anzu->member);
             if (entry)
             {
-                third->person = entry->index;
+                anzu->person = entry->index;
                 advance();
             }
             break;
         }
-        case 0x29:
-            EvActor_Wander(city, second);
-            EvActor_MoveTo(city, third, third, 0);
-            if (city->clock >= clockTime(10) && city->clock < clockTime(13) && EvActor_Notify(city, third) != 0)
+        case 41: // she phones from 10:00 to 13:00: come to my place
+            EvActor_Wander(city, son);
+            EvActor_MoveTo(city, anzu, anzu, 0);
+            if (city->clock >= clockTime(10) && city->clock < clockTime(13) && EvActor_Phone(city, anzu) != 0)
             {
                 advance();
                 noodles->timer = 60;
             }
             break;
-        case 0x2B:
-            EvActor_Wander(city, second);
-            EvActor_MoveTo(city, third, third, 0);
-            if (Player_DistanceToBuilding(city, third) < 2)
+        case 43: // until the player is there
+            EvActor_Wander(city, son);
+            EvActor_MoveTo(city, anzu, anzu, 0);
+            if (Player_DistanceToBuilding(city, anzu) < 2)
                 advance();
             break;
-        case 0x2C:
-            EvActor_Wander(city, second);
-            if (EvActor_PointCursor(city, third) != 0)
+        case 44: // she greets the player
+            EvActor_Wander(city, son);
+            if (EvActor_StartTalk(city, anzu) != 0)
                 advance();
             break;
-        case 0x2E:
-            EvActor_Wander(city, second);
-            if (Person_IsOnOpenTile(city, third) != 0)
+        case 46: // she follows the player to the shop
+            EvActor_Wander(city, son);
+            if (Person_IsOnOpenTile(city, anzu) != 0)
             {
-                if (Player_DistanceToBuilding(city, second) < 2 && Player_DistanceToPerson(city, third) <= ps2f(1.0f))
+                if (Player_DistanceToBuilding(city, son) < 2 && Player_DistanceToPerson(city, anzu) <= ps2f(1.0f))
                 {
-                    if (EvActor_PointCursor(city, third) != 0)
+                    if (EvActor_StartTalk(city, anzu) != 0)
                         advance();
                 }
                 else
@@ -2978,46 +3024,46 @@ namespace mm
                     noodles->timer = noodles->timer + 1;
                     if (noodles->timer >= 10)
                     {
-                        if (!(Player_DistanceToPerson(city, third) < ps2f(3.0f)))
-                            EvActor_PointCursor(city, third);
+                        if (!(Player_DistanceToPerson(city, anzu) < ps2f(3.0f)))
+                            EvActor_StartTalk(city, anzu);
                         noodles->timer = 0;
                     }
                 }
             }
             umbrella();
             break;
-        case 0x2F:
-            EvActor_Wander(city, second);
-            EvActor_MoveTo(city, third, first, 1);
-            EvActor_MoveTo(city, first, first, 0);
-            if (Person_IsAtBuilding(city, third, first) != 0 && Person_IsAtBuilding(city, first, first) != 0 &&
-                EvActor_PointAtBuilding(city, address(first), address(first)) != 0)
+        case 47: // in the shop, with the owner: the interview, and who she is
+            EvActor_Wander(city, son);
+            EvActor_MoveTo(city, anzu, owner, 1);
+            EvActor_MoveTo(city, owner, owner, 0);
+            if (Person_IsAtBuilding(city, anzu, owner) != 0 && Person_IsAtBuilding(city, owner, owner) != 0 &&
+                EvActor_StartTalkAtBuilding(city, address(owner), address(owner)) != 0)
             {
-                record(third)->activity = activity::kWork;
-                record(first)->activity = activity::kWork;
+                record(anzu)->activity = activity::kWork;
+                record(owner)->activity = activity::kWork;
                 advance();
             }
             break;
-        case 0x30:
-        case 0x31:
-        case 0x32:
-        case 0x33:
-        case 0x34:
-        case 0x35:
-        case 0x36:
-        case 0x37:
-        case 0x38:
-            EvActor_Wander(city, second);
+        case 48:
+        case 49:
+        case 50:
+        case 51:
+        case 52:
+        case 53:
+        case 54:
+        case 55:
+        case 56: // the talk
+            EvActor_Wander(city, son);
             break;
-        case 0x39:
-            EvActor_Wander(city, second);
-            if (Person_Distance(city, second, third) <= ps2f(3.0f) && Person_IsOnOpenTile(city, second) != 0 && Person_IsOnOpenTile(city, third) != 0 &&
-                EvActor_PointCursor(city, third) != 0)
+        case 57: // she follows the player, looking for Jin; when they see him she runs to him
+            EvActor_Wander(city, son);
+            if (Person_Distance(city, son, anzu) <= ps2f(3.0f) && Person_IsOnOpenTile(city, son) != 0 && Person_IsOnOpenTile(city, anzu) != 0 &&
+                EvActor_StartTalk(city, anzu) != 0)
             {
-                EvActor_Follow(city, third, second);
-                const GuestPtr<MapPerson> who = record(third);
+                EvActor_Follow(city, anzu, son);
+                const GuestPtr<MapPerson> who = record(anzu);
                 who->flags = static_cast<uint16_t>(who->flags | person_flag::kRuns);
-                EvActor_Release(city, second);
+                EvActor_Stand(city, son);
                 advance();
                 noodles->timer = 0;
             }
@@ -3026,81 +3072,81 @@ namespace mm
                 noodles->timer = noodles->timer + 1;
                 if (noodles->timer >= 10)
                 {
-                    if (!(Player_DistanceToPerson(city, third) < ps2f(3.0f)) && Person_IsOnOpenTile(city, third) != 0)
-                        EvActor_PointCursor(city, third);
+                    if (!(Player_DistanceToPerson(city, anzu) < ps2f(3.0f)) && Person_IsOnOpenTile(city, anzu) != 0)
+                        EvActor_StartTalk(city, anzu);
                     noodles->timer = 0;
                 }
             }
             umbrella();
             break;
-        case 0x3A:
-            EvActor_Release(city, second);
-            if (Person_Distance(city, second, third) <= ps2f(1.0f))
+        case 58: // Jin stands there: they need a moment, and the player close by
+            EvActor_Stand(city, son);
+            if (Person_Distance(city, son, anzu) <= ps2f(1.0f))
             {
                 noodles->timer = noodles->timer + 1;
-                if (noodles->timer >= 4 && Player_DistanceToPerson(city, second) <= ps2f(1.0f) && EvActor_PointCursor(city, second) != 0)
+                if (noodles->timer >= 4 && Player_DistanceToPerson(city, son) <= ps2f(1.0f) && EvActor_StartTalk(city, son) != 0)
                     advance();
             }
             else
                 noodles->timer = 0;
             break;
-        case 0x3B:
-        case 0x3D:
-        case 0x3F:
-        case 0x41:
-            EvActor_Release(city, second);
-            if (EvActor_PointCursor(city, third) != 0)
+        case 59:
+        case 61:
+        case 63:
+        case 65: // the two talk: Anzu
+            EvActor_Stand(city, son);
+            if (EvActor_StartTalk(city, anzu) != 0)
                 advance();
             break;
-        case 0x3C:
-        case 0x3E:
-        case 0x40:
-            EvActor_Release(city, second);
-            if (EvActor_PointCursor(city, second) != 0)
+        case 60:
+        case 62:
+        case 64: // and Jin, in turns
+            EvActor_Stand(city, son);
+            if (EvActor_StartTalk(city, son) != 0)
                 advance();
             break;
-        case 0x42:
-            EvActor_Release(city, second);
-            if (EvActor_PointCursor(city, second) != 0)
+        case 66: // Jin goes along to the shop
+            EvActor_Stand(city, son);
+            if (EvActor_StartTalk(city, son) != 0)
             {
-                EvActor_MoveTo(city, second, second, 0);
+                EvActor_MoveTo(city, son, son, 0);
                 advance();
             }
             break;
-        case 0x43:
-            EvActor_MoveTo(city, second, first, 0);
-            EvActor_MoveTo(city, first, first, 0);
-            if (Person_IsAtBuilding(city, third, first) != 0 && Person_IsAtBuilding(city, second, first) != 0 && Person_IsAtBuilding(city, first, first) != 0 &&
-                EvActor_PointAtBuilding(city, address(first), address(first)) != 0)
+        case 67: // all in the shop: the second quarrel. Jin leaves again, Anzu works there from now on
+            EvActor_MoveTo(city, son, owner, 0);
+            EvActor_MoveTo(city, owner, owner, 0);
+            if (Person_IsAtBuilding(city, anzu, owner) != 0 && Person_IsAtBuilding(city, son, owner) != 0 && Person_IsAtBuilding(city, owner, owner) != 0 &&
+                EvActor_StartTalkAtBuilding(city, address(owner), address(owner)) != 0)
             {
-                EvActor_Follow(city, third, first);
-                const GuestPtr<MapPerson> who = record(third);
+                EvActor_Follow(city, anzu, owner);
+                const GuestPtr<MapPerson> who = record(anzu);
                 who->activity = activity::kWork;
                 if (who->target != kNoObject)
                     leaveBuilding(who->target);
-                who->target = first->object;
+                who->target = owner->object;
                 who->schedState = schedule::kWorker;
-                record(second)->activity = activity::kWork;
-                record(first)->activity = activity::kWork;
+                record(son)->activity = activity::kWork;
+                record(owner)->activity = activity::kWork;
                 advance();
                 noodles->month = city->monthCount + 1;
-                noodles->time = 36000;
+                noodles->time = noodle_cast::kAnzuFallsIll;
             }
             break;
-        case 0x4E:
-            EvActor_Wander(city, second);
+        case 78: // from 10:00 the next day Anzu is ill at home, and Jin goes to her
+            EvActor_Wander(city, son);
             if (noodles->month <= city->monthCount && noodles->time <= city->clock)
             {
-                EvActor_StopFollowing(city, third);
-                EvActor_MoveTo(city, third, third, 0);
-                EvActor_MoveTo(city, second, third, 1);
+                EvActor_StopFollowing(city, anzu);
+                EvActor_MoveTo(city, anzu, anzu, 0);
+                EvActor_MoveTo(city, son, anzu, 1);
                 advance();
             }
             break;
-        case 0x4F:
-            if (Person_IsAtBuilding(city, third, third) != 0 && Person_IsAtBuilding(city, second, third) != 0)
+        case 79: // he phones from there
+            if (Person_IsAtBuilding(city, anzu, anzu) != 0 && Person_IsAtBuilding(city, son, anzu) != 0)
             {
-                if (EvActor_Notify(city, second) != 0)
+                if (EvActor_Phone(city, son) != 0)
                 {
                     advance();
                     noodles->timer = 60;
@@ -3108,59 +3154,59 @@ namespace mm
             }
             else
             {
-                EvActor_MoveTo(city, third, third, 0);
-                EvActor_MoveTo(city, second, third, 1);
+                EvActor_MoveTo(city, anzu, anzu, 0);
+                EvActor_MoveTo(city, son, anzu, 1);
             }
             break;
-        case 0x50:
-            EvActor_MoveTo(city, third, third, 0);
-            EvActor_MoveTo(city, second, third, 1);
+        case 80: // the call waits
+            EvActor_MoveTo(city, anzu, anzu, 0);
+            EvActor_MoveTo(city, son, anzu, 1);
             noodles->timer = noodles->timer - 1;
             if (noodles->timer < 1)
                 advance(-1);
             break;
-        case 0x51:
-            EvActor_MoveTo(city, third, third, 0);
-            EvActor_MoveTo(city, second, third, 1);
-            if (Player_DistanceToBuilding(city, third) < 2 && Person_IsAtBuilding(city, third, third) != 0 && Person_IsAtBuilding(city, second, third) != 0 &&
-                EvActor_PointAtBuilding(city, address(second), address(third)) != 0)
+        case 81: // at her place: he will make up with his father, and marry her
+            EvActor_MoveTo(city, anzu, anzu, 0);
+            EvActor_MoveTo(city, son, anzu, 1);
+            if (Player_DistanceToBuilding(city, anzu) < 2 && Person_IsAtBuilding(city, anzu, anzu) != 0 && Person_IsAtBuilding(city, son, anzu) != 0 &&
+                EvActor_StartTalkAtBuilding(city, address(son), address(anzu)) != 0)
             {
-                record(third)->activity = activity::kHome;
-                record(second)->activity = activity::kGoingOut;
+                record(anzu)->activity = activity::kHome;
+                record(son)->activity = activity::kGoingOut;
                 advance();
             }
             break;
-        case 0x57:
-            EvActor_Follow(city, third, second);
-            EvActor_MoveTo(city, second, second, 0);
+        case 87: // she follows him to the shop
+            EvActor_Follow(city, anzu, son);
+            EvActor_MoveTo(city, son, son, 0);
             advance();
             break;
-        case 0x58:
-            EvActor_MoveTo(city, second, second, 0);
-            EvActor_MoveTo(city, first, first, 0);
-            if (Person_IsAtBuilding(city, third, first) != 0 && Person_IsAtBuilding(city, second, first) != 0 && Person_IsAtBuilding(city, first, first) != 0 &&
-                EvActor_PointAtBuilding(city, address(first), address(first)) != 0)
+        case 88: // all in the shop: they make up
+            EvActor_MoveTo(city, son, son, 0);
+            EvActor_MoveTo(city, owner, owner, 0);
+            if (Person_IsAtBuilding(city, anzu, owner) != 0 && Person_IsAtBuilding(city, son, owner) != 0 && Person_IsAtBuilding(city, owner, owner) != 0 &&
+                EvActor_StartTalkAtBuilding(city, address(owner), address(owner)) != 0)
             {
-                const GuestPtr<MapPerson> host = record(first);
-                const uint32_t px = port::load<uint32_t>(host.address), pz = port::load<uint32_t>(host.address + 8u);
-                host->activity = activity::kWork;
-                const GuestPtr<MapPerson> guest = record(second);
-                guest->activity = activity::kWork;
-                EvActor_Follow(city, second, first);
-                port::store<uint32_t>(guest.address, px);
-                port::store<uint32_t>(guest.address + 8u, pz);
-                const GuestPtr<MapPerson> last = record(third);
-                last->activity = activity::kWork;
-                port::store<uint32_t>(last.address, px);
-                port::store<uint32_t>(last.address + 8u, pz);
-                const GuestPtr<MapObject> building = Map_GetRecord(map, first->object);
+                const GuestPtr<MapPerson> ownerPerson = record(owner);
+                const uint32_t px = port::load<uint32_t>(ownerPerson.address), pz = port::load<uint32_t>(ownerPerson.address + 8u);
+                ownerPerson->activity = activity::kWork;
+                const GuestPtr<MapPerson> sonPerson = record(son);
+                sonPerson->activity = activity::kWork;
+                EvActor_Follow(city, son, owner);
+                port::store<uint32_t>(sonPerson.address, px);
+                port::store<uint32_t>(sonPerson.address + 8u, pz);
+                const GuestPtr<MapPerson> anzuPerson = record(anzu);
+                anzuPerson->activity = activity::kWork;
+                port::store<uint32_t>(anzuPerson.address, px);
+                port::store<uint32_t>(anzuPerson.address + 8u, pz);
+                const GuestPtr<MapObject> building = Map_GetRecord(map, owner->object);
                 ++building->headingHere;
                 building->occupants = 0;
                 advance();
                 noodles->timer = 1440;
             }
             break;
-        case 0x61:
+        case 97: // the end, a day later
             noodles->timer = noodles->timer - 1;
             if (noodles->timer < 1)
                 Event_Finish(city->events, city, 0);
@@ -3168,56 +3214,56 @@ namespace mm
         default:
             break;
         }
-        if (data->var >= 0x20 && data->var < 0x58 && city->clock / 60 == 0x78)
-            Map_GetRecord(map, first->object)->occupants = 0x14;
+        // Every night at 2:00 the famous shop is full again.
+        if (data->var >= 32 && data->var < 88 && city->clock / 60 == 2 * 60)
+            Map_GetRecord(map, owner->object)->occupants = 20;
     }
 
-    // Actors 2 to 9 with a building: those with a person stop following (not while var is 0x61), and the
-    // buildings of actors 4 to 9 are released.
+    // Those with a person stop following (Jin and Anzu go on together when the story came to its end, phase 97), and the reporters'
+    // buildings are released.
     void EvNoodles_End(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
-        for (int i = 2; i < 10; ++i)
+        for (int i = noodle_cast::kSon; i < noodle_cast::kCount; ++i)
         {
             const GuestPtr<ActorRef> actor = actorAt(data, i);
             if (actor->object == kNoObject)
                 continue;
             const GuestPtr<MapObject> building = Map_GetRecord(city->map, actor->object);
-            if (actor->person != kNoPerson && data->var != 0x61)
+            if (actor->person != kNoPerson && data->var != 97)
                 EvActor_StopFollowing(city, actor);
-            if (i >= 4)
+            if (i >= noodle_cast::kReporters)
                 building->flags &= ~object_flag::kInEvent;
         }
     }
 
-    // The noodles event's Answer slot: mode 0 (start) adds the first Noodle Shop family to the applicants and sets up
-    // the event's three actors (that family's members 0 and 1, and member 0 of the first family of type 0xB8, a Studio
-    // Appartment; no person or building) with 60 minutes to wait; mode 1 (end) adds the third actor's family. The
-    // result is 0.
+    // Mode 0 (the story starts): the noodle shop's family applies, its first two members the owner and his son; Anzu is the first member of
+    // the first family of type 0xB8 (a Studio Appartment). None has a person or building yet, and there are 60 minutes to wait. Mode 1:
+    // Anzu applies. The result is 0.
     int EvNoodles_Answer(GuestPtr<EventData> data, GuestPtr<CityScene> city, GuestPtr<ActorRef> actor, int mode)
     {
         (void)actor;
         const GuestPtr<EvNoodlesData> noodles = data.as<EvNoodlesData>();
         if (mode == 1)
         {
-            CityScene_AddApplicantFamily(city, noodles->actors[3].family, 1);
+            CityScene_AddApplicantFamily(city, noodles->actors[noodle_cast::kAnzu].family, 1);
             return 0;
         }
         if (mode != 0)
             return 0;
         const uint16_t shop = globals::firstFamily(types::kNoodleShop);
         CityScene_AddApplicantFamily(city, shop, 1);
-        noodles->actors[1].family = shop;
-        noodles->actors[1].member = 0;
-        noodles->actors[1].person = kNoPerson;
-        noodles->actors[1].object = kNoObject;
-        noodles->actors[2].family = shop;
-        noodles->actors[2].member = 1;
-        noodles->actors[2].person = kNoPerson;
-        noodles->actors[2].object = kNoObject;
-        noodles->actors[3].family = globals::firstFamily(types::kStudioAppartmentB8);
-        noodles->actors[3].member = 0;
-        noodles->actors[3].person = kNoPerson;
-        noodles->actors[3].object = kNoObject;
+        noodles->actors[noodle_cast::kOwner].family = shop;
+        noodles->actors[noodle_cast::kOwner].member = 0;
+        noodles->actors[noodle_cast::kOwner].person = kNoPerson;
+        noodles->actors[noodle_cast::kOwner].object = kNoObject;
+        noodles->actors[noodle_cast::kSon].family = shop;
+        noodles->actors[noodle_cast::kSon].member = 1;
+        noodles->actors[noodle_cast::kSon].person = kNoPerson;
+        noodles->actors[noodle_cast::kSon].object = kNoObject;
+        noodles->actors[noodle_cast::kAnzu].family = globals::firstFamily(types::kStudioAppartmentB8);
+        noodles->actors[noodle_cast::kAnzu].member = 0;
+        noodles->actors[noodle_cast::kAnzu].person = kNoPerson;
+        noodles->actors[noodle_cast::kAnzu].object = kNoObject;
         noodles->timer = 60;
         return 0;
     }
@@ -3388,14 +3434,12 @@ namespace mm
         int eventSize(uint32_t talk) { return port::callGuest<int>(port::load<uint32_t>(port::load<uint32_t>(talk) + 8u), talk); }
     }
 
-    // A person at a shop (a building of category 5) starts a shopping trip: the person is the first actor and the shop
-    // record (0x28 bytes each in the table at 0x1BDAB4, taken in turn: counter 0x1BDD5C) lists up to four goods (ShoppingList
-    // goods; the record number is stored in shop and the goods counted in goodsCount). The buildings round the shop (a
-    // square 30 tiles wider than its footprint) that are shops with an entrance and neither flag 0x240 are searched, in
-    // the order of the map's 80 tile lists, for a resident family that sells the wanted goods this season: each item found
-    // takes an actor slot in the event data (actors[item]: the person index, the shop as object, the family), its price
-    // goes to prices[item] and the total to bill. When every item has a seller the total is rounded up to the next thousand
-    // and the event starts (1); when the whole map has been searched without that the event data is cleared (0).
+    // A resident at home (a building of category 5) asks the player to do the shopping. The list (ShoppingList, 0x28 bytes each in the
+    // table at 0x1BDAB4, taken in turn: counter 0x1BDD5C) has up to four goods (its number is stored in shop and the goods counted in
+    // goodsCount). The buildings around the home (a square 30 tiles wider on every side) that sell goods, are built and neither flag 0x240
+    // are searched, in the order of the map's 80 tile lists, for one that sells a wanted item this season: its family's first member becomes
+    // the item's seller, its price goes to prices[item] and the total to bill. When every item has a seller the total is rounded up to the
+    // next thousand and the event starts (1); when the whole map has been searched without that the event data is cleared (0).
     int EvShopping_Check(GuestPtr<EventData> data, GuestPtr<CityScene> city, GuestPtr<MapPerson> person)
     {
         const GuestPtr<EvShoppingData> shopping = data.as<EvShoppingData>();
@@ -3460,7 +3504,7 @@ namespace mm
                         if (wanted == 0 || wanted != port::load<uint16_t>(static_cast<uint32_t>(goods)))
                             continue;
                         frame->wanted[k] = 0;
-                        const GuestPtr<ActorRef> slot = GuestPtr<ActorRef>::of(shopping->actors[0]) + (k + 1); // the seller
+                        const GuestPtr<ActorRef> slot = GuestPtr<ActorRef>::of(shopping->actors[0]) + (k + shopping_cast::kSellers);
                         slot->object = obj->id;
                         slot->family = obj->family;
                         slot->member = 0;
@@ -3483,23 +3527,22 @@ namespace mm
         return 0;
     }
 
-    int64_t EvShopping_Start(GuestPtr<EventData> data, GuestPtr<CityScene> city) { return markActorBuildings(city, data, 0, 5); }
+    int64_t EvShopping_Start(GuestPtr<EventData> data, GuestPtr<CityScene> city) { return markActorBuildings(city, data, shopping_cast::kCustomer, shopping_cast::kCount); }
 
-    // Shopping: actor 0 keeps heading for its building; by phase (jump table 0x1BA8A0) 1 waits until four hours
-    // before the event type's time (finishAt, minutes), 2 goes to 5 within two hours of it or tells the actor, 5 goes
-    // to 8 once it has passed or tells the actor, 8 tells the actor, 3, 6 and 9 count 60 minutes back, and 10 and 11
-    // end the event after 240 minutes.
+    // The resident stays at home for the shopping. By phase (jump table 0x1BA8A0): 1 is the time to shop, until four hours before the event
+    // type's time (finishAt, minutes); then they phone to ask for it: 2 until two hours before it, 5 until it has passed, 8 for the last
+    // time. A call waits 60 minutes and comes again (3, 6, 9); 10 and 11 end the event after 240 minutes.
     void EvShopping_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         const GuestPtr<EvShoppingData> shopping = data.as<EvShoppingData>();
-        const GuestPtr<ActorRef> actor = GuestPtr<ActorRef>::of(data->actor);
-        EvActor_MoveTo(city, actor, actor, 0);
+        const GuestPtr<ActorRef> customer = GuestPtr<ActorRef>::of(data->actor);
+        EvActor_MoveTo(city, customer, customer, 0);
         const auto time = [&] { return static_cast<int>(globals::eventTypeCopy(data->kind)->finishAt); };
-        const auto tell = [&] {
-            if (EvActor_Notify(city, actor) == 0)
+        const auto phone = [&] {
+            if (EvActor_Phone(city, customer) == 0)
                 return;
             ++data->var;
-            shopping->tellMinutes = 60;
+            shopping->callMinutes = 60;
         };
         const int minutes = city->clock / 60;
         switch (data->var)
@@ -3512,14 +3555,14 @@ namespace mm
             if (time() - 120 < minutes)
                 data->var = 5;
             else
-                tell();
+                phone();
             break;
         case 3:
         case 6:
         case 9:
         {
-            const int32_t minutes = shopping->tellMinutes - 1;
-            shopping->tellMinutes = minutes;
+            const int32_t minutes = shopping->callMinutes - 1;
+            shopping->callMinutes = minutes;
             if (minutes <= 0)
                 --data->var;
             break;
@@ -3528,10 +3571,10 @@ namespace mm
             if (time() < minutes)
                 data->var = 8;
             else
-                tell();
+                phone();
             break;
         case 8:
-            tell();
+            phone();
             break;
         case 10:
         case 11:
@@ -3550,7 +3593,7 @@ namespace mm
     void EvShopping_End(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         releaseWantHolds(data, city, 1);
-        unmarkActorBuildings(city, data, 5);
+        unmarkActorBuildings(city, data, shopping_cast::kCount);
     }
 
     // Texts 0 to 3: the goods of the shop (shop); 4: the texts table itself; above: the bill as money.
@@ -3568,10 +3611,9 @@ namespace mm
         return GuestPtr<char>{globals::kEventMoneyTextB};
     }
 
-    // Type 1x (shopping) answers the talk. The shop's record (ShoppingList, 0x28 bytes in the table at 0x1BDAB4, index shop)
-    // lists four goods. Modes: 0 the count (goodsCount) less one; 1 how many of the goods the bag lacks; 2 to 5 whether
-    // the bag lacks good 0 to 3; 6 adds the bill to the money, 7 takes it, 8 takes the bill and refund; 9 moves the goods found in
-    // the bag out of it into the money counter refund (their prices).
+    // The talk's questions and actions, on the goods of the list (ShoppingList). Modes: 0 the count (goodsCount) less one; 1 how many of
+    // the goods the bag lacks; 2 to 5 whether the bag lacks good 0 to 3; 6 gives the player the money for the goods (the bill), 7 takes it
+    // back, 8 takes it back with the refund; 9 hands over the goods found in the bag, their prices counted in refund.
     int EvShopping_Answer(GuestPtr<EventData> data, GuestPtr<CityScene> city, GuestPtr<ActorRef>, int mode)
     {
         const GuestPtr<EvShoppingData> shopping = data.as<EvShoppingData>();
@@ -3622,9 +3664,9 @@ namespace mm
 
     // ---- shopping together
 
-    // A resident (character types 7 to 29) inside a shop (category 6 to 10) that is neither their home nor their
-    // target and has no maxed meter, standing outside the shop's footprint widened by 5: the shop becomes actor 1
-    // (its family's first member).
+    // A resident (character types 7 to 29) on the way to a shop (category 6 to 10) that is neither their home nor their target and has no
+    // maxed meter, still outside its footprint widened by 5, asks the player for the way: the shop becomes actor 1 (its family's first
+    // member).
     int EvShoppingTogether_Check(GuestPtr<EventData> data, GuestPtr<CityScene> city, GuestPtr<MapPerson> person)
     {
         struct Locals
@@ -3645,33 +3687,31 @@ namespace mm
         const int x = sdk::fptosi(ps2f(64.0f) + ps2f(person->x));
         if (holds(frame->shop, x, z))
             return 0;
-        actorAt(data, 1)->object = shop->id;
-        actorAt(data, 1)->family = shop->family;
-        actorAt(data, 1)->member = 0;
-        findPerson(city, actorAt(data, 1)->family, actorAt(data, 1)->member);
+        actorAt(data, together_cast::kShop)->object = shop->id;
+        actorAt(data, together_cast::kShop)->family = shop->family;
+        actorAt(data, together_cast::kShop)->member = 0;
+        findPerson(city, actorAt(data, together_cast::kShop)->family, actorAt(data, together_cast::kShop)->member);
         return 1;
     }
 
     // Marks both actors' buildings and sets the countdown to 180.
     GuestPtr<MapObject> EvShoppingTogether_Start(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
-        markBuilding(city, actorAt(data, 0)->object);
-        const GuestPtr<MapObject> second = markBuilding(city, actorAt(data, 1)->object);
+        markBuilding(city, actorAt(data, together_cast::kResident)->object);
+        const GuestPtr<MapObject> shop = markBuilding(city, actorAt(data, together_cast::kShop)->object);
         data.as<EvShoppingTogetherData>()->countdown = 180;
-        return second;
+        return shop;
     }
 
-    // The shopping together event (EvShoppingTogetherData; the phase in var). Phase 1 counts the countdown down: above
-    // 60 the player must be near actor 1's building and actor 0 (then actor 0 is pointed at, on an open tile or after
-    // ten tries; the outcome is 1 for a countdown under 121, else 0, and phase 5), else every tenth call actor 0 is
-    // pointed at; from 60 down, pointing at actor 0 on an open tile moves it to phase 2. Phase 3 does the same while
-    // the countdown runs (outcome 2, phase 5) and when it ends points at actor 0, has it stop following and walk to
-    // actor 1, marks it (flag 0x80, outcome 3) and moves on to phase 4. Phase 6 ends the event after 180 minutes.
+    // The resident follows the player, who has 180 minutes (countdown; the phase in var). 1: near the shop with the player they say thank
+    // you (in the open, or after ten minutes wherever they are; outcome 0, or 1 with 120 minutes or less left; phase 5), else they call
+    // after a player three tiles ahead or more every tenth minute; with 60 left they ask whether it is far (phase 2). 3: the same for what
+    // is left (outcome 2), then they have had enough and run there alone (outcome 3, phase 4). 6 ends the event after 180 minutes.
     void EvShoppingTogether_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         const GuestPtr<EvShoppingTogetherData> ev = data.as<EvShoppingTogetherData>();
-        const GuestPtr<ActorRef> resident = GuestPtr<ActorRef>::of(ev->actors[0]), shop = GuestPtr<ActorRef>::of(ev->actors[1]);
-        // Too far from actor 0 (three tiles or more): every tenth call it is pointed at while on an open tile.
+        const GuestPtr<ActorRef> resident = GuestPtr<ActorRef>::of(ev->actors[together_cast::kResident]), shop = GuestPtr<ActorRef>::of(ev->actors[together_cast::kShop]);
+        // The player is three tiles ahead or more: every tenth minute the resident calls after them.
         const auto farOff = [&] {
             if (Player_DistanceToPerson(city, resident) < ps2f(3.0f))
             {
@@ -3680,15 +3720,15 @@ namespace mm
                 return;
             }
             ev->farCalls = ev->farCalls + 1;
-            if (ev->farCalls >= 10 && Person_IsOnOpenTile(city, resident) != 0 && EvActor_PointCursor(city, resident) != 0)
+            if (ev->farCalls >= 10 && Person_IsOnOpenTile(city, resident) != 0 && EvActor_StartTalk(city, resident) != 0)
                 ev->farCalls = 0;
             ev->offTileCalls = 0;
         };
-        const auto nearBoth = [&] {
+        const auto arrived = [&] {
             return Player_DistanceToBuilding(city, shop) < 2 && Player_DistanceToPerson(city, resident) <= ps2f(1.0f);
         };
-        // Near both: pointed at once the actor is on an open tile, or after ten calls with it off one.
-        const auto meet = [&](int32_t outcome) {
+        // There: the resident thanks the player.
+        const auto thank = [&](int32_t outcome) {
             if (Person_IsOnOpenTile(city, resident) == 0)
             {
                 ev->offTileCalls = ev->offTileCalls + 1;
@@ -3698,7 +3738,7 @@ namespace mm
                     return;
                 }
             }
-            if (EvActor_PointCursor(city, resident) == 0)
+            if (EvActor_StartTalk(city, resident) == 0)
             {
                 ev->farCalls = 0;
                 return;
@@ -3713,11 +3753,11 @@ namespace mm
             ev->countdown = ev->countdown - 1;
             if (ev->countdown < 61)
             {
-                if (Person_IsOnOpenTile(city, resident) != 0 && EvActor_PointCursor(city, resident) != 0)
+                if (Person_IsOnOpenTile(city, resident) != 0 && EvActor_StartTalk(city, resident) != 0)
                     data->var = static_cast<uint8_t>(data->var + 1);
             }
-            else if (nearBoth())
-                meet(-1);
+            else if (arrived())
+                thank(-1);
             else
                 farOff();
             break;
@@ -3725,12 +3765,12 @@ namespace mm
             ev->countdown = ev->countdown - 1;
             if (ev->countdown > 0)
             {
-                if (nearBoth())
-                    meet(2);
+                if (arrived())
+                    thank(2);
                 else
                     farOff();
             }
-            else if (Person_IsOnOpenTile(city, resident) != 0 && EvActor_PointCursor(city, resident) != 0)
+            else if (Person_IsOnOpenTile(city, resident) != 0 && EvActor_StartTalk(city, resident) != 0)
             {
                 EvActor_StopFollowing(city, resident);
                 EvActor_MoveTo(city, resident, shop, 1);
@@ -3753,9 +3793,9 @@ namespace mm
     void EvShoppingTogether_End(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         releaseWantHolds(data, city, 1);
-        EvActor_StopFollowing(city, actorAt(data, 0));
-        unmarkBuilding(city, actorAt(data, 0)->object);
-        unmarkBuilding(city, actorAt(data, 1)->object);
+        EvActor_StopFollowing(city, actorAt(data, together_cast::kResident));
+        unmarkBuilding(city, actorAt(data, together_cast::kResident)->object);
+        unmarkBuilding(city, actorAt(data, together_cast::kShop)->object);
     }
 
     int EvShoppingTogether_Answer(GuestPtr<EventData> data, GuestPtr<CityScene>, GuestPtr<ActorRef>, int mode)
@@ -3801,12 +3841,12 @@ namespace mm
             victim = EvThief_FindBuilding(city, 1, rect);
         if (!victim)
             return 0;
-        setActorFromHome(city, actorAt(data, 0), thiefHome, 0);
+        setActorFromHome(city, actorAt(data, thief_cast::kThief), thiefHome, 0);
         thiefHome->flags |= object_flag::kInEvent;
-        setActorFromHome(city, actorAt(data, 1), policeStation, 0);
+        setActorFromHome(city, actorAt(data, thief_cast::kOfficer), policeStation, 0);
         policeStation->flags |= object_flag::kInEvent;
-        setActorFromHome(city, actorAt(data, 2), policeStation, 1);
-        setActorFromHome(city, actorAt(data, 3), victim, 0);
+        setActorFromHome(city, actorAt(data, thief_cast::kPartner), policeStation, 1);
+        setActorFromHome(city, actorAt(data, thief_cast::kVictim), victim, 0);
         victim->flags |= object_flag::kInEvent;
         return 1;
     }
@@ -3835,7 +3875,7 @@ namespace mm
     // a building to rob (a home, else an office, not the thief's own) every 60 minutes and marks it; from 10:00 the victim
     // calls (phase 2), and by 17:00, unanswered, the robbery is done: the mark goes, the claim meter is full, and the next
     // strike is a day on. 2 and 11 wait 60 minutes for the player and go back to calling. 3 is the player's watch on the thief:
-    // pointed at every tenth minute when three tiles or more away, met within a tile from 180 minutes. 5 has the thief call in
+    // who speaks to a player three tiles off or more every tenth minute, and within a tile from 180 minutes on. 5 has the thief call in
     // the daytime; 6 to 8 keep them in place; after 180 minutes (9) the officer calls (10). 13 brings the officer to the
     // thief's flat between 20:00 and 21:00, and 14 is the arrest: the sound, the thief asleep from then on, the officer back to
     // the station. 18 and 19 bring the partner from the player to the flat, 22 back home; 23 waits for both officers at the
@@ -3844,7 +3884,8 @@ namespace mm
     {
         const GuestPtr<EvThiefData> ev = data.as<EvThiefData>();
         const auto actor = [&](int i) { return GuestPtr<ActorRef>::of(ev->actors[i]); };
-        const GuestPtr<ActorRef> thief = actor(0), officer = actor(1), partner = actor(2), victim = actor(3);
+        const GuestPtr<ActorRef> thief = actor(thief_cast::kThief), officer = actor(thief_cast::kOfficer);
+        const GuestPtr<ActorRef> partner = actor(thief_cast::kPartner), victim = actor(thief_cast::kVictim);
         const auto advance = [&](int step) { data->var = static_cast<uint8_t>(data->var + step); };
         const auto stay = [&](GuestPtr<ActorRef> actor) { EvActor_MoveTo(city, actor, actor, 0); };
         switch (data->var)
@@ -3858,10 +3899,10 @@ namespace mm
             {
                 if (city->clock < clockTime(17))
                 {
-                    if (city->clock >= clockTime(10) && EvActor_Notify(city, victim) != 0)
+                    if (city->clock >= clockTime(10) && EvActor_Phone(city, victim) != 0)
                     {
                         advance(1);
-                        ev->countdown = 60;
+                        ev->callMinutes = 60;
                     }
                     break;
                 }
@@ -3896,15 +3937,15 @@ namespace mm
         case 2:
         case 11:
             stay(thief);
-            ev->countdown = ev->countdown - 1;
-            if (ev->countdown <= 0)
+            ev->callMinutes = ev->callMinutes - 1;
+            if (ev->callMinutes <= 0)
                 advance(-1);
             break;
         case 3:
             ev->minutes = ev->minutes + 1;
             if (ev->minutes >= 180)
             {
-                if (Player_DistanceToPerson(city, thief) <= ps2f(1.0f) && EvActor_PointCursor(city, thief) != 0)
+                if (Player_DistanceToPerson(city, thief) <= ps2f(1.0f) && EvActor_StartTalk(city, thief) != 0)
                 {
                     advance(1);
                     ev->nextMonth = city->monthCount + 1;
@@ -3914,19 +3955,19 @@ namespace mm
             }
             if (ev->minutes % 10 != 0 || Player_DistanceToPerson(city, thief) < ps2f(3.0f))
                 break;
-            EvActor_PointCursor(city, thief);
+            EvActor_StartTalk(city, thief);
             break;
         case 5:
             stay(thief);
-            if (city->monthCount >= ev->nextMonth && city->clock >= clockTime(10) && city->clock < clockTime(17) && EvActor_Notify(city, thief) != 0)
+            if (city->monthCount >= ev->nextMonth && city->clock >= clockTime(10) && city->clock < clockTime(17) && EvActor_Phone(city, thief) != 0)
             {
                 advance(1);
-                ev->countdown = 60;
+                ev->callMinutes = 60;
             }
             break;
         case 6:
-            ev->countdown = ev->countdown - 1;
-            if (ev->countdown <= 0)
+            ev->callMinutes = ev->callMinutes - 1;
+            if (ev->callMinutes <= 0)
                 advance(-1);
             stay(thief);
             break;
@@ -3944,10 +3985,10 @@ namespace mm
             ev->timer = ev->timer - 1;
             if (ev->timer > 0)
                 break;
-            if (EvActor_Notify(city, officer) != 0)
+            if (EvActor_Phone(city, officer) != 0)
             {
                 advance(1);
-                ev->countdown = 60;
+                ev->callMinutes = 60;
             }
             break;
         case 12:
@@ -3980,7 +4021,7 @@ namespace mm
             if (ev->timer >= 10)
             {
                 if (Player_DistanceToBuilding(city, thief) < 2 && Player_DistanceToPerson(city, partner) <= ps2f(1.0f) &&
-                    EvActor_PointCursor(city, partner) != 0)
+                    EvActor_StartTalk(city, partner) != 0)
                 {
                     EvActor_MoveTo(city, partner, thief, 1);
                     advance(1);
@@ -3988,14 +4029,14 @@ namespace mm
                     break;
                 }
                 if (!(Player_DistanceToPerson(city, partner) < ps2f(3.0f)))
-                    EvActor_PointCursor(city, partner);
+                    EvActor_StartTalk(city, partner);
                 ev->timer = 0;
             }
             break;
         case 19:
             if (Person_IsAtBuilding(city, partner, thief) != 0)
             {
-                if (EvActor_PointAtBuilding(city, static_cast<int>(partner.address), static_cast<int>(thief.address)) != 0)
+                if (EvActor_StartTalkAtBuilding(city, static_cast<int>(partner.address), static_cast<int>(thief.address)) != 0)
                 {
                     advance(1);
                     break;
@@ -4010,10 +4051,10 @@ namespace mm
         case 23:
             if (Person_IsAtBuilding(city, officer, officer) != 0 && Person_IsAtBuilding(city, partner, officer) != 0)
             {
-                if (EvActor_Notify(city, partner) != 0)
+                if (EvActor_Phone(city, partner) != 0)
                 {
                     advance(1);
-                    ev->countdown = 60;
+                    ev->callMinutes = 60;
                 }
                 break;
             }
@@ -4021,8 +4062,8 @@ namespace mm
             stay(partner);
             break;
         case 24:
-            ev->countdown = ev->countdown - 1;
-            if (ev->countdown <= 0)
+            ev->callMinutes = ev->callMinutes - 1;
+            if (ev->callMinutes <= 0)
                 advance(-1);
             stay(officer);
             stay(partner);
@@ -4047,18 +4088,18 @@ namespace mm
         }
     }
 
-    // The thief's four buildings are released; the first two are left with their claim meter maxed (flag 0x40,
-    // claim timer 1).
+    // The four buildings are released; the thief's flat and the police station are left with their claim meter maxed (flag 0x40, claim
+    // timer 1): both families are gone.
     void EvThief_End(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
-        for (int i = 0; i < 4; ++i)
+        for (int i = 0; i < thief_cast::kCount; ++i)
         {
             const uint16_t object = actorAt(data, i)->object;
             if (object == kNoObject)
                 continue;
             const GuestPtr<MapObject> building = Map_GetRecord(city->map, object);
             building->flags &= ~object_flag::kInEvent;
-            if (i < 2)
+            if (i < thief_cast::kPartner)
             {
                 building->claimTimer = 1;
                 building->flags |= object_flag::kMeterMaxed;
@@ -4090,8 +4131,8 @@ namespace mm
             building->flags &= ~object_flag::kInEvent;
             building->claimTimer = 1;
             building->flags |= object_flag::kMeterMaxed;
-            actorAt(data, 3)->person = kNoPerson;
-            actorAt(data, 3)->object = kNoObject;
+            actorAt(data, thief_cast::kVictim)->person = kNoPerson;
+            actorAt(data, thief_cast::kVictim)->object = kNoObject;
             data.as<EvThiefData>()->strikes = data.as<EvThiefData>()->strikes + 1;
         }
         data.as<EvThiefData>()->nextMonth = city->monthCount + 1;
@@ -4143,8 +4184,8 @@ namespace mm
         return record;
     }
 
-    // Phase 1 (var): from 9:00 on a later month than it started, the actor is told (mm_EvActor_Notify) and phase 2
-    // starts with a 60-minute timer; phase 2 goes back to 1 when the timer runs out.
+    // The man bets the $100 he borrowed. Phase 1 (var): from 9:00 of a later day he phones about how it went; phase 2: the call waits 60
+    // minutes and comes again.
     void EvUselessMiddleAged_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         const GuestPtr<EvMiddleAgedData> man = data.as<EvMiddleAgedData>();
@@ -4156,7 +4197,7 @@ namespace mm
         }
         if (data->var != 1 || city->monthCount == man->month || city->clock < clockTime(9))
             return;
-        if (EvActor_Notify(city, GuestPtr<ActorRef>::of(data->actor)) == 0)
+        if (EvActor_Phone(city, GuestPtr<ActorRef>::of(data->actor)) == 0)
             return;
         man->minutes = 60;
         ++data->var;
@@ -4168,8 +4209,8 @@ namespace mm
         unmarkBuilding(city, data->actor.object);
     }
 
-    // Type 7 (the useless middle-aged man) answers the talk: modes 0-3 store the mode in answer, 4 reads it back, 5 takes
-    // 100 from the money, 6 gives 50, 7 gives 200.
+    // The talk's questions and actions: modes 0 to 3 store the mode in answer, 4 reads it back; 5 lends the $100, 6 gets half of it
+    // back, 7 double.
     uint32_t EvUselessMiddleAged_Answer(GuestPtr<EventData> data, GuestPtr<CityScene>, GuestPtr<ActorRef>, int mode)
     {
         if (static_cast<uint32_t>(mode) >= 8)
@@ -4215,7 +4256,7 @@ namespace mm
     PORT_FN(EvAffair_Check);
     PORT_FN(EvAlien_Check);
     PORT_FN(EvAlien_FindBuilding);
-    PORT_FN(EvAlien_PickTarget);
+    PORT_FN(EvAlien_FindRestaurantAt);
     PORT_FN(EvAlien_Update);
     PORT_FN(EvAlien_End);
     PORT_FN(EvAlien_Answer);
@@ -4229,9 +4270,9 @@ namespace mm
     PORT_FN(EvCaveMan_End);
     PORT_FN(EvCaveMan_Answer);
     PORT_FN(EvCrazyCult_Start);
-    PORT_FN(EvCrazyCult_TellFirstMember);
-    PORT_FN(EvCrazyCult_TellLeader);
-    PORT_FN(EvCrazyCult_TellSecondMember);
+    PORT_FN(EvCrazyCult_AsukaCalls);
+    PORT_FN(EvCrazyCult_HarapaCalls);
+    PORT_FN(EvCrazyCult_RouranCalls);
     PORT_FN(EvCrazyCult_Update);
     PORT_FN(EvCrazyCult_End);
     PORT_FN(EvCrazyCult_Answer);

@@ -1391,9 +1391,9 @@ namespace mm
         if (actor->person == kNoPerson)
             return;
         const GuestPtr<MapPerson> person = city->map->people + actor->person;
-        if ((person->flags & person_flag::kHeldByEvent) == 0)
+        if ((person->flags & person_flag::kFollows) == 0)
             return;
-        person->flags &= ~person_flag::kHeldByEvent;
+        person->flags &= ~person_flag::kFollows;
         person->flags &= ~person_flag::kRuns;
         person->follow = kNoPerson;
     }
@@ -1428,9 +1428,9 @@ namespace mm
         }
     }
 
-    // The actor's person leaves any building and waits (flag 0x20, following nobody). The result is v0 as the
-    // original leaves it: the building record when they were inside one, else v0 as it came in.
-    int EvActor_Detach(GuestPtr<CityScene> city, GuestPtr<ActorRef> actor)
+    // The actor leaves any building and follows the player from now on (person flag 0x20 with nobody in follow). The result is v0 as
+    // the original leaves it: the building record when they were inside one, else v0 as it came in.
+    int EvActor_FollowPlayer(GuestPtr<CityScene> city, GuestPtr<ActorRef> actor)
     {
         int32_t v0 = port::guestV0();
         if (actor->person == kNoPerson)
@@ -1439,13 +1439,13 @@ namespace mm
         if ((person->flags & person_flag::kAwayByCar) != 0)
             return v0;
         leaveBuilding(city, person, v0);
-        person->flags |= person_flag::kHeldByEvent;
+        person->flags |= person_flag::kFollows;
         person->follow = kNoPerson;
         weatherFlag(city, person);
         return v0;
     }
 
-    // The same, following the target actor's person.
+    // The same, following the target actor.
     int EvActor_Follow(GuestPtr<CityScene> city, GuestPtr<ActorRef> actor, GuestPtr<ActorRef> target)
     {
         int32_t v0 = port::guestV0();
@@ -1455,14 +1455,14 @@ namespace mm
         if ((person->flags & person_flag::kAwayByCar) != 0)
             return v0;
         leaveBuilding(city, person, v0);
-        person->flags |= person_flag::kHeldByEvent;
+        person->flags |= person_flag::kFollows;
         person->follow = target->person;
         weatherFlag(city, person);
         return v0;
     }
 
-    // The actor's person leaves any building and is free again (flags 0x80 and 0x100 cleared).
-    void EvActor_Release(GuestPtr<CityScene> city, GuestPtr<ActorRef> actor)
+    // The actor leaves any building and stands still (flags 0x80, runs, and 0x100, walks, cleared).
+    void EvActor_Stand(GuestPtr<CityScene> city, GuestPtr<ActorRef> actor)
     {
         const GuestPtr<MapPerson> person = city->map->people + actor->person;
         if ((person->flags & person_flag::kAwayByCar) != 0)
@@ -1472,9 +1472,9 @@ namespace mm
         person->flags &= ~(person_flag::kRuns | person_flag::kWalking);
     }
 
-    // Phones the player for the actor (mm_PhoneCall_Post), unless their person stands on no building of theirs
-    // (then 0). Actors without a person always call.
-    int EvActor_Notify(GuestPtr<CityScene> city, GuestPtr<ActorRef> actor)
+    // The actor phones the player (mm_PhoneCall_Post), unless their person stands on no building of theirs (then 0).
+    // Actors without a person always call.
+    int EvActor_Phone(GuestPtr<CityScene> city, GuestPtr<ActorRef> actor)
     {
         if (actor->person != kNoPerson)
         {
@@ -1585,9 +1585,9 @@ namespace mm
         return 1;
     }
 
-    // In the first minute of the day the person takes the weather flag. Outside or at home, the person goes into
-    // a shop away from them: tile lists from a random one on (64 tries), the first shop (type flag 0x40) with a
-    // walkable entrance, not their home, that they are not within 5 tiles of; none found leaves them outside.
+    // The actor walks about town, from shop to shop. In the first minute of the day the person takes the weather flag. Outside or at
+    // home, the person goes into a shop away from them: tile lists from a random one on (64 tries), the first shop (type flag 0x40)
+    // with a walkable entrance, not their home, that they are not within 5 tiles of; none found leaves them outside.
     void EvActor_Wander(GuestPtr<CityScene> city, GuestPtr<ActorRef> actor)
     {
         port::GuestFrame<0xD0> frame;
@@ -1624,11 +1624,10 @@ namespace mm
         person->inside = kNoObject;
     }
 
-    // An event actor pointed at with the cursor: with the pad focus held elsewhere nothing happens (0). An actor that is a family
-    // member (person 6000) starts a family talk (argument 3). Any other actor has the building under its person found on the map
-    // by the person's tile; a talk with that building and person starts (mm_CityScene_StartTalk, argument 2), and with none nothing
-    // starts. The result is the talk's.
-    int EvActor_PointCursor(GuestPtr<CityScene> city, GuestPtr<ActorRef> actor)
+    // The actor speaks to the player; 1 when the talk started, 0 while something else holds the pad. An actor without a person (6000)
+    // is on the phone (talk_origin::kPhoneCall), any other talks where they are, at the building under them (kEventActor; none, no
+    // talk).
+    int EvActor_StartTalk(GuestPtr<CityScene> city, GuestPtr<ActorRef> actor)
     {
         if (globals::padFocusOwner.get() != 0)
             return 0;
@@ -1643,9 +1642,9 @@ namespace mm
         return CityScene_StartTalk(city, 0, object->id, person->index, 2);
     }
 
-    // An event actor points at a building: unless someone holds the pad focus, a talk about the building (its id at +2) starts
-    // and its person is selected from the actor's family and member (+4, +6). 1 when the talk started.
-    int EvActor_PointAtBuilding(GuestPtr<CityScene> city, int actor, int building)
+    // The same inside a building with others there: the talk starts at the building of the second ActorRef, and the first is the one
+    // who speaks.
+    int EvActor_StartTalkAtBuilding(GuestPtr<CityScene> city, int actor, int building)
     {
         if (globals::padFocusOwner.get() != 0)
             return 0;
@@ -1730,15 +1729,15 @@ namespace mm
     PORT_FN(EventData_DataSize);
     PORT_FN(TalkEventData_DataSize);
     PORT_FN(EvActor_StopFollowing);
-    PORT_FN(EvActor_Detach);
+    PORT_FN(EvActor_FollowPlayer);
     PORT_FN(EvActor_Follow);
-    PORT_FN(EvActor_Release);
-    PORT_FN(EvActor_Notify);
+    PORT_FN(EvActor_Stand);
+    PORT_FN(EvActor_Phone);
     PORT_FN(EvActor_FindShop);
     PORT_FN(EvActor_MoveTo);
     PORT_FN(EvActor_Wander);
-    PORT_FN(EvActor_PointCursor);
-    PORT_FN(EvActor_PointAtBuilding);
+    PORT_FN(EvActor_StartTalk);
+    PORT_FN(EvActor_StartTalkAtBuilding);
     PORT_FN(PartyPopup_Draw);
     PORT_FN(PartyPopup_Update);
     PORT_FN(PartyPopup_dtor);

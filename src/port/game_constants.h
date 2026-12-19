@@ -65,11 +65,11 @@ namespace mm
         inline constexpr uint16_t kAwayByCar = 4;        // gone off in its car
         inline constexpr uint16_t kHasCar = 8;           // member_flag::kDrives
         inline constexpr uint16_t kIllToday = 0x10;      // schedule row 30
-        inline constexpr uint16_t kHeldByEvent = 0x20;   // stays, or follows `follow` when set
+        inline constexpr uint16_t kFollows = 0x20;       // MapPerson.follow, or the player when there is none
         inline constexpr uint16_t kUmbrella = 0x40;      // left a building in rain or snow
         inline constexpr uint16_t kRuns = 0x80;          // at twice the walking speed
         inline constexpr uint16_t kWalking = 0x100;      // clear: standing
-        inline constexpr uint16_t kWaitsForFollow = 0x200;
+        inline constexpr uint16_t kLeads = 0x200;        // MapPerson.follow, who follows until the next building: a parent on the way to daycare
         inline constexpr uint16_t kCultRecruit = 0x400;  // joined the Crazy Cult (until that event ends): wears its part, goes there
         inline constexpr uint16_t kOffTile = 0x800;      // in no object's list: the next update puts it on the tile it stands on
         inline constexpr uint16_t kDrawn = 0x1000;       // since the last update
@@ -246,6 +246,7 @@ namespace mm
     namespace types
     {
         inline constexpr uint32_t kNone = 0, kOutside = 1, kWasteland = 2, kLeveledLand = 3, kRoad = 4, kRubbleHeap = 10;
+        inline constexpr uint32_t kPublishingFirm = 0x28, kNewspaperCompany = 0x29, kTvStation = 0x2C;
         inline constexpr uint32_t kZenMonksHome = 0xAC, kShadowMonksHome = 0xAD, kCrazyCult = 0xAE, kSpacemansHome = 0xAF,
                                   kStaffAccom = 0xB0, kCavemansHome = 0xB1, kBossHome = 0xB2, kStudentAccom = 0xB3,
                                   kStudioAppartmentB8 = 0xB8, kStudioAppartmentB9 = 0xB9, kAahn = 0xC3, kSupermarket = 0xE7,

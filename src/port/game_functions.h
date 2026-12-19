@@ -945,9 +945,9 @@ inline constexpr uint32_t WordsFn_TalkSelectActor = 0x0017B630u;
 inline constexpr uint32_t WordsFn_EventRemoveWant = 0x0017B660u;
 inline constexpr uint32_t WordsFn_EventAddWant = 0x0017B6C0u;
 inline constexpr uint32_t WordsFn_ActorMoveTo = 0x0017B720u;
-inline constexpr uint32_t WordsFn_ReleasePerson = 0x0017B7B0u;
+inline constexpr uint32_t WordsFn_StopFollowing = 0x0017B7B0u;
 inline constexpr uint32_t WordsFn_ActorFollow = 0x0017B7D0u;
-inline constexpr uint32_t WordsFn_ActorDetach = 0x0017B870u;
+inline constexpr uint32_t WordsFn_FollowPlayer = 0x0017B870u;
 inline constexpr uint32_t WordsFn_SelectEventActor = 0x0017B8E0u;
 inline constexpr uint32_t WordsFn_FinishTalkEvent = 0x0017B990u;
 inline constexpr uint32_t WordsFn_StartTalkEvent = 0x0017B9A0u;
@@ -1268,7 +1268,7 @@ inline constexpr uint32_t EvShoppingTogether_Start = 0x0018FA40u;
 inline constexpr uint32_t EvShoppingTogether_Check = 0x0018FAC0u;
 inline constexpr uint32_t EvAlien_Answer = 0x0018FC90u;
 inline constexpr uint32_t EvAlien_End = 0x0018FCD0u;
-inline constexpr uint32_t EvAlien_PickTarget = 0x0018FD50u;
+inline constexpr uint32_t EvAlien_FindRestaurantAt = 0x0018FD50u;
 inline constexpr uint32_t EvAlien_Update = 0x0018FEE0u;
 inline constexpr uint32_t EvAlien_Check = 0x00190380u;
 inline constexpr uint32_t EvBodyguard_Answer = 0x001906C0u;
@@ -1321,9 +1321,9 @@ inline constexpr uint32_t EvFarewellParty_Start = 0x00193920u;
 inline constexpr uint32_t EvForgetfulGranny_Check = 0x00193B30u;
 inline constexpr uint32_t EvCrazyCult_Answer = 0x00193B60u;
 inline constexpr uint32_t EvCrazyCult_End = 0x00193D00u;
-inline constexpr uint32_t EvCrazyCult_TellLeader = 0x00193DF0u;
-inline constexpr uint32_t EvCrazyCult_TellSecondMember = 0x00193F40u;
-inline constexpr uint32_t EvCrazyCult_TellFirstMember = 0x00194150u;
+inline constexpr uint32_t EvCrazyCult_HarapaCalls = 0x00193DF0u;
+inline constexpr uint32_t EvCrazyCult_RouranCalls = 0x00193F40u;
+inline constexpr uint32_t EvCrazyCult_AsukaCalls = 0x00194150u;
 inline constexpr uint32_t EvCrazyCult_Update = 0x001942B0u;
 inline constexpr uint32_t EvCrazyCult_Start = 0x00194690u;
 inline constexpr uint32_t EvAdoption_Answer = 0x00194720u;
@@ -1367,15 +1367,15 @@ inline constexpr uint32_t EvRelationship_Answer = 0x001996E0u;
 inline constexpr uint32_t EvAffair_Check = 0x00199870u;
 inline constexpr uint32_t EvBoyfriend_Check = 0x00199AB0u;
 inline constexpr uint32_t EvGirlfriend_Check = 0x00199D10u;
-inline constexpr uint32_t EvActor_Notify = 0x00199F70u;
-inline constexpr uint32_t EvActor_PointCursor = 0x0019A050u;
-inline constexpr uint32_t EvActor_PointAtBuilding = 0x0019A140u;
+inline constexpr uint32_t EvActor_Phone = 0x00199F70u;
+inline constexpr uint32_t EvActor_StartTalk = 0x0019A050u;
+inline constexpr uint32_t EvActor_StartTalkAtBuilding = 0x0019A140u;
 inline constexpr uint32_t EvActor_Wander = 0x0019A1B0u;
 inline constexpr uint32_t EvActor_FindShop = 0x0019A4A0u;
 inline constexpr uint32_t EvActor_StopFollowing = 0x0019A6B0u;
 inline constexpr uint32_t EvActor_Follow = 0x0019A710u;
-inline constexpr uint32_t EvActor_Detach = 0x0019A860u;
-inline constexpr uint32_t EvActor_Release = 0x0019A9A0u;
+inline constexpr uint32_t EvActor_FollowPlayer = 0x0019A860u;
+inline constexpr uint32_t EvActor_Stand = 0x0019A9A0u;
 inline constexpr uint32_t Person_ExitBuilding = 0x0019AA80u;
 inline constexpr uint32_t EvActor_MoveTo = 0x0019AB20u;
 inline constexpr uint32_t Person_IsOnOpenTile = 0x0019AE50u;
@@ -1995,8 +1995,8 @@ template <> inline constexpr bool at<0x00195B00u> = true; // EvMissingChildren_C
 template <> inline constexpr bool at<0x00196F30u> = true; // EvNoodles_Answer
 template <> inline constexpr bool at<0x001970F0u> = true; // EvNoodles_Update
 template <> inline constexpr bool at<0x00198D40u> = true; // EvThief_Update
-template <> inline constexpr bool at<0x0019A050u> = true; // EvActor_PointCursor
-template <> inline constexpr bool at<0x0019A140u> = true; // EvActor_PointAtBuilding
+template <> inline constexpr bool at<0x0019A050u> = true; // EvActor_StartTalk
+template <> inline constexpr bool at<0x0019A140u> = true; // EvActor_StartTalkAtBuilding
 template <> inline constexpr bool at<0x0019B8D0u> = true; // Movie_SetVolume
 template <> inline constexpr bool at<0x0019BC90u> = true; // Movie_AudioSendToIop
 template <> inline constexpr bool at<0x0019BE90u> = true; // Movie_AudioAdd
@@ -2372,14 +2372,14 @@ inline constexpr GameFunction kGameFunctions[] = {
     {"DmaList_Rewind", addr::DmaList_Rewind},
     {"Dma_AppendCall", addr::Dma_AppendCall},
     {"Dma_KickVif1Now", addr::Dma_KickVif1Now},
-    {"EvActor_Detach", addr::EvActor_Detach},
     {"EvActor_FindShop", addr::EvActor_FindShop},
     {"EvActor_Follow", addr::EvActor_Follow},
+    {"EvActor_FollowPlayer", addr::EvActor_FollowPlayer},
     {"EvActor_MoveTo", addr::EvActor_MoveTo},
-    {"EvActor_Notify", addr::EvActor_Notify},
-    {"EvActor_PointAtBuilding", addr::EvActor_PointAtBuilding},
-    {"EvActor_PointCursor", addr::EvActor_PointCursor},
-    {"EvActor_Release", addr::EvActor_Release},
+    {"EvActor_Phone", addr::EvActor_Phone},
+    {"EvActor_Stand", addr::EvActor_Stand},
+    {"EvActor_StartTalk", addr::EvActor_StartTalk},
+    {"EvActor_StartTalkAtBuilding", addr::EvActor_StartTalkAtBuilding},
     {"EvActor_StopFollowing", addr::EvActor_StopFollowing},
     {"EvActor_Wander", addr::EvActor_Wander},
     {"EvAdoption_Answer", addr::EvAdoption_Answer},
@@ -2397,7 +2397,7 @@ inline constexpr GameFunction kGameFunctions[] = {
     {"EvAlien_Check", addr::EvAlien_Check},
     {"EvAlien_End", addr::EvAlien_End},
     {"EvAlien_FindBuilding", addr::EvAlien_FindBuilding},
-    {"EvAlien_PickTarget", addr::EvAlien_PickTarget},
+    {"EvAlien_FindRestaurantAt", addr::EvAlien_FindRestaurantAt},
     {"EvAlien_Update", addr::EvAlien_Update},
     {"EvBodyguard_Answer", addr::EvBodyguard_Answer},
     {"EvBodyguard_Check", addr::EvBodyguard_Check},
@@ -2409,11 +2409,11 @@ inline constexpr GameFunction kGameFunctions[] = {
     {"EvCaveMan_Start", addr::EvCaveMan_Start},
     {"EvCaveMan_Update", addr::EvCaveMan_Update},
     {"EvCrazyCult_Answer", addr::EvCrazyCult_Answer},
+    {"EvCrazyCult_AsukaCalls", addr::EvCrazyCult_AsukaCalls},
     {"EvCrazyCult_End", addr::EvCrazyCult_End},
+    {"EvCrazyCult_HarapaCalls", addr::EvCrazyCult_HarapaCalls},
+    {"EvCrazyCult_RouranCalls", addr::EvCrazyCult_RouranCalls},
     {"EvCrazyCult_Start", addr::EvCrazyCult_Start},
-    {"EvCrazyCult_TellFirstMember", addr::EvCrazyCult_TellFirstMember},
-    {"EvCrazyCult_TellLeader", addr::EvCrazyCult_TellLeader},
-    {"EvCrazyCult_TellSecondMember", addr::EvCrazyCult_TellSecondMember},
     {"EvCrazyCult_Update", addr::EvCrazyCult_Update},
     {"EvDeliveryMan_Answer", addr::EvDeliveryMan_Answer},
     {"EvDeliveryMan_Check", addr::EvDeliveryMan_Check},
@@ -3378,7 +3378,6 @@ inline constexpr GameFunction kGameFunctions[] = {
     {"WordsFn_AbortTalkEvent", addr::WordsFn_AbortTalkEvent},
     {"WordsFn_AcquaintanceSuppliesClaim", addr::WordsFn_AcquaintanceSuppliesClaim},
     {"WordsFn_AcquaintanceSuppliesWant", addr::WordsFn_AcquaintanceSuppliesWant},
-    {"WordsFn_ActorDetach", addr::WordsFn_ActorDetach},
     {"WordsFn_ActorFollow", addr::WordsFn_ActorFollow},
     {"WordsFn_ActorMoveTo", addr::WordsFn_ActorMoveTo},
     {"WordsFn_AddWant", addr::WordsFn_AddWant},
@@ -3421,6 +3420,7 @@ inline constexpr GameFunction kGameFunctions[] = {
     {"WordsFn_FinishSystemEvent", addr::WordsFn_FinishSystemEvent},
     {"WordsFn_FinishTalkEvent", addr::WordsFn_FinishTalkEvent},
     {"WordsFn_FocusPadAfterTalk", addr::WordsFn_FocusPadAfterTalk},
+    {"WordsFn_FollowPlayer", addr::WordsFn_FollowPlayer},
     {"WordsFn_FriendLevelHigh", addr::WordsFn_FriendLevelHigh},
     {"WordsFn_FriendshipBand", addr::WordsFn_FriendshipBand},
     {"WordsFn_FriendshipDown", addr::WordsFn_FriendshipDown},
@@ -3468,7 +3468,6 @@ inline constexpr GameFunction kGameFunctions[] = {
     {"WordsFn_Random50", addr::WordsFn_Random50},
     {"WordsFn_RandomN", addr::WordsFn_RandomN},
     {"WordsFn_RecentTalks", addr::WordsFn_RecentTalks},
-    {"WordsFn_ReleasePerson", addr::WordsFn_ReleasePerson},
     {"WordsFn_ScheduleIs", addr::WordsFn_ScheduleIs},
     {"WordsFn_ScheduleState", addr::WordsFn_ScheduleState},
     {"WordsFn_ScriptFlagA", addr::WordsFn_ScriptFlagA},
@@ -3489,6 +3488,7 @@ inline constexpr GameFunction kGameFunctions[] = {
     {"WordsFn_StaminaZero", addr::WordsFn_StaminaZero},
     {"WordsFn_StartEvent", addr::WordsFn_StartEvent},
     {"WordsFn_StartTalkEvent", addr::WordsFn_StartTalkEvent},
+    {"WordsFn_StopFollowing", addr::WordsFn_StopFollowing},
     {"WordsFn_SuppliesWantBody", addr::WordsFn_SuppliesWantBody},
     {"WordsFn_SystemEventAnswer", addr::WordsFn_SystemEventAnswer},
     {"WordsFn_SystemEventNumber", addr::WordsFn_SystemEventNumber},
@@ -4615,9 +4615,9 @@ int WordsFn_TalkSelectActor(GuestPtr<WordsCtx> ctx);
 int WordsFn_EventRemoveWant(GuestPtr<WordsCtx> ctx);
 int WordsFn_EventAddWant(GuestPtr<WordsCtx> ctx);
 int WordsFn_ActorMoveTo(GuestPtr<WordsCtx> ctx);
-int WordsFn_ReleasePerson(GuestPtr<WordsCtx> ctx);
+int WordsFn_StopFollowing(GuestPtr<WordsCtx> ctx);
 int WordsFn_ActorFollow(GuestPtr<WordsCtx> ctx);
-int WordsFn_ActorDetach(GuestPtr<WordsCtx> ctx);
+int WordsFn_FollowPlayer(GuestPtr<WordsCtx> ctx);
 int WordsFn_SelectEventActor(GuestPtr<WordsCtx> ctx);
 int WordsFn_FinishTalkEvent(GuestPtr<WordsCtx> ctx);
 int WordsFn_StartTalkEvent(GuestPtr<WordsCtx> ctx);
@@ -4938,7 +4938,7 @@ GuestPtr<MapObject> EvShoppingTogether_Start(GuestPtr<EventData> data, GuestPtr<
 int EvShoppingTogether_Check(GuestPtr<EventData> data, GuestPtr<CityScene> city, GuestPtr<MapPerson> person);
 int EvAlien_Answer(GuestPtr<EventData> data, GuestPtr<CityScene> city, GuestPtr<ActorRef> actor, int mode);
 void EvAlien_End(GuestPtr<EventData> data, GuestPtr<CityScene> city);
-GuestPtr<MapObject> EvAlien_PickTarget(GuestPtr<CityScene> city, int x, int z);
+GuestPtr<MapObject> EvAlien_FindRestaurantAt(GuestPtr<CityScene> city, int x, int z);
 void EvAlien_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city);
 int EvAlien_Check(GuestPtr<EventData> data, GuestPtr<CityScene> city);
 int EvBodyguard_Answer(GuestPtr<EventData> data, GuestPtr<CityScene> city, GuestPtr<ActorRef> actor, int mode);
@@ -4991,9 +4991,9 @@ GuestPtr<MapObject> EvFarewellParty_Start(GuestPtr<EventData> data, GuestPtr<Cit
 int EvForgetfulGranny_Check(GuestPtr<EventData> data, GuestPtr<CityScene> city, GuestPtr<MapPerson> person);
 int EvCrazyCult_Answer(GuestPtr<EventData> data, GuestPtr<CityScene> city, GuestPtr<ActorRef> actor, int mode);
 void EvCrazyCult_End(GuestPtr<EventData> data, GuestPtr<CityScene> city);
-void EvCrazyCult_TellLeader(GuestPtr<EventData> data, GuestPtr<CityScene> city);
-void EvCrazyCult_TellSecondMember(GuestPtr<EventData> data, GuestPtr<CityScene> city);
-void EvCrazyCult_TellFirstMember(GuestPtr<EventData> data, GuestPtr<CityScene> city);
+void EvCrazyCult_HarapaCalls(GuestPtr<EventData> data, GuestPtr<CityScene> city);
+void EvCrazyCult_RouranCalls(GuestPtr<EventData> data, GuestPtr<CityScene> city);
+void EvCrazyCult_AsukaCalls(GuestPtr<EventData> data, GuestPtr<CityScene> city);
 void EvCrazyCult_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city);
 int64_t EvCrazyCult_Start(GuestPtr<EventData> data, GuestPtr<CityScene> city);
 int EvAdoption_Answer(GuestPtr<EventData> data, GuestPtr<CityScene> city, GuestPtr<ActorRef> actor, int mode);
@@ -5037,15 +5037,15 @@ int EvRelationship_Answer(GuestPtr<EventData> data, GuestPtr<CityScene> city, Gu
 int EvAffair_Check(GuestPtr<EventData> data, GuestPtr<CityScene> city, GuestPtr<MapPerson> person);
 int EvBoyfriend_Check(GuestPtr<EventData> data, GuestPtr<CityScene> city, GuestPtr<MapPerson> person);
 int EvGirlfriend_Check(GuestPtr<EventData> data, GuestPtr<CityScene> city, GuestPtr<MapPerson> person);
-int EvActor_Notify(GuestPtr<CityScene> city, GuestPtr<ActorRef> actor);
-int EvActor_PointCursor(GuestPtr<CityScene> city, GuestPtr<ActorRef> actor);
-int EvActor_PointAtBuilding(GuestPtr<CityScene> city, int actorPerson, int building);
+int EvActor_Phone(GuestPtr<CityScene> city, GuestPtr<ActorRef> actor);
+int EvActor_StartTalk(GuestPtr<CityScene> city, GuestPtr<ActorRef> actor);
+int EvActor_StartTalkAtBuilding(GuestPtr<CityScene> city, int actorPerson, int building);
 void EvActor_Wander(GuestPtr<CityScene> city, GuestPtr<ActorRef> actor);
 int EvActor_FindShop(GuestPtr<CityScene> city, GuestPtr<MapPerson> person);
 void EvActor_StopFollowing(GuestPtr<CityScene> city, GuestPtr<ActorRef> actor);
 int EvActor_Follow(GuestPtr<CityScene> city, GuestPtr<ActorRef> actor, GuestPtr<ActorRef> target);
-int EvActor_Detach(GuestPtr<CityScene> city, GuestPtr<ActorRef> actor);
-void EvActor_Release(GuestPtr<CityScene> city, GuestPtr<ActorRef> actor);
+int EvActor_FollowPlayer(GuestPtr<CityScene> city, GuestPtr<ActorRef> actor);
+void EvActor_Stand(GuestPtr<CityScene> city, GuestPtr<ActorRef> actor);
 void Person_ExitBuilding(GuestPtr<CityScene> city, GuestPtr<MapPerson> person);
 int EvActor_MoveTo(GuestPtr<CityScene> city, GuestPtr<ActorRef> actor, GuestPtr<ActorRef> target, int arrive);
 int Person_IsOnOpenTile(GuestPtr<CityScene> city, GuestPtr<ActorRef> actor);

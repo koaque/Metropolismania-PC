@@ -140,7 +140,7 @@ struct MapObject {
             uint16_t entranceTile;     /* +0x14 the walkable tile beside its footprint that people go in and out by, 0x4000 = none
                                           (mm_BldgType_FindEntrance) */
             uint8_t headingHere;       /* +0x16 people whose target it is (mm_MapPeople_RemoveForObject) */
-            uint8_t occupants;         /* +0x17 people inside, kept by types with flag 0x40 (mm_EvActor_Release) */
+            uint8_t occupants;         /* +0x17 people inside, kept by types with flag 0x40 (mm_EvActor_Stand) */
         };
         int32_t openSize;              /* +0x10 leveled land: the side of the open square of leveled land from here towards +x and
                                           +z, one more than the least of the three neighbours' (none with flag 1); a family's house
@@ -189,8 +189,8 @@ struct MapPerson {
     uint16_t follow;           /* +0x20 follow target */
     uint16_t flags;            /* +0x22 bits 0-1 the look (the member's look, 0 to 2: the class's model part, 0 taking part 0
                                   or 3 by the family's parity), 4 gone off in its car, 8 has a car (member flag 4), 0x10 ill today (schedule row
-                                  30), 0x20 held by an event (stays, or follows `follow` when set; mm_EvActor_Detach, mm_EvActor_Follow),
-                                  0x40 under an umbrella, 0x80 runs, 0x100 walking (clear: standing), 0x200 waits for
+                                  30), 0x20 follows `follow`, or the player when there is none (mm_EvActor_Follow, mm_EvActor_FollowPlayer),
+                                  0x40 under an umbrella, 0x80 runs, 0x100 walking (clear: standing), 0x200 leads
                                   `follow`, 0x400 joined the Crazy Cult, 0x800 in no object's people list (put back on the
                                   tile it stands on by the next update), 0x1000 drawn since the last update */
     uint8_t charType;          /* +0x24 index into the character type table (gp 0x1BDA3C) */

@@ -102,10 +102,10 @@ namespace mm
         return port::guestV0();
     }
 
-    // Person A is let go by the event: flag 0x20 (held, or following) cleared.
-    int WordsFn_ReleasePerson(GuestPtr<WordsCtx> ctx)
+    // Person A stops following (flag 0x20).
+    int WordsFn_StopFollowing(GuestPtr<WordsCtx> ctx)
     {
-        ctx->personA->flags &= ~person_flag::kHeldByEvent;
+        ctx->personA->flags &= ~person_flag::kFollows;
         return port::guestV0();
     }
 
@@ -590,12 +590,12 @@ namespace mm
         }
     }
 
-    int WordsFn_ActorDetach(GuestPtr<WordsCtx> ctx)
+    int WordsFn_FollowPlayer(GuestPtr<WordsCtx> ctx)
     {
         port::GuestFrame<0x20> frame;
         const GuestPtr<ActorRef> actor = actorA(ctx, frame.ptr().address + 0x18u);
         port::setGuestV0(ctx->memberA);
-        return EvActor_Detach(ctx->city, actor);
+        return EvActor_FollowPlayer(ctx->city, actor);
     }
 
     // Person A walks to actor `arg` of the talk's first event.
@@ -1087,7 +1087,7 @@ namespace mm
         return (type->flags & type_flag::kPeopleInside) != 0 ? 3 : 0;
     }
 
-    PORT_FN(WordsFn_ActorDetach);
+    PORT_FN(WordsFn_FollowPlayer);
     PORT_FN(WordsFn_ActorMoveTo);
     PORT_FN(WordsFn_ActorFollow);
     PORT_FN(WordsFn_TalkEventAnswer);
@@ -1189,7 +1189,7 @@ namespace mm
     PORT_FN(WordsFn_SetCancelAllowed);
     PORT_FN(WordsFn_SetScriptVar);
     PORT_FN(WordsFn_FocusPadAfterTalk);
-    PORT_FN(WordsFn_ReleasePerson);
+    PORT_FN(WordsFn_StopFollowing);
     PORT_FN(WordsFn_SetTalkEventVar);
     PORT_FN(WordsFn_SetSystemEventVar);
     PORT_FN(WordsFn_PlaySe);

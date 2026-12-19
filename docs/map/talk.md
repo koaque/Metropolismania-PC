@@ -189,9 +189,9 @@ friendship changed. A is the person talked to.
 | `0x0017B660` | `int mm_WordsFn_EventRemoveWant(WordsCtx *ctx)` | 96 | no | #143 act: removes the want the event holds for its building type |
 | `0x0017B6C0` | `int mm_WordsFn_EventAddWant(WordsCtx *ctx)` | 96 | no | #142 act: the event holds a want for its building type |
 | `0x0017B720` | `int mm_WordsFn_ActorMoveTo(WordsCtx *ctx)` | 140 | no | #141 act: moves the subjects to actor arg's place |
-| `0x0017B7B0` | `int mm_WordsFn_ReleasePerson(WordsCtx *ctx)` | 20 | no | #140 act: person A is let go by the event (flag 0x20 cleared: no longer held or following) |
+| `0x0017B7B0` | `int mm_WordsFn_StopFollowing(WordsCtx *ctx)` | 20 | no | #140 act: person A stops following (flag 0x20) |
 | `0x0017B7D0` | `int mm_WordsFn_ActorFollow(WordsCtx *ctx)` | 156 | no | #139 act: person A leaves the building and follows actor arg |
-| `0x0017B870` | `int mm_WordsFn_ActorDetach(WordsCtx *ctx)` | 108 | no | #138 act: detaches the subjects from the event |
+| `0x0017B870` | `int mm_WordsFn_FollowPlayer(WordsCtx *ctx)` | 108 | no | #138 act: person A follows the player from now on (mm_EvActor_FollowPlayer) |
 | `0x0017B8E0` | `int mm_WordsFn_SelectEventActor(WordsCtx *ctx)` | 168 | no | #137 act: subjects B from the talk event's actor arg (talks[0]) |
 | `0x0017B990` | `int mm_WordsFn_FinishTalkEvent(WordsCtx *ctx)` | 16 | indirect | #136 act: finishes the talk event (EventMgr.talks[0], mm_Event_Finish) |
 | `0x0017B9A0` | `int mm_WordsFn_StartTalkEvent(WordsCtx *ctx)` | 20 | indirect | #135 act: starts the talk event (talks[0]: tiles, handler Start) with person A |

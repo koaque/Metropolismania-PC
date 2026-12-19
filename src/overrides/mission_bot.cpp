@@ -1230,7 +1230,7 @@ namespace mm::bot
         }
 
         // ---- story events that wait for the player beside a person: their Update goes on once the player stands within a
-        // tile of the actor (Player_DistanceToPerson <= 1, then EvActor_PointCursor starts the talk itself). The event
+        // tile of the actor (Player_DistanceToPerson <= 1, then EvActor_StartTalk). The event
         // table row (EventData.kind), the phase (var) and the actor, read from each Update: EvEscort (Forgetful Granny 2,
         // Bodyguard 5), EvShoppingTogether (1), EvMissingChildren (6), EvNoodles (13; its three groups by byPhase),
         // EvCaveMan (15), EvAlien (16), EvThief (17).

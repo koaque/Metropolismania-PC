@@ -481,8 +481,8 @@ namespace mm::globals
     // no person and no building.
     inline constexpr uint32_t kWholeMapRect = 0x001BA8D0u;
     inline constexpr uint32_t kNoActor = 0x001BD988u;
-    // event: the delivery man's catalogue (0x184 bytes per entry, 0x20 per item: text at +4, price at +0x22), the
-    // adoption event's 24 starting bytes, and the two buffers the handlers format money into.
+    // event: the delivery catalogues (0x184 bytes per entry, 0x20 per item: text at +4, price at +0x22), the six
+    // specialists the boss can bring in (ClaimSpecialist, mm_EvAdoption_Start), and the two buffers the handlers format money into.
     inline constexpr uint32_t kDeliveryCatalogue = 0x001BA090u;
     inline GuestPtr<DeliveryCatalogue> deliveryCatalogue(int32_t entry) { return GuestPtr<DeliveryCatalogue>{kDeliveryCatalogue} + entry; }
     // The item of a catalogue for a month, by guest address (any entry and month, as the original: the sum is not masked
@@ -491,27 +491,27 @@ namespace mm::globals
     {
         return GuestPtr<DeliveryItem>{deliveryCatalogue(entry).address + static_cast<uint32_t>(offsetof(DeliveryCatalogue, items))} + month;
     }
-    inline constexpr uint32_t kAdoptionStart = 0x001B37D0u;
+    inline constexpr uint32_t kClaimSpecialists = 0x001B37D0u;
     // event: zero-ended tables in the original's data, each function with its own copy: the tile lists the suitor
-    // events search (Boyfriend and Girlfriend: 1, 6, 5, 0x30; Affair: 1), the cult's member actors (4, 5, 1), the
-    // building types the alien's second building can be (0xF3, 0xF6, 0xFB, 0xFD, four restaurants) and the places it
-    // can land (the same four types, each with its tile list).
+    // events search (Boyfriend and Girlfriend: 1, 6, 5, 0x30; Affair: 1), the cult's last three (actors 4, 5 and 1:
+    // Uru, Menphis and the guru) and the restaurants that use chili peppers (Pasta Restaurant, Curry House, Thai Restaurant, Mexican
+    // Bistro), as building types and again each with its tile list.
     inline constexpr GuestPtr<int32_t> kBoyfriendLists{0x001B3810u};
     inline constexpr GuestPtr<int32_t> kGirlfriendLists{0x001B37F0u};
     inline constexpr GuestPtr<int32_t> kAffairLists{0x001BD9E0u};
-    inline constexpr GuestPtr<int32_t> kCultHomesActors{0x001B37A0u};   // mm_EvCrazyCult_TellSecondMember, phase 15
-    inline constexpr GuestPtr<int32_t> kCultPeopleActors{0x001B37B0u};  // the same, phase 16
-    inline constexpr GuestPtr<int32_t> kCultAnswerActors{0x001B37C0u};  // mm_EvCrazyCult_Answer
-    inline constexpr GuestPtr<uint16_t> kAlienSecondTypes{0x001B3750u};
-    inline constexpr GuestPtr<AlienSite> kAlienSites{0x001B3760u};
-    // event: the tile lists the delivery man picks a house from (not zero-ended): five in holiday months (1, 2, 5, 6,
+    inline constexpr GuestPtr<int32_t> kCultTrioForHomes{0x001B37A0u};   // mm_EvCrazyCult_RouranCalls, phase 15
+    inline constexpr GuestPtr<int32_t> kCultTrioForPeople{0x001B37B0u};  // the same, phase 16
+    inline constexpr GuestPtr<int32_t> kCultTrioForAnswer{0x001B37C0u};  // mm_EvCrazyCult_Answer
+    inline constexpr GuestPtr<uint16_t> kChiliRestaurantTypes{0x001B3750u};
+    inline constexpr GuestPtr<ChiliRestaurant> kChiliRestaurants{0x001B3760u};
+    // event: the tile lists a delivery's customer is picked from (not zero-ended): five in holiday months (1, 2, 5, 6,
     // 7), else two (8, 9) (mm_EvDeliveryMan_Check).
     inline constexpr GuestPtr<int32_t> kDeliveryHolidayLists{0x001B3780u};
     inline constexpr GuestPtr<int32_t> kDeliveryWorkdayLists{0x001BD9D0u};
-    // event: the starting values the original copies into some handlers' locals: the noodle stand's three workers
-    // (words in .bss, 0 unless written) and their buildings (kNoObject), the alien's four buildings (.bss words).
-    inline constexpr GuestPtr<uint32_t> kNoodleWorkersStart{0x0020B8D0u};
-    inline constexpr GuestPtr<uint16_t> kNoodleBuildingsStart{0x001BD9D8u};
+    // event: the starting values the original copies into some handlers' locals: the noodle story's three reporters
+    // (words in .bss, 0 unless written) and their offices (kNoObject), the alien's four buildings (.bss words).
+    inline constexpr GuestPtr<uint32_t> kReportersStart{0x0020B8D0u};
+    inline constexpr GuestPtr<uint16_t> kReporterOfficesStart{0x001BD9D8u};
     inline constexpr GuestPtr<uint32_t> kAlienBuildingsStart{0x0020B880u};
     inline constexpr uint32_t kEventMoneyTextA = 0x0020B8A0u;
     inline constexpr uint32_t kEventMoneyTextB = 0x0020B8C0u;

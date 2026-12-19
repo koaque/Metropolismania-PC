@@ -116,24 +116,24 @@ player's home, 1 office, 2 factory, 3 fishing port, 4 field, 5 home, 6 inn, 7 le
   with at least 100 residents. It takes the first story slot when that is free or holds an event of lower priority
   (`mm_Event_Trigger`), and happens once per town.
 - **Joining.** From the start, every 30 game minutes the next resident in the map's people table without person flag
-  0x400 takes it (`flagNextResident` in `src/port/event_kinds.cpp`): table order, not distance or contact, and not starting
+  0x400 takes it (`recruitNextResident` in `src/port/event_kinds.cpp`): table order, not distance or contact, and not starting
   from a cult member (none lives in town yet). Members are drawn with an extra model part, and the schedule step that
   picks an outing sends them to the nearest building of claim item 0x24, "hall", whose only suppliers are the Shadow
   Monk's Home and the Crazy Cult homes (`mm_Person_ChooseDestination`). Joining stops after phase 16; the event's end
   clears the flag from everyone (`mm_EvCrazyCult_End`).
-- **Phases** (`EvCultData`, `mm_EvCrazyCult_*`). Actors: 0 the Zen Monk's family, 1 the Shadow Monk's, 2 to 5 the four
-  Crazy Cult families. A talk offers actor 2's family (answer mode 0); 2 and 3 wait for its home and person; 4 to 7:
+- **Phases** (`EvCultData`, `mm_EvCrazyCult_*`). Actors: 0 Harapa (the Zen Monk), 1 the guru Dora bieda (the Shadow Monk),
+  2 to 5 Asuka, Rouran, Uru and Menphis (the four Crazy Cult families). A talk offers actor 2's family (answer mode 0); 2 and 3 wait for its home and person; 4 to 7:
   from 7:00 the next day actor 2 calls (calls come back until answered) and brings actor 3 (mode 1); 8 and 9 wait for
   that home and person; **10 waits until every resident has joined**; 11 to 14: actor 3 calls and brings actors 4, 5
   and 1 at once, which needs three free places on the applicant list (modes 2 and 3); 15 and 16 wait for their homes and
-  persons; **17 waits until the player has talked to each of those three** (mode 5, metBits); 0x12 to 0x15: the Zen
+  persons; **17 waits until the player has talked to each of those three** (mode 5, metBits); 18 to 21: the Zen
   Monk calls, moves in (mode 4) and is found; the steps after that run in the talk scripts, with the Zen Monk calling
-  from 7:00 the next day until answered (0x1B to 0x1D).
+  from 7:00 the next day until answered (27 to 29).
 - **The ending, from the talk scripts** (WORDSEVE.BIN kind 18, `tools/words_dump.py`). The phase picks each cult
-  character's line. The Zen Monk is Harapa, who wrote the "script" the cult abuses: his call (phase 0x13) asks to move
-  in; at 0x16 he teaches it, a "Mondo": chains of yes/no questions whose answers must not contradict each other (a
-  contradiction is "Wrong!" and the chain starts over). Then the player challenges Asuka (0x17), Uru, Rouran, Menphis and
-  last the Guru, Dora bieda (0x1B), each a Mondo where a contradiction loses ("You lose!", try again). Harapa then calls
+  character's line. The Zen Monk is Harapa, who wrote the "script" the cult abuses: his call (phase 19) asks to move
+  in; at 22 he teaches it, a "Mondo": chains of yes/no questions whose answers must not contradict each other (a
+  contradiction is "Wrong!" and the chain starts over). Then the player challenges Asuka (23), Uru, Rouran, Menphis and
+  last the Guru, Dora bieda (27), each a Mondo where a contradiction loses ("You lose!", try again). Harapa then calls
   ("You've saved the town!") and the event ends ("Town came back to reality!", `WordsFn_FinishTalkEvent`), which
   clears everyone's flag.
 - Asuka, the first cult member, cannot be turned down: "I'm not interested" gets "Don't say that! Asuka is a lovely
@@ -142,6 +142,30 @@ player's home, 1 office, 2 factory, 3 fishing port, 4 field, 5 home, 6 inn, 7 le
 - The flag lives on the town's people, not on the families: a town that ends with the event unfinished takes it with
   it, and a later town can start its own (seen in the mission bot's runs: stage 2 left it at phase 10, stage 5 began a
   new one from phase 0 with the same families).
+
+## The other stories (events 3, 6, 8, 12, 13, 15 to 17 and 19, from the talk scripts)
+
+Who the numbered actors of an event are is not in the code. The scripts say it (WORDSEVE.BIN, one block per event kind and character
+type, the lines picked by actor and `EventData.var`; `tools/words_dump.py` writes them to `work/words/events.txt`), and FAMILY.BIN
+has the names. `src/port/event_kinds.cpp` names each cast at its top and says at each phase what happens.
+
+| Event | Actors | The story |
+|---|---|---|
+| 3 Delivery Man | 0 the shop, 1 the customer | In rain or snow a noodle, sushi or pizza bar has the player deliver a dish within two hours and bring the money back within one more |
+| 6 Finds missing children | 0 the parent, 1 the child, 2 the family's first member | A child walks off during a phone call and follows the player home, or the parent, from 20:00, comes to meet them |
+| 8 Shopping | 0 the resident, 1 to 4 the sellers | The player buys up to four goods and gets the money for them in advance |
+| 12 Adoption | 0 the boss | Recruitment, by the look of it: the boss' lessons by phone, then six specialists who settle complaints (internal medicine, police, playground, printing company, daycare, primary school) |
+| 13 Noodles | 1 the owner, 2 his son Jin, 3 Anzu, 4 to 6 the reporters, 7 to 9 their offices | Three reporters fail to get an interview, Jin leaves after a quarrel, Anzu finds him and takes his place in the shop, falls ill, and the two come back to marry |
+| 15 Cave Man | 0 Hikaru, 1 Sayaka, 2 Yamazaki, 3 Mama Shibata, 4 Hikaru's mother, 5 the professor, 6 the playground, 7 the cave man | Food goes missing: the children feed somebody in a hole in the playground, who gave them a red stone |
+| 16 Alien | 0 the child, 1 the supermarket, 2 the restaurant, 3 the school, 4 the police, 5 the alien | A theft of chili peppers leads to the shed behind the school |
+| 17 Thief | 0 the thief, 1 and 2 the police officers, 3 the family robbed | The thief lives in one of the two special Studio Appartments |
+| 19 Farewell Party | 0 the boss, 1 the player's best friend, 2 the guest who spoke last | The player's own, before the next town |
+
+- The restaurant of the alien story is the one the player shows the child: the first of the four kinds with chili peppers (Pasta
+  Restaurant, Curry House, Thai Restaurant, Mexican Bistro) they stand at together, whichever the event had picked at its start.
+- `mm_EvActor_Phone`: an actor's call rings for 60 game minutes, then the phase goes back and it comes again.
+- Person flag 0x20 follows `MapPerson.follow`, or the player when that is none. 0x200 marks the one who leads (a parent on the way to
+  daycare, or bringing a lost child home).
 
 ## Hand-identified functions (config/symbols.csv, source = manual)
 

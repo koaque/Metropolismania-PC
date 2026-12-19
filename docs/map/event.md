@@ -23,21 +23,24 @@ City events (visitors, requests, incidents, paydays).
   (`0x001C5790`, the count at `0x001BDA80`) are saved with the city, to match the queue with a later table
   (`mm_Event_InitForCity`). The buckets: 0 and 1 feed the two talk events, 2 the talk scripts, 3 a person's talk, 4 counts
   days down, 5 waits for a population rank; every type starts in 6, and finished ones go to 6 or 7 by their wait.
-- `mm_EvActor_*` moves the people taking part (follow, move to, detach, notify).
+- `mm_EvActor_*` directs the people taking part: phone the player, speak to the player, follow them or someone else, go to a
+  building, walk about town, stand still.
 - Every handler gets the active event's record (`EventData`, 0x1C bytes: its class, its handler's Update slot, the
   kind, the days left, var, the main actor at `+0xC` as an `ActorRef` of person, building, family and member, then two
   words per type). Types with more state keep up to 0x7C bytes and list further actors from `+0xC` on, 8 bytes each.
 - Per-type record layouts in `config/types/05_classes.h`, each starting with the `EventHeader` (EventData's first 0xC
   bytes): `EvCultData` (Crazy Cult: six actors, the wait month and time,
-  the spread counter, the members met), `EvAdoptionData` (the applying families and six `AdoptionChild` entries),
-  `EvShoppingData` (the shopper, four sellers and their prices, the bill), `EvDeliveryData` (the catalogue entry and
-  month, the delivery man's timers), `EvPartyData` (the farewell party: three actors, the guests, the party time),
-  `EvThiefData` (the next strike's month, buildings robbed), `EvAdvertiseData` (the family members it brought),
-  `EvNoodlesData` (three shops' workers and buildings), `EvMiddleAgedData` (the month, the talk's answer),
+  the spread counter, the members met), `EvAdoptionData` (the boss' lessons: the applying families and six `ClaimSpecialist`
+  entries), `EvShoppingData` (the resident who asks, four sellers and their prices, the bill), `EvDeliveryData` (the shop and the
+  customer, the catalogue entry and month, how it went), `EvPartyData` (the player's farewell party: three actors, the guests,
+  the party time), `EvThiefData` (the next strike's month, buildings robbed), `EvAdvertiseData` (who was told of the shop),
+  `EvNoodlesData` (the owner, his son, Anzu, three reporters and their offices), `EvMiddleAgedData` (the month, the talk's answer),
   `EvShoppingTogetherData` (the two actors, the countdown, the outcome), `EvAlienData` (six actors, the day and time
   waited for, a minute count), `EvMessageData` (the message events and the payday: the call's minutes, the calls made,
-  whether the call is up) and `EvEscortData` (the escort of types 2 and 5: the player's last distance from the actor's
-  building). The handlers see them through `data.as<...>()`.
+  whether the call is up) and `EvEscortData` (the walk home of types 2 and 5: the player's last distance from it). The handlers see them through `data.as<...>()`.
+- Who the actors of the stories are, and what each phase is about, is in the talk scripts (`tools/words_dump.py`,
+  `events.txt`: the lines by actor and `var`) and the family records; the casts are named at the top of
+  `src/port/event_kinds.cpp`.
 - Some types give building types a claim while they run (`EventType.claimList`, `mm_Event_AddClaims`, removed by
   `mm_Event_RemoveClaims` and `mm_Event_DropRemovedClaims` at the end): CLAIM.BIN's event claim lists (`EventClaimList`)
   copy a need into the slot that ends a type's claim list. On the disc: Learning New Things (a culture school),
@@ -87,15 +90,15 @@ City events (visitors, requests, incidents, paydays).
 | `0x0018F980` | `void mm_EvShoppingTogether_End(EventData *data, CityScene *city)` | 192 | no | type 1: End (clears the building marks) |
 | `0x0018FA40` | `MapObject *mm_EvShoppingTogether_Start(EventData *data, CityScene *city)` | 116 | no | type 1: Start (marks the two buildings, timer 180) |
 | `0x0018FAC0` | `int mm_EvShoppingTogether_Check(EventData *data, CityScene *city, MapPerson *person)` | 460 | no | event type 1 "Shopping together": slot Check |
-| `0x0018FC90` | `int mm_EvAlien_Answer(EventData *data, CityScene *city, ActorRef *actor, int mode)` | 56 | yes | type 16: Answer; at its start the first Spaceman's Home family applies |
+| `0x0018FC90` | `int mm_EvAlien_Answer(EventData *data, CityScene *city, ActorRef *actor, int mode)` | 56 | yes | type 16: Answer; mode 0: the alien (the first Spaceman's Home family) applies to live in town |
 | `0x0018FCD0` | `void mm_EvAlien_End(EventData *data, CityScene *city)` | 120 | no | type 16: End (clears the building marks) |
-| `0x0018FD50` | `MapObject *mm_EvAlien_PickTarget(CityScene *city, int x, int z)` | 400 | no | the building the alien lands on at (x, z): of the places in kAlienSites (tile list and building type, ended by list 0), the first building whose family lives in the city, without a maxed meter, whose footprint widened by 1 holds the point |
-| `0x0018FEE0` | `void mm_EvAlien_Update(EventData *data, CityScene *city)` | 1184 | yes | type 16: Update (finishes after 720 ticks) |
-| `0x00190380` | `int mm_EvAlien_Check(EventData *data, CityScene *city)` | 832 | no | type 16 "Alien": Check |
+| `0x0018FD50` | `MapObject *mm_EvAlien_FindRestaurantAt(CityScene *city, int x, int z)` | 400 | no | the restaurant with chili peppers the tile (x, z) belongs to: of the types in kChiliRestaurants (each with its tile list, ended by list 0), the first building whose family lives in the city, without a maxed meter, whose footprint widened by 1 holds the point |
+| `0x0018FEE0` | `void mm_EvAlien_Update(EventData *data, CityScene *city)` | 1184 | yes | type 16: Update; the chili pepper theft: the supermarket, the restaurant and the police phone, the child is shown a restaurant and leads the player to the alien behind the school |
+| `0x00190380` | `int mm_EvAlien_Check(EventData *data, CityScene *city)` | 832 | no | type 16 "Alien": Check; a supermarket, a restaurant that uses chili peppers, a primary school, a police station and a child |
 | `0x001906C0` | `int mm_EvBodyguard_Answer(EventData *data, CityScene *city, ActorRef *actor, int mode)` | 140 | no | type 5: Answer; mode 0: how near the player is to the actor's building (4 within 2 tiles, 3 within 6, else 1 nearer than last time, 2 farther, 0 the same; EvEscortData.distance keeps it) |
 | `0x00190750` | `void mm_EvEscort_End(EventData *data, CityScene *city)` | 148 | no | End shared by types 2 and 5 |
 | `0x001907F0` | `void mm_EvEscort_Update(EventData *data, CityScene *city)` | 768 | yes | Update shared by types 2 and 5 |
-| `0x00190AF0` | `int mm_EvEscort_Start(EventData *data, CityScene *city)` | 96 | no | Start shared by types 2 "Forgetful Granny" and 5 "Bodyguard": marks the building, detaches the actor, keeps the player's distance from the building (EvEscortData.distance) |
+| `0x00190AF0` | `int mm_EvEscort_Start(EventData *data, CityScene *city)` | 96 | no | Start shared by types 2 "Forgetful Granny" and 5 "Bodyguard": the resident follows the player home; the home is marked and the player's distance from it kept (EvEscortData.distance) |
 | `0x00190B50` | `int mm_EvBodyguard_Check(EventData *data, CityScene *city)` | 8 | no | type 5 "Bodyguard": Check |
 | `0x00190B60` | `int mm_EvMsg_Answer(EventData *data, CityScene *city, ActorRef *actor, int mode)` | 612 | no | Answer shared by types 23, 29, 30, 35, 41 |
 | `0x00190DD0` | `char *mm_EvPayday_Text(EventData *data, CityScene *city, uint32_t value)` | 72 | indirect | Text shared by types 29 and 30 |
@@ -117,17 +120,17 @@ City events (visitors, requests, incidents, paydays).
 | `0x001917C0` | `int mm_EvWoman_Check(EventData *data, CityScene *city)` | 44 | no | type 28 "Woman": Check |
 | `0x001917F0` | `int mm_EvRiddle_Check(EventData *data, CityScene *city)` | 44 | no | type 27 "Riddle": Check |
 | `0x00191820` | `int mm_EvPopularity_Check(EventData *data, CityScene *city)` | 40 | no | type 26 "Popularity": Check |
-| `0x00191850` | `int mm_EvCaveMan_Answer(EventData *data, CityScene *city, ActorRef *actor, int mode)` | 508 | yes | type 15: Answer; modes 0 to 3 bring in the four Staff Accom families, 7 the first Caveman's Home family |
+| `0x00191850` | `int mm_EvCaveMan_Answer(EventData *data, CityScene *city, ActorRef *actor, int mode)` | 508 | yes | type 15: Answer; modes 0 to 3 bring in the families of Hikaru, Sayaka, Yamazaki and Mama Shibata (Staff Accom), 5 the professor's, 7 the cave man's |
 | `0x00191A50` | `void mm_EvCaveMan_Update(EventData *data, CityScene *city)` | 1652 | yes | type 15: Update |
 | `0x001920D0` | `void mm_EvCaveMan_End(EventData *data, CityScene *city)` | 192 | no | type 15: End |
 | `0x00192190` | `int64_t mm_EvCaveMan_Start(EventData *data, CityScene *city)` | 8 | no | type 15: Start |
-| `0x001921A0` | `int mm_EvCaveMan_Check(EventData *data, CityScene *city)` | 380 | no | type 15 "Cave Man": Check; a built Playground (type 0x113) at claim meter level 0 with its family's first member on the map, with the first University family (member 2) and the first Caveman's Home family as actors |
+| `0x001921A0` | `int mm_EvCaveMan_Check(EventData *data, CityScene *city)` | 380 | no | type 15 "Cave Man": Check; a built Playground (type 0x113) at claim meter level 0 with its family's first member on the map; the professor (the first University family, member 2) and the cave man's family are entered as actors |
 | `0x00192320` | `int mm_EvDeliveryMan_Answer(EventData *data, CityScene *city, ActorRef *actor, int mode)` | 76 | indirect | type 3: Answer |
 | `0x00192490` | `char *mm_EvDeliveryMan_Text(EventData *data, CityScene *city, int index)` | 176 | no | type 3: Text |
-| `0x00192540` | `void mm_EvDeliveryMan_Update(EventData *data, CityScene *city)` | 328 | no | type 3: Update |
+| `0x00192540` | `void mm_EvDeliveryMan_Update(EventData *data, CityScene *city)` | 328 | no | type 3: Update; two hours for the delivery, one to bring the money back, else the shop phones |
 | `0x00192690` | `void mm_EvDeliveryMan_End(EventData *data, CityScene *city)` | 184 | no | type 3: End |
 | `0x00192750` | `MapObject *mm_EvDeliveryMan_Start(EventData *data, CityScene *city)` | 116 | no | type 3: Start |
-| `0x001927D0` | `int mm_EvDeliveryMan_Check(EventData *data, CityScene *city, MapPerson *person)` | 1272 | no | type 3 "Delivery Man": Check |
+| `0x001927D0` | `int mm_EvDeliveryMan_Check(EventData *data, CityScene *city, MapPerson *person)` | 1272 | no | type 3 "Delivery Man": Check; in rain or snow a restaurant of the delivery catalogues asks the player to deliver to a customer 10 to 30 tiles away |
 | `0x00192CD0` | `int mm_EvBugDamage_Check(EventData *data, CityScene *city)` | 132 | no | type 11 "Bug damage": Check (its only slot) |
 | `0x00192D60` | `void mm_EventList_MoveAll(EventQueue *queue, int from, int to)` | 696 | no | bucket `from` -> `to`: every entry (event manager constructor and destructor) |
 | `0x00193020` | `void mm_EventQueue_RemoveAt(EventQueue *queue, int bucket, EventQueueEntry *entry)` | 148 | no | (queue, bucket, entry) removes the id at `entry` from queue level `bucket` and shifts the level starts |
@@ -137,20 +140,20 @@ City events (visitors, requests, incidents, paydays).
 | `0x001932A0` | `int mm_PartyPopup_dtor(int popup, int16_t deleteFlag)` | 144 | yes | the vtable steps down to the derived class's destructor state and back to the base class's; the GS is waited for before the frame it may still draw is deleted |
 | `0x00193330` | `int mm_EvFarewellParty_Answer(EventData *data, CityScene *city, ActorRef *actor, int mode)` | 60 | no | type 19: Answer |
 | `0x00193370` | `void mm_EvFarewellParty_End(EventData *data, CityScene *city)` | 104 | indirect | type 19: End |
-| `0x001933E0` | `void mm_EvFarewellParty_Update(EventData *data, CityScene *city)` | 1344 | yes | type 19: Update |
-| `0x00193920` | `MapObject *mm_EvFarewellParty_Start(EventData *data, CityScene *city)` | 520 | no | type 19 "Farewell Party": Start; the boss's family (Boss' Home) leaves, and residents who are close friends come |
+| `0x001933E0` | `void mm_EvFarewellParty_Update(EventData *data, CityScene *city)` | 1344 | yes | type 19: Update; the call, the party on the roads, the last talk (the friend, or after the last stage the boss) and the end |
+| `0x00193920` | `MapObject *mm_EvFarewellParty_Start(EventData *data, CityScene *city)` | 520 | no | type 19 "Farewell Party": Start; the player leaves for the next town: counts the friends who come and picks the best one, who phones |
 | `0x00193B30` | `int mm_EvForgetfulGranny_Check(EventData *data, CityScene *city, MapPerson *person)` | 44 | no | type 2 "Forgetful Granny": Check |
 | `0x00193B60` | `int mm_EvCrazyCult_Answer(EventData *data, CityScene *city, ActorRef *actor, int mode)` | 96 | indirect | type 18: Answer |
 | `0x00193D00` | `void mm_EvCrazyCult_End(EventData *data, CityScene *city)` | 232 | no | type 18: End |
-| `0x00193DF0` | `void mm_EvCrazyCult_TellLeader(EventData *data, CityScene *city)` | 324 | no | phases 0x11 to 0x15: actor 0 (a leader, the Zen Monk's family) waits and is told (0x12, 0x13), then its family home is found (0x14) and its person (0x15) |
-| `0x00193F40` | `void mm_EvCrazyCult_TellSecondMember(EventData *data, CityScene *city)` | 516 | no | phases 10 to 16: 10 waits until every resident has joined (allJoined), 11 and 13 tell actor 3 (the second member) when its time comes and 12 and 14 count those minutes back, 15 finds the homes of actors 4, 5 and 1 (marked 0x200; back to 15 while one is missing) and 16 their persons (back to 16) |
-| `0x00194150` | `void mm_EvCrazyCult_TellFirstMember(EventData *data, CityScene *city)` | 352 | no | phases 4 to 9: actor 2 (the first cult member) waits and is told (4 to 7), then actor 3's family home is found (8) and its person (9, which sets the next wait to the next month at 7:00) |
+| `0x00193DF0` | `void mm_EvCrazyCult_HarapaCalls(EventData *data, CityScene *city)` | 324 | no | phases 18 to 21: Harapa (the Zen Monk, on the player's side) phones to move in (18, 19), then his home (20) and person (21) are found |
+| `0x00193F40` | `void mm_EvCrazyCult_RouranCalls(EventData *data, CityScene *city)` | 516 | no | phases 10 to 16: 10 waits until every resident has joined (allJoined), 11 and 13 have Rouran phone to bring in Uru, Menphis and the guru, 12 and 14 are the call waiting, 15 finds their homes (marked 0x200; back to 15 while one is missing) and 16 their persons (back to 16) |
+| `0x00194150` | `void mm_EvCrazyCult_AsukaCalls(EventData *data, CityScene *city)` | 352 | no | phases 4 to 9: Asuka phones to bring in Rouran (4 to 7), then Rouran's home is found (8) and his person (9, which sets the next wait to the next month at 7:00) |
 | `0x001942B0` | `void mm_EvCrazyCult_Update(EventData *data, CityScene *city)` | 992 | no | type 18: Update |
 | `0x00194690` | `int64_t mm_EvCrazyCult_Start(EventData *data, CityScene *city)` | 136 | no | type 18 "Crazy Cult": Start; the Zen Monk's and Shadow Monk's families and the first four Crazy Cult families as actors |
-| `0x00194720` | `int mm_EvAdoption_Answer(EventData *data, CityScene *city, ActorRef *actor, int mode)` | 116 | indirect | type 12: Answer |
-| `0x001949F0` | `int mm_EvAdoption_Text(EventData *data, CityScene *city, int index)` | 56 | no | type 12: Text |
-| `0x00194A30` | `void mm_EvAdoption_Update(EventData *data, CityScene *city)` | 1452 | no | type 12: Update |
-| `0x00194FE0` | `uint32_t mm_EvAdoption_Start(EventData *data, CityScene *city)` | 184 | no | type 12 "Adoption": Start; the boss (Boss' Home family, member 0) asks, and the families with an application are listed |
+| `0x00194720` | `int mm_EvAdoption_Answer(EventData *data, CityScene *city, ActorRef *actor, int mode)` | 116 | indirect | type 12: Answer; the specialists introduced by the boss apply (3 the one the town needs, 6 all that are left) |
+| `0x001949F0` | `int mm_EvAdoption_Text(EventData *data, CityScene *city, int index)` | 56 | no | type 12: Text; 0: the complaint the introduced specialist settles |
+| `0x00194A30` | `void mm_EvAdoption_Update(EventData *data, CityScene *city)` | 1452 | no | type 12: Update; the boss' lessons by phone: roads, applicants, talks, then the specialists who settle complaints |
+| `0x00194FE0` | `uint32_t mm_EvAdoption_Start(EventData *data, CityScene *city)` | 184 | no | type 12 "Adoption" (recruitment): Start; the boss (Boss' Home family, member 0) phones; the families with an application are listed, and the six specialists he can bring in copied |
 | `0x001950A0` | `uint32_t mm_EvUselessMiddleAged_Answer(EventData *data, CityScene *city, ActorRef *actor, int mode)` | 48 | indirect | type 7: Answer |
 | `0x00195160` | `void mm_EvUselessMiddleAged_Update(EventData *data, CityScene *city)` | 160 | no | type 7: Update |
 | `0x00195200` | `void mm_EvUselessMiddleAged_End(EventData *data, CityScene *city)` | 140 | no | type 7: End |
@@ -158,9 +161,9 @@ City events (visitors, requests, incidents, paydays).
 | `0x001952E0` | `int mm_EvUselessMiddleAged_Check(EventData *data, CityScene *city)` | 20 | no | type 7 "Useless middle-aged": Check |
 | `0x00195300` | `int mm_EvMissingChildren_Answer(EventData *data, CityScene *city, ActorRef *actor, int mode)` | 276 | no | type 6: Answer |
 | `0x00195420` | `void mm_EvMissingChildren_End(EventData *data, CityScene *city)` | 252 | no | type 6: End |
-| `0x00195520` | `void mm_EvMissingChildren_Update(EventData *data, CityScene *city)` | 1452 | yes | type 6: Update |
+| `0x00195520` | `void mm_EvMissingChildren_Update(EventData *data, CityScene *city)` | 1452 | yes | type 6: Update; a small child walks off while the parent is on the phone; the player finds it and it follows home |
 | `0x00195AD0` | `MapObject *mm_EvMissingChildren_Start(EventData *data, CityScene *city)` | 48 | no | type 6: Start |
-| `0x00195B00` | `int mm_EvMissingChildren_Check(EventData *data, CityScene *city, MapPerson *person)` | 380 | yes | type 6 "Finds missing children": Check |
+| `0x00195B00` | `int mm_EvMissingChildren_Check(EventData *data, CityScene *city, MapPerson *person)` | 380 | yes | type 6 "Finds missing children": Check; a holiday month, a family with a member of character type 1 or 2, and a shop for the child to have gone to |
 | `0x00195C80` | `int mm_EvAdvertise_ClaimsMatch(CityScene *city, ActorRef *actorA, ActorRef *actorB)` | 284 | no | whether an active entry (first byte 0) of building A's claim section B names an id, or a section D group of ids (0x8000 and up), that building B's section C lists |
 | `0x00195DA0` | `int mm_EvAdvertise_Answer(EventData *data, CityScene *city, ActorRef *actor, int mode)` | 800 | no | type 9: Answer |
 | `0x001960C0` | `void mm_EvAdvertise_End(EventData *data, CityScene *city)` | 140 | no | type 9: End |
@@ -172,14 +175,14 @@ City events (visitors, requests, incidents, paydays).
 | `0x00196660` | `void mm_EvShopping_End(EventData *data, CityScene *city)` | 192 | no | type 8: End |
 | `0x00196720` | `void mm_EvShopping_Update(EventData *data, CityScene *city)` | 592 | no | type 8: Update |
 | `0x00196970` | `int64_t mm_EvShopping_Start(EventData *data, CityScene *city)` | 120 | no | type 8: Start |
-| `0x001969F0` | `int mm_EvShopping_Check(EventData *data, CityScene *city, MapPerson *person)` | 1312 | indirect | type 8 "Shopping": Check |
+| `0x001969F0` | `int mm_EvShopping_Check(EventData *data, CityScene *city, MapPerson *person)` | 1312 | indirect | type 8 "Shopping": Check; a resident at home asks the player to buy up to four goods, each sold by a shop within 30 tiles |
 | `0x00196F10` | `int mm_TalkEventData_DataSize(void)` | 8 | no | the talk event record class's data size (vtable 0x1BD8F8 slot +8, EventMgr.talks[0]): 0x7C |
 | `0x00196F20` | `int mm_EventData_DataSize(void)` | 8 | no | the base event record class's data size (vtable 0x1BD908 slot +8): 0x1C bytes after its first two words |
-| `0x00196F30` | `int mm_EvNoodles_Answer(EventData *data, CityScene *city, ActorRef *actor, int mode)` | 192 | yes | type 13: Answer; at its start the first Noodle Shop family applies and is set up as two actors with the Studio Appartment (type 0xB8) family; at its end that family applies too |
+| `0x00196F30` | `int mm_EvNoodles_Answer(EventData *data, CityScene *city, ActorRef *actor, int mode)` | 192 | yes | type 13: Answer; mode 0: the noodle shop's family applies and the owner, his son and Anzu (Studio Appartment, type 0xB8) are entered; mode 1: Anzu applies |
 | `0x00196FF0` | `void mm_EvNoodles_End(EventData *data, CityScene *city)` | 248 | no | type 13: End |
-| `0x001970F0` | `void mm_EvNoodles_Update(EventData *data, CityScene *city)` | 5984 | yes | type 13: Update |
+| `0x001970F0` | `void mm_EvNoodles_Update(EventData *data, CityScene *city)` | 5984 | yes | type 13: Update; the story of the noodle shop: the visits of three reporters, the quarrel of father and son, Anzu, and the wedding |
 | `0x00198850` | `int64_t mm_EvNoodles_Start(EventData *data, CityScene *city)` | 120 | no | type 13: Start |
-| `0x001988D0` | `int mm_EvNoodles_Check(EventData *data, CityScene *city)` | 680 | no | type 13 "Noodles": Check |
+| `0x001988D0` | `int mm_EvNoodles_Check(EventData *data, CityScene *city)` | 680 | no | type 13 "Noodles": Check; an idle reporter of a Publishing Firm, a Newspaper Company or a T.V. Station |
 | `0x00198B80` | `int mm_EvThief_Answer(EventData *data, CityScene *city, ActorRef *actor, int mode)` | 252 | no | type 17: Answer |
 | `0x00198C80` | `void mm_EvThief_End(EventData *data, CityScene *city)` | 180 | no | type 17: End |
 | `0x00198D40` | `void mm_EvThief_Update(EventData *data, CityScene *city)` | 1964 | yes | type 17: Update |
@@ -188,15 +191,15 @@ City events (visitors, requests, incidents, paydays).
 | `0x00199870` | `int mm_EvAffair_Check(EventData *data, CityScene *city, MapPerson *person)` | 564 | no | type 22 "An affair of": Check |
 | `0x00199AB0` | `int mm_EvBoyfriend_Check(EventData *data, CityScene *city, MapPerson *person)` | 604 | no | type 21 "Boyfriend of": Check |
 | `0x00199D10` | `int mm_EvGirlfriend_Check(EventData *data, CityScene *city, MapPerson *person)` | 604 | no | type 20 "Girlfriend of": Check |
-| `0x00199F70` | `int mm_EvActor_Notify(CityScene *city, ActorRef *actor)` | 212 | no | phones the player for the actor (mm_PhoneCall_Post) unless their person stands on no building of theirs (then 0); actors without a person always call |
-| `0x0019A050` | `int mm_EvActor_PointCursor(CityScene *city, ActorRef *actor)` | 236 | yes | an event actor pointed at with the cursor: with the pad focus held elsewhere nothing happens (0). An actor that is a family member (person 6000) starts a family talk (argument 3). Any other actor has the building under its person found on the map by the person's tile; a talk with that building and person starts (mm_CityScene_StartTalk, argument 2), and with none nothing starts |
-| `0x0019A140` | `int mm_EvActor_PointAtBuilding(CityScene *city, int actorPerson, int building)` | 108 | yes | an event actor points at a building: unless someone holds the pad focus, a talk about the building (its id at +2) starts and its person is selected from the actor's family and member (+4, +6). 1 when the talk started |
+| `0x00199F70` | `int mm_EvActor_Phone(CityScene *city, ActorRef *actor)` | 212 | no | the actor phones the player (mm_PhoneCall_Post), unless their person stands on no building of theirs (then 0); actors without a person always call |
+| `0x0019A050` | `int mm_EvActor_StartTalk(CityScene *city, ActorRef *actor)` | 236 | yes | the actor speaks to the player; 1 when the talk started, 0 while something else holds the pad. An actor without a person (6000) is on the phone (talk origin 3), any other talks where they are, at the building under them (origin 2; none, no talk) |
+| `0x0019A140` | `int mm_EvActor_StartTalkAtBuilding(CityScene *city, int actorPerson, int building)` | 108 | yes | an actor speaks to the player inside a building with others there: the talk starts at the building of the second ActorRef, and the first is the one who speaks |
 | `0x0019A1B0` | `void mm_EvActor_Wander(CityScene *city, ActorRef *actor)` | 752 | no | in the first minute of the day the person takes the weather flag. Outside or at home, the person goes into a shop away from them: tile lists from a random one on (64 tries), the first shop (type flag 0x40) with a walkable entrance, not their home, that they are not within 5 tiles of; none found leaves them outside |
 | `0x0019A4A0` | `int mm_EvActor_FindShop(CityScene *city, MapPerson *person)` | 524 | no | whether there is a shop (type flag 0x40) with a walkable entrance, other than the person's home, that the person is not within 5 tiles of (the shop at the entrance tile, its footprint widened by 5) |
 | `0x0019A6B0` | `void mm_EvActor_StopFollowing(CityScene *city, ActorRef *actor)` | 84 | no | (city, actor) the actor's person stops following (flags 0x20 and 0x80 cleared, follow target none) |
-| `0x0019A710` | `int mm_EvActor_Follow(CityScene *city, ActorRef *actor, ActorRef *target)` | 332 | no | (city, actor, target) person `actor` leaves its building and follows person `target` (flag 0x20, follow) |
-| `0x0019A860` | `int mm_EvActor_Detach(CityScene *city, ActorRef *actor)` | 308 | no | (city, actor) person `actor` leaves its building, follow flag set with no target |
-| `0x0019A9A0` | `void mm_EvActor_Release(CityScene *city, ActorRef *actor)` | 212 | no | (city, actor) person `actor` leaves its building and drops flags 0x80/0x100 |
+| `0x0019A710` | `int mm_EvActor_Follow(CityScene *city, ActorRef *actor, ActorRef *target)` | 332 | no | (city, actor, target) the actor leaves any building and follows the target actor (flag 0x20, follow) |
+| `0x0019A860` | `int mm_EvActor_FollowPlayer(CityScene *city, ActorRef *actor)` | 308 | no | (city, actor) the actor leaves any building and follows the player from now on (flag 0x20 with nobody in follow) |
+| `0x0019A9A0` | `void mm_EvActor_Stand(CityScene *city, ActorRef *actor)` | 212 | no | (city, actor) the actor leaves any building and stands still (flags 0x80 and 0x100 cleared) |
 | `0x0019AB20` | `int mm_EvActor_MoveTo(CityScene *city, ActorRef *actor, ActorRef *target, int arrive)` | 816 | no | (city, actor, target, arrive) moves person `actor` towards building `target`; 1 on arrival |
 | `0x0019B4F0` | `MapObject *mm_EvAlien_FindBuilding(CityScene *city, int list, uint32_t type, TileRect *rect)` | 400 | no | the first available building of `type` in tile list `list` that overlaps the rectangle |
 | `0x0019B680` | `MapObject *mm_EvThief_FindBuilding(CityScene *city, uint32_t category, TileRect *rect)` | 448 | no | the first available building of `category` in any of the 80 tile lists that overlaps the rectangle |
