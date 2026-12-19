@@ -951,10 +951,10 @@ struct EvThiefData {
     int32_t unk_30;
     int32_t countdown;         /* +0x34 60 minutes between some phases */
     int32_t timer;             /* +0x38 minutes, counted down until the next search for a building to rob (60),
-                                  before actor 1 is told (180, phase 10) and before the end (720, phase 29); up to ten
+                                  before the officer calls (180, phase 10) and before the end (720, phase 29); up to ten
                                   in phase 18 (a check every tenth) */
     int32_t strikes;           /* +0x3C buildings robbed (mm_EvThief_Answer) */
-    int32_t minutes;           /* +0x40 phase 3's: actor 0 is pointed at every tenth, met within a tile from 180 */
+    int32_t minutes;           /* +0x40 phase 3's: the thief is pointed at every tenth, met within a tile from 180 */
 };
 /* A family member by family and member number (4 bytes; in lists 0 ends them). */
 struct MemberId {

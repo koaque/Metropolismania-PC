@@ -762,7 +762,7 @@ namespace mm
     {
         const GuestPtr<EvAlienData> ev = data.as<EvAlienData>();
         const auto actor = [&](int i) { return GuestPtr<ActorRef>::of(ev->actors[i]); };
-        const GuestPtr<ActorRef> first = actor(0);
+        const GuestPtr<ActorRef> witness = actor(0);
         const auto advance = [&] { data->var = static_cast<uint8_t>(data->var + 1); };
         switch (data->var)
         {
@@ -779,7 +779,7 @@ namespace mm
             if (city->clock >= clockTime(10) && EvActor_Notify(city, actor(1)) != 0)
             {
                 advance();
-                ev->minutes = 0x3C;
+                ev->minutes = 60;
             }
             break;
         case 4:
@@ -791,13 +791,13 @@ namespace mm
             break;
         case 7:
         {
-            if (Person_IsOnOpenTile(city, first) == 0 || !(Player_DistanceToPerson(city, first) <= ps2f(1.0f)))
+            if (Person_IsOnOpenTile(city, witness) == 0 || !(Player_DistanceToPerson(city, witness) <= ps2f(1.0f)))
                 break;
-            const GuestPtr<MapPerson> person = city->map->people + first->person;
+            const GuestPtr<MapPerson> person = city->map->people + witness->person;
             const int z = sdk::fptosi(ps2f(64.0f) - person->z);
             const int x = sdk::fptosi(ps2f(64.0f) + person->x);
             const GuestPtr<MapObject> target = EvAlien_PickTarget(city, x, z);
-            if (!target || EvActor_PointCursor(city, first) == 0)
+            if (!target || EvActor_PointCursor(city, witness) == 0)
                 break;
             advance();
             ev->month = city->monthCount + 1;
@@ -820,7 +820,7 @@ namespace mm
             if (EvActor_Notify(city, actor(2)) != 0)
             {
                 advance();
-                ev->minutes = 0x3C;
+                ev->minutes = 60;
                 ev->month = city->monthCount + 1;
                 ev->time = 0xA8C0;
             }
@@ -831,12 +831,12 @@ namespace mm
             if (EvActor_Notify(city, actor(4)) != 0)
             {
                 advance();
-                ev->minutes = 0x3C;
+                ev->minutes = 60;
             }
             break;
         case 22:
         {
-            if (!(Player_DistanceToPerson(city, first) <= ps2f(1.0f)))
+            if (!(Player_DistanceToPerson(city, witness) <= ps2f(1.0f)))
                 break;
             struct Locals
             {
@@ -846,10 +846,10 @@ namespace mm
             static_assert(offsetof(Locals, goal) == 0x50 && sizeof(Locals) == 0x60);
             port::GuestFrameOf<Locals> frame;
             Building_GetFootprint(Map_GetRecord(city->map, ev->actors[3].object), 1, frame.at(&Locals::goal));
-            const GuestPtr<MapPerson> person = city->map->people + first->person;
+            const GuestPtr<MapPerson> person = city->map->people + witness->person;
             const int z = sdk::fptosi(ps2f(64.0f) - person->z);
             const int x = sdk::fptosi(ps2f(64.0f) + person->x);
-            if (holds(frame->goal, x, z) && EvActor_PointCursor(city, first) != 0)
+            if (holds(frame->goal, x, z) && EvActor_PointCursor(city, witness) != 0)
                 advance();
             break;
         }
@@ -862,7 +862,7 @@ namespace mm
             break;
         case 26:
             ev->minutes = ev->minutes + 1;
-            if (ev->minutes >= 0x2D0)
+            if (ev->minutes >= 720)
                 Event_Finish(city->events, city, 0);
             break;
         default:
@@ -1004,7 +1004,7 @@ namespace mm
     void EvCaveMan_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         const GuestPtr<EvCaveManData> ev = data.as<EvCaveManData>();
-        const GuestPtr<ActorRef> first = actorAt(data, 0), third = actorAt(data, 3), fourth = actorAt(data, 4), sixth = actorAt(data, 6);
+        const GuestPtr<ActorRef> first = actorAt(data, 0), third = actorAt(data, 3), leader = actorAt(data, 4), atPlayground = actorAt(data, 6);
         const auto advance = [&](int step) { data->var = static_cast<uint8_t>(data->var + step); };
         // A day after the noted one, between 10:00 and 17:00.
         const auto timeToTell = [&] { return ev->month < city->monthCount && city->clock >= clockTime(10) && city->clock < clockTime(17); };
@@ -1055,15 +1055,15 @@ namespace mm
             break;
         }
         case 4:
-            if (timeToTell() && Person_IsAtBuilding(city, fourth, fourth) != 0 && EvActor_Notify(city, fourth) != 0)
+            if (timeToTell() && Person_IsAtBuilding(city, leader, leader) != 0 && EvActor_Notify(city, leader) != 0)
             {
-                ev->minutes = 0x3C;
+                ev->minutes = 60;
                 advance(1);
             }
             break;
         case 5:
-            EvActor_MoveTo(city, fourth, fourth, 0);
-            EvActor_MoveTo(city, first, fourth, 0);
+            EvActor_MoveTo(city, leader, leader, 0);
+            EvActor_MoveTo(city, first, leader, 0);
             ev->minutes = ev->minutes - 1;
             if (ev->minutes <= 0)
                 advance(-1);
@@ -1073,13 +1073,13 @@ namespace mm
         case 8:
         case 9:
             EvActor_MoveTo(city, first, first, 0);
-            EvActor_MoveTo(city, fourth, fourth, 0);
+            EvActor_MoveTo(city, leader, leader, 0);
             ev->month = city->monthCount;
             break;
         case 10:
-            if (timeToTell() && Person_IsAtBuilding(city, fourth, fourth) != 0 && EvActor_Notify(city, third) != 0)
+            if (timeToTell() && Person_IsAtBuilding(city, leader, leader) != 0 && EvActor_Notify(city, third) != 0)
             {
-                ev->minutes = 0x3C;
+                ev->minutes = 60;
                 advance(1);
             }
             break;
@@ -1111,11 +1111,11 @@ namespace mm
         case 20:
         case 21:
             EvActor_MoveTo(city, first, first, 0);
-            EvActor_MoveTo(city, fourth, fourth, 0);
+            EvActor_MoveTo(city, leader, leader, 0);
             break;
         case 24:
         {
-            EvActor_MoveTo(city, first, sixth, 1);
+            EvActor_MoveTo(city, first, atPlayground, 1);
             const GuestPtr<MapPerson> p = person(first);
             p->flags = static_cast<uint16_t>(p->flags | person_flag::kRuns);
             advance(1);
@@ -1123,7 +1123,7 @@ namespace mm
         }
         case 25:
         {
-            EvActor_MoveTo(city, first, sixth, 1);
+            EvActor_MoveTo(city, first, atPlayground, 1);
             const GuestPtr<MapPerson> p = person(first);
             p->activity = 0xA;
             p->flags = static_cast<uint16_t>(p->flags | person_flag::kRuns);
@@ -1137,7 +1137,7 @@ namespace mm
                 EvActor_Release(city, first);
                 advance(1);
             }
-            else if (Person_IsAtBuilding(city, first, sixth) != 0 && EvActor_PointCursor(city, first) != 0)
+            else if (Person_IsAtBuilding(city, first, atPlayground) != 0 && EvActor_PointCursor(city, first) != 0)
             {
                 Talk_SetViewLit(city->talk);
                 data->var = 0x1B;
@@ -1161,7 +1161,7 @@ namespace mm
             break;
         case 30:
             ev->minutes = ev->minutes + 1;
-            if (ev->minutes >= 0x2D0)
+            if (ev->minutes >= 720)
             {
                 Event_Finish(city->events, city, 0);
                 break;
@@ -1983,7 +1983,7 @@ namespace mm
             if (city->clock >= clockTime(6) && city->clock < clockTime(23) && EvActor_Notify(city, actorAt(data, 1)) != 0)
             {
                 data->var = 2;
-                party->tellMinutes = 0x3C;
+                party->tellMinutes = 60;
             }
             break;
         case 2:
@@ -2089,7 +2089,7 @@ namespace mm
             if ((night ? EvActor_PointCursor(city, actor) : EvActor_Notify(city, actor)) != 0)
             {
                 data->var = 6;
-                party->tellMinutes = 0x3C;
+                party->tellMinutes = 60;
             }
             break;
         }
@@ -2237,19 +2237,19 @@ namespace mm
     void EvMissingChildren_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         const GuestPtr<EvMissingChildrenData> ev = data.as<EvMissingChildrenData>();
-        const GuestPtr<ActorRef> first = actorAt(data, 0), second = actorAt(data, 1);
+        const GuestPtr<ActorRef> parentActor = actorAt(data, 0), childActor = actorAt(data, 1);
         const auto advance = [&](int step) { data->var = static_cast<uint8_t>(data->var + step); };
         const auto person = [&](GuestPtr<ActorRef> actor) { return city->map->people + actor->person; };
         switch (data->var)
         {
         case 1:
-            EvActor_MoveTo(city, first, first, 0);
-            EvActor_Wander(city, second);
+            EvActor_MoveTo(city, parentActor, parentActor, 0);
+            EvActor_Wander(city, childActor);
             if (city->clock < clockTime(13))
                 break;
-            if (city->clock < clockTime(15) && EvActor_FindShop(city, person(first)) != 0)
+            if (city->clock < clockTime(15) && EvActor_FindShop(city, person(parentActor)) != 0)
             {
-                if (EvActor_Notify(city, first) != 0)
+                if (EvActor_Notify(city, parentActor) != 0)
                 {
                     advance(1);
                     ev->counter = 0x3C;
@@ -2259,34 +2259,34 @@ namespace mm
             Event_Finish(city->events, city, 0);
             break;
         case 2:
-            EvActor_MoveTo(city, first, first, 0);
-            EvActor_Wander(city, second);
+            EvActor_MoveTo(city, parentActor, parentActor, 0);
+            EvActor_Wander(city, childActor);
             ev->counter = ev->counter - 1;
             if (ev->counter <= 0)
                 advance(-1);
             break;
         case 3:
-            EvActor_MoveTo(city, first, first, 0);
+            EvActor_MoveTo(city, parentActor, parentActor, 0);
             if (city->clock >= clockTime(18))
                 advance(1);
             else
-                EvActor_Wander(city, second);
+                EvActor_Wander(city, childActor);
             break;
         case 4:
-            EvActor_MoveTo(city, first, first, 0);
-            if (Person_IsAtBuilding(city, second, second) != 0)
+            EvActor_MoveTo(city, parentActor, parentActor, 0);
+            if (Person_IsAtBuilding(city, childActor, childActor) != 0)
                 advance(1);
             break;
         case 5:
-            EvActor_MoveTo(city, first, first, 0);
-            if (EvActor_Notify(city, first) != 0)
+            EvActor_MoveTo(city, parentActor, parentActor, 0);
+            if (EvActor_Notify(city, parentActor) != 0)
             {
                 ev->counter = 0x3C;
                 advance(1);
             }
             break;
         case 6:
-            EvActor_MoveTo(city, first, first, 0);
+            EvActor_MoveTo(city, parentActor, parentActor, 0);
             ev->counter = ev->counter - 1;
             if (ev->counter <= 0)
                 advance(-1);
@@ -2294,17 +2294,17 @@ namespace mm
         case 7:
             if (city->clock >= clockTime(20))
             {
-                EvActor_Follow(city, first, second);
+                EvActor_Follow(city, parentActor, childActor);
                 data->var = 0xC;
                 break;
             }
-            EvActor_MoveTo(city, first, first, 0);
-            if (Player_DistanceToPerson(city, second) <= ps2f(3.0f))
+            EvActor_MoveTo(city, parentActor, parentActor, 0);
+            if (Player_DistanceToPerson(city, childActor) <= ps2f(3.0f))
             {
-                if (Player_DistanceToBuilding(city, second) < 4)
+                if (Player_DistanceToBuilding(city, childActor) < 4)
                 {
-                    EvActor_StopFollowing(city, second);
-                    EvActor_Follow(city, first, second);
+                    EvActor_StopFollowing(city, childActor);
+                    EvActor_Follow(city, parentActor, childActor);
                     ev->outcome = 2;
                     advance(1);
                 }
@@ -2312,68 +2312,68 @@ namespace mm
                 break;
             }
             ev->counter = ev->counter + 1;
-            if (ev->counter < 10 || Person_IsOnOpenTile(city, second) == 0)
+            if (ev->counter < 10 || Person_IsOnOpenTile(city, childActor) == 0)
                 break;
-            EvActor_PointCursor(city, second);
+            EvActor_PointCursor(city, childActor);
             ev->counter = 0;
             break;
         case 8:
         {
-            EvActor_Release(city, second);
-            if (!(Person_Distance(city, first, second) <= ps2f(1.0f)))
+            EvActor_Release(city, childActor);
+            if (!(Person_Distance(city, parentActor, childActor) <= ps2f(1.0f)))
             {
                 ev->counter = 0;
                 break;
             }
-            if (Person_IsOnOpenTile(city, first) == 0)
+            if (Person_IsOnOpenTile(city, parentActor) == 0)
             {
                 ev->counter = ev->counter + 1;
                 if (ev->counter < 5)
                     break;
             }
-            if (EvActor_PointCursor(city, first) == 0)
+            if (EvActor_PointCursor(city, parentActor) == 0)
                 break;
-            EvActor_StopFollowing(city, first);
-            const GuestPtr<MapPerson> parent = person(first);
+            EvActor_StopFollowing(city, parentActor);
+            const GuestPtr<MapPerson> parent = person(parentActor);
             parent->flags = static_cast<uint16_t>(parent->flags | person_flag::kWaitsForFollow);
-            parent->follow = second->person;
-            EvActor_MoveTo(city, first, first, 0);
-            EvActor_Follow(city, second, first);
+            parent->follow = childActor->person;
+            EvActor_MoveTo(city, parentActor, parentActor, 0);
+            EvActor_Follow(city, childActor, parentActor);
             advance(1);
             break;
         }
         case 10:
-            EvActor_Release(city, second);
-            if (EvActor_PointCursor(city, second) != 0)
+            EvActor_Release(city, childActor);
+            if (EvActor_PointCursor(city, childActor) != 0)
                 advance(1);
             break;
         case 12:
             ev->counter = ev->counter + 1;
             if (ev->counter < 10)
                 break;
-            if (Player_DistanceToPerson(city, second) <= ps2f(1.0f) && Player_DistanceToPerson(city, first) <= ps2f(1.0f) &&
-                EvActor_PointCursor(city, first) != 0)
+            if (Player_DistanceToPerson(city, childActor) <= ps2f(1.0f) && Player_DistanceToPerson(city, parentActor) <= ps2f(1.0f) &&
+                EvActor_PointCursor(city, parentActor) != 0)
             {
-                EvActor_StopFollowing(city, first);
-                const GuestPtr<MapPerson> parent = person(first);
+                EvActor_StopFollowing(city, parentActor);
+                const GuestPtr<MapPerson> parent = person(parentActor);
                 parent->flags = static_cast<uint16_t>(parent->flags | person_flag::kWaitsForFollow);
-                parent->follow = second->person;
-                EvActor_Follow(city, second, first);
+                parent->follow = childActor->person;
+                EvActor_Follow(city, childActor, parentActor);
                 advance(1);
                 ev->outcome = 1;
             }
             ev->counter = 0;
             break;
         case 14:
-            if (EvActor_PointCursor(city, second) != 0)
+            if (EvActor_PointCursor(city, childActor) != 0)
             {
-                person(first)->inside = first->object;
+                person(parentActor)->inside = parentActor->object;
                 advance(1);
             }
             break;
         case 16:
             ev->minutes = ev->minutes + 1;
-            if (ev->minutes >= 0xB4)
+            if (ev->minutes >= 180)
                 Event_Finish(city->events, city, 0);
             break;
         default:
@@ -2735,7 +2735,7 @@ namespace mm
             const GuestPtr<MapPerson> entry = Map_FindPersonEntry(map, static_cast<int16_t>(first->family), first->member);
             if (!entry)
             {
-                noodles->timer = 0x3C;
+                noodles->timer = 60;
                 break;
             }
             first->person = entry->index;
@@ -2765,7 +2765,7 @@ namespace mm
                 if (city->clock >= clockTime(10) && Person_IsAtBuilding(city, who, partner(who)) != 0 && EvActor_Notify(city, who) != 0)
                 {
                     advance();
-                    noodles->timer = 0x3C;
+                    noodles->timer = 60;
                 }
             }
             break;
@@ -2827,8 +2827,8 @@ namespace mm
             if (Person_IsAtBuilding(city, who, first) != 0 && Person_IsAtBuilding(city, first, first) != 0 &&
                 EvActor_PointAtBuilding(city, address(who), address(first)) != 0)
             {
-                record(who)->activity = 2;
-                record(first)->activity = 2;
+                record(who)->activity = activity::kWork;
+                record(first)->activity = activity::kWork;
                 advance();
             }
             break;
@@ -2890,8 +2890,8 @@ namespace mm
             if (Person_IsAtBuilding(city, second, second) != 0 && Person_IsAtBuilding(city, first, first) != 0 &&
                 EvActor_PointAtBuilding(city, address(second), address(second)) != 0)
             {
-                record(second)->activity = 2;
-                record(first)->activity = 2;
+                record(second)->activity = activity::kWork;
+                record(first)->activity = activity::kWork;
                 advance();
             }
             break;
@@ -2906,7 +2906,7 @@ namespace mm
             if (noodles->timer < 1 && EvActor_Notify(city, third) != 0)
             {
                 advance();
-                noodles->timer = 0x3C;
+                noodles->timer = 60;
             }
             break;
         case 0x26:
@@ -2950,7 +2950,7 @@ namespace mm
             if (city->clock >= clockTime(10) && city->clock < clockTime(13) && EvActor_Notify(city, third) != 0)
             {
                 advance();
-                noodles->timer = 0x3C;
+                noodles->timer = 60;
             }
             break;
         case 0x2B:
@@ -2993,8 +2993,8 @@ namespace mm
             if (Person_IsAtBuilding(city, third, first) != 0 && Person_IsAtBuilding(city, first, first) != 0 &&
                 EvActor_PointAtBuilding(city, address(first), address(first)) != 0)
             {
-                record(third)->activity = 2;
-                record(first)->activity = 2;
+                record(third)->activity = activity::kWork;
+                record(first)->activity = activity::kWork;
                 advance();
             }
             break;
@@ -3075,13 +3075,13 @@ namespace mm
             {
                 EvActor_Follow(city, third, first);
                 const GuestPtr<MapPerson> who = record(third);
-                who->activity = 2;
+                who->activity = activity::kWork;
                 if (who->target != kNoObject)
                     leaveBuilding(who->target);
                 who->target = first->object;
                 who->schedState = schedule::kWorker;
-                record(second)->activity = 2;
-                record(first)->activity = 2;
+                record(second)->activity = activity::kWork;
+                record(first)->activity = activity::kWork;
                 advance();
                 noodles->month = city->monthCount + 1;
                 noodles->time = 36000;
@@ -3103,7 +3103,7 @@ namespace mm
                 if (EvActor_Notify(city, second) != 0)
                 {
                     advance();
-                    noodles->timer = 0x3C;
+                    noodles->timer = 60;
                 }
             }
             else
@@ -3125,8 +3125,8 @@ namespace mm
             if (Player_DistanceToBuilding(city, third) < 2 && Person_IsAtBuilding(city, third, third) != 0 && Person_IsAtBuilding(city, second, third) != 0 &&
                 EvActor_PointAtBuilding(city, address(second), address(third)) != 0)
             {
-                record(third)->activity = 6;
-                record(second)->activity = 10;
+                record(third)->activity = activity::kHome;
+                record(second)->activity = activity::kGoingOut;
                 advance();
             }
             break;
@@ -3143,21 +3143,21 @@ namespace mm
             {
                 const GuestPtr<MapPerson> host = record(first);
                 const uint32_t px = port::load<uint32_t>(host.address), pz = port::load<uint32_t>(host.address + 8u);
-                host->activity = 2;
+                host->activity = activity::kWork;
                 const GuestPtr<MapPerson> guest = record(second);
-                guest->activity = 2;
+                guest->activity = activity::kWork;
                 EvActor_Follow(city, second, first);
                 port::store<uint32_t>(guest.address, px);
                 port::store<uint32_t>(guest.address + 8u, pz);
                 const GuestPtr<MapPerson> last = record(third);
-                last->activity = 2;
+                last->activity = activity::kWork;
                 port::store<uint32_t>(last.address, px);
                 port::store<uint32_t>(last.address + 8u, pz);
                 const GuestPtr<MapObject> building = Map_GetRecord(map, first->object);
                 ++building->headingHere;
                 building->occupants = 0;
                 advance();
-                noodles->timer = 0x5A0;
+                noodles->timer = 1440;
             }
             break;
         case 0x61:
@@ -3218,7 +3218,7 @@ namespace mm
         noodles->actors[3].member = 0;
         noodles->actors[3].person = kNoPerson;
         noodles->actors[3].object = kNoObject;
-        noodles->timer = 0x3C;
+        noodles->timer = 60;
         return 0;
     }
 
@@ -3670,26 +3670,26 @@ namespace mm
     void EvShoppingTogether_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         const GuestPtr<EvShoppingTogetherData> ev = data.as<EvShoppingTogetherData>();
-        const GuestPtr<ActorRef> first = GuestPtr<ActorRef>::of(ev->actors[0]), second = GuestPtr<ActorRef>::of(ev->actors[1]);
+        const GuestPtr<ActorRef> resident = GuestPtr<ActorRef>::of(ev->actors[0]), shop = GuestPtr<ActorRef>::of(ev->actors[1]);
         // Too far from actor 0 (three tiles or more): every tenth call it is pointed at while on an open tile.
         const auto farOff = [&] {
-            if (Player_DistanceToPerson(city, first) < ps2f(3.0f))
+            if (Player_DistanceToPerson(city, resident) < ps2f(3.0f))
             {
                 ev->offTileCalls = 0;
                 ev->farCalls = 0;
                 return;
             }
             ev->farCalls = ev->farCalls + 1;
-            if (ev->farCalls >= 10 && Person_IsOnOpenTile(city, first) != 0 && EvActor_PointCursor(city, first) != 0)
+            if (ev->farCalls >= 10 && Person_IsOnOpenTile(city, resident) != 0 && EvActor_PointCursor(city, resident) != 0)
                 ev->farCalls = 0;
             ev->offTileCalls = 0;
         };
         const auto nearBoth = [&] {
-            return Player_DistanceToBuilding(city, second) < 2 && Player_DistanceToPerson(city, first) <= ps2f(1.0f);
+            return Player_DistanceToBuilding(city, shop) < 2 && Player_DistanceToPerson(city, resident) <= ps2f(1.0f);
         };
         // Near both: pointed at once the actor is on an open tile, or after ten calls with it off one.
         const auto meet = [&](int32_t outcome) {
-            if (Person_IsOnOpenTile(city, first) == 0)
+            if (Person_IsOnOpenTile(city, resident) == 0)
             {
                 ev->offTileCalls = ev->offTileCalls + 1;
                 if (ev->offTileCalls < 10)
@@ -3698,12 +3698,12 @@ namespace mm
                     return;
                 }
             }
-            if (EvActor_PointCursor(city, first) == 0)
+            if (EvActor_PointCursor(city, resident) == 0)
             {
                 ev->farCalls = 0;
                 return;
             }
-            ev->outcome = outcome >= 0 ? outcome : (ev->countdown < 0x79 ? 1 : 0);
+            ev->outcome = outcome >= 0 ? outcome : (ev->countdown < 121 ? 1 : 0);
             data->var = 5;
             ev->farCalls = 0;
         };
@@ -3711,9 +3711,9 @@ namespace mm
         {
         case 1:
             ev->countdown = ev->countdown - 1;
-            if (ev->countdown < 0x3D)
+            if (ev->countdown < 61)
             {
-                if (Person_IsOnOpenTile(city, first) != 0 && EvActor_PointCursor(city, first) != 0)
+                if (Person_IsOnOpenTile(city, resident) != 0 && EvActor_PointCursor(city, resident) != 0)
                     data->var = static_cast<uint8_t>(data->var + 1);
             }
             else if (nearBoth())
@@ -3730,11 +3730,11 @@ namespace mm
                 else
                     farOff();
             }
-            else if (Person_IsOnOpenTile(city, first) != 0 && EvActor_PointCursor(city, first) != 0)
+            else if (Person_IsOnOpenTile(city, resident) != 0 && EvActor_PointCursor(city, resident) != 0)
             {
-                EvActor_StopFollowing(city, first);
-                EvActor_MoveTo(city, first, second, 1);
-                const GuestPtr<MapPerson> person = city->map->people + first->person;
+                EvActor_StopFollowing(city, resident);
+                EvActor_MoveTo(city, resident, shop, 1);
+                const GuestPtr<MapPerson> person = city->map->people + resident->person;
                 person->flags = static_cast<uint16_t>(person->flags | person_flag::kRuns);
                 ev->outcome = 3;
                 data->var = static_cast<uint8_t>(data->var + 1);
@@ -3742,7 +3742,7 @@ namespace mm
             break;
         case 6:
             ev->minutes = ev->minutes + 1;
-            if (ev->minutes >= 0xB4)
+            if (ev->minutes >= 180)
                 Event_Finish(city->events, city, 0);
             break;
         default:
@@ -3777,37 +3777,37 @@ namespace mm
         }
     }
 
-    // The thief strikes when the first families of types 0xB9 (Studio Appartment) and 0x105 (Police Station) live in the
-    // city with a home, and there is a
-    // building to rob (mm_EvThief_FindBuilding, category 5, else 1): actor 0 the first family, actors 1 and 2 the
-    // second family's first two members, actor 3 the robbed building's family; the buildings are marked.
+    // The thief lives in a studio flat (the first family of type 0xB9) and strikes once the first family of the Police Station
+    // (type 0x105) is in the city too, both with a home, and there is a building to rob (mm_EvThief_FindBuilding: a home, else
+    // an office). Actor 0 is the thief, actors 1 and 2 the station's first two members, the officer and the partner, and actor 3
+    // the family robbed; the buildings are marked.
     int EvThief_Check(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
-        const uint16_t familyA = globals::firstFamily(types::kStudioAppartmentB9);
-        if (Family_InCity(familyA) == 0)
+        const uint16_t thiefFamily = globals::firstFamily(types::kStudioAppartmentB9);
+        if (Family_InCity(thiefFamily) == 0)
             return 0;
-        const GuestPtr<MapObject> homeA = Map_FindFamilyHome(city->map, familyA);
-        if (!homeA)
+        const GuestPtr<MapObject> thiefHome = Map_FindFamilyHome(city->map, thiefFamily);
+        if (!thiefHome)
             return 0;
-        const uint16_t familyB = globals::firstFamily(types::kPoliceStation105);
-        if (Family_InCity(familyB) == 0)
+        const uint16_t policeFamily = globals::firstFamily(types::kPoliceStation105);
+        if (Family_InCity(policeFamily) == 0)
             return 0;
-        const GuestPtr<MapObject> homeB = Map_FindFamilyHome(city->map, familyB);
-        if (!homeB)
+        const GuestPtr<MapObject> policeStation = Map_FindFamilyHome(city->map, policeFamily);
+        if (!policeStation)
             return 0;
         const GuestPtr<TileRect> rect{globals::kWholeMapRect};
-        GuestPtr<MapObject> target = EvThief_FindBuilding(city, 5, rect);
-        if (!target)
-            target = EvThief_FindBuilding(city, 1, rect);
-        if (!target)
+        GuestPtr<MapObject> victim = EvThief_FindBuilding(city, 5, rect);
+        if (!victim)
+            victim = EvThief_FindBuilding(city, 1, rect);
+        if (!victim)
             return 0;
-        setActorFromHome(city, actorAt(data, 0), homeA, 0);
-        homeA->flags |= object_flag::kInEvent;
-        setActorFromHome(city, actorAt(data, 1), homeB, 0);
-        homeB->flags |= object_flag::kInEvent;
-        setActorFromHome(city, actorAt(data, 2), homeB, 1);
-        setActorFromHome(city, actorAt(data, 3), target, 0);
-        target->flags |= object_flag::kInEvent;
+        setActorFromHome(city, actorAt(data, 0), thiefHome, 0);
+        thiefHome->flags |= object_flag::kInEvent;
+        setActorFromHome(city, actorAt(data, 1), policeStation, 0);
+        policeStation->flags |= object_flag::kInEvent;
+        setActorFromHome(city, actorAt(data, 2), policeStation, 1);
+        setActorFromHome(city, actorAt(data, 3), victim, 0);
+        victim->flags |= object_flag::kInEvent;
         return 1;
     }
 
@@ -3830,47 +3830,47 @@ namespace mm
         return GuestPtr<MapObject>{0};
     }
 
-    // The thief event's phases (jump table 0x1BA8E0; EvThiefData, the phase in var; actor 0 the player's contact, 1 the
-    // thief, 2, 3 the place). 1 waits for the day, then picks a building for the place (a free one of category 5, else
-    // 1, fitting the whole map rectangle at 0x1BA8D0; no repeat of the first actor's building), 60 minutes at a time,
-    // and marks it (0x200); from 17:00 the place is given up (unmarked, claim timer 1, flag 0x40) and the day set a day
-    // on; from 10:00 actor 3 is told and phase 2 follows. 2 and 11 count 60 minutes down back a phase; 3 points at
-    // actor 0 (within a tile after 180 minutes, else every tenth call when three tiles or more away); 5 and 10 tell
-    // actor 0 or 1 in daytime or after the countdown; 6 to 8 keep actor 0 in place; 9 starts 180 minutes; 12 to 14 and
-    // 18 to 29 move the actors around (13 brings actor 1 to actor 0 between 20:00 and 21:00, 14 starts the chase with
-    // sound 0x46 and the thief's schedule 14 and activity 5, 18 gets actor 2 to the thief, 19 points at the building,
-    // 22 and 23 wait for the place, 28 starts 720 minutes and 29 ends the event).
+    // The thief event's phases (jump table 0x1BA8E0; EvThiefData). The phase is var, which the talk scripts set and test by
+    // number too: the phases not here, or that only keep people in place, wait for a talk. 1 waits for the day, then looks for
+    // a building to rob (a home, else an office, not the thief's own) every 60 minutes and marks it; from 10:00 the victim
+    // calls (phase 2), and by 17:00, unanswered, the robbery is done: the mark goes, the claim meter is full, and the next
+    // strike is a day on. 2 and 11 wait 60 minutes for the player and go back to calling. 3 is the player's watch on the thief:
+    // pointed at every tenth minute when three tiles or more away, met within a tile from 180 minutes. 5 has the thief call in
+    // the daytime; 6 to 8 keep them in place; after 180 minutes (9) the officer calls (10). 13 brings the officer to the
+    // thief's flat between 20:00 and 21:00, and 14 is the arrest: the sound, the thief asleep from then on, the officer back to
+    // the station. 18 and 19 bring the partner from the player to the flat, 22 back home; 23 waits for both officers at the
+    // station and the partner's call, 25 to 27 for the talks, and 29 ends the event after 720 minutes.
     void EvThief_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         const GuestPtr<EvThiefData> ev = data.as<EvThiefData>();
         const auto actor = [&](int i) { return GuestPtr<ActorRef>::of(ev->actors[i]); };
-        const GuestPtr<ActorRef> first = actor(0), second = actor(1), third = actor(2), place = actor(3);
+        const GuestPtr<ActorRef> thief = actor(0), officer = actor(1), partner = actor(2), victim = actor(3);
         const auto advance = [&](int step) { data->var = static_cast<uint8_t>(data->var + step); };
         const auto stay = [&](GuestPtr<ActorRef> actor) { EvActor_MoveTo(city, actor, actor, 0); };
         switch (data->var)
         {
         case 1:
         {
-            stay(first);
+            stay(thief);
             if (city->monthCount < ev->nextMonth)
                 break;
-            if (place->object != kNoObject)
+            if (victim->object != kNoObject)
             {
                 if (city->clock < clockTime(17))
                 {
-                    if (city->clock >= clockTime(10) && EvActor_Notify(city, place) != 0)
+                    if (city->clock >= clockTime(10) && EvActor_Notify(city, victim) != 0)
                     {
                         advance(1);
-                        ev->countdown = 0x3C;
+                        ev->countdown = 60;
                     }
                     break;
                 }
-                const GuestPtr<MapObject> given = Map_GetRecord(city->map, place->object);
+                const GuestPtr<MapObject> given = Map_GetRecord(city->map, victim->object);
                 given->flags = static_cast<uint16_t>(given->flags & ~object_flag::kInEvent);
                 given->claimTimer = 1;
                 given->flags = static_cast<uint16_t>(given->flags | object_flag::kMeterMaxed);
-                place->person = kNoPerson;
-                place->object = kNoObject;
+                victim->person = kNoPerson;
+                victim->object = kNoObject;
                 ev->strikes = ev->strikes + 1;
                 ev->nextMonth = city->monthCount + 1;
                 break;
@@ -3881,30 +3881,30 @@ namespace mm
             GuestPtr<MapObject> found = EvThief_FindBuilding(city, 5, GuestPtr<TileRect>{globals::kWholeMapRect});
             if (!found)
                 found = EvThief_FindBuilding(city, 1, GuestPtr<TileRect>{globals::kWholeMapRect});
-            if (!found || found->id == first->object)
+            if (!found || found->id == thief->object)
             {
-                ev->timer = 0x3C;
+                ev->timer = 60;
                 break;
             }
-            place->person = Map_FindPersonEntry(city->map, static_cast<int16_t>(found->family), 0)->index;
-            place->object = found->id;
-            place->family = found->family;
-            place->member = 0;
+            victim->person = Map_FindPersonEntry(city->map, static_cast<int16_t>(found->family), 0)->index;
+            victim->object = found->id;
+            victim->family = found->family;
+            victim->member = 0;
             found->flags = static_cast<uint16_t>(found->flags | object_flag::kInEvent);
             break;
         }
         case 2:
         case 11:
-            stay(first);
+            stay(thief);
             ev->countdown = ev->countdown - 1;
             if (ev->countdown <= 0)
                 advance(-1);
             break;
         case 3:
             ev->minutes = ev->minutes + 1;
-            if (ev->minutes >= 0xB4)
+            if (ev->minutes >= 180)
             {
-                if (Player_DistanceToPerson(city, first) <= ps2f(1.0f) && EvActor_PointCursor(city, first) != 0)
+                if (Player_DistanceToPerson(city, thief) <= ps2f(1.0f) && EvActor_PointCursor(city, thief) != 0)
                 {
                     advance(1);
                     ev->nextMonth = city->monthCount + 1;
@@ -3912,66 +3912,66 @@ namespace mm
                 }
                 break;
             }
-            if (ev->minutes % 10 != 0 || Player_DistanceToPerson(city, first) < ps2f(3.0f))
+            if (ev->minutes % 10 != 0 || Player_DistanceToPerson(city, thief) < ps2f(3.0f))
                 break;
-            EvActor_PointCursor(city, first);
+            EvActor_PointCursor(city, thief);
             break;
         case 5:
-            stay(first);
-            if (city->monthCount >= ev->nextMonth && city->clock >= clockTime(10) && city->clock < clockTime(17) && EvActor_Notify(city, first) != 0)
+            stay(thief);
+            if (city->monthCount >= ev->nextMonth && city->clock >= clockTime(10) && city->clock < clockTime(17) && EvActor_Notify(city, thief) != 0)
             {
                 advance(1);
-                ev->countdown = 0x3C;
+                ev->countdown = 60;
             }
             break;
         case 6:
             ev->countdown = ev->countdown - 1;
             if (ev->countdown <= 0)
                 advance(-1);
-            stay(first);
+            stay(thief);
             break;
         case 7:
         case 8:
-            stay(first);
+            stay(thief);
             break;
         case 9:
-            ev->timer = 0xB4;
+            ev->timer = 180;
             advance(1);
-            stay(first);
+            stay(thief);
             break;
         case 10:
-            stay(first);
+            stay(thief);
             ev->timer = ev->timer - 1;
             if (ev->timer > 0)
                 break;
-            if (EvActor_Notify(city, second) != 0)
+            if (EvActor_Notify(city, officer) != 0)
             {
                 advance(1);
-                ev->countdown = 0x3C;
+                ev->countdown = 60;
             }
             break;
         case 12:
-            stay(first);
-            stay(second);
+            stay(thief);
+            stay(officer);
             break;
         case 13:
-            stay(first);
+            stay(thief);
             if (city->clock < clockTime(20) || city->clock >= clockTime(21))
                 break;
-            if (EvActor_MoveTo(city, second, first, 1) != 0)
+            if (EvActor_MoveTo(city, officer, thief, 1) != 0)
                 advance(1);
             break;
         case 14:
         {
-            EvActor_MoveTo(city, second, first, 1);
-            stay(first);
-            if (Person_IsAtBuilding(city, second, first) == 0)
+            EvActor_MoveTo(city, officer, thief, 1);
+            stay(thief);
+            if (Person_IsAtBuilding(city, officer, thief) == 0)
                 break;
             Sound_PlaySe(se::kThiefCaught, 0, 0x3C, 0.0f, 0.0f);
-            const GuestPtr<MapPerson> thief = city->map->people + first->person;
-            thief->schedState = schedule::kAsleep;
-            thief->activity = 5;
-            EvActor_MoveTo(city, second, second, 1);
+            const GuestPtr<MapPerson> arrested = city->map->people + thief->person;
+            arrested->schedState = schedule::kAsleep;
+            arrested->activity = activity::kAsleep;
+            EvActor_MoveTo(city, officer, officer, 1);
             advance(1);
             break;
         }
@@ -3979,63 +3979,63 @@ namespace mm
             ev->timer = ev->timer + 1;
             if (ev->timer >= 10)
             {
-                if (Player_DistanceToBuilding(city, first) < 2 && Player_DistanceToPerson(city, third) <= ps2f(1.0f) &&
-                    EvActor_PointCursor(city, third) != 0)
+                if (Player_DistanceToBuilding(city, thief) < 2 && Player_DistanceToPerson(city, partner) <= ps2f(1.0f) &&
+                    EvActor_PointCursor(city, partner) != 0)
                 {
-                    EvActor_MoveTo(city, third, first, 1);
+                    EvActor_MoveTo(city, partner, thief, 1);
                     advance(1);
                     ev->timer = 0;
                     break;
                 }
-                if (!(Player_DistanceToPerson(city, third) < ps2f(3.0f)))
-                    EvActor_PointCursor(city, third);
+                if (!(Player_DistanceToPerson(city, partner) < ps2f(3.0f)))
+                    EvActor_PointCursor(city, partner);
                 ev->timer = 0;
             }
             break;
         case 19:
-            if (Person_IsAtBuilding(city, third, first) != 0)
+            if (Person_IsAtBuilding(city, partner, thief) != 0)
             {
-                if (EvActor_PointAtBuilding(city, static_cast<int>(third.address), static_cast<int>(first.address)) != 0)
+                if (EvActor_PointAtBuilding(city, static_cast<int>(partner.address), static_cast<int>(thief.address)) != 0)
                 {
                     advance(1);
                     break;
                 }
             }
-            EvActor_MoveTo(city, third, first, 1);
+            EvActor_MoveTo(city, partner, thief, 1);
             break;
         case 22:
-            if (EvActor_MoveTo(city, third, third, 0) != 0)
+            if (EvActor_MoveTo(city, partner, partner, 0) != 0)
                 advance(1);
             break;
         case 23:
-            if (Person_IsAtBuilding(city, second, second) != 0 && Person_IsAtBuilding(city, third, second) != 0)
+            if (Person_IsAtBuilding(city, officer, officer) != 0 && Person_IsAtBuilding(city, partner, officer) != 0)
             {
-                if (EvActor_Notify(city, third) != 0)
+                if (EvActor_Notify(city, partner) != 0)
                 {
                     advance(1);
-                    ev->countdown = 0x3C;
+                    ev->countdown = 60;
                 }
                 break;
             }
-            stay(second);
-            stay(third);
+            stay(officer);
+            stay(partner);
             break;
         case 24:
             ev->countdown = ev->countdown - 1;
             if (ev->countdown <= 0)
                 advance(-1);
-            stay(second);
-            stay(third);
+            stay(officer);
+            stay(partner);
             break;
         case 25:
         case 26:
         case 27:
-            stay(second);
-            stay(third);
+            stay(officer);
+            stay(partner);
             break;
         case 28:
             advance(1);
-            ev->timer = 0x2D0;
+            ev->timer = 720;
             break;
         case 29:
             ev->timer = ev->timer - 1;
