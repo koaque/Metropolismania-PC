@@ -96,15 +96,15 @@ namespace mm
     }
 
     // Loads a wave bank: its HD and BD file names into bank `bank`; `id` is the request id.
-    int SoundCmd_WaveOpen(uint32_t bank, uint32_t type, int hdName, int bdName, uint32_t id)
+    int SoundCmd_WaveOpen(uint32_t bank, uint32_t type, GuestPtr<char> hdName, GuestPtr<char> bdName, uint32_t id)
     {
         const int32_t index = globals::soundCmdIndex.get();
         const GuestPtr<SoundCmd> cmd = entryAt(index);
         cmd->command = kWaveOpen;
         cmd->sent = 0;
         cmd->openFile = bank & 0xFFu;
-        cmd->waveOpen.hdName = static_cast<uint32_t>(hdName);
-        cmd->waveOpen.bdName = static_cast<uint32_t>(bdName);
+        cmd->waveOpen.hdName = hdName.address;
+        cmd->waveOpen.bdName = bdName.address;
         cmd->waveOpen.id = id & 0xFFFFu;
         cmd->waveOpen.type = type & 0xFFu;
         cmd->kept = 0;
@@ -178,16 +178,16 @@ namespace mm
     }
 
     // Loads a sound bank: SQ, HD and BD file names into slot `slot`; `id` is the request id.
-    int SoundCmd_MidiOpen(uint32_t slot, int sqName, int hdName, int bdName, uint32_t id)
+    int SoundCmd_MidiOpen(uint32_t slot, GuestPtr<char> sqName, GuestPtr<char> hdName, GuestPtr<char> bdName, uint32_t id)
     {
         const int32_t index = globals::soundCmdIndex.get();
         const GuestPtr<SoundCmd> cmd = entryAt(index);
         cmd->command = kMidiOpen;
         cmd->sent = 0;
         cmd->openFile = slot & 0xFFu;
-        cmd->midiOpen.sqName = static_cast<uint32_t>(sqName);
-        cmd->midiOpen.hdName = static_cast<uint32_t>(hdName);
-        cmd->midiOpen.bdName = static_cast<uint32_t>(bdName);
+        cmd->midiOpen.sqName = sqName.address;
+        cmd->midiOpen.hdName = hdName.address;
+        cmd->midiOpen.bdName = bdName.address;
         cmd->midiOpen.id = id & 0xFFFFu;
         cmd->kept = 0;
         return advance(index);

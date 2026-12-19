@@ -37,7 +37,7 @@ Rendering below the scene level.
 | `0x00129C90` | `void mm_A3DObject_UpdateNodeMatrix(A3DObject *model, A3DNode *node)` | 412 | no | node world matrix = parent's world matrix x local (recursive) |
 | `0x00129E30` | `A3DObject *mm_A3DObject_dtor(A3DObject *model, int16_t deleteFlag)` | 136 | yes | frees the model data (model) and the animation table (animations), base destructor; delete when the flag is > 0 |
 | `0x00129EC0` | `int mm_A3DObject_LoadAsync(A3DObject *model, GameFile *file, int indexed)` | 544 | yes | asynchronous .A3D load from an open file, one step per call (state gp 0x1BD...80A0): header into 0x1C5100, then data; 0 = busy, -1 = error |
-| `0x0012A0E0` | `int32_t *mm_A3DObject_Load(A3DObject *model, int path, int indexed)` | 380 | yes | synchronous .A3D load: header (word counts), data and pointer table, then mm_A3D_Relocate |
+| `0x0012A0E0` | `int32_t *mm_A3DObject_Load(A3DObject *model, char *path, int indexed)` | 380 | yes | synchronous .A3D load: header (word counts), data and pointer table, then mm_A3D_Relocate |
 | `0x0012A260` | `A3DObject *mm_InstanceBase_ctor(A3DObject *model)` | 44 | no | the instance base: the base object constructor, and the word at 0x1BDA10 cleared; returns the model |
 | `0x0012A2B0` | `void mm_Packet_Draw(uint32_t *packets)` | 8 | no | queues the packet whose address is the object's first word |
 | `0x0012A2C0` | `void mm_Camera_BuildPacket(Camera *camera)` | 216 | no | the camera's VU1 packet: a GS register write, then worldScreenA through fogB (matrices, fog) unpacked to VU1 address 0 |
@@ -95,12 +95,12 @@ Rendering below the scene level.
 | `0x0014D8A0` | `void mm_RainLayer_InitParams(RainLayer *layer)` | 1652 | no | the rain's parameters: the streaks' GIF tag (96 blended lines), two colours, 16 drop offsets and twelve streaks; then the wet ground pass (mask 1) |
 | `0x0014DF20` | `void mm_RainLayer_Draw(RainLayer *layer, int pass, int packet, int clock)` | 436 | no | the rain by the time of day: streak colour and ground pass alpha from the clock, the sixteen drops fall 0.4 a frame within 40, the ground texture steps through six pages (the splashes); then its packets are queued |
 | `0x0014E0E0` | `RainLayer *mm_RainLayer_DeletingDtor(RainLayer *layer, int16_t deleteFlag)` | 84 | yes | base destructor, then delete |
-| `0x0014E140` | `RainLayer *mm_RainLayer_ctor(RainLayer *layer, int buffers)` | 88 | no | base constructor, parameters, packet |
+| `0x0014E140` | `RainLayer *mm_RainLayer_ctor(RainLayer *layer, int32_t *buffers)` | 88 | no | base constructor, parameters, packet |
 | `0x0014E1A0` | `uint32_t *mm_SnowLayer_BuildPacket(SnowLayer *layer, uint32_t *packet, int32_t *buffers)` | 1796 | no | packets of the snow: the flakes (microcode 0x1A9A90) and the snowy ground pass (0x1A9F10) |
 | `0x0014E8B0` | `void mm_SnowLayer_InitParams(SnowLayer *layer)` | 1280 | no | the snow's parameters: eight random turns about y with their matrices and 32 random flake offsets; then the snowy ground pass |
 | `0x0014EDB0` | `void mm_SnowLayer_Draw(SnowLayer *layer, int pass, int packet, int clock, Vec4 *view)` | 752 | no | the snow by the time of day: the flake count and alpha and the ground pass alpha from the clock, the turns advance 0.03, the flakes fall 0.03 a frame within 40; then its packets are queued |
 | `0x0014F0A0` | `SnowLayer *mm_SnowLayer_DeletingDtor(SnowLayer *layer, int16_t deleteFlag)` | 84 | yes | base destructor, then delete |
-| `0x0014F100` | `SnowLayer *mm_SnowLayer_ctor(SnowLayer *layer, int buffers)` | 88 | no | base constructor, parameters, packet |
+| `0x0014F100` | `SnowLayer *mm_SnowLayer_ctor(SnowLayer *layer, int32_t *buffers)` | 88 | no | base constructor, parameters, packet |
 | `0x0014F160` | `uint32_t *mm_LitRoadLayer_BuildPacket(LitRoadLayer *layer, uint32_t *packet)` | 296 | no | the lit roads' packet (layer F): ALPHA_1 (0x30_00000048) through the GIF, then like the water bottom's first packet with the chain at 0x1A91C0 |
 | `0x0014F290` | `void mm_LitRoadLayer_InitParams(LitRoadLayer *layer)` | 356 | no | the lit roads' pass parameters: colour 128 in every lane, its GS words, and a mask whose last word is 0x10 (road tiles whose piece has its street lamps on) |
 | `0x0014F400` | `void mm_LitRoadLayer_Draw(LitRoadLayer *layer, int packet)` | 48 | no | the lit roads (an additive pass over the road tiles whose street lamps are on): its packet, then a call of the terrain chunk packet |
@@ -111,7 +111,7 @@ Rendering below the scene level.
 | `0x0014FF00` | `void mm_WaterLayer_InitParams(WaterLayer *layer)` | 392 | no | the water keeps its texture coordinates at rest (texCoordsRest) and copies them to both wave sets |
 | `0x00150090` | `void mm_WaterLayer_Draw(WaterLayer *layer, int pass, float waterLevel)` | 64 | no | (layer, pass, waterLevel) the water: the waves move on around the water level, then this frame's packet (one per terrain buffer) is queued |
 | `0x001500D0` | `WaterLayer *mm_WaterLayer_DeletingDtor(WaterLayer *layer, int16_t deleteFlag)` | 84 | yes | base destructor, then delete |
-| `0x00150130` | `WaterLayer *mm_WaterLayer_ctor(WaterLayer *layer, int buffers)` | 88 | no | base constructor, parameters, packet |
+| `0x00150130` | `WaterLayer *mm_WaterLayer_ctor(WaterLayer *layer, int32_t *buffers)` | 88 | no | base constructor, parameters, packet |
 | `0x00161290` | `int mm_TexSprite_SetFrame(TexSprite *sprite, int frameX, int frameY)` | 152 | no | first tile (frameX, frameY, within the image), trims the shown tiles to fit, then rebuilds |
 | `0x00161330` | `int mm_TexSprite_SetClip(TexSprite *sprite, uint32_t width, uint32_t height)` | 124 | no | tiles shown (clipWidth, clipHeight, up to the image's tiles past the frame), then rebuilds; mm_TexSprite_BuildPacket uses them as end tiles |
 | `0x001613B0` | `void mm_TexSprite_GreenToAlpha(TexSprite *sprite)` | 148 | no | turns the green-tinted grey colours (red = blue != green) translucent: alpha 0x80 - green / 2, then green set to red. Transparent colours are left alone |
@@ -120,7 +120,7 @@ Rendering below the scene level.
 | `0x001614E0` | `void mm_TexSprite_Draw(TexSprite *sprite)` | 8 | no | queues the sprite packet (+8) |
 | `0x001614F0` | `int mm_TexSprite_BuildPacket(TexSprite *sprite)` | 2152 | no | builds the sprite's DMA packet: palette upload to block 0x1E00, then per tile a texel upload, texture flush and a textured sprite (TEX0, ST, XYZ2); returns the scaled tile height |
 | `0x00161D60` | `TexSprite *mm_TexSprite_dtor(TexSprite *sprite, int16_t deleteFlag)` | 136 | yes | vtable 0x1BCFD8, frees image and packet |
-| `0x00161DF0` | `int mm_TexSprite_Load(TexSprite *sprite, int file, int blend)` | 260 | yes | loads a .TEX file whole and builds its packet |
+| `0x00161DF0` | `TexSprite *mm_TexSprite_Load(TexSprite *sprite, char *file, int blend)` | 260 | yes | loads a .TEX file whole and builds its packet |
 | `0x00184030` | `int mm_DmaChain_Next(DmaChainReader *reader)` | 208 | no | steps a DMA chain reader (tag: the current tag): CNT skips qwc+1, END stays, RET returns 0; caches the tag's id, qwc, address, VIF words and data |
 | `0x00184100` | `int mm_DmaChain_Begin(DmaChainReader *reader, int chain)` | 20 | no | (reader, chain) reader starts at `chain` with an END marker so the first mm_DmaChain_Next reads the first tag |
 | `0x00184F60` | `void mm_Gs_InitDisplay(uint16_t width, int height)` | 652 | yes | sets up the display: the display environment (0x1F5B10, a frame 8 units on: its first fields as the flag bits below), the draw environment (0x1F5B20) for the given width and a height worked out from the screen's, the double buffer (0x1F5AC0: width by half the height, cleared) and a GIF packet made in a 0x60 byte block that sets five GS registers (the one tag at 0x1B2540 opens it |

@@ -129,7 +129,7 @@ the Town's Pages (the residents' phone book), name entry, the loading screen and
 | `0x00162170` | `void mm_LoadingScreen_SetTextPos(LoadingScreen *loading, int x, int y)` | 28 | no | text box position (screen coordinates) |
 | `0x00162190` | `void mm_LoadingScreen_SetSpritePos(LoadingScreen *loading, int x, int y, int z)` | 48 | no | sprite position |
 | `0x001621C0` | `LoadingScreen *mm_LoadingScreen_dtor(LoadingScreen *loading, int16_t deleteFlag)` | 180 | yes | deletes text box and sprites |
-| `0x00162280` | `LoadingScreen *mm_LoadingScreen_ctor(LoadingScreen *loading, int file, uint8_t style)` | 232 | yes | DATA\A3D\INTRO\LOADINGT.TEX sprites and a text box |
+| `0x00162280` | `LoadingScreen *mm_LoadingScreen_ctor(LoadingScreen *loading, char *file, uint8_t style)` | 232 | yes | DATA\A3D\INTRO\LOADINGT.TEX sprites and a text box |
 | `0x001625A0` | `void mm_NameEntry_HandleInput(NameEntry *entry)` | 1712 | no | one frame of the name entry. The keyboard is a grid of 6 columns (column the cursor column, row its row, firstRow the first row shown of the `rows`, 4 shown) over the keys of the set at 0x1B13E0 (keySet; keyCount keys; a key byte of 0xFF is "done", 0xFE a space, 0xFD a delete) |
 | `0x00162C50` | `void mm_NameEntry_Draw(NameEntry *entry)` | 644 | no | draws the name entry (state; 0 draws nothing, 1 is typing, else only the board model): the typed name padded to its length (maxLength) with filler glyphs (0x1B8038), the character under the cursor (length) blinking between a space and '*' at the 16th frame of its 32-frame cycle (blink) |
 | `0x00162EE0` | `int mm_NameEntry_Update(NameEntry *entry)` | 240 | no | states 3 and 4 slide the panel in (26 frames, then input) and out (to closed); state 1 takes input. Returns the state |
@@ -148,7 +148,7 @@ the Town's Pages (the residents' phone book), name entry, the loading screen and
 | `0x0016D010` | `void mm_Notice_Draw(Notice *notice)` | 76 | no | its two text boxes while shown |
 | `0x0016D060` | `void mm_Notice_Tick(Notice *notice)` | 56 | no | counts down the display timer, then hides |
 | `0x0016D0A0` | `void mm_Notice_Clear(Notice *notice)` | 16 | no | id -1, hidden |
-| `0x0016D0B0` | `void mm_Notice_ShowCentered(Notice *notice, char *text, int second)` | 168 | no | centred text for 300 frames |
+| `0x0016D0B0` | `void mm_Notice_ShowCentered(Notice *notice, char *text, char *second)` | 168 | no | centred text for 300 frames |
 | `0x0016D160` | `void mm_Notice_ShowText(Notice *notice, char *text)` | 144 | no | text for 300 frames |
 | `0x0016D1F0` | `void mm_Notice_Show(Notice *notice, int id)` | 180 | no | (notice, id) notice `id` from the table at 0x1B81E0 ("A bit hungry." ...), 300 frames |
 | `0x0016D2B0` | `Notice *mm_Notice_dtor(Notice *notice, int16_t deleteFlag)` | 124 | yes | deletes its two text boxes |

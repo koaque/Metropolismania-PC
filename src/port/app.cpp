@@ -275,12 +275,12 @@ namespace mm
     // ---- the common base object, and the constructor of two-byte array elements
 
     // Constructors of the common base object and of two-byte array elements.
-    int BaseObject_ctor(int object) { return object; }
+    GuestPtr<void> BaseObject_ctor(GuestPtr<void> object) { return object; }
 
-    int BaseObject_dtor(int object, int16_t deleteFlag)
+    GuestPtr<void> BaseObject_dtor(GuestPtr<void> object, int16_t deleteFlag)
     {
-        if (object != 0 && deleteFlag > 0)
-            sdk::operator_delete(static_cast<uint32_t>(object));
+        if (object && deleteFlag > 0)
+            sdk::operator_delete(object.address);
         return object;
     }
 

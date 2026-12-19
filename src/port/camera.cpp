@@ -38,7 +38,7 @@ namespace mm
             v.z = z;
             v.w = w;
         };
-        BaseObject_ctor(static_cast<int>(camera.address));
+        BaseObject_ctor(camera);
         set4(camera->lightDir[0], 0.0f, 1.5f, 0.5f, 1.0f);
         set4(camera->lightDir[1], 1.5f, -0.5f, 0.5f, 1.0f);
         set4(camera->lightDir[2], -1.5f, 0.5f, 0.5f, 1.0f);
@@ -217,7 +217,7 @@ namespace mm
     {
         if (camera)
         {
-            BaseObject_dtor(static_cast<int>(camera.address), 0);
+            BaseObject_dtor(camera, 0);
             if (0 < deleteFlag)
                 sdk::operator_delete(camera.address);
         }
@@ -638,14 +638,14 @@ namespace mm
 
     void CityCamera_SaveState(GuestPtr<CityCamera> camera, GuestPtr<McManager> mc)
     {
-        SaveFile_Write(mc, static_cast<int>(camera.field(&CityCamera::zoomLevel).address), 4);
-        SaveFile_Write(mc, static_cast<int>(camera.field(&CityCamera::base).field(&Camera::eye).address), 0x1D4);
+        SaveFile_Write(mc, camera.field(&CityCamera::zoomLevel), 4);
+        SaveFile_Write(mc, camera.field(&CityCamera::base).field(&Camera::eye), 0x1D4);
     }
 
     void CityCamera_LoadState(GuestPtr<CityCamera> camera, GuestPtr<McManager> mc)
     {
-        SaveFile_Read(mc, static_cast<int>(GuestPtr<int32_t>::of(camera->zoomLevel).address), 4);
-        SaveFile_Read(mc, static_cast<int>(GuestPtr<Vec4>::of(camera->base.eye).address), 0x1D4);
+        SaveFile_Read(mc, GuestPtr<int32_t>::of(camera->zoomLevel), 4);
+        SaveFile_Read(mc, GuestPtr<Vec4>::of(camera->base.eye), 0x1D4);
     }
 
     GuestPtr<CityCamera> CityCamera_DeletingDtor(GuestPtr<CityCamera> camera, int16_t deleteFlag)
@@ -736,7 +736,7 @@ namespace mm
         const uint32_t packet = frame.ptr().address + 0x10u;
         uint32_t model = sdk::operator_new(0x60u);
         if (model != 0u)
-            model = A3DObject_Load(GuestPtr<A3DObject>{model}, static_cast<int>(globals::kPathSkyA3d), 1).address;
+            model = A3DObject_Load(GuestPtr<A3DObject>{model}, GuestPtr<char>{globals::kPathSkyA3d}, 1).address;
         A3DObject_dtor(GuestPtr<A3DObject>{model}, 1);
         const uint32_t words[] = {0x10000006u, 0u, 0x11000000u, 0x50000006u,
                                   4u, 0x10000000u, 0xEu, 0u,

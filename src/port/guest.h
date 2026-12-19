@@ -89,6 +89,7 @@ namespace mm
         GuestPtr operator-(int32_t i) const { return *this + -i; }
         GuestPtr &operator++() { return *this = *this + 1; }
         explicit operator bool() const { return address != 0; }
+        operator GuestPtr<void>() const; // any pointer goes where the original takes a void *
         bool operator==(const GuestPtr &other) const { return address == other.address; }
         bool operator!=(const GuestPtr &other) const { return address != other.address; }
         // By address, unsigned as the original's sltu compares them.
@@ -127,6 +128,9 @@ namespace mm
     };
 
     template <typename T>
+    GuestPtr<T>::operator GuestPtr<void>() const { return GuestPtr<void>{address}; }
+
+    template <typename T>
     inline constexpr bool kIsGuestPtr = false;
     template <typename T>
     inline constexpr bool kIsGuestPtr<GuestPtr<T>> = true;
@@ -142,6 +146,7 @@ namespace mm
 
         T get() const { return port::load<T>(address); }
         void set(T value) const { port::store<T>(address, value); }
+        GuestPtr<T> ptr() const { return GuestPtr<T>{address}; }
     };
 
     // A float with PS2 FPU arithmetic, through the same helpers the recompiled code uses

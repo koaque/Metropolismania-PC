@@ -58,9 +58,9 @@ namespace mm
     }
 
     // ---- state of each subsystem in the save
-    void Bag_LoadState(GuestPtr<Bag> bag, GuestPtr<McManager> mc) { SaveFile_Read(mc, static_cast<int>(bag.address), 0x16C); }
+    void Bag_LoadState(GuestPtr<Bag> bag, GuestPtr<McManager> mc) { SaveFile_Read(mc, bag, 0x16C); }
 
-    void Bag_SaveState(GuestPtr<Bag> bag, GuestPtr<McManager> mc) { SaveFile_Write(mc, static_cast<int>(bag.address), 0x16C); }
+    void Bag_SaveState(GuestPtr<Bag> bag, GuestPtr<McManager> mc) { SaveFile_Write(mc, bag, 0x16C); }
 
     namespace
     {
@@ -616,9 +616,8 @@ namespace mm
     }
 
     // The goods' price: its price digits (signed) times ten to the power of its exponent.
-    int Goods_GetPrice(int item)
+    int Goods_GetPrice(GuestPtr<GoodsRecord> record)
     {
-        const GuestPtr<GoodsRecord> record{static_cast<uint32_t>(item)};
         const uint64_t exponent = sdk::d_utod(record->priceExponent);
         const int scale = sdk::dptoli(sdk::pow(0x4024000000000000ull, exponent)); // 10.0
         return static_cast<int>(static_cast<uint32_t>(record->priceDigits) * static_cast<uint32_t>(scale));
@@ -626,7 +625,7 @@ namespace mm
 
     // The goods record of a group: the offset (in and out) advances by four records times the group's perVariant for
     // the shop's family (modulo the group's variants), and by four per season when perVariant is two or more.
-    int Goods_GetRecordOffset(int group, int family, int season, GuestPtr<int32_t> offset)
+    GuestPtr<GoodsRecord> Goods_GetRecordOffset(int group, int family, int season, GuestPtr<int32_t> offset)
     {
         const GuestPtr<GoodsGroup> goods = globals::goodsGroup(static_cast<uint32_t>(group));
         const uint32_t variants = goods->variants, perVariant = goods->perVariant;
@@ -634,7 +633,7 @@ namespace mm
         *offset = static_cast<int32_t>(static_cast<uint32_t>(*offset) + perVariant * (variant * 4u));
         if (goods->perVariant >= 2)
             *offset = static_cast<int32_t>(static_cast<uint32_t>(*offset) + static_cast<uint32_t>(season) * 4u);
-        return static_cast<int>(globals::goodsSectionB.get() + 0x88u * (static_cast<uint32_t>(*offset) + goods->first));
+        return GuestPtr<GoodsRecord>{globals::goodsSectionB.get()} + static_cast<int32_t>(static_cast<uint32_t>(*offset) + goods->first);
     }
 
     PORT_FN(Bag_ctor);

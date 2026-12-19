@@ -249,7 +249,7 @@ namespace mm
             const uint32_t memory = sdk::operator_new(0x38u);
             uint32_t sprite = 0u;
             if (memory != 0u)
-                sprite = static_cast<uint32_t>(TexSprite_Load(GuestPtr<TexSprite>{memory}, static_cast<int>(path), 0));
+                sprite = TexSprite_Load(GuestPtr<TexSprite>{memory}, GuestPtr<char>{path}, 0).address;
             scene->logoSprite = GuestPtr<TexSprite>{sprite};
             TexSprite_SetPosScale(scene->logoSprite, 0, 0, 0x3E00, 1.0f, 1.0f);
             scene->pressStep = scene->pressStep + 1;
@@ -537,14 +537,14 @@ namespace mm
         const auto loadSprite = [](GuestPtr<TexSprite> &field, uint32_t name) {
             uint32_t sprite = sdk::operator_new(0x38u);
             if (sprite != 0u)
-                sprite = static_cast<uint32_t>(TexSprite_Load(GuestPtr<TexSprite>{sprite}, static_cast<int>(name), 1));
+                sprite = TexSprite_Load(GuestPtr<TexSprite>{sprite}, GuestPtr<char>{name}, 1).address;
             field = GuestPtr<TexSprite>{sprite};
             return sprite;
         };
         const auto loadModel = [](uint32_t name) {
             uint32_t model = sdk::operator_new(0x60u);
             if (model != 0u)
-                model = A3DObject_Load(GuestPtr<A3DObject>{model}, static_cast<int>(name), 1).address;
+                model = A3DObject_Load(GuestPtr<A3DObject>{model}, GuestPtr<char>{name}, 1).address;
             return model;
         };
         // A texture image read, uploaded and freed again through the loader at `buffer`.
@@ -626,7 +626,7 @@ namespace mm
             uint32_t loading = sdk::operator_new(0x28u);
             if (loading != 0u)
                 loading = LoadingScreen_ctor(GuestPtr<LoadingScreen>{loading},
-                                             static_cast<int>(globals::kPathLoadingTex), 1).address;
+                                             GuestPtr<char>{globals::kPathLoadingTex}, 1).address;
             scene->loading = GuestPtr<LoadingScreen>{loading};
             const GuestPtr<LoadingScreen> screen{scene->loading.address};
             LoadingScreen_SetSpritePos(screen, 0x154, 0x168, 0x3F00);
@@ -672,8 +672,8 @@ namespace mm
         case 106:
             if (sdk::sceCdDiskReady(0) == 2)
             {
-                SoundCmd_MidiOpen(7, static_cast<int>(globals::kTitleBankSq), static_cast<int>(globals::kTitleBankHd),
-                                  static_cast<int>(globals::kTitleBankBd), 0);
+                SoundCmd_MidiOpen(7, GuestPtr<char>{globals::kTitleBankSq}, GuestPtr<char>{globals::kTitleBankHd},
+                                  GuestPtr<char>{globals::kTitleBankBd}, 0);
                 nextStep();
             }
             break;
@@ -1248,8 +1248,8 @@ namespace mm
         case 7:
             if (sdk::sceCdDiskReady(0) != 2)
                 return 0;
-            SoundCmd_MidiOpen(7, static_cast<int>(globals::kTitleBankSq), static_cast<int>(globals::kTitleBankHd),
-                              static_cast<int>(globals::kTitleBankBd), 0);
+            SoundCmd_MidiOpen(7, GuestPtr<char>{globals::kTitleBankSq}, GuestPtr<char>{globals::kTitleBankHd},
+                              GuestPtr<char>{globals::kTitleBankBd}, 0);
             next();
             return 0;
         case 8:

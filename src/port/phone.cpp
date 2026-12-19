@@ -164,19 +164,19 @@ namespace mm
             if (phone->caller[0] == 0)
             {
                 const uint32_t family = entry->family;
-                const uint32_t record = static_cast<uint32_t>(Family_Prefetch(static_cast<int>(family), 0));
-                if (record != 0u)
+                const GuestPtr<Family> record = Family_Prefetch(static_cast<int>(family), 0);
+                if (record)
                 {
                     if (Family_GetTypeIndex(static_cast<int>(family)) == types::kBossHome)
                         sdk::sprintf(caller, globals::kPhoneTextBoss);
                     else if (Family_GetFriendship(static_cast<int>(family), entry->member) == 0)
                         sdk::sprintf(caller, globals::kPhoneTextStranger);
                     else
-                        sdk::sprintf(caller, globals::kPhoneTextCaller, record + 0x48u * entry->member + 0x4Cu); // the member's name
+                        sdk::sprintf(caller, globals::kPhoneTextCaller, port::guest(record->members[entry->member].surname));
                 }
             }
             if (phone->caller[0] != 0)
-                Notice_ShowCentered(city->notice, GuestPtr<char>{caller}, static_cast<int>(globals::kPhoneTextButtons));
+                Notice_ShowCentered(city->notice, GuestPtr<char>{caller}, GuestPtr<char>{globals::kPhoneTextButtons});
             if ((Pad_Pressed(1) & pad::kCircle) != 0)
             {
                 phone->frames = 0;

@@ -439,7 +439,7 @@ struct FamilyMember {
 
 /* Family record from FAMILY.BIN (0x1D4 bytes), cached in 256 slots at 0x1D52E0. */
 struct Family {
-    uint8_t unk_00[0x20];
+    char name[0x20];           /* +0x00 the household's or the business' */
     uint16_t homeType;         /* +0x20 */
     uint16_t memberCount;      /* +0x22 */
     FamilyMember members[6];   /* +0x24 */

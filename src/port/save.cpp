@@ -22,7 +22,7 @@ namespace mm
 
     int SaveFile_Close(GuestPtr<McManager> mc) { return McQueue_Close(queueOf(mc), mc->fd, GuestPtr<int32_t>{0}); }
 
-    int SaveFile_Read(GuestPtr<McManager> mc, int buffer, int size)
+    int SaveFile_Read(GuestPtr<McManager> mc, GuestPtr<void> buffer, int size)
     {
         return McQueue_Read(queueOf(mc), mc->fd, buffer, size, GuestPtr<int32_t>{0});
     }
@@ -36,7 +36,7 @@ namespace mm
     }
 
     // Writes a block to the open save file (a queued request without a result word).
-    int SaveFile_Write(GuestPtr<McManager> mc, int buffer, int size)
+    int SaveFile_Write(GuestPtr<McManager> mc, GuestPtr<void> buffer, int size)
     {
         return McQueue_Write(static_cast<int>(mc->queue.address), mc->fd, buffer, size, GuestPtr<int32_t>{0});
     }
@@ -48,7 +48,7 @@ namespace mm
     // Deletes icon.sys from the directory; both card types are to be checked again (-1).
     void SaveFile_DeleteIconSys(GuestPtr<McManager> mc, int dir)
     {
-        mc->request = McQueue_Delete(static_cast<int>(mc->queue.address), dir, static_cast<int>(globals::kIconSysName));
+        mc->request = McQueue_Delete(static_cast<int>(mc->queue.address), dir, GuestPtr<char>{globals::kIconSysName});
         globals::cardTypeChecked[0] = -1;
         globals::cardTypeChecked[1] = -1;
     }
@@ -74,7 +74,7 @@ namespace mm
     // card), change into the directory `name`, and when it is missing and `allowCreate` is set make it, change into it and write
     // the save's icon file (DATA\STATIC.ICO, 0x13968 bytes) into it. Returns 1 when done, 0 while working and 2 when the card
     // is not a PS2 card or the directory is missing and may not be made.
-    int SaveFile_PrepareDir(GuestPtr<McManager> mc, int portNumber, int name, int allowCreate)
+    int SaveFile_PrepareDir(GuestPtr<McManager> mc, int portNumber, GuestPtr<char> name, int allowCreate)
     {
         globals::saveFilePort.set(portNumber);
         globals::saveFileName.set(name);
@@ -86,8 +86,8 @@ namespace mm
         {
         case 0:
         case 5:
-            mc->request = McQueue_GetInfo(queue, portNumber, static_cast<int>((globals::cardType + portNumber).address), static_cast<int>((globals::cardFree + portNumber).address),
-                                          static_cast<int>((globals::cardFormatted + portNumber).address), GuestPtr<int32_t>{0u});
+            mc->request = McQueue_GetInfo(queue, portNumber, globals::cardType + portNumber, globals::cardFree + portNumber,
+                                          globals::cardFormatted + portNumber, GuestPtr<int32_t>{0u});
             advance();
             break;
         case 1:
@@ -104,7 +104,7 @@ namespace mm
             advance();
             break;
         case 3:
-            mc->request = McQueue_Chdir(queue, portNumber, name, 0, result);
+            mc->request = McQueue_Chdir(queue, portNumber, name, GuestPtr<char>{0u}, result);
             advance();
             break;
         case 4:
@@ -134,7 +134,7 @@ namespace mm
                 return 2;
             }
             mc->request = McQueue_Mkdir(queue, portNumber, name);
-            mc->request = McQueue_Chdir(queue, portNumber, name, 0, result);
+            mc->request = McQueue_Chdir(queue, portNumber, name, GuestPtr<char>{0u}, result);
             advance();
             break;
         case 8:
@@ -151,7 +151,7 @@ namespace mm
         case 9:
             mc->iconBuffer = sdk::malloc(0x13968u);
             mc->request = File_Open(mc->file, GuestPtr<char>{globals::kPathStaticIco});
-            mc->request = File_Read(mc->file, static_cast<int>(mc->iconBuffer), 1, 0x13968, 0);
+            mc->request = File_Read(mc->file, GuestPtr<void>{mc->iconBuffer}, 1, 0x13968, 0);
             advance();
             break;
         case 10:
@@ -159,7 +159,7 @@ namespace mm
                 advance();
             break;
         case 11:
-            mc->request = McQueue_Open(queue, portNumber, static_cast<int>(globals::kStaticIcoName), 0x202,
+            mc->request = McQueue_Open(queue, portNumber, GuestPtr<char>{globals::kStaticIcoName}, 0x202,
                                        GuestPtr<int32_t>::of(mc->fd));
             advance();
             [[fallthrough]];
@@ -168,7 +168,7 @@ namespace mm
                 advance();
             break;
         case 13:
-            mc->request = McQueue_Write(queue, mc->fd, static_cast<int>(mc->iconBuffer), 0x13968, GuestPtr<int32_t>{0u});
+            mc->request = McQueue_Write(queue, mc->fd, GuestPtr<void>{mc->iconBuffer}, 0x13968, GuestPtr<int32_t>{0u});
             mc->request = McQueue_Close(queue, mc->fd, GuestPtr<int32_t>{0u});
             advance();
             break;
@@ -199,7 +199,7 @@ namespace mm
 
     // Starts writing the icon and the save description file (mm_McSave_WriteIconSys on the manager's queue with the three arguments
     // given): the request is kept in request and the two state words at 0x1BDB78 and 0x1BDB7C go back to -1.
-    void SaveFile_WriteIconSys(GuestPtr<McManager> mc, int port, int title, int result)
+    void SaveFile_WriteIconSys(GuestPtr<McManager> mc, int port, GuestPtr<void> title, GuestPtr<int32_t> result)
     {
         mc->request = McSave_WriteIconSys(static_cast<int>(mc->queue.address), port, title, result);
         globals::cardTypeChecked[0] = -1;
@@ -762,12 +762,12 @@ namespace mm
         const GuestPtr<int32_t> type = globals::cardType, formatted = globals::cardFormatted, result = globals::cardResult;
         const GuestPtr<int32_t> checked = globals::cardTypeChecked, scanned = globals::cardTypeScanned;
         const GuestPtr<int32_t> none{0};
-        const int entryName = static_cast<int>(GuestPtr<char>::of(globals::scanDirEntry()->name[0]).address);
+        const GuestPtr<char> entryName = GuestPtr<char>::of(globals::scanDirEntry()->name[0]);
         int32_t &state = mc->scanState;
         const auto cardInfo = [&] {
             for (uint32_t p = 0; p < 2; ++p)
-                mc->request = McQueue_GetInfo(queue, static_cast<int>(p), static_cast<int>((globals::cardType + static_cast<int32_t>(p)).address),
-                                              static_cast<int>((globals::cardFree + static_cast<int32_t>(p)).address), static_cast<int>((globals::cardFormatted + static_cast<int32_t>(p)).address),
+                mc->request = McQueue_GetInfo(queue, static_cast<int>(p), globals::cardType + static_cast<int32_t>(p),
+                                              globals::cardFree + static_cast<int32_t>(p), globals::cardFormatted + static_cast<int32_t>(p),
                                               result + static_cast<int32_t>(p));
         };
         const auto done = [&] { return McQueue_IsDone(queue, mc->request) != 0; };
@@ -847,7 +847,7 @@ namespace mm
                 state = 12;
                 break;
             }
-            mc->request = McQueue_Chdir(queue, 0, static_cast<int>(globals::kParentDirName), 0, none);
+            mc->request = McQueue_Chdir(queue, 0, GuestPtr<char>{globals::kParentDirName}, GuestPtr<char>{0u}, none);
             ++state;
             break;
         case 12:
@@ -856,7 +856,7 @@ namespace mm
                 state = 20;
                 break;
             }
-            mc->request = McQueue_Chdir(queue, 1, static_cast<int>(globals::kParentDirName), 0, none);
+            mc->request = McQueue_Chdir(queue, 1, GuestPtr<char>{globals::kParentDirName}, GuestPtr<char>{0u}, none);
             ++state;
             break;
         case 13:
@@ -868,8 +868,8 @@ namespace mm
             {
                 const int entry = mc->dirIndex;
                 mc->dirIndex = entry + 1;
-                mc->request = McQueue_GetDir(queue, cardPort(), static_cast<int>(globals::kAnyEntryName), entry, 1,
-                                             static_cast<int>(globals::scanDirEntry().address), GuestPtr<int32_t>{globals::cardDirEntries.address});
+                mc->request = McQueue_GetDir(queue, cardPort(), GuestPtr<char>{globals::kAnyEntryName}, entry, 1,
+                                             globals::scanDirEntry(), GuestPtr<int32_t>{globals::cardDirEntries.address});
                 ++state;
             }
             else if (mc->scanSlot == 0)
@@ -892,7 +892,7 @@ namespace mm
                     --state;
                 break;
             }
-            sdk::strcpy(nameBuffer, static_cast<uint32_t>(entryName));
+            sdk::strcpy(nameBuffer, entryName.address);
             GuestPtr<char>{nameBuffer}[sdk::strlen(globals::saveFolderPrefix.get())] = 0;
             if (sdk::strcmp(nameBuffer, globals::saveFolderPrefix.get()) == 0)
                 ++state;
@@ -900,7 +900,7 @@ namespace mm
                 --state;
             break;
         case 22:
-            mc->request = McQueue_Chdir(queue, cardPort(), entryName, 0, none);
+            mc->request = McQueue_Chdir(queue, cardPort(), entryName, GuestPtr<char>{0u}, none);
             ++state;
             break;
         case 23:
@@ -911,7 +911,7 @@ namespace mm
                 state = 51;
             else
             {
-                const int file = state == 23 ? entryName : static_cast<int>(globals::kIconSysName);
+                const GuestPtr<char> file = state == 23 ? entryName : GuestPtr<char>{globals::kIconSysName};
                 mc->request = McQueue_Open(queue, cardPort(), file, 1, GuestPtr<int32_t>::of(mc->fd));
                 ++state;
             }
@@ -954,7 +954,7 @@ namespace mm
         case 29:
             if (!done())
                 break;
-            mc->request = McQueue_Read(queue, mc->fd, static_cast<int>(globals::kIconSysBuffer), 0x3C4, none);
+            mc->request = McQueue_Read(queue, mc->fd, GuestPtr<void>{globals::kIconSysBuffer}, 0x3C4, none);
             ++state;
             break;
         case 30:
@@ -974,7 +974,7 @@ namespace mm
             state = 50;
             break;
         case 51:
-            mc->request = McQueue_Chdir(queue, cardPort(), static_cast<int>(globals::kParentDirName), 0, none);
+            mc->request = McQueue_Chdir(queue, cardPort(), GuestPtr<char>{globals::kParentDirName}, GuestPtr<char>{0u}, none);
             ++state;
             break;
         case 52:
@@ -1017,7 +1017,7 @@ namespace mm
     // requests on the card queue: open icon.sys for writing (port `port`; the file number comes back at 0x1BDCDC), then, when that is
     // done (the queue is pumped meanwhile, with the original's atanf pause as a checkpoint), write the buffer and close the file with its result at
     // `result`. The result is the queue position after the close.
-    int McSave_WriteIconSys(int queue, int port, int title, int result)
+    int McSave_WriteIconSys(int queue, int port, GuestPtr<void> title, GuestPtr<int32_t> result)
     {
         sdk::memset(globals::kIconSysImage, 0, 0x3C4u);
         sdk::strcpy(globals::kIconSysImage, globals::kIconSysMagic);
@@ -1031,11 +1031,11 @@ namespace mm
             0x3EE66666u, 0x3EE66666u, 0x3EE66666u, 0x3F800000u};
         for (uint32_t i = 0; i < 28; ++i)
             port::store<uint32_t>(globals::kIconSysImage + 0x50u + 4u * i, kLights[i]);
-        sdk::memcpy(globals::kIconSysImage + 0xC0u, static_cast<uint32_t>(title), 0x44u);
+        sdk::memcpy(globals::kIconSysImage + 0xC0u, title.address, 0x44u);
         sdk::strcpy(globals::kIconSysImage + 0x104u, globals::kIconSysIconName);
         sdk::strcpy(globals::kIconSysImage + 0x144u, globals::kIconSysIconName);
         sdk::strcpy(globals::kIconSysImage + 0x184u, globals::kIconSysIconName);
-        const int opened = McQueue_Open(0, port, static_cast<int>(globals::kIconSysFileName), 0x203,
+        const int opened = McQueue_Open(0, port, GuestPtr<char>{globals::kIconSysFileName}, 0x203,
                                         GuestPtr<int32_t>{globals::kIconSysFile});
         while (McQueue_IsDone(queue, opened) == 0)
         {
@@ -1043,8 +1043,8 @@ namespace mm
             port::checkpoint();
         }
         const int fd = *GuestPtr<int32_t>{globals::kIconSysFile};
-        McQueue_Write(0, fd, static_cast<int>(globals::kIconSysImage), 0x3C4, GuestPtr<int32_t>{0});
-        McQueue_Close(0, fd, GuestPtr<int32_t>{static_cast<uint32_t>(result)});
+        McQueue_Write(0, fd, GuestPtr<void>{globals::kIconSysImage}, 0x3C4, GuestPtr<int32_t>{0});
+        McQueue_Close(0, fd, result);
         return globals::mcQueueTail.get();
     }
 

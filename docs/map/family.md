@@ -34,7 +34,7 @@ Families: the residents who move into the city.
 | `0x0013BD60` | `uint32_t mm_MemberStatus_TalksToday(int family, int member)` | 40 | no | mm_TalkStatus_TalksToday of the member's status entry |
 | `0x0013BD90` | `int mm_MemberStatus_LongApart(int family, int member)` | 56 | no | mm_TalkStatus_LongApart of the member's status entry |
 | `0x0013BE20` | `void mm_MemberStatus_RecordTalk(int family, int member)` | 168 | no | mm_TalkStatus_RecordTalk on the member's status entry |
-| `0x0013BF60` | `int mm_MemberStatus_AddFriendshipAfterBreak(int family, int member, int points, int approval)` | 112 | no | mm_TalkStatus_AddFriendshipAfterBreak for the member's status entry |
+| `0x0013BF60` | `int mm_MemberStatus_AddFriendshipAfterBreak(int family, int member, int points, int32_t *approval)` | 112 | no | mm_TalkStatus_AddFriendshipAfterBreak for the member's status entry |
 | `0x0013C0F0` | `void mm_MemberStatus_Tick(int clock, int month)` | 336 | no | every 600 s the level rises (up to 12); daily and yearly resets of the low bits |
 | `0x0013C240` | `void mm_Family_BefriendAll(void)` | 732 | no | every member becomes a friend with meter 64 and every family known (bitset B); from a laptop entry |
 | `0x0013C520` | `void mm_Family_ResetForStage(void)` | 204 | no | clears bitsets A and C and the counters for a new stage |
@@ -57,10 +57,10 @@ Families: the residents who move into the city.
 | `0x0013D110` | `int mm_Family_CanApply(uint32_t family, CityScene *city)` | 364 | no | (family, city) family `family` is not in the city, has not left, is not already applying, and there is room for its people |
 | `0x0013D280` | `int mm_Family_FriendAgrees(int family, int member, int approval)` | 176 | no | (family, member, approval) friend bit set and meter at least 100, or at least 48 with approval `approval` >= 0, or at least 24 with `approval` >= 50 |
 | `0x0013D330` | `int mm_Family_MeterAgrees(int family, int member, int approval)` | 152 | no | (family, member, approval) member (`family`, `member`)'s meter (capped at 120) is at least 100, or at least 48 with approval `approval` >= 0, or at least 24 with `approval` >= 50; mm_Family_FriendAgrees without the friend bit |
-| `0x0013D3D0` | `int mm_Family_IsCached(int family)` | 196 | no | (family) whether family `family`'s record has finished loading into the cache |
-| `0x0013D4A0` | `int mm_Family_Prefetch(int family, int flags)` | 520 | yes | (family, flags) starts an asynchronous load of family `family`'s record into the cache (LRU) |
+| `0x0013D3D0` | `Family *mm_Family_IsCached(int family)` | 196 | no | (family) whether family `family`'s record has finished loading into the cache |
+| `0x0013D4A0` | `Family *mm_Family_Prefetch(int family, int flags)` | 520 | yes | (family, flags) starts an asynchronous load of family `family`'s record into the cache (LRU) |
 | `0x0013D6B0` | `Family *mm_Family_Get(int family, int flags)` | 476 | yes | (family, flags) family `family`'s record (0x1D4 bytes), loading it synchronously into the LRU cache if needed |
 | `0x0013D890` | `void mm_Family_ResetState(void)` | 436 | no | clears member bytes, bitsets, counters and the cache tables |
 | `0x0013DA50` | `void mm_Family_Init(void)` | 152 | yes | resets the family state, opens DATA\BIN\FAMILY.BIN and loads DATA\BIN\EACHSTR.BIN |
-| `0x0013DAF0` | `int mm_TalkStatus_ctor(int status)` | 80 | no | a talk status byte (+3 of a member status entry) that has never been talked to: time level 14, counts clear |
+| `0x0013DAF0` | `MemberStatus *mm_TalkStatus_ctor(MemberStatus *status)` | 80 | no | a talk status byte (+3 of a member status entry) that has never been talked to: time level 14, counts clear |
 | `0x00142F90` | `void mm_Family_AssignHome(CityMap *map, CityScene *city, int family, int object)` | 1004 | yes | moves a family in: a person record for each member at the middle of the building's tile (their home, MapPerson.home), with a schedule state, the member's look as its flags (8 added for drivers) and an introduction, each scored for its character class; drivers bring the family's car (character type 0x34) unless the building's schedule is 9 or 0xB. The population rises and the family is flagged (mm_Family_MoveIn) |

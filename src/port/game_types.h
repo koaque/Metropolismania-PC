@@ -1946,7 +1946,7 @@ struct FamilyMember {
 
 /* Family record from FAMILY.BIN (0x1D4 bytes), cached in 256 slots at 0x1D52E0. */
 struct Family {
-    uint8_t unk_00[0x20];
+    char name[0x20];           /* +0x00 the household's or the business' */
     uint16_t homeType;         /* +0x20 */
     uint16_t memberCount;      /* +0x22 */
     FamilyMember members[6];   /* +0x24 */
@@ -3991,6 +3991,7 @@ static_assert(offsetof(FamilyMember, acquaintances) == 0x08, "FamilyMember.acqua
 static_assert(offsetof(FamilyMember, surname) == 0x28, "FamilyMember.surname");
 static_assert(offsetof(FamilyMember, givenName) == 0x38, "FamilyMember.givenName");
 static_assert(sizeof(Family) == 0x1D4, "Family size");
+static_assert(offsetof(Family, name) == 0x00, "Family.name");
 static_assert(offsetof(Family, homeType) == 0x20, "Family.homeType");
 static_assert(offsetof(Family, memberCount) == 0x22, "Family.memberCount");
 static_assert(offsetof(Family, members) == 0x24, "Family.members");

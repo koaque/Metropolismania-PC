@@ -264,7 +264,7 @@ namespace mm
                 city->approval = 120;
         }
         Stage_SaveState(static_cast<int>(city.address), mc);
-        SaveFile_Write(mc, static_cast<int>(city.field(&CityScene::clock).address), 0x34);
+        SaveFile_Write(mc, city.field(&CityScene::clock), 0x34);
         CityCamera_SaveState(city->cityCamera, mc);
         Player_SaveState(city->player, mc);
         Applicants_SaveState(city->applicants, mc);
@@ -794,8 +794,8 @@ namespace mm
                 WaitText_Create(GuestPtr<char>{globals::kLoadTextLoading});
                 uint32_t sprite = sdk::operator_new(0x38u);
                 if (sprite != 0u)
-                    sprite = static_cast<uint32_t>(TexSprite_Load(GuestPtr<TexSprite>{sprite},
-                                                                  static_cast<int>(globals::kPathReportTex), 1));
+                    sprite = TexSprite_Load(GuestPtr<TexSprite>{sprite},
+                                                                  GuestPtr<char>{globals::kPathReportTex}, 1).address;
                 globals::loadGameSprite.set(sprite);
                 TexSprite_SetPosScale(GuestPtr<TexSprite>{globals::loadGameSprite.get()}, 0, 0, 1, ps2f(2.0f), ps2f(2.0f));
                 uint32_t manager = sdk::operator_new(0x28u);
@@ -856,7 +856,7 @@ namespace mm
         case 2:
         {
             const int result = SaveFile_PrepareDir(mc(), globals::loadGameCard.get(),
-                                                   static_cast<int>(GuestPtr<char>::of(globals::loadedSaveEntry()->name[0]).address), 0);
+                                                   GuestPtr<char>::of(globals::loadedSaveEntry()->name[0]), 0);
             if (result == 1)
                 nextState();
             else if (result == 2)
@@ -884,7 +884,7 @@ namespace mm
             const GuestPtr<McManager> manager = mc();
             MapSave_AllocBuffer(city->map);
             Stage_LoadState(static_cast<int>(city.address), manager);
-            SaveFile_Read(manager, static_cast<int>(port::guest(&city->clock)), 0x34); // the clock through the flags
+            SaveFile_Read(manager, GuestPtr<void>{port::guest(&city->clock)}, 0x34); // the clock through the flags
             CityCamera_LoadState(city->cityCamera, manager);
             Player_LoadState(city->player, manager);
             Applicants_LoadState(city->applicants, manager);
@@ -910,7 +910,7 @@ namespace mm
             break;
         case 7:
         {
-            const int result = SaveFile_PrepareDir(mc(), globals::loadGameCard.get(), static_cast<int>(globals::kLoadTextDots), 0);
+            const int result = SaveFile_PrepareDir(mc(), globals::loadGameCard.get(), GuestPtr<char>{globals::kLoadTextDots}, 0);
             if (result == 1)
                 nextState();
             else if (result == 2)
@@ -950,7 +950,7 @@ namespace mm
             break;
         case 0xA:
         {
-            const int result = SaveFile_PrepareDir(mc(), globals::loadGameCard.get(), static_cast<int>(globals::kLoadTextDots), 0);
+            const int result = SaveFile_PrepareDir(mc(), globals::loadGameCard.get(), GuestPtr<char>{globals::kLoadTextDots}, 0);
             if (result != 0)
                 setState(0x15);
             draw = true;

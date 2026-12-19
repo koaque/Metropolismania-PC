@@ -184,7 +184,7 @@ namespace mm
     {
         for (uint32_t slot = 0; slot < 4; ++slot)
         {
-            const int names = static_cast<int>(globals::kPlaylandBankSq + 0x30u * slot);
+            const GuestPtr<char> names{globals::kPlaylandBankSq + 0x30u * slot};
             SoundCmd_MidiOpen(slot & 0xFFu, names, names + 0x10, names + 0x20, 0);
         }
     }
@@ -193,7 +193,7 @@ namespace mm
     // voice: group A volumes 0xFFF, group B 0x100 except the music voice 15 at 0xC0, all effect voices free.
     void Sound_ResetVoices(int bankSet)
     {
-        const int names = 0x1B2970 + bankSet * 0x20;
+        const GuestPtr<char> names = GuestPtr<char>{0x1B2970u} + bankSet * 0x20;
         SoundCmd_WaveOpen(0, 0, names, names + 0x10, 0);
         for (uint32_t voice = 0; voice < 16; ++voice)
             SoundCmd_WaveSetTrackVolume(static_cast<uint8_t>(voice), 0xFFF, 0);
@@ -353,8 +353,8 @@ namespace mm
         }
         if (bank == 0xFF)
             return;
-        const uint32_t names = globals::kBgmBanks + 0x30u * bank;
-        SoundCmd_MidiOpen(7, static_cast<int>(names), static_cast<int>(names + 0x10u), static_cast<int>(names + 0x20u), 0);
+        const GuestPtr<char> names{globals::kBgmBanks + 0x30u * bank};
+        SoundCmd_MidiOpen(7, names, names + 0x10, names + 0x20, 0);
         SoundCmd_MidiSetVolume(15, tempo(bank), 0);
         SoundCmd_MidiPlay(15, 7, loop, 0, 1);
         globals::bgmStarted.set(1);

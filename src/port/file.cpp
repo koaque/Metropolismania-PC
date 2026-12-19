@@ -86,7 +86,7 @@ namespace mm
         return finishRequest();
     }
 
-    int File_Read(GuestPtr<GameFile> file, int buffer, int count, int size, uint16_t readyMode)
+    int File_Read(GuestPtr<GameFile> file, GuestPtr<void> buffer, int count, int size, uint16_t readyMode)
     {
         if (file->fd < 0)
             return 0;
@@ -96,7 +96,7 @@ namespace mm
             int result;
             do
             {
-                result = sdk::sceRead(file->fd, static_cast<uint32_t>(buffer), count * size);
+                result = sdk::sceRead(file->fd, buffer.address, count * size);
             } while (result < 0);
             return result;
         }
@@ -105,7 +105,7 @@ namespace mm
         request->state = 0;
         request->readyMode = readyMode;
         request->fd = file->fd;
-        request->buffer = buffer;
+        request->buffer = static_cast<int32_t>(buffer.address);
         request->bytes = count * size;
         return finishRequest();
     }

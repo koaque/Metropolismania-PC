@@ -472,7 +472,7 @@ namespace mm
             const GuestPtr<int32_t> offset{slot};
             *offset = ctx->arg;
             const int season = (ctx->city->monthCount % 12) / 4;
-            return GuestPtr<GoodsRecord>{static_cast<uint32_t>(Goods_GetRecordOffset(ctx->buildingTypeB, ctx->familyB, season, offset))};
+            return Goods_GetRecordOffset(ctx->buildingTypeB, ctx->familyB, season, offset);
         }
     }
 
@@ -761,7 +761,7 @@ namespace mm
         port::GuestFrame<0x30> frame;
         const GuestPtr<GoodsRecord> record = goodsRecord(ctx, frame.ptr().address + 0x2Cu);
         const int32_t money = globals::stageState()->money;
-        return money < Goods_GetPrice(static_cast<int>(record.address)) ? 0 : 1;
+        return money < Goods_GetPrice(record) ? 0 : 1;
     }
 
     // For goods carried in the bag (kinds from 0x10 except 0x12, 0x14, 0x16 and 0x19), whether the
@@ -812,7 +812,7 @@ namespace mm
     // city pointer the original holds in v0 at the call, unless it changes it.
     int WordsFn_GiveBagItem(GuestPtr<WordsCtx> ctx)
     {
-        const int price = Goods_GetPrice(static_cast<int>(bagItemRecord(ctx).address));
+        const int price = Goods_GetPrice(bagItemRecord(ctx));
         int steps;
         if (price < 1001)
             steps = 1;
@@ -1219,7 +1219,7 @@ namespace mm
     int Words_FriendshipChanged() { return Words_GetFriendshipChanged(globals::words()); }
 
     // The goods record of building type B for family B and the time of year ((month mod 12) / 4), entry `index`.
-    int Words_GetGoods(GuestPtr<Words> words, int index)
+    GuestPtr<GoodsRecord> Words_GetGoods(GuestPtr<Words> words, int index)
     {
         port::GuestLocal<int32_t> offset;
         *offset = index;
@@ -1533,7 +1533,7 @@ namespace mm
             family = ctx->familyA;
         else
             family = ctx->result;
-        return GuestPtr<char>{Family_Get(static_cast<int>(family), 0).address};
+        return Family_Get(static_cast<int>(family), 0).field(&Family::name);
     }
 
     GuestPtr<char> WordsFn_TextMemberGivenName(GuestPtr<WordsCtx> ctx)
@@ -1966,7 +1966,7 @@ namespace mm
                 entry->number = block;
                 const int32_t size = globals::wordsBlockSize.get();
                 File_Seek(globals::wordsFile.get(), size * (entry->number - 1) + 4, 0, 0);
-                globals::wordsPendingRead.set(File_Read(globals::wordsFile.get(), static_cast<int>(entry->data.address), 1, size, 0));
+                globals::wordsPendingRead.set(File_Read(globals::wordsFile.get(), entry->data, 1, size, 0));
             }
             const GuestPtr<GuestPtr<WordsBlock>> moved = *slot;
             sdk::memmove((cache + 1).address, cache.address, slot.address - cache.address);
@@ -2158,8 +2158,8 @@ namespace mm
         int32_t month = remainder(city->monthCount, 12);
         if (month < 0)
             month += 3;
-        const GuestPtr<GoodsRecord> record{static_cast<uint32_t>(Goods_GetRecordOffset(ctx->buildingTypeB, ctx->familyB, month >> 2, frame.at(&Locals::offset)))};
-        const int32_t price = Goods_GetPrice(static_cast<int>(record.address));
+        const GuestPtr<GoodsRecord> record = Goods_GetRecordOffset(ctx->buildingTypeB, ctx->familyB, month >> 2, frame.at(&Locals::offset));
+        const int32_t price = Goods_GetPrice(record);
         const int32_t money = static_cast<int32_t>(static_cast<uint32_t>(globals::stageState()->money) - static_cast<uint32_t>(price));
         globals::stageState()->money = money;
         if (money < 0)
@@ -2331,7 +2331,7 @@ namespace mm
             {
                 const int32_t size = globals::wordsEventBlockSize.get();
                 File_Seek(globals::wordsEventFile.get(), size * (static_cast<int32_t>(kind) - 1) + 4, 0, 0);
-                globals::wordsPendingRead.set(File_Read(globals::wordsEventFile.get(), static_cast<int>(words->eventBlock.address), 1,
+                globals::wordsPendingRead.set(File_Read(globals::wordsEventFile.get(), words->eventBlock, 1,
                                                         globals::wordsEventBlockSize.get(), 0));
                 words->eventKind = static_cast<int32_t>(kind);
                 words->bound = 0;
@@ -2455,7 +2455,7 @@ namespace mm
             const int size = File_Seek(file, 0, 2, 0);
             File_Seek(file, 0, 0, 0);
             holder = GuestPtr<void>{sdk::mw_NewArray(static_cast<uint32_t>(size))};
-            File_Read(file, static_cast<int>(holder.address), size, 1, 0);
+            File_Read(file, holder, size, 1, 0);
             File_Close(file);
         };
         // WORDSCOM.BIN's six table offsets bind bank 1; WORDSTEN.BIN's eleven bind the remaps (typeBases to
@@ -2475,11 +2475,11 @@ namespace mm
             (i < 5 ? remaps[i] : bank2[i - 5]) = offsets.address + offsets[i];
         }
         File_Open(file, GuestPtr<char>{globals::kPathWordsEveBin});
-        File_Read(file, static_cast<int>(globals::wordsEventBlockSize.address), 1, 4, 0);
+        File_Read(file, globals::wordsEventBlockSize.ptr(), 1, 4, 0);
         File_Close(file);
         words->eventBlock = GuestPtr<void>{sdk::mw_NewArray(static_cast<uint32_t>(globals::wordsEventBlockSize.get()))};
         File_Open(file, GuestPtr<char>{globals::kPathWordsBin});
-        File_Read(file, static_cast<int>(globals::wordsBlockSize.address), 1, 4, 0);
+        File_Read(file, globals::wordsBlockSize.ptr(), 1, 4, 0);
         for (int32_t i = 0; i < 8; ++i)
         {
             const GuestPtr<GuestPtr<WordsBlock>> holder{sdk::operator_new(sizeof(GuestPtr<WordsBlock>))};
@@ -2596,10 +2596,10 @@ namespace mm
         }
         if (index >= 4)
             return GuestPtr<char>{globals::kWordsTextDontBuy};
-        const uint32_t goods = static_cast<uint32_t>(Words_GetGoods(globals::words(), index));
-        sdk::strcpy(globals::kWordsGoodsText, globals::goodsSectionC.get() + GuestPtr<GoodsRecord>{goods}->name);
+        const GuestPtr<GoodsRecord> goods = Words_GetGoods(globals::words(), index);
+        sdk::strcpy(globals::kWordsGoodsText, globals::goodsSectionC.get() + goods->name);
         const uint32_t length = static_cast<uint32_t>(sdk::strlen(globals::kWordsGoodsText));
-        const int price = Goods_GetPrice(static_cast<int>(goods));
+        const int price = Goods_GetPrice(goods);
         Text_FormatMoney(GuestPtr<char>{globals::kWordsGoodsText + length}, price, 0x1C - static_cast<int>(length), 0);
         return GuestPtr<char>{globals::kWordsGoodsText};
     }
@@ -2755,7 +2755,7 @@ namespace mm
             for (int k = 0; k < ctx->candidateCount; ++k)
             {
                 const GuestPtr<MapObject> home = Map_GetRecord(ctx->city->map, ctx->candidates[k]);
-                const GuestPtr<Family> family{static_cast<uint32_t>(Family_IsCached(home->family))};
+                const GuestPtr<Family> family = Family_IsCached(home->family);
                 if (!family)
                     continue;
                 const int32_t memberCount = family->memberCount;

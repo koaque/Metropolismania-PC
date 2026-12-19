@@ -28,7 +28,7 @@ namespace mm
 
     GuestPtr<WaterBottomLayer> WaterBottomLayer_ctor(GuestPtr<WaterBottomLayer> layer)
     {
-        BaseObject_ctor(static_cast<int>(layer.address));
+        BaseObject_ctor(layer);
         WaterBottomLayer_InitParams(layer);
         PacketBuf_Seek(static_cast<int>(WaterBottomLayer_BuildPacket(layer, GuestPtr<uint32_t>{static_cast<uint32_t>(PacketBuf_Tell())}).address));
         return layer;
@@ -88,7 +88,7 @@ namespace mm
         {
             if (layer != 0u)
             {
-                BaseObject_dtor(static_cast<int>(layer), 0);
+                BaseObject_dtor(GuestPtr<void>{layer}, 0);
                 if (0 < deleteFlag)
                     sdk::operator_delete(layer);
             }
@@ -103,12 +103,12 @@ namespace mm
 
     // ---- the water
 
-    GuestPtr<WaterLayer> WaterLayer_ctor(GuestPtr<WaterLayer> layer, int buffers)
+    GuestPtr<WaterLayer> WaterLayer_ctor(GuestPtr<WaterLayer> layer, GuestPtr<int32_t> buffers)
     {
-        BaseObject_ctor(static_cast<int>(layer.address));
+        BaseObject_ctor(layer);
         WaterLayer_InitParams(layer);
         const GuestPtr<uint32_t> packet{static_cast<uint32_t>(PacketBuf_Tell())};
-        PacketBuf_Seek(static_cast<int>(WaterLayer_BuildPacket(layer, packet, GuestPtr<int32_t>{static_cast<uint32_t>(buffers)}).address));
+        PacketBuf_Seek(static_cast<int>(WaterLayer_BuildPacket(layer, packet, buffers).address));
         return layer;
     }
 
@@ -271,7 +271,7 @@ namespace mm
 
     GuestPtr<LitRoadLayer> LitRoadLayer_ctor(GuestPtr<LitRoadLayer> layer)
     {
-        BaseObject_ctor(static_cast<int>(layer.address));
+        BaseObject_ctor(layer);
         LitRoadLayer_InitParams(layer);
         PacketBuf_Seek(static_cast<int>(LitRoadLayer_BuildPacket(layer, GuestPtr<uint32_t>{static_cast<uint32_t>(PacketBuf_Tell())}).address));
         return layer;
@@ -317,7 +317,7 @@ namespace mm
 
     GuestPtr<PlacementLayer> PlacementLayer_ctor(GuestPtr<PlacementLayer> layer)
     {
-        BaseObject_ctor(static_cast<int>(layer.address));
+        BaseObject_ctor(layer);
         PlacementLayer_InitParams(layer);
         PacketBuf_Seek(static_cast<int>(PlacementLayer_BuildPacket(layer, GuestPtr<uint32_t>{static_cast<uint32_t>(PacketBuf_Tell())}).address));
         layer->marker = globals::placementMarkerModel.get();
@@ -436,7 +436,7 @@ namespace mm
     // A+D register, ALPHA_1 0x80_00000068, a RET); then the output offset and the colour the program gets.
     GuestPtr<ClaimMetLayer> ClaimMetLayer_ctor(GuestPtr<ClaimMetLayer> layer)
     {
-        BaseObject_ctor(static_cast<int>(layer.address));
+        BaseObject_ctor(layer);
         const int packet = PacketBuf_Tell();
         PacketBuf_Seek(static_cast<int>(ClaimMetLayer_BuildPacket(layer, GuestPtr<uint32_t>{static_cast<uint32_t>(packet)}).address));
         layer->model = globals::claimMetModel.get();
@@ -557,12 +557,12 @@ namespace mm
 
     // ---- rain
 
-    GuestPtr<RainLayer> RainLayer_ctor(GuestPtr<RainLayer> layer, int buffers)
+    GuestPtr<RainLayer> RainLayer_ctor(GuestPtr<RainLayer> layer, GuestPtr<int32_t> buffers)
     {
-        BaseObject_ctor(static_cast<int>(layer.address));
+        BaseObject_ctor(layer);
         RainLayer_InitParams(layer);
         const GuestPtr<uint32_t> packet{static_cast<uint32_t>(PacketBuf_Tell())};
-        PacketBuf_Seek(static_cast<int>(RainLayer_BuildPacket(layer, packet, GuestPtr<int32_t>{static_cast<uint32_t>(buffers)}).address));
+        PacketBuf_Seek(static_cast<int>(RainLayer_BuildPacket(layer, packet, buffers).address));
         return layer;
     }
 
@@ -719,12 +719,12 @@ namespace mm
 
     // ---- snow
 
-    GuestPtr<SnowLayer> SnowLayer_ctor(GuestPtr<SnowLayer> layer, int buffers)
+    GuestPtr<SnowLayer> SnowLayer_ctor(GuestPtr<SnowLayer> layer, GuestPtr<int32_t> buffers)
     {
-        BaseObject_ctor(static_cast<int>(layer.address));
+        BaseObject_ctor(layer);
         SnowLayer_InitParams(layer);
         const GuestPtr<uint32_t> packet{static_cast<uint32_t>(PacketBuf_Tell())};
-        PacketBuf_Seek(static_cast<int>(SnowLayer_BuildPacket(layer, packet, GuestPtr<int32_t>{static_cast<uint32_t>(buffers)}).address));
+        PacketBuf_Seek(static_cast<int>(SnowLayer_BuildPacket(layer, packet, buffers).address));
         return layer;
     }
 

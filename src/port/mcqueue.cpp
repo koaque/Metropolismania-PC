@@ -44,6 +44,9 @@ namespace mm
             kSeek = 12,
         };
 
+        // A pointer as one of a request's argument words.
+        int32_t word(GuestPtr<void> pointer) { return static_cast<int32_t>(pointer.address); }
+
         int queueRequest(int32_t command, uint32_t result, std::initializer_list<int32_t> args)
         {
             const int32_t tail = globals::mcQueueTail.get();
@@ -60,42 +63,42 @@ namespace mm
         }
     }
 
-    int McQueue_GetInfo(int, int port, int type, int free, int format, GuestPtr<int32_t> result)
+    int McQueue_GetInfo(int, int port, GuestPtr<int32_t> type, GuestPtr<int32_t> free, GuestPtr<int32_t> format, GuestPtr<int32_t> result)
     {
-        return queueRequest(kGetInfo, result.address, {port, type, free, format});
+        return queueRequest(kGetInfo, result.address, {port, word(type), word(free), word(format)});
     }
 
-    int McQueue_GetDir(int, int port, int name, int mode, int maxEntries, int table, GuestPtr<int32_t> result)
+    int McQueue_GetDir(int, int port, GuestPtr<char> name, int mode, int maxEntries, GuestPtr<void> table, GuestPtr<int32_t> result)
     {
-        return queueRequest(kGetDir, result.address, {port, name, mode, maxEntries, table});
+        return queueRequest(kGetDir, result.address, {port, word(name), mode, maxEntries, word(table)});
     }
 
     int McQueue_Format(int, int port, GuestPtr<int32_t> result) { return queueRequest(kFormat, result.address, {port}); }
 
-    int McQueue_Mkdir(int, int port, int name) { return queueRequest(kMkdir, 0, {port, name}); }
+    int McQueue_Mkdir(int, int port, GuestPtr<char> name) { return queueRequest(kMkdir, 0, {port, word(name)}); }
 
-    int McQueue_Chdir(int, int port, int newDir, int oldDir, GuestPtr<int32_t> result)
+    int McQueue_Chdir(int, int port, GuestPtr<char> newDir, GuestPtr<char> oldDir, GuestPtr<int32_t> result)
     {
-        return queueRequest(kChdir, result.address, {port, newDir, oldDir});
+        return queueRequest(kChdir, result.address, {port, word(newDir), word(oldDir)});
     }
 
-    int McQueue_Open(int, int port, int name, int mode, GuestPtr<int32_t> result)
+    int McQueue_Open(int, int port, GuestPtr<char> name, int mode, GuestPtr<int32_t> result)
     {
-        return queueRequest(kOpen, result.address, {port, name, mode});
+        return queueRequest(kOpen, result.address, {port, word(name), mode});
     }
 
     int McQueue_Close(int, int fd, GuestPtr<int32_t> result) { return queueRequest(kClose, result.address, {fd}); }
 
-    int McQueue_Delete(int, int port, int name) { return queueRequest(kDelete, 0, {port, name}); }
+    int McQueue_Delete(int, int port, GuestPtr<char> name) { return queueRequest(kDelete, 0, {port, word(name)}); }
 
-    int McQueue_Read(int, int fd, int buffer, int size, GuestPtr<int32_t> result)
+    int McQueue_Read(int, int fd, GuestPtr<void> buffer, int size, GuestPtr<int32_t> result)
     {
-        return queueRequest(kRead, result.address, {fd, buffer, size});
+        return queueRequest(kRead, result.address, {fd, word(buffer), size});
     }
 
-    int McQueue_Write(int, int fd, int buffer, int size, GuestPtr<int32_t> result)
+    int McQueue_Write(int, int fd, GuestPtr<void> buffer, int size, GuestPtr<int32_t> result)
     {
-        return queueRequest(kWrite, result.address, {fd, buffer, size});
+        return queueRequest(kWrite, result.address, {fd, word(buffer), size});
     }
 
     int McQueue_Seek(int, int fd, int offset, int mode) { return queueRequest(kSeek, 0, {fd, offset, mode}); }

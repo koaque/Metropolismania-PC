@@ -611,12 +611,12 @@ namespace mm
 
     // Loads the .TEX file `file` whole, allocates the sprite's packet (18 quadwords per tile plus the palette upload),
     // shows the whole image from its origin and builds the packet; a2 nonzero: alpha blended.
-    int TexSprite_Load(GuestPtr<TexSprite> sprite, int file, int blend)
+    GuestPtr<TexSprite> TexSprite_Load(GuestPtr<TexSprite> sprite, GuestPtr<char> file, int blend)
     {
         sprite->vtable = globals::kTexSpriteVtable;
         port::GuestLocal<GameFile> local;
         File_ctor(local, 0);
-        sprite->image = GuestPtr<TexFileHeader>{static_cast<uint32_t>(File_LoadWhole(local, GuestPtr<char>{static_cast<uint32_t>(file)}, GuestPtr<int32_t>{0u}))};
+        sprite->image = GuestPtr<TexFileHeader>{static_cast<uint32_t>(File_LoadWhole(local, file, GuestPtr<int32_t>{0u}))};
         const GuestPtr<TexFileHeader> header = sprite->image;
         const uint32_t tileCount = static_cast<uint32_t>(header->tilesDown) * static_cast<uint32_t>(header->tilesAcross) * 0x12u;
         const uint32_t quadwords = header->paletteSize != 0 ? tileCount + 0x11u : tileCount + 9u;
@@ -633,7 +633,7 @@ namespace mm
         sprite->clipHeight = static_cast<uint32_t>(sprite->image->tilesDown) - sprite->frameY;
         TexSprite_BuildPacket(sprite);
         File_dtor(local, -1);
-        return static_cast<int>(sprite.address);
+        return sprite;
     }
 
     GuestPtr<TexSprite> TexSprite_dtor(GuestPtr<TexSprite> sprite, int16_t deleteFlag)
@@ -867,7 +867,7 @@ namespace mm
     {
         if (model)
         {
-            BaseObject_dtor(static_cast<int>(model.address), 0);
+            BaseObject_dtor(model, 0);
             if (0 < deleteFlag)
                 sdk::operator_delete(model.address);
         }
@@ -1002,7 +1002,7 @@ namespace mm
             model->model = GuestPtr<A3DModel>{0u};
             model->textures = GuestPtr<void>{0u};
             model->animations = GuestPtr<uint32_t>{0u};
-            globals::modelLoadRequest.set(File_Read(file, static_cast<int>(header.address), 1, 0x10, 0));
+            globals::modelLoadRequest.set(File_Read(file, header, 1, 0x10, 0));
             globals::modelLoadState.set(globals::modelLoadState.get() + 1);
             return 0;
         case 1:
@@ -1018,7 +1018,7 @@ namespace mm
         case 2:
             model->model = GuestPtr<A3DModel>{sdk::malloc(header->sizeWords << 2)};
             sdk::memcpy(model->model.address, header.address, 0x10);
-            globals::modelLoadRequest.set(File_Read(file, static_cast<int>(model->model.address) + 0x10,
+            globals::modelLoadRequest.set(File_Read(file, GuestPtr<void>{model->model.address + 0x10u},
                                                     static_cast<int32_t>(header->sizeWords) - 4, 4, 0));
             globals::modelLoadState.set(globals::modelLoadState.get() + 1);
             return 0;
@@ -1034,7 +1034,7 @@ namespace mm
             if (animations != 0)
                 model->animations = GuestPtr<uint32_t>{sdk::mw_NewArray(static_cast<uint32_t>(animations) << 2)};
             model->textures = GuestPtr<void>{sdk::malloc(header->textureWords << 2)};
-            globals::modelLoadRequest.set(File_Read(file, static_cast<int>(model->textures.address),
+            globals::modelLoadRequest.set(File_Read(file, model->textures,
                                                     static_cast<int32_t>(header->textureWords), 4, 0));
             globals::modelLoadState.set(globals::modelLoadState.get() + 1);
             return 0;
@@ -1061,27 +1061,27 @@ namespace mm
     // is read and the file read again from its start into a block of its size; the table of the model's animations and the
     // texture block are made and the texture block read; the data is relocated (mm_A3D_Relocate), the texture block freed and the
     // model's matrix reset. The result is the model.
-    GuestPtr<int32_t> A3DObject_Load(GuestPtr<A3DObject> model, int path, int indexed)
+    GuestPtr<int32_t> A3DObject_Load(GuestPtr<A3DObject> model, GuestPtr<char> path, int indexed)
     {
         port::GuestFrame<0x60> frame;
         const uint32_t sp = frame.ptr().address;
         const GuestPtr<GameFile> file{sp + 0x58u};
         const GuestPtr<A3DModel> header{sp + 0x40u};
-        BaseObject_ctor(static_cast<int>(model.address));
+        BaseObject_ctor(model);
         model->model = GuestPtr<A3DModel>{0u};
         model->textures = GuestPtr<void>{0u};
         model->animations = GuestPtr<uint32_t>{0u};
         File_ctor(file, 0);
-        File_Open(file, GuestPtr<char>{static_cast<uint32_t>(path)});
-        File_Read(file, static_cast<int>(header.address), 1, 0x10, 0);
+        File_Open(file, path);
+        File_Read(file, header, 1, 0x10, 0);
         File_Seek(file, 0, 0, 0);
         model->model = GuestPtr<A3DModel>{sdk::malloc(header->sizeWords << 2)};
-        File_Read(file, static_cast<int>(model->model.address), static_cast<int32_t>(header->sizeWords), 4, 0);
+        File_Read(file, model->model, static_cast<int32_t>(header->sizeWords), 4, 0);
         const int32_t animations = model->model->animationCount;
         if (animations != 0)
             model->animations = GuestPtr<uint32_t>{sdk::mw_NewArray(static_cast<uint32_t>(animations) << 2)};
         model->textures = GuestPtr<void>{sdk::malloc(header->textureWords << 2)};
-        File_Read(file, static_cast<int>(model->textures.address), static_cast<int32_t>(header->textureWords), 4, 0);
+        File_Read(file, model->textures, static_cast<int32_t>(header->textureWords), 4, 0);
         File_Close(file);
         A3D_Relocate(model, indexed);
         if (model->textures)
@@ -1109,7 +1109,7 @@ namespace mm
                 sdk::operator_delete(model->animations.address);
                 model->animations = GuestPtr<uint32_t>{0u};
             }
-            BaseObject_dtor(static_cast<int>(model.address), 0);
+            BaseObject_dtor(model, 0);
             if (0 < deleteFlag)
                 sdk::operator_delete(model.address);
         }
@@ -1137,7 +1137,7 @@ namespace mm
 
     GuestPtr<A3DObject> InstanceBase_ctor(GuestPtr<A3DObject> model)
     {
-        BaseObject_ctor(static_cast<int>(model.address));
+        BaseObject_ctor(model);
         globals::modelLoadState.set(0);
         return model;
     }
@@ -1354,7 +1354,7 @@ namespace mm
     // instance colour set to 1, then its packets. Returns the set.
     int LightSet_Init(GuestPtr<LightSet> lights)
     {
-        BaseObject_ctor(static_cast<int>(lights.address));
+        BaseObject_ctor(lights);
         lights->outputOffsets[0] = 0x110;
         lights->outputOffsets[1] = 0xE0;
         for (int i = 0; i < 12; ++i)
@@ -1439,7 +1439,7 @@ namespace mm
         Terrain_InitParams(map);
         PacketBuf_Seek(static_cast<int>(Terrain_BuildGroundPackets(map, GuestPtr<uint32_t>{static_cast<uint32_t>(PacketBuf_Tell())}).address));
         PacketBuf_Seek(static_cast<int>(Terrain_BuildSidePackets(map, GuestPtr<uint32_t>{static_cast<uint32_t>(PacketBuf_Tell())}).address));
-        const int buffers = static_cast<int>(addressOf(map->terrainBuffers));
+        const GuestPtr<int32_t> buffers{addressOf(map->terrainBuffers)};
         const auto make = [&](uint32_t size, auto &field, auto construct) {
             const uint32_t memory = sdk::operator_new(size);
             port::store<uint32_t>(addressOf(field), memory != 0u ? construct(memory) : 0u);

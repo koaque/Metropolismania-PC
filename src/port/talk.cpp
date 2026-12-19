@@ -606,7 +606,7 @@ namespace mm
                         const GuestPtr<Family> record = Family_Get(family, 0);
                         const GuestPtr<FamilyMember> who = GuestPtr<FamilyMember>::of(record->members[0]) + member;
                         MemberStatus_AddFriendshipAfterBreak(family, member, points(who->charType),
-                                               static_cast<int>(port::guest(&city->approval)));
+                                               GuestPtr<int32_t>{port::guest(&city->approval)});
                     }
                 }
                 conv->ended = 1;

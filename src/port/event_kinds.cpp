@@ -2733,7 +2733,6 @@ namespace mm
         const auto office = [&](GuestPtr<ActorRef> who) { return who + (noodle_cast::kOffices - noodle_cast::kReporters); };
         const auto advance = [&](int step = 1) { data->var = static_cast<uint8_t>(data->var + step); };
         const auto record = [&](GuestPtr<ActorRef> who) { return map->people + who->person; };
-        const auto address = [](GuestPtr<ActorRef> who) { return static_cast<int>(who.address); };
         // The reporter whose visit it is, by the phase the newspaper's has in the same place.
         const auto reporterBy = [&](int middle) {
             return actor(data->var < middle ? noodle_cast::kMagazine : (data->var > middle ? noodle_cast::kTvStation : noodle_cast::kNewspaper));
@@ -2872,7 +2871,7 @@ namespace mm
             EvActor_MoveTo(city, who, owner, 1);
             EvActor_MoveTo(city, owner, owner, 0);
             if (Person_IsAtBuilding(city, who, owner) != 0 && Person_IsAtBuilding(city, owner, owner) != 0 &&
-                EvActor_StartTalkAtBuilding(city, address(who), address(owner)) != 0)
+                EvActor_StartTalkAtBuilding(city, who, owner) != 0)
             {
                 record(who)->activity = activity::kWork;
                 record(owner)->activity = activity::kWork;
@@ -2935,7 +2934,7 @@ namespace mm
             EvActor_MoveTo(city, son, son, 0);
             EvActor_MoveTo(city, owner, owner, 0);
             if (Person_IsAtBuilding(city, son, son) != 0 && Person_IsAtBuilding(city, owner, owner) != 0 &&
-                EvActor_StartTalkAtBuilding(city, address(son), address(son)) != 0)
+                EvActor_StartTalkAtBuilding(city, son, son) != 0)
             {
                 record(son)->activity = activity::kWork;
                 record(owner)->activity = activity::kWork;
@@ -3038,7 +3037,7 @@ namespace mm
             EvActor_MoveTo(city, anzu, owner, 1);
             EvActor_MoveTo(city, owner, owner, 0);
             if (Person_IsAtBuilding(city, anzu, owner) != 0 && Person_IsAtBuilding(city, owner, owner) != 0 &&
-                EvActor_StartTalkAtBuilding(city, address(owner), address(owner)) != 0)
+                EvActor_StartTalkAtBuilding(city, owner, owner) != 0)
             {
                 record(anzu)->activity = activity::kWork;
                 record(owner)->activity = activity::kWork;
@@ -3118,7 +3117,7 @@ namespace mm
             EvActor_MoveTo(city, son, owner, 0);
             EvActor_MoveTo(city, owner, owner, 0);
             if (Person_IsAtBuilding(city, anzu, owner) != 0 && Person_IsAtBuilding(city, son, owner) != 0 && Person_IsAtBuilding(city, owner, owner) != 0 &&
-                EvActor_StartTalkAtBuilding(city, address(owner), address(owner)) != 0)
+                EvActor_StartTalkAtBuilding(city, owner, owner) != 0)
             {
                 EvActor_Follow(city, anzu, owner);
                 const GuestPtr<MapPerson> who = record(anzu);
@@ -3170,7 +3169,7 @@ namespace mm
             EvActor_MoveTo(city, anzu, anzu, 0);
             EvActor_MoveTo(city, son, anzu, 1);
             if (Player_DistanceToBuilding(city, anzu) < 2 && Person_IsAtBuilding(city, anzu, anzu) != 0 && Person_IsAtBuilding(city, son, anzu) != 0 &&
-                EvActor_StartTalkAtBuilding(city, address(son), address(anzu)) != 0)
+                EvActor_StartTalkAtBuilding(city, son, anzu) != 0)
             {
                 record(anzu)->activity = activity::kHome;
                 record(son)->activity = activity::kGoingOut;
@@ -3186,7 +3185,7 @@ namespace mm
             EvActor_MoveTo(city, son, son, 0);
             EvActor_MoveTo(city, owner, owner, 0);
             if (Person_IsAtBuilding(city, anzu, owner) != 0 && Person_IsAtBuilding(city, son, owner) != 0 && Person_IsAtBuilding(city, owner, owner) != 0 &&
-                EvActor_StartTalkAtBuilding(city, address(owner), address(owner)) != 0)
+                EvActor_StartTalkAtBuilding(city, owner, owner) != 0)
             {
                 const GuestPtr<MapPerson> ownerPerson = record(owner);
                 const auto x = ownerPerson->x, z = ownerPerson->z; // the two stand where he does
@@ -3497,12 +3496,12 @@ namespace mm
                 {
                     frame->offset = pass;
                     const int32_t month = remainder(city->monthCount, 12);
-                    const int goods = Goods_GetRecordOffset(obj->type, obj->family, (month < 0 ? month + 3 : month) >> 2,
+                    const GuestPtr<GoodsRecord> goods = Goods_GetRecordOffset(obj->type, obj->family, (month < 0 ? month + 3 : month) >> 2,
                                                             frame.at(&Locals::offset));
                     for (int k = 0; k < 4; ++k)
                     {
                         const uint32_t wanted = frame->wanted[k];
-                        if (wanted == 0 || wanted != port::load<uint16_t>(static_cast<uint32_t>(goods)))
+                        if (wanted == 0 || wanted != goods->name)
                             continue;
                         frame->wanted[k] = 0;
                         const GuestPtr<ActorRef> slot = GuestPtr<ActorRef>::of(shopping->actors[0]) + (k + shopping_cast::kSellers);
@@ -3654,7 +3653,7 @@ namespace mm
                     continue;
                 const GuestPtr<BagSlot> slot{static_cast<uint32_t>(found)};
                 const GuestPtr<GoodsRecord> record = globals::goodsAt(slot->group, slot->index);
-                shopping->refund = static_cast<int32_t>(static_cast<uint32_t>(shopping->refund) + static_cast<uint32_t>(Goods_GetPrice(static_cast<int>(record.address))));
+                shopping->refund = static_cast<int32_t>(static_cast<uint32_t>(shopping->refund) + static_cast<uint32_t>(Goods_GetPrice(record)));
                 Bag_RemoveSlot(bag(), slot);
             }
             return 0;
@@ -4037,7 +4036,7 @@ namespace mm
         case 19:
             if (Person_IsAtBuilding(city, partner, thief) != 0)
             {
-                if (EvActor_StartTalkAtBuilding(city, static_cast<int>(partner.address), static_cast<int>(thief.address)) != 0)
+                if (EvActor_StartTalkAtBuilding(city, partner, thief) != 0)
                 {
                     advance(1);
                     break;

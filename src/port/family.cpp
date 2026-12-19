@@ -12,12 +12,12 @@ namespace mm
     // Families: member bytes, the three bitsets, the member status entries and the three counters.
     void Family_LoadState(GuestPtr<McManager> mc)
     {
-        SaveFile_Read(mc, static_cast<int>(globals::memberBytes.address), 60000);
-        SaveFile_Read(mc, static_cast<int>(globals::familiesInCityBits.address), 0x4E4);
-        SaveFile_Read(mc, static_cast<int>(globals::familiesKnown.address), 0x4E4);
-        SaveFile_Read(mc, static_cast<int>(globals::familiesLeftBits.address), 0x4E4);
-        SaveFile_Read(mc, static_cast<int>(globals::memberStatus.address), 0x400);
-        SaveFile_Read(mc, static_cast<int>(globals::familiesInCity.address), 0xC);
+        SaveFile_Read(mc, globals::memberBytes, 60000);
+        SaveFile_Read(mc, globals::familiesInCityBits, 0x4E4);
+        SaveFile_Read(mc, globals::familiesKnown, 0x4E4);
+        SaveFile_Read(mc, globals::familiesLeftBits, 0x4E4);
+        SaveFile_Read(mc, globals::memberStatus, 0x400);
+        SaveFile_Read(mc, globals::familiesInCity.ptr(), 0xC);
     }
 
     // Friendship meter of a member (bits 0-6 of the member byte), capped at 120.
@@ -199,7 +199,7 @@ namespace mm
 
     // The family's cached record when its load has finished: the family's slot, then its pending file request (familyRequests, -1
     // none) is waited for once; 0 when not cached or still loading.
-    int Family_IsCached(int family)
+    GuestPtr<Family> Family_IsCached(int family)
     {
         int slot = -1;
         for (int i = 0; i < 256; ++i)
@@ -211,15 +211,15 @@ namespace mm
             }
         }
         if (slot == -1)
-            return 0;
+            return GuestPtr<Family>{0u};
         const GuestPtr<int32_t> request = globals::familyRequests + slot;
         if (*request != -1)
         {
             if (FileQueue_IsDone(static_cast<int>(globals::familyFile.get()), *request) == 0)
-                return 0;
+                return GuestPtr<Family>{0u};
             *request = -1;
         }
-        return static_cast<int>((globals::familyRecords + slot).address);
+        return globals::familyRecords + slot;
     }
 
     // A new stage: no family lives in the city or has left, and the three counters are cleared.
@@ -237,12 +237,12 @@ namespace mm
 
     void Family_SaveState(GuestPtr<McManager> mc)
     {
-        SaveFile_Write(mc, static_cast<int>(globals::memberBytes.address), 0xEA60);
-        SaveFile_Write(mc, static_cast<int>(globals::familiesInCityBits.address), 0x4E4);
-        SaveFile_Write(mc, static_cast<int>(globals::familiesKnown.address), 0x4E4);
-        SaveFile_Write(mc, static_cast<int>(globals::familiesLeftBits.address), 0x4E4);
-        SaveFile_Write(mc, static_cast<int>(globals::memberStatus.address), 0x400);
-        SaveFile_Write(mc, static_cast<int>(globals::familiesInCity.address), 0xC);
+        SaveFile_Write(mc, globals::memberBytes, 0xEA60);
+        SaveFile_Write(mc, globals::familiesInCityBits, 0x4E4);
+        SaveFile_Write(mc, globals::familiesKnown, 0x4E4);
+        SaveFile_Write(mc, globals::familiesLeftBits, 0x4E4);
+        SaveFile_Write(mc, globals::memberStatus, 0x400);
+        SaveFile_Write(mc, globals::familiesInCity.ptr(), 0xC);
     }
 
     // Marks the family known (its number is in the Town's Pages).
@@ -388,7 +388,7 @@ namespace mm
         const GuestPtr<GameFile> file{globals::familyFile.get()};
         File_Seek(file, family * static_cast<int>(sizeof(Family)), 0, 0);
         const GuestPtr<Family> record = globals::familyRecords + slot;
-        File_Read(file, static_cast<int>(record.address), 1, sizeof(Family), 0);
+        File_Read(file, record, 1, sizeof(Family), 0);
         globals::cachedFamilies[slot] = family;
         globals::familyUsedAt[slot] = static_cast<uint32_t>(globals::frameCounter.get());
         globals::familyRequests[slot] = -1;
@@ -398,7 +398,7 @@ namespace mm
 
     // Starts reading a family record without waiting: returns the record's address once it is there, else 0 (the read is
     // started, or skipped when flags is 1 and the file queue already holds more than 0x20 requests).
-    int Family_Prefetch(int family, int flags)
+    GuestPtr<Family> Family_Prefetch(int family, int flags)
     {
         int32_t slot = findFamilySlot(family);
         if (slot != -1)
@@ -407,12 +407,12 @@ namespace mm
             if (*request != -1)
             {
                 if (FileQueue_IsDone(static_cast<int>(globals::familyFile.get()), *request) == 0)
-                    return 0;
+                    return GuestPtr<Family>{0u};
                 *request = -1;
-                return static_cast<int>((globals::familyRecords + slot).address);
+                return globals::familyRecords + slot;
             }
             if (globals::familyRecords[slot].homeType != 0) // loaded
-                return static_cast<int>((globals::familyRecords + slot).address);
+                return globals::familyRecords + slot;
             emptyFamilySlot(slot);
         }
         if (flags != 1 || globals::fileQueueCount.get() < 0x21)
@@ -421,12 +421,12 @@ namespace mm
             globals::familyRecords[slot].homeType = 0;
             const GuestPtr<GameFile> file{globals::familyFile.get()};
             File_Seek(file, family * static_cast<int>(sizeof(Family)), 0, static_cast<uint16_t>(flags));
-            const int requestId = File_Read(file, static_cast<int>((globals::familyRecords + slot).address), 1, sizeof(Family), static_cast<uint16_t>(flags));
+            const int requestId = File_Read(file, globals::familyRecords + slot, 1, sizeof(Family), static_cast<uint16_t>(flags));
             globals::familyRequests[slot] = requestId;
             globals::cachedFamilies[slot] = family;
             globals::familyUsedAt[slot] = static_cast<uint32_t>(globals::frameCounter.get());
         }
-        return 0;
+        return GuestPtr<Family>{0u};
     }
 
     // The first of the member's acquaintances (of up to 16, ended by 0) that may apply to the city (Family_CanApply); 0 when
@@ -552,9 +552,9 @@ namespace mm
     // ---- a status byte: how long ago and how often the player talked to someone
 
     // An entry's status byte: bits 0-1, bits 2-3 and a level in the high nibble.
-    int TalkStatus_ctor(int status)
+    GuestPtr<MemberStatus> TalkStatus_ctor(GuestPtr<MemberStatus> status)
     {
-        GuestPtr<MemberStatus>{static_cast<uint32_t>(status)}->status = 0xE0; // level 14, low bits clear
+        status->status = 0xE0; // level 14, low bits clear
         return status;
     }
 
@@ -648,7 +648,7 @@ namespace mm
     void StaticInit_MemberStatus()
     {
         for (uint32_t i = 0; i < 0x100; ++i)
-            TalkStatus_ctor(static_cast<int>((globals::memberStatus + static_cast<int32_t>(i)).address));
+            TalkStatus_ctor(globals::memberStatus + static_cast<int32_t>(i));
     }
 
     uint8_t MemberStatus_RecentTalks(int family, int member) { return *MemberStatus_Lookup(family, member) & 3u; }
@@ -681,13 +681,13 @@ namespace mm
 
     // From level 12 the member gains friendship points (mm_Family_AddFriendship); below it the result is the status
     // byte address (what the original leaves in v0).
-    int MemberStatus_AddFriendshipAfterBreak(int family, int member, int points, int approval)
+    int MemberStatus_AddFriendshipAfterBreak(int family, int member, int points, GuestPtr<int32_t> approval)
     {
         const GuestPtr<uint8_t> status = MemberStatus_Lookup(family, member);
         if (statusHigh(*status) < 12)
             return static_cast<int>(status.address);
         port::setGuestV0(static_cast<int32_t>(status.address)); // Family_AddFriendship leaves v0 as it finds it
-        return Family_AddFriendship(family, member, GuestPtr<int32_t>{static_cast<uint32_t>(approval)}, points);
+        return Family_AddFriendship(family, member, approval, points);
     }
 
     // The status byte of a family member in the table at 0x1F32F0 (256 entries: family, member, status). A member

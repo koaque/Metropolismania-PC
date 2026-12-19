@@ -284,25 +284,25 @@ namespace mm
     // memory card, or come back from it.
     void Event_LoadState(GuestPtr<EventMgr> events, GuestPtr<McManager> mc)
     {
-        SaveFile_Read(mc, static_cast<int>(globals::kEventTypeIds), 0x200);
-        SaveFile_Read(mc, static_cast<int>(globals::eventQueueObject.get()), 0x224);
-        SaveFile_Read(mc, static_cast<int>(events.address), 0xA4);
+        SaveFile_Read(mc, GuestPtr<void>{globals::kEventTypeIds}, 0x200);
+        SaveFile_Read(mc, GuestPtr<void>{globals::eventQueueObject.get()}, 0x224);
+        SaveFile_Read(mc, events, 0xA4);
         for (uint32_t i = 0; i < 2; ++i)
         {
             const int size = eventSize(events->talks[i]);
-            SaveFile_Read(mc, static_cast<int>(eventData(events->talks[i])), size);
+            SaveFile_Read(mc, GuestPtr<void>{eventData(events->talks[i])}, size);
         }
     }
 
     void Event_SaveState(GuestPtr<EventMgr> events, GuestPtr<McManager> mc)
     {
-        SaveFile_Write(mc, static_cast<int>(globals::kEventTypeIds), 0x200);
-        SaveFile_Write(mc, static_cast<int>(globals::eventQueueObject.get()), 0x224);
-        SaveFile_Write(mc, static_cast<int>(events.address), 0xA4);
+        SaveFile_Write(mc, GuestPtr<void>{globals::kEventTypeIds}, 0x200);
+        SaveFile_Write(mc, GuestPtr<void>{globals::eventQueueObject.get()}, 0x224);
+        SaveFile_Write(mc, events, 0xA4);
         for (uint32_t i = 0; i < 2; ++i)
         {
             const int size = eventSize(events->talks[i]);
-            SaveFile_Write(mc, static_cast<int>(eventData(events->talks[i])), size);
+            SaveFile_Write(mc, GuestPtr<void>{eventData(events->talks[i])}, size);
         }
     }
 
@@ -1085,7 +1085,7 @@ namespace mm
             const uint32_t count = static_cast<uint32_t>(globals::eventTypeCount.get());
             globals::eventTypes.set(sdk::mw_NewArray(count * 0x4Cu));
             File_Seek(file, 0, 0, 0);
-            File_Read(file, static_cast<int>(globals::eventTypes.get()), static_cast<int>(globals::eventTypeCount.get()), 0x4C, 0);
+            File_Read(file, GuestPtr<void>{globals::eventTypes.get()}, static_cast<int>(globals::eventTypeCount.get()), 0x4C, 0);
             File_Close(file);
             // Each type's id (group, number), into the id table.
             GuestPtr<EventTypeId> out{globals::kEventTypeIds};
@@ -1643,11 +1643,10 @@ namespace mm
 
     // The same inside a building with others there: the talk starts at the building of the second ActorRef, and the first is the one
     // who speaks.
-    int EvActor_StartTalkAtBuilding(GuestPtr<CityScene> city, int actor, int building)
+    int EvActor_StartTalkAtBuilding(GuestPtr<CityScene> city, GuestPtr<ActorRef> speaker, GuestPtr<ActorRef> at)
     {
         if (globals::padFocusOwner.get() != 0)
             return 0;
-        const GuestPtr<ActorRef> speaker{static_cast<uint32_t>(actor)}, at{static_cast<uint32_t>(building)};
         if (CityScene_StartTalk(city, 0, at->object, kNoPerson, 0) == 0)
             return 0;
         CityScene_TalkSelectPerson(city, speaker->family, speaker->member);

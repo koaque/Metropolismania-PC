@@ -659,24 +659,24 @@ namespace mm
 
     void Map_SaveState(GuestPtr<CityMap> map, GuestPtr<McManager> mc)
     {
-        SaveFile_Write(mc, static_cast<int>(map->packedTiles.address), 0x18000);
-        SaveFile_Write(mc, static_cast<int>(addressOf(map->nextId)), 0x20); // nextId .. newBuildings, refreshDelay
-        SaveFile_Write(mc, static_cast<int>(map->objects.address), static_cast<int>(kObjectTableBytes));
+        SaveFile_Write(mc, map->packedTiles, 0x18000);
+        SaveFile_Write(mc, GuestPtr<void>{addressOf(map->nextId)}, 0x20); // nextId .. newBuildings, refreshDelay
+        SaveFile_Write(mc, map->objects, static_cast<int>(kObjectTableBytes));
         TileLists_SaveState(map->tileLists, mc);
-        SaveFile_Write(mc, static_cast<int>(map->people.address), 0x46500);
-        SaveFile_Write(mc, static_cast<int>(addressOf(map->freePerson)), 0xC); // freePerson, peopleInUse, population
+        SaveFile_Write(mc, map->people, 0x46500);
+        SaveFile_Write(mc, GuestPtr<void>{addressOf(map->freePerson)}, 0xC); // freePerson, peopleInUse, population
     }
 
     // The map: packed tiles, the 0x20 bytes from nextId on, the objects, the tile lists, the people and the three
     // words freePerson, peopleInUse and population.
     void Map_LoadState(GuestPtr<CityMap> map, GuestPtr<McManager> mc)
     {
-        SaveFile_Read(mc, static_cast<int>(map->packedTiles.address), 0x18000);
-        SaveFile_Read(mc, static_cast<int>(map.field(&CityMap::nextId).address), 0x20);
-        SaveFile_Read(mc, static_cast<int>(map->objects.address), static_cast<int>(kObjectTableBytes));
+        SaveFile_Read(mc, map->packedTiles, 0x18000);
+        SaveFile_Read(mc, map.field(&CityMap::nextId), 0x20);
+        SaveFile_Read(mc, map->objects, static_cast<int>(kObjectTableBytes));
         TileLists_LoadState(map->tileLists, mc);
-        SaveFile_Read(mc, static_cast<int>(map->people.address), 0x46500);
-        SaveFile_Read(mc, static_cast<int>(map.field(&CityMap::freePerson).address), 0xC);
+        SaveFile_Read(mc, map->people, 0x46500);
+        SaveFile_Read(mc, map.field(&CityMap::freePerson), 0xC);
     }
 
     // ---- the map with its new buildings
@@ -751,7 +751,7 @@ namespace mm
     // Allocates the 0x4000 tiles (0x18 bytes each, after a 0x10-byte header) and constructs each with MapTile_ctor.
     GuestPtr<CityMap> MapTiles_ctor(GuestPtr<CityMap> map)
     {
-        BaseObject_ctor(static_cast<int>(map.address));
+        BaseObject_ctor(map);
         const uint32_t block = sdk::mw_NewArray(0x60010u);
         map->tiles = GuestPtr<MapTile>{sdk::construct_new_array(block, addr::MapTile_ctor, 0u, 0x18u, 0x4000u)};
         return map;
@@ -764,7 +764,7 @@ namespace mm
         {
             if (map->tiles)
                 sdk::mw_DeleteArray(map->tiles.address - 0x10u);
-            BaseObject_dtor(static_cast<int>(map.address), 0);
+            BaseObject_dtor(map, 0);
             if (0 < deleteFlag)
                 sdk::operator_delete(map.address);
         }
@@ -1126,16 +1126,16 @@ namespace mm
 
     void TileLists_SaveState(GuestPtr<TileLists> lists, GuestPtr<McManager> mc)
     {
-        SaveFile_Write(mc, static_cast<int>(lists.address), 0x7F00);
-        SaveFile_Write(mc, static_cast<int>(addressOf(lists->start)), 0xA0);
-        SaveFile_Write(mc, static_cast<int>(addressOf(lists->count)), 0xA0);
+        SaveFile_Write(mc, lists, 0x7F00);
+        SaveFile_Write(mc, GuestPtr<void>{addressOf(lists->start)}, 0xA0);
+        SaveFile_Write(mc, GuestPtr<void>{addressOf(lists->count)}, 0xA0);
     }
 
     void TileLists_LoadState(GuestPtr<TileLists> lists, GuestPtr<McManager> mc)
     {
-        SaveFile_Read(mc, static_cast<int>(lists.address), 0x7F00);
-        SaveFile_Read(mc, static_cast<int>(GuestPtr<uint16_t>::of(lists->start[0]).address), 0xA0);
-        SaveFile_Read(mc, static_cast<int>(GuestPtr<uint16_t>::of(lists->count[0]).address), 0xA0);
+        SaveFile_Read(mc, lists, 0x7F00);
+        SaveFile_Read(mc, GuestPtr<uint16_t>::of(lists->start[0]), 0xA0);
+        SaveFile_Read(mc, GuestPtr<uint16_t>::of(lists->count[0]), 0xA0);
     }
 
     // ---- the people array, and the people lists of the tiles (6000 ends a list)

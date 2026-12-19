@@ -113,7 +113,7 @@ namespace mm
     // then the style, place and size, and the corners' depth (their Z).
     GuestPtr<Frame> Frame_ctor(GuestPtr<Frame> frame, int style, int x, int y, int width, int height, uint32_t depth)
     {
-        BaseObject_ctor(static_cast<int>(frame.address));
+        BaseObject_ctor(frame);
         const GuestPtr<uint32_t> words = frame.as<uint32_t>(), source{globals::kFrameTemplate};
         for (int32_t i = 0; i < 0xB0 / 4; ++i)
             words[i] = source[i];
@@ -212,7 +212,7 @@ namespace mm
     {
         if (frame)
         {
-            BaseObject_dtor(static_cast<int>(frame.address), 0);
+            BaseObject_dtor(frame, 0);
             if (0 < deleteFlag)
                 sdk::operator_delete(frame.address);
         }
@@ -1269,13 +1269,13 @@ namespace mm
     }
 
     // A higher line and a second text below it.
-    void Notice_ShowCentered(GuestPtr<Notice> notice, GuestPtr<char> text, int second)
+    void Notice_ShowCentered(GuestPtr<Notice> notice, GuestPtr<char> text, GuestPtr<char> second)
     {
         notice->id = -2;
         TextBox_SetText(notice->text, text, 0);
         notice->timer = 300;
         TextBox_SetPos(notice->text, noticeX(sdk::strlen(text.address), true), 0x8440, -1);
-        TextBox_SetText(notice->text2, GuestPtr<char>{static_cast<uint32_t>(second)}, 0);
+        TextBox_SetText(notice->text2, second, 0);
         notice->secondLine = 1;
     }
 
@@ -1699,7 +1699,7 @@ namespace mm
     // nibbles), and the packet of the map image built.
     GuestPtr<Minimap> Minimap_ctor(GuestPtr<Minimap> minimap)
     {
-        BaseObject_ctor(static_cast<int>(minimap.address));
+        BaseObject_ctor(minimap);
         minimap->model = globals::minimapModel.get();
         minimap->frameModel = globals::minimapFrameModel.get();
         minimap->frameModel->matrix[3].x = 1.8f;
@@ -1805,7 +1805,7 @@ namespace mm
     {
         if (minimap)
         {
-            BaseObject_dtor(static_cast<int>(minimap.address), 0);
+            BaseObject_dtor(minimap, 0);
             if (0 < deleteFlag)
                 sdk::operator_delete(minimap.address);
         }
@@ -1822,7 +1822,7 @@ namespace mm
     GuestPtr<StatusPanel> StatusPanel_ctor(GuestPtr<StatusPanel> panel)
     {
         const uint32_t p = panel.address;
-        BaseObject_ctor(static_cast<int>(p));
+        BaseObject_ctor(GuestPtr<void>{p});
         panel->model = globals::statusPanelModel.get();
         const GuestPtr<A3DObject> model = panel->model;
         model->matrix[3].x = -0.78f;
@@ -2119,7 +2119,7 @@ namespace mm
         {
             for (uint32_t offset = 0xACu; offset >= 0xA0u; offset -= 4u)
                 lifetime::deleteTextBox(panel.address + offset);
-            BaseObject_dtor(static_cast<int>(panel.address), 0);
+            BaseObject_dtor(panel, 0);
             if (0 < deleteFlag)
                 sdk::operator_delete(panel.address);
         }
@@ -2151,10 +2151,10 @@ namespace mm
     {
         port::GuestFrame<0x60> frame;
         const uint32_t k = cursor.address;
-        BaseObject_ctor(static_cast<int>(k));
+        BaseObject_ctor(GuestPtr<void>{k});
         uint32_t model = sdk::operator_new(0x60u);
         if (model != 0u)
-            model = A3DObject_Load(GuestPtr<A3DObject>{model}, static_cast<int>(globals::kPathDestructA3d), 1).address;
+            model = A3DObject_Load(GuestPtr<A3DObject>{model}, GuestPtr<char>{globals::kPathDestructA3d}, 1).address;
         A3DObject_dtor(GuestPtr<A3DObject>{model}, 1);
         cursor->lineCount = 0;
         cursor->mode = 0;
@@ -2432,17 +2432,17 @@ namespace mm
                 while (*next != kNoObject)
                 {
                     const GuestPtr<MapObject> here = Map_GetRecord(city->map, static_cast<int>(*next));
-                    const uint32_t record = static_cast<uint32_t>(Family_Prefetch(here->family, 1));
-                    if (record == 0u)
+                    const GuestPtr<Family> record = Family_Prefetch(here->family, 1);
+                    if (!record)
                         TextBox_SetText(lineBox(count()), GuestPtr<char>{globals::kCursorEmptyText}, 1);
                     else
                     {
-                        TextBox_SetText(lineBox(count()), GuestPtr<char>{record}, 1);
+                        TextBox_SetText(lineBox(count()), record.field(&Family::name), 1);
                         const uint32_t family = here->family;
                         int band = 0;
-                        const uint32_t members = static_cast<uint32_t>(Family_Prefetch(static_cast<int>(family), 1));
-                        if (members != 0u)
-                            for (int member = 0; member < GuestPtr<Family>{members}->memberCount; ++member)
+                        const GuestPtr<Family> again = Family_Prefetch(static_cast<int>(family), 1);
+                        if (again)
+                            for (int member = 0; member < again->memberCount; ++member)
                             {
                                 const int found = Family_GetFriendshipBand(static_cast<int>(family), member);
                                 if (band < found)
@@ -2459,15 +2459,15 @@ namespace mm
             {
                 lift = ps2f(0.6f);
                 const GuestPtr<MapPerson> who = city->map->people + static_cast<int>(target);
-                const uint32_t record = static_cast<uint32_t>(Family_Prefetch(who->family, 1));
-                if (record == 0u)
+                const GuestPtr<Family> record = Family_Prefetch(who->family, 1);
+                if (!record)
                     TextBox_SetText(lineBox(0), GuestPtr<char>{globals::kCursorEmptyText}, 1);
                 else
                 {
                     place->x = who->x;
                     place->z = who->z;
-                    const uint32_t member = record + 0x48u * who->member;
-                    sdk::sprintf(text, globals::kCursorTextName, member + 0x5Cu, member + 0x4Cu);
+                    const FamilyMember &member = record->members[who->member];
+                    sdk::sprintf(text, globals::kCursorTextName, port::guest(member.givenName), port::guest(member.surname));
                     TextBox_SetText(lineBox(count()), GuestPtr<char>{text}, 1);
                     const int band = Family_GetFriendshipBand(who->family, who->member);
                     if (band != 0)
@@ -2627,7 +2627,7 @@ namespace mm
                     lifetime::deleteFrame(port::guest(&view.lineFrames[line]));
                 }
             }
-            BaseObject_dtor(static_cast<int>(cursor.address), 0);
+            BaseObject_dtor(cursor, 0);
             if (0 < deleteFlag)
                 sdk::operator_delete(cursor.address);
         }

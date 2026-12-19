@@ -251,8 +251,8 @@ namespace mm
         const auto mc = [pause]() { return pause->mc; };
         const auto nextStep = [pause]() { pause->waitFrames = pause->waitFrames + 1; };
         // Steps 1 and 7: the folder is ready (1, on to the next step) or the attempt failed (2, start over and answer 1).
-        const auto folderStep = [&](int name, int create) {
-            const int result = SaveFile_PrepareDir(mc(), pause->cardPort, name, create);
+        const auto folderStep = [&](uint32_t name, int create) {
+            const int result = SaveFile_PrepareDir(mc(), pause->cardPort, GuestPtr<char>{name}, create);
             if (result == 2)
             {
                 pause->waitFrames = 0;
@@ -269,7 +269,7 @@ namespace mm
                 nextStep();
             break;
         case 1:
-            if (folderStep(pause->saveSlot, 1))
+            if (folderStep(static_cast<uint32_t>(pause->saveSlot), 1))
                 return 1;
             break;
         case 2:
@@ -294,11 +294,11 @@ namespace mm
             break;
         }
         case 5:
-            SaveFile_WriteIconSys(mc(), pause->cardPort, static_cast<int>(GuestPtr<SaveTitle>::of(pause->saveTitle).address), 0);
+            SaveFile_WriteIconSys(mc(), pause->cardPort, GuestPtr<SaveTitle>::of(pause->saveTitle), GuestPtr<int32_t>{0u});
             nextStep();
             break;
         case 7:
-            if (folderStep(static_cast<int>(globals::kPauseTextDots), 0))
+            if (folderStep(globals::kPauseTextDots, 0))
                 return 1;
             break;
         case 8:

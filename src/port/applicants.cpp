@@ -381,7 +381,7 @@ namespace mm
         Notice_Clear(city->notice);
     }
 
-    void Applicants_LoadState(GuestPtr<Applicants> applicants, GuestPtr<McManager> mc) { SaveFile_Read(mc, static_cast<int>(applicants.address), 0x284); }
+    void Applicants_LoadState(GuestPtr<Applicants> applicants, GuestPtr<McManager> mc) { SaveFile_Read(mc, applicants, 0x284); }
 
     // The entries not done yet.
     int Applicants_CountActive(GuestPtr<Applicants> applicants)
@@ -413,7 +413,7 @@ namespace mm
         }
     }
 
-    void Applicants_SaveState(GuestPtr<Applicants> applicants, GuestPtr<McManager> mc) { SaveFile_Write(mc, static_cast<int>(applicants.address), 0x284); }
+    void Applicants_SaveState(GuestPtr<Applicants> applicants, GuestPtr<McManager> mc) { SaveFile_Write(mc, applicants, 0x284); }
 
     // Adds a family to the applicants list (up to 32): state, family, the month, the home type of the family, and the
     // 0x4000 / 0x3F80 markers of an entry not yet placed. Returns the new entry's index, 0 when the list is full.

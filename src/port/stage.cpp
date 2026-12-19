@@ -62,7 +62,7 @@ namespace mm
             name.text[0] = '\0';
     }
 
-    void Stage_SaveState(int, GuestPtr<McManager> mc) { SaveFile_Write(mc, static_cast<int>(globals::kStageState), 0x284); }
+    void Stage_SaveState(int, GuestPtr<McManager> mc) { SaveFile_Write(mc, GuestPtr<void>{globals::kStageState}, 0x284); }
 
     // Moves on to the next stage: resets the families, counts the stage up and reads its 0xB4-byte record from
     // DATA\BIN\STAGE.BIN (25 records, repeating) over the stage state from the quota on. Past the 24th stage the quota
@@ -78,7 +78,7 @@ namespace mm
         File_ctor(file, 0);
         File_Open(file, GuestPtr<char>{globals::kPathStageBin});
         File_Seek(file, (stage % 0x19) * 0xB4, 0, 0);
-        File_Read(file, static_cast<int>(kStageRecord), 1, 0xB4, 0);
+        File_Read(file, GuestPtr<void>{kStageRecord}, 1, 0xB4, 0);
         File_Close(file);
         if (0x18 < stage)
         {
@@ -137,7 +137,7 @@ namespace mm
         sdk::strcat(out.address, globals::kGoalTextEnd);
     }
 
-    void Stage_LoadState(int, GuestPtr<McManager> mc) { SaveFile_Read(mc, static_cast<int>(globals::kStageState), 0x284); }
+    void Stage_LoadState(int, GuestPtr<McManager> mc) { SaveFile_Read(mc, GuestPtr<void>{globals::kStageState}, 0x284); }
 
     // An empty Stage has nothing to destroy: the object is deleted when the flag is above 0.
     int Stage_DeletingDtor(int stage, int16_t deleteFlag)
@@ -423,8 +423,8 @@ namespace mm
             sdk::strcat(globals::kTelopBankSqName, globals::kTelopBankSq);
             sdk::strcat(globals::kTelopBankHdName, globals::kTelopBankHd);
             sdk::strcat(globals::kTelopBankBdName, globals::kTelopBankBd);
-            SoundCmd_MidiOpen(7, static_cast<int>(globals::kTelopBankSqName),
-                              static_cast<int>(globals::kTelopBankHdName), static_cast<int>(globals::kTelopBankBdName),
+            SoundCmd_MidiOpen(7, GuestPtr<char>{globals::kTelopBankSqName},
+                              GuestPtr<char>{globals::kTelopBankHdName}, GuestPtr<char>{globals::kTelopBankBdName},
                               0);
             makeCaptionBox(scene, 0x11, 0x14);
             TextBox_SetCharSize(text(), 0, 0xD0, 0, 0x140);
@@ -724,8 +724,8 @@ namespace mm
             {
                 uint32_t sprite = sdk::operator_new(0x38u);
                 if (sprite != 0u)
-                    sprite = static_cast<uint32_t>(TexSprite_Load(GuestPtr<TexSprite>{sprite},
-                                                                  static_cast<int>(globals::kPathEndRollTex), 0));
+                    sprite = TexSprite_Load(GuestPtr<TexSprite>{sprite},
+                                                                  GuestPtr<char>{globals::kPathEndRollTex}, 0).address;
                 scene->picture = GuestPtr<TexSprite>{sprite};
                 TexSprite_SetPosScale(scene->picture, 0, 0, 0x1000, ps2f(1.0f), ps2f(1.0f));
                 TexSprite_Draw(scene->picture);
@@ -809,16 +809,16 @@ namespace mm
 
     // The loading screen: the background sprite (file at 0x1B7F70) and the sprite of file `file`, placed at (20, 20, 1) at full
     // scale, a text box of 24 by 4, a fade of 0x80 and the animation `style` of the sprite.
-    GuestPtr<LoadingScreen> LoadingScreen_ctor(GuestPtr<LoadingScreen> loading, int file, uint8_t style)
+    GuestPtr<LoadingScreen> LoadingScreen_ctor(GuestPtr<LoadingScreen> loading, GuestPtr<char> file, uint8_t style)
     {
         uint32_t sprite = sdk::operator_new(0x38u);
         if (sprite != 0u)
-            sprite = static_cast<uint32_t>(TexSprite_Load(GuestPtr<TexSprite>{sprite},
-                                                          static_cast<int>(globals::kPathLoadingTTex), 1));
+            sprite = TexSprite_Load(GuestPtr<TexSprite>{sprite},
+                                                          GuestPtr<char>{globals::kPathLoadingTTex}, 1).address;
         loading->background = GuestPtr<TexSprite>{sprite};
         sprite = sdk::operator_new(0x38u);
         if (sprite != 0u)
-            sprite = static_cast<uint32_t>(TexSprite_Load(GuestPtr<TexSprite>{sprite}, file, 1));
+            sprite = TexSprite_Load(GuestPtr<TexSprite>{sprite}, file, 1).address;
         loading->sprite = GuestPtr<TexSprite>{sprite};
         TexSprite_SetPosScale(loading->background, 0x14, 0x14, 1, ps2f(1.0f), ps2f(1.0f));
         loading->text = GuestPtr<TextBox>{lifetime::newTextBox(0x18, 4, -1)};

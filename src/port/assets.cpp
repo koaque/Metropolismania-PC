@@ -86,7 +86,7 @@ namespace mm
             const GuestPtr<GameFile> file{globals::myHomeFile.get()};
             File_Open(file, GuestPtr<char>{globals::kMyHomePaths + static_cast<uint32_t>(index) * 0x20u});
             const int32_t current = globals::myHomeLoadIndex.get();
-            File_Read(file, static_cast<int>(globals::myHomeBlocks[current]), 1, static_cast<int>(globals::myHomeSizes[current]), 0);
+            File_Read(file, GuestPtr<void>{globals::myHomeBlocks[current]}, 1, static_cast<int>(globals::myHomeSizes[current]), 0);
             globals::myHomeRequest.set(File_Close(file));
             globals::myHomeLoadState.set(globals::myHomeLoadState.get() + 1);
             globals::myHomeReads.set(globals::myHomeReads.get() + 1);

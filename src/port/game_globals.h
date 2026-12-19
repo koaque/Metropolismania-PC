@@ -900,7 +900,7 @@ namespace mm::globals
     inline constexpr GuestPtr<uint32_t> numberSuffixes{0x001B0BC0u};
     inline constexpr uint32_t kSaveClock = 0x001BDBA0u;           // BcdClock
     inline constexpr GuestVar<int32_t> saveFilePort{0x001BDB94u};
-    inline constexpr GuestVar<int32_t> saveFileName{0x001BDB98u};
+    inline constexpr GuestVar<GuestPtr<char>> saveFileName{0x001BDB98u};
     inline constexpr GuestVar<int32_t> formatResult{0x001BDBA8u};
     inline constexpr uint32_t kIconSysImage = 0x001F65F0u;        // the icon.sys written with a save (0x3C4 bytes)
     inline constexpr uint32_t kIconSysFile = 0x001BDCDCu;         // its file number (McQueue_Open)

@@ -507,7 +507,7 @@ namespace mm
 
     int Player_GetMode(GuestPtr<Player> player) { return player->mode; }
 
-    void Player_SaveState(GuestPtr<Player> player, GuestPtr<McManager> mc) { SaveFile_Write(mc, static_cast<int>(player.address), 0x38); }
+    void Player_SaveState(GuestPtr<Player> player, GuestPtr<McManager> mc) { SaveFile_Write(mc, player, 0x38); }
 
     // Tiles from the player to the actor building: 0 on it, else the largest of the four distances beyond its
     // footprint edges.
@@ -1086,7 +1086,7 @@ namespace mm
         return ps2f(*distance) == ps2f(100.0f) ? 0 : 1;
     }
 
-    void Player_LoadState(GuestPtr<Player> player, GuestPtr<McManager> mc) { SaveFile_Read(mc, static_cast<int>(player.address), 0x38); }
+    void Player_LoadState(GuestPtr<Player> player, GuestPtr<McManager> mc) { SaveFile_Read(mc, player, 0x38); }
 
     GuestPtr<Player> Player_DeletingDtor(GuestPtr<Player> player, int16_t deleteFlag)
     {
@@ -1134,7 +1134,7 @@ namespace mm
         stamina->noticeTicks = 0;
     }
 
-    void Stamina_SaveState(GuestPtr<Stamina> stamina, GuestPtr<McManager> mc) { SaveFile_Write(mc, static_cast<int>(stamina.address), 0xC); }
+    void Stamina_SaveState(GuestPtr<Stamina> stamina, GuestPtr<McManager> mc) { SaveFile_Write(mc, stamina, 0xC); }
 
     int Stamina_Zero(GuestPtr<Stamina>) { return 0; }
 
@@ -1160,7 +1160,7 @@ namespace mm
         return stamina->value < 1800001 ? 1 : 2;
     }
 
-    void Stamina_LoadState(GuestPtr<Stamina> stamina, GuestPtr<McManager> mc) { SaveFile_Read(mc, static_cast<int>(stamina.address), 0xC); }
+    void Stamina_LoadState(GuestPtr<Stamina> stamina, GuestPtr<McManager> mc) { SaveFile_Read(mc, stamina, 0xC); }
 
     PORT_FN(Player_ctor);
     PORT_FN(Player_GetMatrix);

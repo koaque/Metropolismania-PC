@@ -1080,7 +1080,7 @@ namespace mm
     // the two first ones while the person is not in flag 0x100; the person's frame (animFrame) steps on by the animation's table
     // (0x1AF080) and restarts at its table's value (0x1AF050: -1 a fifth of the length, -2 the class's start for the person's
     // flags, else the value). People whose friendship reaches 48 turn to the player (but not in animation 5).
-    void Person_Draw(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> person, int colour, int mode, GuestPtr<int32_t> position, int animation)
+    void Person_Draw(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> person, GuestPtr<Vec4> colour, int mode, GuestPtr<int32_t> position, int animation)
     {
         port::GuestFrame<0xC0> frame; // the callees' frames land where they did under the original's
         const uint32_t model = personPart(cls, person);
@@ -1150,7 +1150,7 @@ namespace mm
         A3DObject_UpdateMatrices(GuestPtr<A3DObject>{model});
         if (animation != 5 && Family_GetFriendship(person->family, person->member) >= 0x30)
             Person_TurnToPlayer(cls, city, person);
-        Instance_DrawModelEx(GuestPtr<A3DObject>{model}, GuestPtr<Vec4>{static_cast<uint32_t>(colour)}, mode, claimed,
+        Instance_DrawModelEx(GuestPtr<A3DObject>{model}, colour, mode, claimed,
                              static_cast<int>(activity & 0x7Fu), shifted, cult, umbrella);
     }
 
@@ -1160,7 +1160,7 @@ namespace mm
     // copied to the model and the animation phase (*phase, not before 0) goes on by 2 a call until it passes the length of the
     // mesh (*mesh), when it restarts and the mesh switches between 2 and 3.
     void Person_DrawAt(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> person, uint32_t family, uint32_t member,
-                      GuestPtr<Vec4> matrix, int colour, GuestPtr<int32_t> mesh, GuestPtr<ps2f> phase)
+                      GuestPtr<Vec4> matrix, GuestPtr<Vec4> colour, GuestPtr<int32_t> mesh, GuestPtr<ps2f> phase)
     {
         struct Locals
         {
@@ -1207,7 +1207,7 @@ namespace mm
             return;
         A3D_AnimateCharacter(GuestPtr<A3DObject>{model}, *mesh, *phase);
         A3DObject_UpdateMatrices(GuestPtr<A3DObject>{model});
-        Instance_DrawModelEx(GuestPtr<A3DObject>{model}, GuestPtr<Vec4>{static_cast<uint32_t>(colour)}, 0, static_cast<int>(frame->claimed),
+        Instance_DrawModelEx(GuestPtr<A3DObject>{model}, colour, 0, static_cast<int>(frame->claimed),
                              static_cast<int>(activity & 0x7Fu), shifted, cult, 4);
     }
 

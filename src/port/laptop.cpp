@@ -135,8 +135,8 @@ namespace mm
 
     void Laptop_SaveState(GuestPtr<Laptop>, GuestPtr<McManager> mc)
     {
-        SaveFile_Write(mc, static_cast<int>(globals::laptopEntryCount.address), 4);
-        SaveFile_Write(mc, static_cast<int>(globals::laptopEntries.address), 0x38);
+        SaveFile_Write(mc, globals::laptopEntryCount.ptr(), 4);
+        SaveFile_Write(mc, globals::laptopEntries, 0x38);
     }
 
     // Runs the selected laptop entry (selected, into the entry list) and returns the scene mode to go to (the current one
@@ -497,8 +497,8 @@ namespace mm
 
     void Laptop_LoadState(GuestPtr<Laptop>, GuestPtr<McManager> mc)
     {
-        SaveFile_Read(mc, static_cast<int>(globals::laptopEntryCount.address), 4);
-        SaveFile_Read(mc, static_cast<int>(globals::laptopEntries.address), 0x38);
+        SaveFile_Read(mc, globals::laptopEntryCount.ptr(), 4);
+        SaveFile_Read(mc, globals::laptopEntries, 0x38);
     }
 
     GuestPtr<Laptop> Laptop_dtor(GuestPtr<Laptop> laptop, int16_t deleteFlag)
@@ -672,8 +672,8 @@ namespace mm
                     digits[k + 1] = digits[k];
                 digits[4] = '-';
                 digits[9] = 0;
-                sdk::strcpy(name, record.address);
-                if (sdk::strlen(record.address) >= 0x13)
+                sdk::strcpy(name, port::guest(record->name));
+                if (sdk::strlen(port::guest(record->name)) >= 0x13)
                 {
                     GuestPtr<uint8_t>{name}[0x12] = 0xCD;
                     GuestPtr<uint8_t>{name}[0x13] = 0;
@@ -1440,10 +1440,8 @@ namespace mm
         {
             scene->bankLoading = 0;
             SoundCmd_MidiClose(7, 0);
-            const int offset = 0x30 * static_cast<uint8_t>(scene->playingSong);
-            SoundCmd_MidiOpen(7, static_cast<int>(globals::kBgmBanks) + offset,
-                              static_cast<int>(globals::kBgmBanks + 0x10u) + offset,
-                              static_cast<int>(globals::kBgmBanks + 0x20u) + offset, 0);
+            const GuestPtr<char> bank = GuestPtr<char>{globals::kBgmBanks} + 0x30 * static_cast<uint8_t>(scene->playingSong);
+            SoundCmd_MidiOpen(7, bank, bank + 0x10, bank + 0x20, 0);
             SoundCmd_MidiSetVolume(0xF, scene->volume, 0);
             SoundCmd_MidiSetTempo(0xF, static_cast<uint16_t>(scene->tempo), 0);
             SoundCmd_MidiPlay(0xF, 7, 0, 0, 0);
@@ -1491,8 +1489,8 @@ namespace mm
             Sound_StopAllSequences();
             SoundCmd_WaveCloseBankSet();
             Sound_ResetVoices(1);
-            SoundCmd_MidiOpen(7, static_cast<int>(globals::kTitleBankSq), static_cast<int>(globals::kTitleBankHd),
-                              static_cast<int>(globals::kTitleBankBd), 0);
+            SoundCmd_MidiOpen(7, GuestPtr<char>{globals::kTitleBankSq}, GuestPtr<char>{globals::kTitleBankHd},
+                              GuestPtr<char>{globals::kTitleBankBd}, 0);
             setPage(page() + 1);
             break;
         case kStartsWaiting:

@@ -340,7 +340,7 @@ friendship changed. A is the person talked to.
 | `0x001800C0` | `void mm_Words_SelectBagItem(Words *words, int index)` | 192 | no | (words, index) bagSlot = the `index`-th bag item of kinds 0x10/0x11/0x13 |
 | `0x00180180` | `void mm_Words_SetWantIndex(Words *words, uint16_t index)` | 12 | no | (words, index) wantIndex = `index` (the chosen want) |
 | `0x00180190` | `int mm_Words_SelectEvent(Words *words, int choice)` | 92 | yes | chooses event `choice` - 1 of the city's list for the script (0 is no choice and gives 0): asks whether the first person of the script can take part in it (mm_Event_FindForFamily); the result is its code plus one |
-| `0x001801F0` | `int mm_Words_GetGoods(Words *words, int index)` | 88 | no | (words, index) goods record `index` for building type B this season |
+| `0x001801F0` | `GoodsRecord *mm_Words_GetGoods(Words *words, int index)` | 88 | no | (words, index) goods record `index` for building type B this season |
 | `0x00180250` | `uint16_t mm_Words_GetBuildingTypeB(Words *words)` | 12 | no | the context's buildingTypeB |
 | `0x00180260` | `void mm_Words_SetArg(Words *words, uint16_t arg)` | 12 | no | (words, arg) the context's arg = `arg` |
 | `0x00180270` | `int mm_Words_GetFriendshipChanged(Words *words)` | 12 | no | the context's friendshipChanged (set by #116/#117) |
