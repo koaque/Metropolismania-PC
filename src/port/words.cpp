@@ -1257,25 +1257,24 @@ namespace mm
     {
         if (!text)
             return;
-        uint32_t from = text.address;
+        GuestPtr<char> from = text;
         const int length = sdk::strlen(buffer.address);
         if (length != 0)
         {
-            const uint32_t lastAt = buffer.address + static_cast<uint32_t>(length) - 1u;
-            const int8_t last = port::load<int8_t>(lastAt), first = port::load<int8_t>(from);
+            const char last = buffer[length - 1], first = *from;
             const bool joined = last == '\n' || last == '\r' || last == '(' || last == '<' || first == '\n' || first == '\r' ||
                                 first == '.' || first == '?' || first == ',' || first == ')' || first == '>' || first == '\'';
             if (!joined)
                 sdk::strcat(buffer.address, globals::kWordsTextSpace); // " "
             else if (last == '.' && first == '.')
-                port::store<int8_t>(lastAt, 0);
-            else if (first == '\'' && last == 's' && port::load<int8_t>(from + 1u) == 's')
+                buffer[length - 1] = 0;
+            else if (first == '\'' && last == 's' && from[1] == 's')
             {
                 sdk::strcat(buffer.address, globals::kWordsTextApostrophe); // "'"
-                from += 2u;
+                from = from + 2;
             }
         }
-        sdk::strcat(buffer.address, from);
+        sdk::strcat(buffer.address, from.address);
     }
 
     PORT_FN(Words_GetBuildingTypeB);

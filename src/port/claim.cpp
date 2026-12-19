@@ -299,13 +299,13 @@ namespace mm
         const GuestPtr<ClaimEntry> claim = Claim_GetList(btype->claimB) + obj->claimSlot;
         const uint16_t tile = obj->tile;
         const int half = btype->size >> 1;
-        uint32_t weight = globals::kClaimWeights;
+        GuestPtr<uint8_t> weight{globals::kClaimWeights}; // 13 by 13, every second tile around
         for (int dz = -12; dz <= 12; dz += 2)
         {
             const int z = (tile >> 7) + half + dz;
             if (z < 0)
             {
-                weight += 13u;
+                weight = weight + 13;
                 continue;
             }
             if (z > 0x7F)
@@ -317,10 +317,10 @@ namespace mm
                     continue;
                 if (x > 0x7F)
                 {
-                    weight += static_cast<uint32_t>((12 - dx) / 2 + 1);
+                    weight = weight + ((12 - dx) / 2 + 1);
                     break;
                 }
-                if (port::load<uint8_t>(weight) == 0)
+                if (*weight == 0)
                     continue;
                 GuestPtr<MapObject> other = Map_GetTileObject(city->map, x, z);
                 if ((typeOf(other)->flags & type_flag::kFamilyMovesIn) == 0)
@@ -341,7 +341,7 @@ namespace mm
                         if (theirs->id == claim->id && theirs->wish == claim->wish)
                         {
                             const int before = claimBand(other->claimMeter);
-                            other->claimMeter = static_cast<uint16_t>(other->claimMeter + port::load<uint8_t>(weight) * limits->spreadStep);
+                            other->claimMeter = static_cast<uint16_t>(other->claimMeter + *weight * limits->spreadStep);
                             if (other->claimMeter > 0xFE)
                             {
                                 other->flags |= object_flag::kMeterMaxed;
@@ -471,14 +471,14 @@ namespace mm
         int seenCount = 0;
         const uint16_t tile = obj->tile;
         const int half = btype->size >> 1;
-        uint32_t weight = globals::kClaimWeights;
+        GuestPtr<uint8_t> weight{globals::kClaimWeights}; // 13 by 13, every second tile around
         bool full = false;
         for (int dz = -12; dz <= 12 && !full; dz += 2)
         {
             const int z = (tile >> 7) + half + dz;
             if (z < 0)
             {
-                weight += 13u;
+                weight = weight + 13;
                 continue;
             }
             if (z > 0x7F)
@@ -490,10 +490,10 @@ namespace mm
                     continue;
                 if (x > 0x7F)
                 {
-                    weight += static_cast<uint32_t>((12 - dx) / 2 + 1);
+                    weight = weight + ((12 - dx) / 2 + 1);
                     break;
                 }
-                if (port::load<uint8_t>(weight) == 0)
+                if (*weight == 0)
                     continue;
                 GuestPtr<MapObject> other = Map_GetTileObject(city->map, x, z);
                 if ((typeOf(other)->flags & type_flag::kFamilyMovesIn) == 0)
@@ -513,8 +513,8 @@ namespace mm
                         const GuestPtr<ClaimTally> slot = slotOf(Claim_GetList(type->claimB) + other->claimSlot);
                         if (slot->own != 0)
                         {
-                            slot->meters = static_cast<uint16_t>(slot->meters + other->claimMeter * port::load<uint8_t>(weight));
-                            slot->weight = static_cast<uint8_t>(slot->weight + port::load<uint8_t>(weight));
+                            slot->meters = static_cast<uint16_t>(slot->meters + other->claimMeter * *weight);
+                            slot->weight = static_cast<uint8_t>(slot->weight + *weight);
                             if (slot->weight > 200)
                             {
                                 full = true;

@@ -1656,14 +1656,14 @@ namespace mm
 
     // ---- the party popup
 
-    void PartyPopup_Draw(int popup, int pass)
+    void PartyPopup_Draw(GuestPtr<PartyPopup> popup, int pass)
     {
         if (pass == 2)
-            Frame_Draw(GuestPtr<Frame>{port::load<uint32_t>(static_cast<uint32_t>(popup) + 4u)}); // the popup's frame
+            Frame_Draw(popup->frame);
     }
 
     // Shows notice 1 and closes on Cross (0x40).
-    void PartyPopup_Update(int, GuestPtr<CityScene> city)
+    void PartyPopup_Update(GuestPtr<PartyPopup>, GuestPtr<CityScene> city)
     {
         Notice_Show(city->notice, 1);
         if ((Pad_Pressed(4) & pad::kCross) != 0)
@@ -1672,22 +1672,20 @@ namespace mm
 
     // The vtable steps down to the derived class's destructor state and back to the base class's; the GS is waited for
     // before the frame it may still draw is deleted.
-    int PartyPopup_dtor(int popup, int16_t deleteFlag)
+    GuestPtr<PartyPopup> PartyPopup_dtor(GuestPtr<PartyPopup> popup, int16_t deleteFlag)
     {
-        if (popup != 0)
+        if (popup)
         {
-            const uint32_t object = static_cast<uint32_t>(popup);
-            port::store<uint32_t>(object, globals::kPartyPopupVtable);
+            popup->vtable = globals::kPartyPopupVtable;
             sdk::sceGsSyncPath(0, 0);
-            const uint32_t frame = port::load<uint32_t>(object + 4u);
-            if (frame != 0u)
+            if (popup->frame)
             {
-                Frame_DeletingDtor(GuestPtr<Frame>{frame}, 1);
-                port::store<uint32_t>(object + 4u, 0u);
+                Frame_DeletingDtor(popup->frame, 1);
+                popup->frame = GuestPtr<Frame>{0u};
             }
-            port::store<uint32_t>(object, globals::kPartyPopupBaseVtable);
+            popup->vtable = globals::kPartyPopupBaseVtable;
             if (0 < deleteFlag)
-                sdk::operator_delete(object);
+                sdk::operator_delete(popup.address);
         }
         return popup;
     }

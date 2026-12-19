@@ -48,7 +48,7 @@ namespace mm::render
 {
     namespace
     {
-        constexpr uint32_t kDmaLists = 0x001BD9C0u; // globals::kDmaLists: the game's two frame list addresses
+        constexpr uint32_t kDmaLists = 0x001BD9C0u; // globals::dmaLists: the game's two frame list addresses
         constexpr uint32_t kRamMask = 0x01FFFFFFu;
 
         enum class Mode

@@ -135,9 +135,9 @@ City events (visitors, requests, incidents, paydays).
 | `0x00192D60` | `void mm_EventList_MoveAll(EventQueue *queue, int from, int to)` | 696 | no | bucket `from` -> `to`: every entry (event manager constructor and destructor) |
 | `0x00193020` | `void mm_EventQueue_RemoveAt(EventQueue *queue, int bucket, EventQueueEntry *entry)` | 148 | no | (queue, bucket, entry) removes the id at `entry` from queue level `bucket` and shifts the level starts |
 | `0x001930C0` | `void mm_EventQueue_InsertByPriority(EventQueue *queue, EventQueueEntry *entry, int bucket, int start)` | 340 | no | (queue, entry, bucket, start) inserts id *`entry` into level `bucket` keeping the type priority order (the type's priority) |
-| `0x00193220` | `void mm_PartyPopup_Draw(int popup, int pass)` | 36 | no | in draw pass 2 the popup frame packet (+4) is called |
-| `0x00193250` | `void mm_PartyPopup_Update(int popup, CityScene *city)` | 72 | no | shows notice 1 and closes on Circle (0x40) |
-| `0x001932A0` | `int mm_PartyPopup_dtor(int popup, int16_t deleteFlag)` | 144 | yes | the vtable steps down to the derived class's destructor state and back to the base class's; the GS is waited for before the frame it may still draw is deleted |
+| `0x00193220` | `void mm_PartyPopup_Draw(PartyPopup *popup, int pass)` | 36 | no | in draw pass 2 the popup frame packet (+4) is called |
+| `0x00193250` | `void mm_PartyPopup_Update(PartyPopup *popup, CityScene *city)` | 72 | no | shows notice 1 and closes on Circle (0x40) |
+| `0x001932A0` | `PartyPopup *mm_PartyPopup_dtor(PartyPopup *popup, int16_t deleteFlag)` | 144 | yes | the vtable steps down to the derived class's destructor state and back to the base class's; the GS is waited for before the frame it may still draw is deleted |
 | `0x00193330` | `int mm_EvFarewellParty_Answer(EventData *data, CityScene *city, ActorRef *actor, int mode)` | 60 | no | type 19: Answer |
 | `0x00193370` | `void mm_EvFarewellParty_End(EventData *data, CityScene *city)` | 104 | indirect | type 19: End |
 | `0x001933E0` | `void mm_EvFarewellParty_Update(EventData *data, CityScene *city)` | 1344 | yes | type 19: Update; the call, the party on the roads, the last talk (the friend, or after the last stage the boss) and the end |

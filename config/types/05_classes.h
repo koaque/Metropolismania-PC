@@ -277,7 +277,7 @@ struct TexFileHeader {
 };
 /* Sprite from a .TEX file (0x38 bytes). */
 struct TexSprite {
-    uint8_t unk_00[4];
+    uint32_t vtable;           /* +0x00 0x1BCFD8 (+8: the deleting destructor) */
     TexFileHeader *image;      /* +0x04 the loaded .TEX file */
     uint32_t packet;           /* +0x08 GS packet (mm_TexSprite_Draw) */
     int32_t x;                 /* +0x0C */

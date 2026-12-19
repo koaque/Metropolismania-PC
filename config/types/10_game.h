@@ -36,6 +36,8 @@ typedef struct WordsBlock WordsBlock;
 typedef struct WordsBlockData WordsBlockData;
 typedef struct WordsEventData WordsEventData;
 typedef struct MemberPointer MemberPointer;
+typedef struct PartyPopup PartyPopup;
+typedef struct PartyPopupVtable PartyPopupVtable;
 typedef struct Stamina Stamina;
 typedef struct MemberStatus MemberStatus;
 typedef struct SeRequest SeRequest;
@@ -462,6 +464,18 @@ struct Widget {
     int32_t state;             /* +0x00 0 idle, 1 opening, 2 opened, 3 active, 4 closing, 5 closed */
     float timer;               /* +0x04 0 to 1 within a state (mm_Widget_Step) */
     WidgetVtable *vtable;      /* +0x08 0x1BD400 for the base class */
+};
+
+/* The farewell party's popup (8 bytes): a window frame over the city while the player reads the notice that the party begins. */
+struct PartyPopup {
+    PartyPopupVtable *vtable;  /* +0x00 0x1BD8E0 (0x1BD8B0 for its base class) */
+    Frame *frame;              /* +0x04 */
+};
+struct PartyPopupVtable {
+    uint8_t unk_00[8];
+    uint32_t dtor;             /* +0x08 the deleting destructor (mm_PartyPopup_dtor) */
+    uint32_t update;           /* +0x0C (city) */
+    uint32_t draw;             /* +0x10 (pass) */
 };
 
 /* A widget class's virtual methods (0x44 bytes, docs/map/ui.md); each takes the widget first. */
@@ -962,7 +976,7 @@ struct CityScene {
     Minimap *minimap;          /* +0x74 */
     Markers *markers;          /* +0x78 */
     Notice *notice;            /* +0x7C */
-    void *overlay;             /* +0x80 an event's object over the city (the farewell party): vtable +0xC update, +0x10 draw */
+    PartyPopup *overlay;       /* +0x80 over the city: the farewell party's popup, the only one there is */
     int32_t clock;             /* +0x84 seconds, starts at 6:00 */
     int32_t monthCount;        /* +0x88 one month per in-game day */
     int32_t approval;          /* +0x8C -99..120, starts at 50 */

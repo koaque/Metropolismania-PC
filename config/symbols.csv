@@ -2207,8 +2207,8 @@ address,name,kind,source
 0x001AF0C0,kWalkStride,label,manual
 0x001AF0D0,eventHandlers,label,manual
 0x001AF180,kMinimapUpload,label,manual
-0x001AF1A4,kMinimapBlinkA,label,manual
-0x001AF1A8,kMinimapBlinkB,label,manual
+0x001AF1A4,minimapBlinkA,label,manual
+0x001AF1A8,minimapBlinkB,label,manual
 0x001AF1C0,hillStrength,label,manual
 0x001AF1E0,hillRadius,label,manual
 0x001AF200,hillTop,label,manual
@@ -2326,9 +2326,9 @@ address,name,kind,source
 0x001B26D0,kClearZPacket,label,manual
 0x001B2760,kGsDefaultsPacket,label,manual
 0x001B2800,kFadePacketA,label,manual
-0x001B2830,kFadeColourA,label,manual
+0x001B2830,fadeColourA,label,manual
 0x001B2870,kFadePacketB,label,manual
-0x001B28A0,kFadeColourB,label,manual
+0x001B28A0,fadeColourB,label,manual
 0x001B28E0,kClearScreenPacket,label,manual
 0x001B2A10,kBgmBanks,label,manual
 0x001B2DD0,bgmTempos,label,manual
@@ -2692,7 +2692,7 @@ address,name,kind,source
 0x001BD9A8,scheduleRowsAdults,label,manual
 0x001BD9AC,scheduleRowsYoungAdults,label,manual
 0x001BD9B8,frameLoad,label,manual
-0x001BD9C0,kDmaLists,label,manual
+0x001BD9C0,dmaLists,label,manual
 0x001BD9D0,kDeliveryWorkdayLists,label,manual
 0x001BD9D8,kReporterOfficesStart,label,manual
 0x001BD9E0,kAffairLists,label,manual

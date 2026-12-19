@@ -2010,6 +2010,18 @@ namespace mm
         return record;
     }
 
+    namespace
+    {
+        void deletePopup(GuestPtr<CityScene> city)
+        {
+            const GuestPtr<PartyPopup> popup = city->overlay;
+            if (!popup)
+                return;
+            port::callGuest<void>(popup->vtable->dtor, popup, 1);
+            city->overlay = GuestPtr<PartyPopup>{0u};
+        }
+    }
+
     // The phases (jump table 0x1BA6E0; phase in var). 1 and 2: the best friend phones between 6:00 and 23:00 (the call waits 60 minutes
     // and comes again). 3 stages the party by stageStep: 0 fades out (and sets the two voice levels at 0x1BDD14/18 to 100), 1 (when the
     // fade is done) moves the clock to 10:00 (a day on when it was later), brings the people home, pushes the party mode (12), makes the
@@ -2065,17 +2077,16 @@ namespace mm
                 city->clock = party_cast::kStarts;
                 Map_ReturnPeopleHome(city->map);
                 CityScene_PushMode(city, city_mode::kFarewellParty);
-                uint32_t overlay = sdk::operator_new(8u);
-                if (overlay != 0u)
+                const GuestPtr<PartyPopup> popup{sdk::operator_new(sizeof(PartyPopup))};
+                if (popup)
                 {
-                    port::store<uint32_t>(overlay, globals::kPartyPopupBaseVtable);
-                    port::store<uint32_t>(overlay, globals::kPartyPopupVtable);
-                    uint32_t window = sdk::operator_new(0xC0u);
-                    if (window != 0u)
-                        window = Frame_ctor(GuestPtr<Frame>{window}, 0x14, 0x21C, 0xC0, 0x18, 0xC, 0xFFFFFFFFu).address;
-                    port::store<uint32_t>(overlay + 4u, window);
+                    popup->vtable = globals::kPartyPopupVtable;
+                    GuestPtr<Frame> window{sdk::operator_new(0xC0u)};
+                    if (window)
+                        window = Frame_ctor(window, 0x14, 0x21C, 0xC0, 0x18, 0xC, 0xFFFFFFFFu);
+                    popup->frame = window;
                 }
-                city->overlay = GuestPtr<void>{overlay};
+                city->overlay = popup;
                 city->flags = city->flags | city_flag::kFarewellParty;
                 party->stageStep = party->stageStep + 1;
                 Bgm_SetPlaying(0, 1);
@@ -2093,12 +2104,7 @@ namespace mm
                 if (CityScene_GetFade(city) != 0)
                     break;
                 Pad_ReleaseFocus(4);
-                const uint32_t overlay = city->overlay.address;
-                if (overlay != 0u)
-                {
-                    port::callGuest<int64_t>(port::load<uint32_t>(port::load<uint32_t>(overlay) + 8u), overlay, 1);
-                    city->overlay = GuestPtr<void>{0u};
-                }
+                deletePopup(city);
                 data->var = 4;
                 globals::ambienceEnabled.set(1);
                 break;
@@ -2188,12 +2194,7 @@ namespace mm
     void EvFarewellParty_End(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         const GuestPtr<EvPartyData> record = data.as<EvPartyData>();
-        const uint32_t party = city->overlay.address;
-        if (party != 0)
-        {
-            port::callGuest<void>(port::load<uint32_t>(port::load<uint32_t>(party) + 8u), party, 1);
-            city->overlay = GuestPtr<void>{0u};
-        }
+        deletePopup(city);
         Map_GetRecord(city->map, record->actors[party_cast::kFriend].object)->flags &= ~object_flag::kInEvent;
     }
 
@@ -3188,17 +3189,17 @@ namespace mm
                 EvActor_StartTalkAtBuilding(city, address(owner), address(owner)) != 0)
             {
                 const GuestPtr<MapPerson> ownerPerson = record(owner);
-                const uint32_t px = port::load<uint32_t>(ownerPerson.address), pz = port::load<uint32_t>(ownerPerson.address + 8u);
+                const auto x = ownerPerson->x, z = ownerPerson->z; // the two stand where he does
                 ownerPerson->activity = activity::kWork;
                 const GuestPtr<MapPerson> sonPerson = record(son);
                 sonPerson->activity = activity::kWork;
                 EvActor_Follow(city, son, owner);
-                port::store<uint32_t>(sonPerson.address, px);
-                port::store<uint32_t>(sonPerson.address + 8u, pz);
+                sonPerson->x = x;
+                sonPerson->z = z;
                 const GuestPtr<MapPerson> anzuPerson = record(anzu);
                 anzuPerson->activity = activity::kWork;
-                port::store<uint32_t>(anzuPerson.address, px);
-                port::store<uint32_t>(anzuPerson.address + 8u, pz);
+                anzuPerson->x = x;
+                anzuPerson->z = z;
                 const GuestPtr<MapObject> building = Map_GetRecord(map, owner->object);
                 ++building->headingHere;
                 building->occupants = 0;

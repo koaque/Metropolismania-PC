@@ -1013,14 +1013,14 @@ namespace mm
         int housingMesh(GuestPtr<BuildingType> btype, GuestPtr<MapObject> obj, uint32_t part)
         {
             const uint32_t which = part & 7u;
-            const uint32_t shape = globals::kFieldGroundByShape + 2u * obj->unitShape;
+            const GuestPtr<int8_t> shape = GuestPtr<int8_t>{globals::kFieldGroundByShape} + 2 * obj->unitShape;
             if (which == 0)
             {
                 if ((obj->flags & object_flag::kBuilt) == 0)
                     return static_cast<int>(variantMesh(btype, obj) * 2u);
-                return (btype->builtCollision + port::load<int8_t>(shape)) * 2;
+                return (btype->builtCollision + shape[0]) * 2;
             }
-            return (btype->builtCollision + port::load<int8_t>(shape + (which == 1 ? 0u : 1u))) * 2;
+            return (btype->builtCollision + shape[which == 1 ? 0 : 1]) * 2;
         }
     }
 
@@ -1120,7 +1120,7 @@ namespace mm
         {
             const int size = btype->size;
             const int column = remainder(divide(obj->tile, size), 3);
-            const uint32_t set = port::load<uint32_t>(table + 12u * static_cast<uint32_t>(size) + 4u * static_cast<uint32_t>(column));
+            const uint32_t set = GuestPtr<uint32_t>{table}[3 * size + column];
             uint32_t mesh = btype->builtCollision + 3u * set;
             switch (part & 7u)
             {
@@ -1811,13 +1811,13 @@ namespace mm
             return;
         }
         drawLit();
-        const uint32_t signals = globals::kRoadSignalMeshes + 4u * static_cast<uint32_t>(city->trafficPhase * 2 + (obj->roadMesh - lights()) * 8);
-        Instance_DrawMesh(globals::cityPartsModel.get(), matrix, colour, lights() + port::load<int32_t>(signals), mode);
+        const GuestPtr<int32_t> signals = GuestPtr<int32_t>{globals::kRoadSignalMeshes} + (city->trafficPhase * 2 + (obj->roadMesh - lights()) * 8);
+        Instance_DrawMesh(globals::cityPartsModel.get(), matrix, colour, lights() + signals[0], mode);
         const GuestPtr<Vec4> second = facingMatrix(3);
         second[3].x = x;
         second[3].y = y;
         second[3].z = z;
-        Instance_DrawMesh(globals::cityPartsModel.get(), second, colour, lights() + port::load<int32_t>(signals + 4u), mode);
+        Instance_DrawMesh(globals::cityPartsModel.get(), second, colour, lights() + signals[1], mode);
     }
 
     // A road block each tick. Its shape (variant) gets bit d for each direction d whose next block is road

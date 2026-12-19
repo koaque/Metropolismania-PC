@@ -110,7 +110,7 @@ namespace mm::globals
     inline constexpr GuestVar<uint32_t> timerAfterSync{0x001BDCBCu};
 
     // gfx: the two 64 KB DMA lists, which one is current and where it is written, and the packet buffer.
-    inline constexpr uint32_t kDmaLists = 0x001BD9C0u;               // two list addresses
+    inline constexpr GuestPtr<uint32_t> dmaLists{0x001BD9C0u};       // two list addresses
     inline constexpr uint32_t kFramePictures = 0x001F69C0u;          // two packets drawing a 640 x 224 picture (mm_DmaList_InitPackets)
     inline constexpr GuestVar<uint32_t> dmaListIndex{0x001BDCECu};
     inline constexpr GuestVar<uint32_t> dmaListPtr{0x001BDCE0u};     // write position in the current list
@@ -694,8 +694,8 @@ namespace mm::globals
     inline constexpr uint32_t kBldgWastelandVtable = 0x001BD3C0u;
     inline constexpr uint32_t kGameVtable = 0x001BCE60u;
     inline constexpr uint32_t kAppVtable = 0x001BD8D0u;
-    inline constexpr uint32_t kPartyPopupBaseVtable = 0x001BD8B0u; // the farewell party's popup, base class
-    inline constexpr uint32_t kPartyPopupVtable = 0x001BD8E0u;
+    inline constexpr GuestPtr<PartyPopupVtable> kPartyPopupBaseVtable{0x001BD8B0u}; // the farewell party's popup, base class
+    inline constexpr GuestPtr<PartyPopupVtable> kPartyPopupVtable{0x001BD8E0u};
     // The talk event the shopping script works with, base class
     inline constexpr uint32_t kTalkEventBaseVtable = 0x001BD908u;
     inline constexpr uint32_t kTalkEventVtable = 0x001BD8F8u; // its derived class (0x60 more bytes)
@@ -748,8 +748,8 @@ namespace mm::globals
 
     // ui: the minimap's packet: the chain it calls (its texture upload) and the two blinking colour words in it.
     inline constexpr uint32_t kMinimapUpload = 0x001AF180u;
-    inline constexpr uint32_t kMinimapBlinkA = 0x001AF1A4u;
-    inline constexpr uint32_t kMinimapBlinkB = 0x001AF1A8u;
+    inline constexpr GuestVar<uint32_t> minimapBlinkA{0x001AF1A4u};
+    inline constexpr GuestVar<uint32_t> minimapBlinkB{0x001AF1A8u};
 
     // ui: the stage scene: the friendship level names (pointers, Stranger to Best friend) and the members counted at
     // each level 1 to 4 (mm_MemberMeters_Reset), shown on the approval rate page; the telops' texts, music volumes and
@@ -915,9 +915,9 @@ namespace mm::globals
     inline constexpr uint32_t kClearZPacket = 0x001B26D0u;
     inline constexpr uint32_t kClearScreenPacket = 0x001B28E0u;
     inline constexpr uint32_t kFadePacketA = 0x001B2800u;
-    inline constexpr uint32_t kFadeColourA = 0x001B2830u;
+    inline constexpr GuestVar<uint32_t> fadeColourA{0x001B2830u};
     inline constexpr uint32_t kFadePacketB = 0x001B2870u;
-    inline constexpr uint32_t kFadeColourB = 0x001B28A0u;
+    inline constexpr GuestVar<uint32_t> fadeColourB{0x001B28A0u};
     inline constexpr uint32_t kDisplayGifTagA = 0x001B2540u;
     inline constexpr uint32_t kDisplayGifTagB = 0x001B2548u;
     // Mm_A3DObject_LoadAsync's step (mm_InstanceBase_ctor clears it)

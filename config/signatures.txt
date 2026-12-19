@@ -1304,9 +1304,9 @@
 0x00192D60 void mm_EventList_MoveAll(EventQueue *queue, int from, int to);
 0x00193020 void mm_EventQueue_RemoveAt(EventQueue *queue, int bucket, EventQueueEntry *entry);
 0x001930C0 void mm_EventQueue_InsertByPriority(EventQueue *queue, EventQueueEntry *entry, int bucket, int start);
-0x00193220 void mm_PartyPopup_Draw(int popup, int pass);
-0x00193250 void mm_PartyPopup_Update(int popup, CityScene *city);
-0x001932A0 int mm_PartyPopup_dtor(int popup, int16_t deleteFlag);
+0x00193220 void mm_PartyPopup_Draw(PartyPopup *popup, int pass);
+0x00193250 void mm_PartyPopup_Update(PartyPopup *popup, CityScene *city);
+0x001932A0 PartyPopup *mm_PartyPopup_dtor(PartyPopup *popup, int16_t deleteFlag);
 0x00193330 int mm_EvFarewellParty_Answer(EventData *data, CityScene *city, ActorRef *actor, int mode);
 0x00193370 void mm_EvFarewellParty_End(EventData *data, CityScene *city);
 0x001933E0 void mm_EvFarewellParty_Update(EventData *data, CityScene *city);

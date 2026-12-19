@@ -311,7 +311,7 @@ struct TexFileHeader {
 };
 /* Sprite from a .TEX file (0x38 bytes). */
 struct TexSprite {
-    uint8_t unk_00[4];
+    uint32_t vtable;           /* +0x00 0x1BCFD8 (+8: the deleting destructor) */
     GuestPtr<TexFileHeader> image;      /* +0x04 the loaded .TEX file */
     uint32_t packet;           /* +0x08 GS packet (mm_TexSprite_Draw) */
     int32_t x;                 /* +0x0C */
@@ -1543,6 +1543,8 @@ struct WordsBlock;
 struct WordsBlockData;
 struct WordsEventData;
 struct MemberPointer;
+struct PartyPopup;
+struct PartyPopupVtable;
 struct Stamina;
 struct MemberStatus;
 struct SeRequest;
@@ -1969,6 +1971,18 @@ struct Widget {
     int32_t state;             /* +0x00 0 idle, 1 opening, 2 opened, 3 active, 4 closing, 5 closed */
     ps2f timer;               /* +0x04 0 to 1 within a state (mm_Widget_Step) */
     GuestPtr<WidgetVtable> vtable;      /* +0x08 0x1BD400 for the base class */
+};
+
+/* The farewell party's popup (8 bytes): a window frame over the city while the player reads the notice that the party begins. */
+struct PartyPopup {
+    GuestPtr<PartyPopupVtable> vtable;  /* +0x00 0x1BD8E0 (0x1BD8B0 for its base class) */
+    GuestPtr<Frame> frame;              /* +0x04 */
+};
+struct PartyPopupVtable {
+    uint8_t unk_00[8];
+    uint32_t dtor;             /* +0x08 the deleting destructor (mm_PartyPopup_dtor) */
+    uint32_t update;           /* +0x0C (city) */
+    uint32_t draw;             /* +0x10 (pass) */
 };
 
 /* A widget class's virtual methods (0x44 bytes, docs/map/ui.md); each takes the widget first. */
@@ -2469,7 +2483,7 @@ struct CityScene {
     GuestPtr<Minimap> minimap;          /* +0x74 */
     GuestPtr<Markers> markers;          /* +0x78 */
     GuestPtr<Notice> notice;            /* +0x7C */
-    GuestPtr<void> overlay;             /* +0x80 an event's object over the city (the farewell party): vtable +0xC update, +0x10 draw */
+    GuestPtr<PartyPopup> overlay;       /* +0x80 over the city: the farewell party's popup, the only one there is */
     int32_t clock;             /* +0x84 seconds, starts at 6:00 */
     int32_t monthCount;        /* +0x88 one month per in-game day */
     int32_t approval;          /* +0x8C -99..120, starts at 50 */
@@ -2975,6 +2989,7 @@ static_assert(offsetof(TexFileHeader, tilesDown) == 0x0E, "TexFileHeader.tilesDo
 static_assert(offsetof(TexFileHeader, tileWidth) == 0x10, "TexFileHeader.tileWidth");
 static_assert(offsetof(TexFileHeader, tileHeight) == 0x12, "TexFileHeader.tileHeight");
 static_assert(sizeof(TexSprite) == 0x38, "TexSprite size");
+static_assert(offsetof(TexSprite, vtable) == 0x00, "TexSprite.vtable");
 static_assert(offsetof(TexSprite, image) == 0x04, "TexSprite.image");
 static_assert(offsetof(TexSprite, packet) == 0x08, "TexSprite.packet");
 static_assert(offsetof(TexSprite, x) == 0x0C, "TexSprite.x");
@@ -3988,6 +4003,11 @@ static_assert(sizeof(Widget) == 0xC, "Widget size");
 static_assert(offsetof(Widget, state) == 0x00, "Widget.state");
 static_assert(offsetof(Widget, timer) == 0x04, "Widget.timer");
 static_assert(offsetof(Widget, vtable) == 0x08, "Widget.vtable");
+static_assert(offsetof(PartyPopup, vtable) == 0x00, "PartyPopup.vtable");
+static_assert(offsetof(PartyPopup, frame) == 0x04, "PartyPopup.frame");
+static_assert(offsetof(PartyPopupVtable, dtor) == 0x08, "PartyPopupVtable.dtor");
+static_assert(offsetof(PartyPopupVtable, update) == 0x0C, "PartyPopupVtable.update");
+static_assert(offsetof(PartyPopupVtable, draw) == 0x10, "PartyPopupVtable.draw");
 static_assert(sizeof(WidgetVtable) == 0x44, "WidgetVtable size");
 static_assert(offsetof(WidgetVtable, dtor) == 0x08, "WidgetVtable.dtor");
 static_assert(offsetof(WidgetVtable, open) == 0x0C, "WidgetVtable.open");

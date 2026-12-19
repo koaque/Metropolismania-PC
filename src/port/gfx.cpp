@@ -81,7 +81,7 @@ namespace mm
         void appendDmaCall(uint32_t target)
         {
             const uint32_t ptr = globals::dmaListPtr.get();
-            const uint32_t base = port::load<uint32_t>(globals::kDmaLists + 4u * globals::dmaListIndex.get());
+            const uint32_t base = globals::dmaLists[static_cast<int32_t>(globals::dmaListIndex.get())];
             int32_t used = static_cast<int32_t>(ptr - base);
             if (used < 0)
                 used += 3;
@@ -150,12 +150,12 @@ namespace mm
         const uint32_t colour = static_cast<uint32_t>(alpha) << 24;
         if (overAll == 0)
         {
-            port::store<uint32_t>(globals::kFadeColourA, colour);
+            globals::fadeColourA.set(colour);
             appendDmaCall(globals::kFadePacketA);
         }
         else
         {
-            port::store<uint32_t>(globals::kFadeColourB, colour);
+            globals::fadeColourB.set(colour);
             appendDmaCall(globals::kFadePacketB);
         }
     }
@@ -214,7 +214,7 @@ namespace mm
     {
         const uint32_t index = globals::dmaListIndex.get() ^ 1u;
         globals::dmaListIndex.set(index);
-        globals::dmaListPtr.set(port::load<uint32_t>(globals::kDmaLists + 4u * index));
+        globals::dmaListPtr.set(globals::dmaLists[static_cast<int32_t>(index)]);
     }
 
     // Ends the DMA list being built (a CALL of the GS defaults packet at 0x1B2760, then an END tag, unless it is already 0x4000
@@ -223,7 +223,7 @@ namespace mm
     void DmaList_KickFrame()
     {
         constexpr uint32_t kQwc = 0x10009020u, kTadr = 0x10009030u, kChcr = 0x10009000u, kStat = 0x1000E010u;
-        const uint32_t start = port::load<uint32_t>(globals::kDmaLists + 4u * globals::dmaListIndex.get());
+        const uint32_t start = globals::dmaLists[static_cast<int32_t>(globals::dmaListIndex.get())];
         uint32_t cursor = globals::dmaListPtr.get();
         if (static_cast<int32_t>(cursor - start) / 4 < 0x4000)
         {
@@ -287,18 +287,18 @@ namespace mm
     void DmaList_Rewind()
     {
         sdk::sceGsSyncPath(0, 0);
-        globals::dmaListPtr.set(port::load<uint32_t>(globals::kDmaLists + 4u * static_cast<uint32_t>(globals::dmaListIndex.get())));
+        globals::dmaListPtr.set(globals::dmaLists[static_cast<int32_t>(globals::dmaListIndex.get())]);
     }
 
     // Frees the two DMA lists and the packet buffer.
     void DmaList_Free()
     {
-        for (const uint32_t slot : {globals::kDmaLists, globals::kDmaLists + 4u, globals::packetBufBase.address})
+        for (const GuestPtr<uint32_t> block : {globals::dmaLists, globals::dmaLists + 1, GuestPtr<uint32_t>{globals::packetBufBase.address}})
         {
-            if (port::load<uint32_t>(slot) != 0u)
+            if (*block != 0u)
             {
-                sdk::free(port::load<uint32_t>(slot));
-                port::store<uint32_t>(slot, 0u);
+                sdk::free(*block);
+                *block = 0u;
             }
         }
     }
@@ -307,15 +307,16 @@ namespace mm
     // beginning.
     void DmaList_Init()
     {
-        if (port::load<uint32_t>(globals::kDmaLists) == 0u)
-        {
-            port::store<uint32_t>(globals::kDmaLists, sdk::malloc(0x10010u));
-            port::store<uint32_t>(globals::kDmaLists + 4u, sdk::malloc(0x10010u));
-        }
+        if (globals::dmaLists[0] == 0u)
+            for (int list = 0; list < 2; ++list)
+            {
+                const uint32_t block = sdk::malloc(0x10010u);
+                globals::dmaLists[list] = block;
+            }
         if (globals::packetBufBase.get() == 0u)
             globals::packetBufBase.set(sdk::malloc(0x8000u));
         globals::packetBufPos.set(static_cast<int32_t>(globals::packetBufBase.get()));
-        globals::dmaListPtr.set(port::load<uint32_t>(globals::kDmaLists));
+        globals::dmaListPtr.set(globals::dmaLists[0]);
         DmaList_InitPackets();
     }
 
@@ -612,7 +613,7 @@ namespace mm
     // shows the whole image from its origin and builds the packet; a2 nonzero: alpha blended.
     int TexSprite_Load(GuestPtr<TexSprite> sprite, int file, int blend)
     {
-        port::store<uint32_t>(sprite.address, globals::kTexSpriteVtable);
+        sprite->vtable = globals::kTexSpriteVtable;
         port::GuestLocal<GameFile> local;
         File_ctor(local, 0);
         sprite->image = GuestPtr<TexFileHeader>{static_cast<uint32_t>(File_LoadWhole(local, GuestPtr<char>{static_cast<uint32_t>(file)}, GuestPtr<int32_t>{0u}))};
@@ -639,7 +640,7 @@ namespace mm
     {
         if (sprite)
         {
-            port::store<uint32_t>(sprite.address, globals::kTexSpriteVtable);
+            sprite->vtable = globals::kTexSpriteVtable;
             if (sprite->packet != 0u)
             {
                 sdk::free(sprite->packet);

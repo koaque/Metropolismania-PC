@@ -1793,9 +1793,9 @@ namespace mm
     {
         const uint32_t blink = static_cast<uint32_t>(++minimap->blink);
         if ((blink & 0x1Fu) == 0)
-            port::store<uint32_t>(globals::kMinimapBlinkA, (blink & 0x20u) != 0 ? 0x6000C0C0u : 0x60545AA3u);
+            globals::minimapBlinkA.set((blink & 0x20u) != 0 ? 0x6000C0C0u : 0x60545AA3u);
         if ((blink & 7u) == 0)
-            port::store<uint32_t>(globals::kMinimapBlinkB, (blink & 8u) != 0 ? 0x6000F0F0u : 0x60545AA3u);
+            globals::minimapBlinkB.set((blink & 8u) != 0 ? 0x6000F0F0u : 0x60545AA3u);
         A3DObject_Draw(minimap->frameModel);
         Dma_AppendCall(static_cast<int>(GuestPtr<uint8_t>::of(minimap->packet[0]).address));
         A3DObject_Draw(minimap->model);
@@ -2428,10 +2428,10 @@ namespace mm
                 place->x = (fromInt(xOf(object->tile)) - ps2f(64.0f)) + half;
                 place->z = (fromInt(0x80 - zOf(object->tile)) - ps2f(64.0f)) - half;
                 lift = ps2f(0.6f);
-                uint32_t next = GuestPtr<uint16_t>::of(cursor->target).address; // then each object's next on the tile
-                while (port::load<uint16_t>(next) != kNoObject)
+                GuestPtr<uint16_t> next = cursor.field(&CityCursor::target); // then each object's next on the tile
+                while (*next != kNoObject)
                 {
-                    const GuestPtr<MapObject> here = Map_GetRecord(city->map, static_cast<int>(port::load<uint16_t>(next)));
+                    const GuestPtr<MapObject> here = Map_GetRecord(city->map, static_cast<int>(*next));
                     const uint32_t record = static_cast<uint32_t>(Family_Prefetch(here->family, 1));
                     if (record == 0u)
                         TextBox_SetText(lineBox(count()), GuestPtr<char>{globals::kCursorEmptyText}, 1);
@@ -2452,7 +2452,7 @@ namespace mm
                             Frame_SetStyle(lineFrame(count()), band + 9);
                     }
                     cursor->lineCount = count() + 1;
-                    next = here.field(&MapObject::nextOnTile).address;
+                    next = here.field(&MapObject::nextOnTile);
                 }
             }
             else
@@ -2527,10 +2527,10 @@ namespace mm
                 Sound_PlaySe(se::kDecide, 0, 0x3C, 0.0f, 0.0f);
                 const int32_t wanted = cursor->frameStep / 6;
                 int32_t index = 0;
-                uint32_t at = cursor.field(&CityCursor::target).address;
+                GuestPtr<uint16_t> at = cursor.field(&CityCursor::target);
                 for (;;)
                 {
-                    const uint32_t id = port::load<uint16_t>(at);
+                    const uint32_t id = *at;
                     if (id == kNoObject)
                         return;
                     if (index == wanted)
@@ -2541,7 +2541,7 @@ namespace mm
                             CityScene_StartTalk(city, 0, static_cast<int>(id), kNoPerson, talk_origin::kCursor);
                         return;
                     }
-                    at = Map_GetRecord(map(), static_cast<int>(id)).field(&MapObject::nextOnTile).address;
+                    at = Map_GetRecord(map(), static_cast<int>(id)).field(&MapObject::nextOnTile);
                     ++index;
                 }
             }

@@ -411,7 +411,7 @@ namespace mm
         // room left from the current list's start (appendDmaCall), so with the index left as it is every append into the list
         // above the current one counted as overflow and was dropped (every other frame lost its extras). Put back with the rest.
         globals::dmaListIndex.set(globals::dmaListIndex.get() ^ 1u);
-        const uint32_t list = port::load<uint32_t>(globals::kDmaLists + 4u * globals::dmaListIndex.get());
+        const uint32_t list = globals::dmaLists[static_cast<int32_t>(globals::dmaListIndex.get())];
         globals::instanceBuffer.set(globals::instanceBuffer.get() ^ 1);
         const ps2f level = city->waterLevel;
         uint32_t batches = 0, sides = 0;

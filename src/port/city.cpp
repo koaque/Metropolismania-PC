@@ -94,7 +94,7 @@ namespace mm
         city->markers = GuestPtr<Markers>{build(0x130u, [](uint32_t o) { return Markers_ctor(GuestPtr<Markers>{o}).address; })};
         city->notice = GuestPtr<Notice>{build(0x14u, [](uint32_t o) { return Notice_ctor(GuestPtr<Notice>{o}).address; })};
         city->map = GuestPtr<CityMap>{build(0x2F90u, [](uint32_t o) { return CityMap_ctor(GuestPtr<CityMap>{o}).address; })};
-        city->overlay = GuestPtr<void>{0u};
+        city->overlay = GuestPtr<PartyPopup>{0u};
         TerrainGen_Generate(city->map, GuestPtr<uint8_t>::of(globals::stageState()->terrain[0]));
         city->modeStack[0] = city_mode::kLoadGame;
         city->modeDepth = 1;
@@ -606,7 +606,7 @@ namespace mm
         }
         CityScene_UpdateApproval(city);
         if (city->overlay)
-            virtualCall(city->overlay.address, 0u, 0xCu, city.address);
+            port::callGuest<void>(city->overlay->vtable->update, city->overlay, city);
         Notice_Tick(city->notice);
         if (port::enhance::widescreen() != 1.0f) // enhancement: this frame is drawn with the wider view (enhance.h)
             port::enhance::wideFrames().fetch_add(1, std::memory_order_relaxed);
@@ -687,7 +687,7 @@ namespace mm
             CityCursor_Draw(city->cursor);
         StatusPanel_Draw(city->statusPanel);
         if (city->overlay)
-            virtualCall(city->overlay.address, 0u, 0x10u, 2);
+            port::callGuest<void>(city->overlay->vtable->draw, city->overlay, 2);
         Notice_Draw(city->notice);
         if (city->talkOverlay != 0)
         {
