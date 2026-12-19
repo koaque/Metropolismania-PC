@@ -448,9 +448,9 @@ namespace mm
                 if (type == 0 || type >= 5)
                     continue;
                 TerrainGen_Hill(map, 0x88 - 16 * column, 0x88 - 16 * row,
-                                  port::load<float>(globals::kHillStrength + 4 * type),
-                                  port::load<float>(globals::kHillRadius + 4 * type),
-                                  port::load<float>(globals::kHillTop + 4 * type));
+                                  globals::hillStrength[type],
+                                  globals::hillRadius[type],
+                                  globals::hillTop[type]);
             }
         int kind = 0; // the original's register: styles 4 to 7 keep whatever was drawn last
         for (int row = 0; row < 10; ++row)
@@ -464,9 +464,9 @@ namespace mm
                     for (int j = 0; j < 4; ++j)
                     {
                         if (style == 3)
-                            kind = port::load<int32_t>(globals::kScatterKindsStyle3 + 4 * (static_cast<int32_t>(Random_Next()) % 16));
+                            kind = globals::scatterKindsStyle3[static_cast<int32_t>(Random_Next()) % 16];
                         else if (style == 2)
-                            kind = port::load<int32_t>(globals::kScatterKindsStyle2 + 4 * (static_cast<int32_t>(Random_Next()) % 16));
+                            kind = globals::scatterKindsStyle2[static_cast<int32_t>(Random_Next()) % 16];
                         else if (style == 1)
                             kind = 2;
                         else if (style == 0)
@@ -608,7 +608,7 @@ namespace mm
             map->terrainWrite.address += 16u;
         };
         const uint32_t w0 = port::load<uint32_t>(globals::kTerrainQuadWord) | static_cast<uint32_t>((texture - 1) * 0x40 / 4 + 0x2588);
-        const uint32_t w1 = port::load<uint32_t>(globals::kTerrainCoordSets + 4u * static_cast<uint32_t>(coordSet)) + 0x21u;
+        const uint32_t w1 = globals::terrainCoordSets[coordSet] + 0x21u;
         const uint32_t w2 = static_cast<uint32_t>(flags);
         put(a, &w0);
         put(b, &w1);

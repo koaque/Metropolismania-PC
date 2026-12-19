@@ -162,7 +162,7 @@ namespace mm
         port::store<uint8_t>(globals::kApplicantText + 0x1Eu + static_cast<uint32_t>(base), 0);
         sdk::sprintf(line + 0x1Eu, globals::kApplicantTextMetres, size);
         const uint32_t state = static_cast<uint16_t>(entry->state);
-        applicants->stateColour = state < 8 ? port::load<uint8_t>(globals::kApplicantStateColours + state) : 0;
+        applicants->stateColour = state < 8 ? globals::applicantStateColours[state] : 0;
         TextBox_SetText(applicants->cardText, GuestPtr<char>{globals::kApplicantText}, 0);
     }
 
@@ -745,7 +745,7 @@ namespace mm
         const auto model = [&]() { return applicants->frameModel; };
         const auto lightAll = [&](GuestPtr<Vec4> colour) {
             for (uint32_t node = 0; node < 8; ++node)
-                A3DObject_ChangeLuminosity(model(), colour, port::load<uint8_t>(globals::kApplicantNodeGroups + node));
+                A3DObject_ChangeLuminosity(model(), colour, globals::applicantNodeGroups[node]);
         };
         const auto lightFirst = [&](GuestPtr<Vec4> colour) { A3DObject_ChangeLuminosity(model(), colour, 0); };
         const GuestPtr<Vec4> forward = frame.at(&Locals::forward), backward = frame.at(&Locals::backward);
@@ -848,7 +848,7 @@ namespace mm
                     entryColour(applicants, applicants->top, relit);
                     A3DObject_ChangeLuminosity(cardModel(), relit, 0);
                     for (uint32_t node = 0; node < 8; ++node)
-                        A3DObject_ChangeLuminosity(cardModel(), relit, port::load<uint8_t>(globals::kApplicantNodeGroups + node));
+                        A3DObject_ChangeLuminosity(cardModel(), relit, globals::applicantNodeGroups[node]);
                 }
                 A3DObject_Draw(cardModel());
                 const int32_t shown = applicants->count;

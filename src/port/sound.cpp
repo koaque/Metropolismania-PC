@@ -315,7 +315,7 @@ namespace mm
         if (sequenceOver)
             return;
         const auto trackBank = [](uint8_t track) { return globals::bgmTracks()[track].bank; };
-        const auto tempo = [](uint32_t bank) { return port::load<int32_t>(globals::kBgmTempos + 4u * bank); };
+        const auto tempo = [](uint32_t bank) { return globals::bgmTempos[bank]; };
         if (CityScene_GetMode(globals::soundCity.get()) == 7 && globals::bgmState.get() == 0 && globals::bgmPlayedState.get() == 0)
         {
             SoundCmd_MidiSetVolume(15, tempo(trackBank(globals::bgmTrack.get())), 0);
@@ -1402,7 +1402,7 @@ namespace mm
                 {
                     const uint8_t shape = static_cast<uint8_t>(obj->entranceTile);
                     if (shape < 10)
-                        kind = port::load<uint8_t>(globals::kAmbienceKinds + shape);
+                        kind = globals::ambienceKinds[shape];
                     if (kind == 0)
                     {
                         if (obj->type == types::kWasteland || obj->type == 3 || obj->type == 4)

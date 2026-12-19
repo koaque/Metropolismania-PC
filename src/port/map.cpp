@@ -518,10 +518,10 @@ namespace mm
                 ps2f sum = 0.0f, count = 0.0f;
                 for (uint32_t k = 0; k < 8; ++k)
                 {
-                    const int nz = tz + port::load<int32_t>(globals::kRingStepZ + 4u * k);
+                    const int nz = tz + globals::ringStepZ[k];
                     if (nz < 0 || nz >= kMapSize)
                         continue;
-                    const int nx = tx + port::load<int32_t>(globals::kRingStepX + 4u * k);
+                    const int nx = tx + globals::ringStepX[k];
                     if (nx < 0 || nx >= kMapSize)
                         continue;
                     count = count + ps2f(1.0f);

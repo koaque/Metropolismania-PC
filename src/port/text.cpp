@@ -36,7 +36,7 @@ namespace mm
             bool leading = true;
             for (int i = 0; i < 9; ++i)
             {
-                const int32_t power = port::load<int32_t>(globals::kPowersOfTen + 4u * static_cast<uint32_t>(i));
+                const int32_t power = globals::powersOfTen[i];
                 int digit = 0;
                 for (; power <= value; value -= power)
                     ++digit;

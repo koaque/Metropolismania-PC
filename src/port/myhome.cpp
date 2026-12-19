@@ -53,7 +53,7 @@ namespace mm
         view->position = view->target;
         const int facing = Map_GetTileFacing(view->base.city->map, record->tile);
         port::store<uint32_t>(view.field(&MyHomeView::facing).address,
-                              port::load<uint32_t>(globals::kFacingHeadings + 4u * static_cast<uint32_t>(facing)));
+                              globals::facingHeadings[facing]);
         sdk::sceVu0RotMatrixY(turn.address, globals::kIdentityMatrix, view->facing);
         frame->step.x = ps2f(0.0f);
         frame->step.y = ps2f(0.0f);

@@ -72,13 +72,13 @@ namespace mm
             globals::laptopDefaultSet.set(1);
         }
         for (uint32_t i = 0; i < 14; ++i)
-            port::store<uint32_t>(globals::kLaptopEntries + 4u * i, port::load<uint32_t>(globals::kLaptopTemplate + 4u * i));
+            globals::laptopEntries[i] = static_cast<int32_t>(globals::laptopTemplate[i]);
         globals::laptopEntryCount.set(globals::laptopDefaultCount.get());
     }
 
     namespace
     {
-        GuestPtr<int32_t> laptopEntry(int i) { return GuestPtr<int32_t>{globals::kLaptopEntries + 4u * static_cast<uint32_t>(i)}; }
+        GuestPtr<int32_t> laptopEntry(int i) { return globals::laptopEntries + i; }
     }
 
     // Adds an entry (14 slots, -1 free) unless it is there. Entries 6 to 8 are tiers of one thing: a better one
@@ -136,7 +136,7 @@ namespace mm
     void Laptop_SaveState(GuestPtr<Laptop>, GuestPtr<McManager> mc)
     {
         SaveFile_Write(mc, static_cast<int>(globals::laptopEntryCount.address), 4);
-        SaveFile_Write(mc, static_cast<int>(globals::kLaptopEntries), 0x38);
+        SaveFile_Write(mc, static_cast<int>(globals::laptopEntries.address), 0x38);
     }
 
     // Runs the selected laptop entry (selected, into the entry list) and returns the scene mode to go to (the current one
@@ -145,7 +145,7 @@ namespace mm
     int Laptop_RunEntry(GuestPtr<Laptop> laptop, GuestPtr<CityScene> city)
     {
         int mode = CityScene_GetMode(city);
-        const uint32_t entry = port::load<uint32_t>(globals::kLaptopEntries + 4u * static_cast<uint32_t>(laptop->selected));
+        const uint32_t entry = static_cast<uint32_t>(globals::laptopEntries[laptop->selected]);
         const auto player = [&](int playerMode) {
             Player_SetMode(city->player, playerMode);
             return city_mode::kWalk;
@@ -211,7 +211,7 @@ namespace mm
         DmaList_QueueClearZ();
         if (laptop->text.address != 0u)
             TextBox_Draw(laptop->text);
-        uint32_t node = globals::kLaptopEntries;
+        uint32_t node = globals::laptopEntries.address;
         for (int32_t i = 0; i < globals::laptopEntryCount.get(); ++i, node += 4u)
         {
             const uint32_t model = laptop->model.address;
@@ -256,7 +256,7 @@ namespace mm
         };
         const auto box = [&]() { return laptop->text; };
         const auto showSelected = [&]() {
-            Laptop_SetItemText(laptop, city, port::load<uint32_t>(globals::kLaptopEntries + 4u * static_cast<uint32_t>(laptop->selected)));
+            Laptop_SetItemText(laptop, city, static_cast<uint32_t>(globals::laptopEntries[laptop->selected]));
         };
         int result = CityScene_GetMode(city);
         switch (laptop->state)
@@ -396,7 +396,7 @@ namespace mm
     {
         uint32_t bits = 0;
         for (int i = 0; i < globals::laptopEntryCount.get(); ++i)
-            bits |= 1u << (port::load<uint32_t>(globals::kLaptopEntries + 4u * static_cast<uint32_t>(i)) & 31u);
+            bits |= 1u << (static_cast<uint32_t>(globals::laptopEntries[i]) & 31u);
         return bits;
     }
 
@@ -499,7 +499,7 @@ namespace mm
     void Laptop_LoadState(GuestPtr<Laptop>, GuestPtr<McManager> mc)
     {
         SaveFile_Read(mc, static_cast<int>(globals::laptopEntryCount.address), 4);
-        SaveFile_Read(mc, static_cast<int>(globals::kLaptopEntries), 0x38);
+        SaveFile_Read(mc, static_cast<int>(globals::laptopEntries.address), 0x38);
     }
 
     GuestPtr<Laptop> Laptop_dtor(GuestPtr<Laptop> laptop, int16_t deleteFlag)

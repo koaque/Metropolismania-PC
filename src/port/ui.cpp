@@ -1491,7 +1491,7 @@ namespace mm
         entry->column = 0;
         entry->row = 0;
         entry->firstRow = 0;
-        const uint32_t keys = port::load<uint32_t>(globals::kNameEntryKeySets + 4u * static_cast<uint32_t>(entry->keySet));
+        const uint32_t keys = globals::nameEntryKeySets[entry->keySet];
         entry->keyCount = sdk::strlen(keys);
         entry->rows = entry->keyCount / 6;
         if (entry->keyCount % 6 != 0)
@@ -1517,7 +1517,7 @@ namespace mm
         const uint32_t pressed = Pad_Pressed(0);
         const uint32_t repeat = static_cast<uint32_t>(Pad_GetRepeat());
         const auto click = [&](int sound) { Sound_PlaySe(sound, 0, 0x3C, 0.0f, 0.0f); };
-        const auto keys = [&] { return port::load<uint32_t>(globals::kNameEntryKeySets + 4u * static_cast<uint32_t>(entry->keySet)); };
+        const auto keys = [&] { return globals::nameEntryKeySets[entry->keySet]; };
         const auto arrows = [&] {
             entry->moreAbove = entry->firstRow != 0 ? 1 : 0;
             entry->moreBelow = entry->firstRow + 4 < entry->rows ? 1 : 0;
@@ -1841,7 +1841,7 @@ namespace mm
                                   0u, 0x13F7Bu, 0x50u, 0u,
                                   0u, 0u, 0x53u, 0u,
                                   0x8004u, 0x08000000u, 0u, 0u,
-                                  0x30000004u, globals::kAlertColours, 0u, 0x50000004u,
+                                  0x30000004u, globals::alertColours.address, 0u, 0x50000004u,
                                   0x60000000u, 0u, 0u, 0u};
         for (uint32_t i = 0; i < 36u; ++i)
             port::store<uint32_t>(p + 4u * i, words[i]);
@@ -1905,8 +1905,7 @@ namespace mm
         int dest = 0;
         for (int source = 14; source >= 0; --source)
         {
-            port::store<uint32_t>(globals::kAlertColours + 4u * static_cast<uint32_t>(dest),
-                                  port::load<uint32_t>(globals::kAlertColours + 4u * static_cast<uint32_t>(source)));
+            globals::alertColours[dest] = globals::alertColours[source];
             if (--dest < 0)
                 dest = 14;
         }
@@ -2102,7 +2101,7 @@ namespace mm
                     const uint32_t end = static_cast<uint32_t>(sdk::strlen(text));
                     const int progress = CityScene_MissionProgress(city);
                     sdk::sprintf(text + end, globals::kStatusTextThemeShare, progress,
-                                 port::load<uint32_t>(globals::kThemeNames + 4u * static_cast<uint32_t>(level)));
+                                 globals::themeNames[level]);
                 }
             }
             TextBox_SetText(panel->text[0], GuestPtr<char>{text}, 0);

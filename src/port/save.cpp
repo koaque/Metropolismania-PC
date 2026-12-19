@@ -49,8 +49,8 @@ namespace mm
     void SaveFile_DeleteIconSys(GuestPtr<McManager> mc, int dir)
     {
         mc->request = McQueue_Delete(static_cast<int>(mc->queue.address), dir, static_cast<int>(globals::kIconSysName));
-        port::store<int32_t>(globals::kCardTypeChecked, -1);
-        port::store<int32_t>(globals::kCardTypeChecked + 4u, -1);
+        globals::cardTypeChecked[0] = -1;
+        globals::cardTypeChecked[1] = -1;
     }
 
     // Formatting in two steps: state 0 queues it (returning 0), state 1 polls: 0 while busy, then 1 for success or 2
@@ -79,7 +79,6 @@ namespace mm
         globals::saveFilePort.set(portNumber);
         globals::saveFileName.set(name);
         const int queue = static_cast<int>(mc->queue.address);
-        const uint32_t at = 4u * static_cast<uint32_t>(portNumber);
         const GuestPtr<int32_t> result = GuestPtr<int32_t>::of(mc->result);
         const auto advance = [&] { mc->state = mc->state + 1; };
         const auto isDone = [&] { return McQueue_IsDone(queue, mc->request) != 0; };
@@ -87,8 +86,8 @@ namespace mm
         {
         case 0:
         case 5:
-            mc->request = McQueue_GetInfo(queue, portNumber, static_cast<int>(globals::kCardType + at), static_cast<int>(globals::kCardFree + at),
-                                          static_cast<int>(globals::kCardFormatted + at), GuestPtr<int32_t>{0u});
+            mc->request = McQueue_GetInfo(queue, portNumber, static_cast<int>((globals::cardType + portNumber).address), static_cast<int>((globals::cardFree + portNumber).address),
+                                          static_cast<int>((globals::cardFormatted + portNumber).address), GuestPtr<int32_t>{0u});
             advance();
             break;
         case 1:
@@ -97,7 +96,7 @@ namespace mm
                 advance();
             break;
         case 2:
-            if (port::load<int32_t>(globals::kCardType + at) != 2)
+            if (globals::cardType[portNumber] != 2)
             {
                 mc->state = 0;
                 return 2;
@@ -125,11 +124,11 @@ namespace mm
             }
             break;
         case 7:
-            if (port::load<int32_t>(globals::kCardType) != port::load<int32_t>(globals::kCardTypeChecked))
-                port::store<int32_t>(globals::kCardTypeChecked, -1);
-            if (port::load<int32_t>(globals::kCardType + 4u) != port::load<int32_t>(globals::kCardTypeChecked + 0x4u))
-                port::store<int32_t>(globals::kCardTypeChecked + 0x4u, -1);
-            if (port::load<int32_t>(globals::kCardType + at) != 2)
+            if (globals::cardType[0] != globals::cardTypeChecked[0])
+                globals::cardTypeChecked[0] = -1;
+            if (globals::cardType[1] != globals::cardTypeChecked[1])
+                globals::cardTypeChecked[1] = -1;
+            if (globals::cardType[portNumber] != 2)
             {
                 mc->state = 0;
                 return 2;
@@ -203,8 +202,8 @@ namespace mm
     void SaveFile_WriteIconSys(GuestPtr<McManager> mc, int port, int title, int result)
     {
         mc->request = McSave_WriteIconSys(static_cast<int>(mc->queue.address), port, title, result);
-        port::store<int32_t>(globals::kCardTypeChecked, -1);
-        port::store<int32_t>(globals::kCardTypeChecked + 0x4u, -1);
+        globals::cardTypeChecked[0] = -1;
+        globals::cardTypeChecked[1] = -1;
     }
 
     // ---- the memory card manager
@@ -226,9 +225,12 @@ namespace mm
         McManager_InitSlots();
         mc->scanState = 0;
         // Card type, free space and formatted flag of port 0, then of port 1.
-        for (const uint32_t word : {globals::kCardType, globals::kCardFree, globals::kCardFormatted, globals::kCardType + 4u,
-                                    globals::kCardFree + 4u, globals::kCardFormatted + 4u})
-            port::store<uint32_t>(word, 0u);
+        for (int i = 0; i < 2; ++i)
+        {
+            globals::cardType[i] = 0;
+            globals::cardFree[i] = 0;
+            globals::cardFormatted[i] = 0;
+        }
         return mc;
     }
 
@@ -311,18 +313,17 @@ namespace mm
     // card, no card when there is no PS2 memory card in the slot, full with fewer than 0x3EE units free.
     uint8_t McManager_GetCardStatus(GuestPtr<McManager>, int card)
     {
-        const uint32_t c = 4u * static_cast<uint32_t>(card);
-        const int32_t type = port::load<int32_t>(globals::kCardType + c);
-        if (type != port::load<int32_t>(globals::kCardTypeChecked + c))
+        const int32_t type = globals::cardType[card];
+        if (type != globals::cardTypeChecked[card])
             return card_status::kChecking;
-        const int32_t result = port::load<int32_t>(globals::kCardResult + c);
+        const int32_t result = globals::cardResult[card];
         if (result == -1 || result == -2)
             return card_status::kChecking;
         if (type != 2)
             return card_status::kNoCard;
-        if (port::load<int32_t>(globals::kCardFormatted + c) == 0)
+        if (globals::cardFormatted[card] == 0)
             return card_status::kUnformatted;
-        return port::load<int32_t>(globals::kCardFree + c) < 0x3EE ? card_status::kFull : card_status::kReady;
+        return globals::cardFree[card] < 0x3EE ? card_status::kFull : card_status::kReady;
     }
 
     // Forgets both cards and every save slot.
@@ -330,8 +331,8 @@ namespace mm
     {
         for (uint32_t i = 0; i < 2; ++i)
         {
-            port::store<int32_t>(globals::kCardTypeChecked + 4u * i, -1);
-            port::store<int32_t>(globals::kCardResult + 4u * i, -4);
+            globals::cardTypeChecked[i] = -1;
+            globals::cardResult[i] = -4;
         }
         for (uint32_t slot = 0; slot < 16; ++slot)
         {
@@ -346,9 +347,9 @@ namespace mm
         mc->scanState = 0;
         for (uint32_t i = 0; i < 2; ++i)
         {
-            port::store<int32_t>(globals::kCardType + 4u * i, 0);
-            port::store<int32_t>(globals::kCardFree + 4u * i, 0);
-            port::store<int32_t>(globals::kCardFormatted + 4u * i, 0);
+            globals::cardType[i] = 0;
+            globals::cardFree[i] = 0;
+            globals::cardFormatted[i] = 0;
         }
     }
 
@@ -375,9 +376,9 @@ namespace mm
     // A card is usable when it is a PS2 memory card (type 2) and its word at kCardFormatted is 0.
     int McManager_IsCardUsable(GuestPtr<McManager>, int card)
     {
-        if (port::load<int32_t>(globals::kCardType + 4u * static_cast<uint32_t>(card)) != 2)
+        if (globals::cardType[card] != 2)
             return 0;
-        return port::load<int32_t>(globals::kCardFormatted + 4u * static_cast<uint32_t>(card)) != 0 ? 0 : 1;
+        return globals::cardFormatted[card] != 0 ? 0 : 1;
     }
 
     namespace
@@ -707,8 +708,8 @@ namespace mm
         }
         const int32_t month = fromBcd(clock.month);
         sdk::sprintf(text.address, globals::kSlotTextFormat, *cursor < 8 ? 1 : 2,
-                     port::load<uint32_t>(globals::kMonthNames + 4u * static_cast<uint32_t>(month)), dayText,
-                     port::load<uint32_t>(globals::kNumberSuffixes + 4u * suffix), yearText, hourText, minuteText);
+                     globals::monthNames[month], dayText,
+                     globals::numberSuffixes[suffix], yearText, hourText, minuteText);
         *isNewest = *cursor == newest ? 1u : 0u;
         McManager_FormatSlotLine(mc, *cursor, text, *cursor == newest ? 1 : 0);
         *cursor = *cursor + 1;
@@ -757,15 +758,15 @@ namespace mm
         port::GuestFrame<0x40> frame;
         const uint32_t nameBuffer = frame.ptr().address + 0x20u;
         const int queue = queueOf(mc);
-        const GuestPtr<int32_t> type{globals::kCardType}, formatted{globals::kCardFormatted}, result{globals::kCardResult};
-        const GuestPtr<int32_t> checked{globals::kCardTypeChecked}, scanned{globals::kCardTypeScanned};
+        const GuestPtr<int32_t> type = globals::cardType, formatted = globals::cardFormatted, result = globals::cardResult;
+        const GuestPtr<int32_t> checked = globals::cardTypeChecked, scanned = globals::cardTypeScanned;
         const GuestPtr<int32_t> none{0};
         const int entryName = static_cast<int>(GuestPtr<char>::of(globals::scanDirEntry()->name[0]).address);
         int32_t &state = mc->scanState;
         const auto cardInfo = [&] {
             for (uint32_t p = 0; p < 2; ++p)
-                mc->request = McQueue_GetInfo(queue, static_cast<int>(p), static_cast<int>(globals::kCardType + 4u * p),
-                                              static_cast<int>(globals::kCardFree + 4u * p), static_cast<int>(globals::kCardFormatted + 4u * p),
+                mc->request = McQueue_GetInfo(queue, static_cast<int>(p), static_cast<int>((globals::cardType + static_cast<int32_t>(p)).address),
+                                              static_cast<int>((globals::cardFree + static_cast<int32_t>(p)).address), static_cast<int>((globals::cardFormatted + static_cast<int32_t>(p)).address),
                                               result + static_cast<int32_t>(p));
         };
         const auto done = [&] { return McQueue_IsDone(queue, mc->request) != 0; };

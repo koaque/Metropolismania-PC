@@ -169,9 +169,9 @@ namespace mm
 
     namespace
     {
-        int blockStepX(int dir) { return port::load<int32_t>(globals::kBlockStepX + 4u * static_cast<uint32_t>(dir)); }
+        int blockStepX(int dir) { return globals::blockStepX[dir]; }
 
-        int blockStepZ(int dir) { return port::load<int32_t>(globals::kBlockStepZ + 4u * static_cast<uint32_t>(dir)); }
+        int blockStepZ(int dir) { return globals::blockStepZ[dir]; }
     }
 
     // The walkable tile next to a building's footprint (size tiles from (x, z)), trying the four sides at
@@ -647,7 +647,7 @@ namespace mm
         const GuestPtr<uint16_t> lists{base + 0x120u}, slots{base + 0x248u};
         const GuestPtr<Vec4> position{base + 0x220u}, colour{base + 0x230u};
         const auto list = [&](uint32_t group) { return lists + static_cast<int32_t>(0x20u * group); };
-        const GuestPtr<float> headings{globals::kFacingHeadings}; // by facing
+        const GuestPtr<float> headings{globals::facingHeadings.address}; // by facing
         if ((btype->flags & type_flag::kPeopleSpots) == 0 || (obj->flags & object_flag::kBuilt) == 0)
             return;
         const int32_t open = static_cast<int32_t>(port::callGuest<int64_t>(btype->vtable->isOpen, btype, city, obj));
@@ -874,7 +874,7 @@ namespace mm
     {
         const int shape = obj->unitShape;
         const int base = btype->builtMesh + obj->style * 26;
-        const auto partMesh = [&](int index) { return base + port::load<int8_t>(globals::kHousingPartMesh + 4u * shape + index); };
+        const auto partMesh = [&](int index) { return base + globals::housingPartMesh[4u * shape + index]; };
         int first = -1, second = -1;
         switch (*part & 7u)
         {
@@ -958,10 +958,10 @@ namespace mm
         }
         const uint8_t shapeA = BldgHousing_UnitAt(btype, facing, xA, zA, count, own->rule, city, isUnitA, height);
         const uint8_t shapeB = BldgHousing_UnitAt(btype, facing, xB, zB, count, own->rule, city, isUnitB, height);
-        setShape(obj, port::load<uint8_t>(globals::kHousingShapeByPair + 7u * shapeB + shapeA));
+        setShape(obj, globals::housingShapeByPair[7u * shapeB + shapeA]);
         const GuestPtr<MapObject> first = Map_GetTileObject(city->map, x, z);
         if (shapeOf(first) != shapeOf(obj))
-            setShape(obj, port::load<uint8_t>(globals::kHousingShapeByFirst + 6u * shapeOf(obj) + shapeOf(first)));
+            setShape(obj, globals::housingShapeByFirst[6u * shapeOf(obj) + shapeOf(first)]);
         if (shapeOf(obj) != oldShape)
         {
             if (*isUnitA != 0)
@@ -1832,7 +1832,7 @@ namespace mm
         int shape = 0;
         for (int dir = 0; dir < 4; ++dir)
             if (Map_TileWalkable(city->map, x + blockStepX(dir), z + blockStepZ(dir)) != 0)
-                shape += port::load<int32_t>(globals::kBlockDirBit + 4u * static_cast<uint32_t>(dir));
+                shape += globals::blockDirBit[dir];
         obj->roadShape = static_cast<uint16_t>(shape);
         BldgRoad_FindNeighbours(btype, city, obj, x, z);
         const ps2f level = 0.0f;
@@ -1964,7 +1964,7 @@ namespace mm
         // Each road shape has four corner numbers; by corner, its x and z offsets and its heading number (the headings
         // are the table the building people use by facing).
         const GuestPtr<uint32_t> shapeCorners{globals::kRoadShapeCorners}, cornerHeading{globals::kRoadCornerHeadings};
-        const GuestPtr<float> cornerX{globals::kRoadCornerX}, cornerZ{globals::kRoadCornerZ}, headings{globals::kFacingHeadings};
+        const GuestPtr<float> cornerX{globals::kRoadCornerX}, cornerZ{globals::kRoadCornerZ}, headings{globals::facingHeadings.address};
         for (int i = 0; i < count && i < 4; ++i)
         {
             const GuestPtr<MapPerson> person = people + list[i];
@@ -2247,8 +2247,8 @@ namespace mm
                 if (roll >= 6 && roll < 11 && BldgWasteland_FindSpot(btype, city, static_cast<int>(obj.address), static_cast<uint32_t>(x),
                                                                      static_cast<uint32_t>(z), spot) != 0)
                 {
-                    const int sx = x + port::load<int32_t>(globals::kWastelandStepX + 4u * *spot);
-                    const int sz = z + port::load<int32_t>(globals::kWastelandStepZ + 4u * *spot);
+                    const int sx = x + globals::wastelandStepX[*spot];
+                    const int sz = z + globals::wastelandStepZ[*spot];
                     if (Map_TileWalkable(city->map, sx, sz) != 0 || Map_TileIsLeveled(city->map, sx, sz) != 0)
                         Map_PlaceObject(city->map, 0, 3, x, z, city);
                 }

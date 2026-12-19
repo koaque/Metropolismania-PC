@@ -151,7 +151,7 @@ namespace mm
         inline constexpr int32_t kPlaceGoods = 5;
     }
 
-    // The laptop's entries (globals::kLaptopEntries).
+    // The laptop's entries (globals::laptopEntries).
     namespace laptop_entry
     {
         inline constexpr int32_t kSaveOrQuit = 0, kPhone = 1, kChalk = 2, kApplicationForm = 3, kTownPages = 4, kCarNavigation = 5,

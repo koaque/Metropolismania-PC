@@ -18,7 +18,7 @@ namespace mm
     // A character type from its CHARTYPE.BIN record.
     GuestPtr<CharClass> CharType_ctor(GuestPtr<CharClass> cls, GuestPtr<CharTypeRecord> record)
     {
-        const auto part = [](uint8_t index) { return GuestPtr<void>{port::load<uint32_t>(globals::kCharParts + 4u * index)}; };
+        const auto part = [](uint8_t index) { return GuestPtr<void>{globals::charParts[index]}; };
         cls->vtable = globals::kCharTypeVtable;
         cls->parts[0] = part(record->parts[0]);
         cls->parts[1] = part(record->parts[1]);
@@ -37,11 +37,11 @@ namespace mm
     {
         for (uint32_t i = 0; i < 25; ++i)
         {
-            const uint32_t timer = globals::kCharTypeTimers + 4u * i;
+            const uint32_t timer = globals::charTypeTimers.address + 4u * i;
             if (port::load<int32_t>(timer) != 0)
                 port::store<int32_t>(timer, port::load<int32_t>(timer) - 1);
             if (port::load<int32_t>(timer) == 0)
-                port::store<int32_t>(globals::kCharTypeSlots + 4u * i, kNoPerson);
+                globals::charTypeSlots[i] = kNoPerson;
         }
     }
 
@@ -50,8 +50,8 @@ namespace mm
     {
         for (uint32_t i = 0; i < 25; ++i)
         {
-            port::store<int32_t>(globals::kCharTypeSlots + 4u * i, kNoPerson);
-            port::store<int32_t>(globals::kCharTypeTimers + 4u * i, 0);
+            globals::charTypeSlots[i] = kNoPerson;
+            globals::charTypeTimers[i] = 0;
         }
     }
 
@@ -165,8 +165,8 @@ namespace mm
             direction->z = -root()->slot.matrix[0].x;
             Vec3_Normalize(direction, direction);
         }
-        const auto slotPerson = [](int i) { return GuestPtr<int32_t>{globals::kCharTypeSlots + 4u * static_cast<uint32_t>(i)}; };
-        const auto slotTimer = [](int i) { return GuestPtr<int32_t>{globals::kCharTypeTimers + 4u * static_cast<uint32_t>(i)}; };
+        const auto slotPerson = [](int i) { return GuestPtr<int32_t>{globals::charTypeSlots.address + 4u * static_cast<uint32_t>(i)}; };
+        const auto slotTimer = [](int i) { return GuestPtr<int32_t>{globals::charTypeTimers.address + 4u * static_cast<uint32_t>(i)}; };
         const auto slotFacing = [](int i) { return GuestPtr<Vec4>{globals::kCharTypeFacings + 0x10u * static_cast<uint32_t>(i)}; };
         int slot = -1;
         for (int i = 0; i < 25; ++i)
@@ -217,7 +217,7 @@ namespace mm
     int16_t Person_FindBuildingInList(GuestPtr<CityScene> city, int list, int x, int z, int mode, int16_t skipA, int16_t skipB)
     {
         uint16_t best = kNoObject;
-        int bestDistance = port::load<uint16_t>(globals::kBuildingListRanges + 2u * static_cast<uint32_t>(list));
+        int bestDistance = globals::buildingListRanges[list];
         port::GuestLocal<uint32_t> count;
         const GuestPtr<uint16_t> items = Map_GetTileList(city->map, list, count);
         for (int i = 0; i < static_cast<int>(*count); ++i)
@@ -292,8 +292,8 @@ namespace mm
         const int x = xOf(home->tile), z = zOf(home->tile);
         for (int i = 0; i < 24; ++i)
         {
-            const int bx = x + port::load<int32_t>(globals::kFieldBlockStepX + 4u * i);
-            const int bz = z + port::load<int32_t>(globals::kFieldBlockStepZ + 4u * i);
+            const int bx = x + globals::fieldBlockStepX[i];
+            const int bz = z + globals::fieldBlockStepZ[i];
             const GuestPtr<MapObject> here = Map_GetTileObject(city->map, bx, bz);
             if (homeOfFamily(here, 60))
             {
@@ -303,8 +303,8 @@ namespace mm
             bool open = true;
             for (int k = 0; k < 4 && open; ++k)
             {
-                const int tx = bx + port::load<int32_t>(globals::kFieldTileStepX + 4u * k);
-                const int tz = bz + port::load<int32_t>(globals::kFieldTileStepZ + 4u * k);
+                const int tx = bx + globals::fieldTileStepX[k];
+                const int tz = bz + globals::fieldTileStepZ[k];
                 const uint16_t type = Map_GetTileObject(city->map, tx, tz)->type;
                 if (type != 2 && type != 3 && type != 10)
                 {
@@ -995,7 +995,7 @@ namespace mm
             const int32_t again = static_cast<int32_t>(port::readHardware32(0x10000000u));
             const int list = (person->flags & person_flag::kCultRecruit) != 0
                                  ? tile_list::kCult
-                                 : port::load<uint8_t>(globals::kScheduleDestinations + 8u * person->schedState + static_cast<uint32_t>(again & 7));
+                                 : globals::scheduleDestinations[8u * person->schedState + static_cast<uint32_t>(again & 7)];
             destination = list == 0 ? person->home : findIn(list, 1, skip);
             break;
         }
@@ -1137,7 +1137,7 @@ namespace mm
                                                              port::load<uint16_t>(globals::kAnimFrameSteps + 4u * static_cast<uint32_t>(animation))));
         if (!(static_cast<int32_t>(port::load<uint16_t>(frameAt)) < length))
         {
-            const int32_t restart = port::load<int32_t>(globals::kAnimRestarts + 4u * static_cast<uint32_t>(animation));
+            const int32_t restart = globals::animRestarts[animation];
             if (restart == -1)
                 port::store<uint16_t>(frameAt, static_cast<uint16_t>(length / 5));
             else if (restart == -2)
@@ -1542,8 +1542,8 @@ namespace mm
         port::GuestLocal<Vec4> offset;
         for (uint32_t i = 0; i < 9; ++i)
         {
-            const int stepX = port::load<int32_t>(globals::kNeighbourStepX + 4u * i);
-            const int stepZ = port::load<int32_t>(globals::kNeighbourStepZ + 4u * i);
+            const int stepX = globals::neighbourStepX[i];
+            const int stepZ = globals::neighbourStepZ[i];
             *cursor = Map_GetTileObject(city->map, x + stepX, z + stepZ)->firstPerson;
             for (;;)
             {
@@ -1784,8 +1784,8 @@ namespace mm
         for (int ring = 0; ring < 3; ++ring)
             for (int dir = 0; dir < 4; ++dir)
             {
-                const int tx = x + ring * port::load<int32_t>(globals::kPathStepX + 4u * static_cast<uint32_t>(dir));
-                const int tz = z + ring * port::load<int32_t>(globals::kPathStepZ + 4u * static_cast<uint32_t>(dir));
+                const int tx = x + ring * globals::pathStepX[dir];
+                const int tz = z + ring * globals::pathStepZ[dir];
                 if (Map_TileWalkable(city->map, tx, tz) == 0)
                     continue;
                 const uint16_t road = Map_GetTileObject(city->map, tx, tz)->tile;
@@ -1849,9 +1849,8 @@ namespace mm
             if (children == 2)
                 return schedule::kChildInDaycare;
             if (!female)
-                return port::load<uint8_t>(globals::kScheduleRowsAdults + ((family + static_cast<uint32_t>(member)) & 1u));
-            return port::load<uint8_t>(globals::kScheduleRowsWives +
-                                       static_cast<uint32_t>(remainder(static_cast<int32_t>(family + static_cast<uint32_t>(member)), 3)));
+                return globals::scheduleRowsAdults[((family + static_cast<uint32_t>(member)) & 1u)];
+            return globals::scheduleRowsWives[static_cast<uint32_t>(remainder(static_cast<int32_t>(family + static_cast<uint32_t>(member)), 3))];
         };
         if (age < 4)
             return schedule::kSmallChild;
@@ -1871,8 +1870,7 @@ namespace mm
                 return type == types::kStudentAccom ? schedule::kUniversity : schedule::kHomeType;
             if (member == 1)
                 return spouse();
-            return port::load<uint8_t>(globals::kScheduleRowsYoungAdults +
-                                       static_cast<uint32_t>(remainder(static_cast<int32_t>(family + static_cast<uint32_t>(member)), 3)));
+            return globals::scheduleRowsYoungAdults[static_cast<uint32_t>(remainder(static_cast<int32_t>(family + static_cast<uint32_t>(member)), 3))];
         }
         if (age < 60)
         {
@@ -1880,8 +1878,7 @@ namespace mm
                 return schedule::kHomeType;
             if (member == 1)
                 return spouse();
-            return port::load<uint8_t>(globals::kScheduleRowsAdults +
-                                       static_cast<uint32_t>(remainder(static_cast<int32_t>(family + static_cast<uint32_t>(member)), 3)));
+            return globals::scheduleRowsAdults[static_cast<uint32_t>(remainder(static_cast<int32_t>(family + static_cast<uint32_t>(member)), 3))];
         }
         if ((typeFlags & type_flag::kOwnSchedule) != 0 || member == 0)
             return schedule::kHomeType;

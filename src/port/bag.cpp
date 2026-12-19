@@ -119,7 +119,7 @@ namespace mm
     // they hold goods; 0 when none matches.
     int Bag_FindItem(GuestPtr<Bag> bag, uint32_t id)
     {
-        const uint32_t end = slotAddress(bag, port::load<uint8_t>(globals::kBagSlotsBySize + bag->size));
+        const uint32_t end = slotAddress(bag, globals::bagSlotsBySize[bag->size]);
         for (uint32_t slot = slotAddress(bag, 0);; slot += 16u)
         {
             const uint16_t group = GuestPtr<BagSlot>{slot}->group;
@@ -134,7 +134,7 @@ namespace mm
     // has no size again.
     void Bag_RemoveSlot(GuestPtr<Bag> bag, GuestPtr<BagSlot> slot)
     {
-        const int slots = port::load<uint8_t>(globals::kBagSlotsBySize + bag->size);
+        const int slots = globals::bagSlotsBySize[bag->size];
         for (int i = 0; i < slots; ++i)
         {
             if (slotAddress(bag, static_cast<uint32_t>(i)) != slot.address)
@@ -307,7 +307,7 @@ namespace mm
         const uint32_t line = frame.ptr().address + 0x50u;
         const auto list = [&] { return bag->list; };
         ListMenu_ClearItem(list(), -1);
-        for (int i = 0; i < port::load<uint8_t>(globals::kBagSlotsBySize + bag->size); ++i)
+        for (int i = 0; i < globals::bagSlotsBySize[bag->size]; ++i)
         {
             const GuestPtr<BagSlot> slot{bag.address + 4u + 0x10u * static_cast<uint32_t>(i)};
             if (slot->group == 0)
@@ -459,7 +459,7 @@ namespace mm
             bag->list = GuestPtr<ListMenu>{list};
             bag->list->canSelect = 0;
             bag->list->canCancel = 0;
-            for (int i = 0; i < port::load<uint8_t>(globals::kBagSlotsBySize + bag->size); ++i)
+            for (int i = 0; i < globals::bagSlotsBySize[bag->size]; ++i)
                 ListMenu_AddItems(bag->list, 0xC, 1, 0, -1, 0, -1);
             BagMenu_RefreshList(bag);
             bag->nameText = GuestPtr<TextBox>{makeTextBox(7, 8, -1)};

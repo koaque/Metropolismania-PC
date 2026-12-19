@@ -114,19 +114,19 @@ def run(exe: Path, elf: Path, port: Path, records: Path, cards: list[Path], env:
     if wrong:
         print(f"[difftest] not exact: {', '.join(wrong)}")
     if not only and not missing:
-        write_results(records / "results.json", results)
+        write_results(records / "results.json", results, addresses(port))
     return 0 if clean and not missing and not wrong else 1
 
 
-def write_results(path: Path, results: dict[str, tuple[int, int]]) -> None:
+def addresses(port: Path) -> dict[str, int]:
+    """Every function's address, from the generated game_functions.h (mm::addr)."""
+    text = (port / "game_functions.h").read_text(encoding="utf-8")
+    return {name: int(value, 16) for name, value in re.findall(r"constexpr uint32_t (\w+) = (0x[0-9A-Fa-f]+)u?;", text)}
+
+
+def write_results(path: Path, results: dict[str, tuple[int, int]], where: dict[str, int]) -> None:
     """results.json as a whole run in one process writes it (tools/port_status.py reads it)."""
-    addresses = {}
-    if path.exists():
-        addresses = {entry["name"]: address for address, entry in json.loads(path.read_text(encoding="utf-8")).items()}
-    unknown = [name for name, (_, replayed) in results.items() if replayed and name not in addresses]
-    if unknown:  # a function's first records: the addresses come from a run in one process
-        print(f"[difftest] results.json left as it was; run without --jobs once for: {', '.join(unknown)}")
-        return
-    lines = [f'  "{addresses[name]}": {{"name": "{name}", "records": {replayed}, "failed": {replayed - exact}, '
-             f'"pass": {"true" if exact == replayed else "false"}}}' for name, (exact, replayed) in results.items() if name in addresses]
+    entries = {f"0x{where[name]:08X}": {"name": name, "records": replayed, "failed": replayed - exact, "pass": replayed > 0 and exact == replayed}
+               for name, (exact, replayed) in results.items()}
+    lines = [f"  {json.dumps(address)}: {json.dumps(entry)}" for address, entry in entries.items()]
     path.write_bytes(("{\n" + ",\n".join(lines) + "\n}\n").encode("utf-8"))

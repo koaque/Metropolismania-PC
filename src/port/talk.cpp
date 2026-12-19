@@ -931,7 +931,7 @@ namespace mm
         sdk::sprintf(line, globals::kTalkCardName, GuestPtr<char>::of(member->givenName[0]).address,
                      GuestPtr<char>::of(member->surname[0]).address, number);
         TextBox_SetText(card->upperText, GuestPtr<char>{line}, 0);
-        sdk::sprintf(line, globals::kTalkCardLine, port::load<uint32_t>(globals::kTalkTierTexts + 4u * tier));
+        sdk::sprintf(line, globals::kTalkCardLine, globals::talkTierTexts[tier]);
         const uint32_t table = globals::profileBlock.get();
         sdk::sprintf(line + static_cast<uint32_t>(sdk::strlen(line)), globals::kTalkCardLine,
                      table + port::load<uint16_t>(table + 2u * (variant + charType * 3u)));

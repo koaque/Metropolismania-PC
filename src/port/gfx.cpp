@@ -1157,9 +1157,9 @@ namespace mm
     void InstanceBuf_Init()
     {
         const uint32_t first = sdk::mw_NewArray(0x31380u);
-        port::store<uint32_t>(globals::kInstanceBuffers, first);
+        globals::instanceBuffers[0] = first;
         const uint32_t second = sdk::mw_NewArray(0x31380u);
-        port::store<uint32_t>(globals::kInstanceBuffers + 0x4u, second);
+        globals::instanceBuffers[1] = second;
         for (int i = 0; i < 0x708; ++i)
             for (const uint32_t base : {first, second})
             {
@@ -1178,7 +1178,7 @@ namespace mm
         // 0x1A4780 fogs for 2, clips the triangles that cross the view volume for 1 (CityRender_CollectObjects).
         void queueSlot(GuestPtr<Vec4> matrix, GuestPtr<Vec4> colour, int mode)
         {
-            const uint32_t buffer = port::load<uint32_t>(globals::kInstanceBuffers + 4u * static_cast<uint32_t>(globals::instanceBuffer.get()));
+            const uint32_t buffer = globals::instanceBuffers[globals::instanceBuffer.get()];
             const GuestPtr<InstanceSlot> slot = GuestPtr<InstanceSlot>{buffer} + globals::instanceCount.get();
             for (int row = 0; row < 4; ++row)
                 slot->matrix[row] = matrix[row];

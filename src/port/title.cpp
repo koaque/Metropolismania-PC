@@ -833,10 +833,10 @@ namespace mm
     {
         const auto playDueSound = [&] {
             const int next = scene->logoSound;
-            if (scene->logoTime < ps2f(port::load<float>(globals::kIntroSoundFrames + 4u * static_cast<uint32_t>(next))))
+            if (scene->logoTime < ps2f(globals::introSoundFrames[next]))
                 return;
             scene->logoSound = next + 1;
-            Sound_PlaySe(port::load<uint8_t>(globals::kIntroSounds + static_cast<uint32_t>(next)), 0, 0x3C, 0.0f, 0.0f);
+            Sound_PlaySe(globals::introSounds[next], 0, 0x3C, 0.0f, 0.0f);
         };
         switch (scene->pressStep)
         {
@@ -989,7 +989,7 @@ namespace mm
     int Title_MenuInput(GuestPtr<TitleScene> scene)
     {
         const uint32_t pressed = Pad_Pressed(0);
-        const auto codeButton = [](int step) { return port::load<uint32_t>(globals::kSoundTestCode + 4u * static_cast<uint32_t>(step)); };
+        const auto codeButton = [](int step) { return globals::soundTestCode[step]; };
         int result = -1;
         if (pressed != 0)
         {
@@ -1101,19 +1101,19 @@ namespace mm
             return 1;
         int last = -1;
         for (int i = 0; i < 0x30; ++i)
-            if (port::load<uint32_t>(globals::kCharParts + 4u * static_cast<uint32_t>(i)) != 0)
+            if (globals::charParts[i] != 0)
                 last = i;
         if (last < 0)
             return 0;
         const uint32_t pick = static_cast<uint32_t>(Random_TimerMix()) % static_cast<uint32_t>(last + 1);
-        scene->previewModel = GuestPtr<A3DObject>{port::load<uint32_t>(globals::kCharParts + 4u * pick)};
+        scene->previewModel = GuestPtr<A3DObject>{globals::charParts[pick]};
         scene->previewState = 0;
         scene->previewTurn = -1.4f;
         scene->previewTime = 0.0f;
         const ps2f meshValue = A3D_GetAnimLength(scene->previewModel, scene->previewState);
         scene->previewEnd = static_cast<float>(meshValue);
-        scene->previewTurnStep = port::load<float>(globals::kPreviewTurnSteps + 4u * pick);
-        scene->previewText = GuestPtr<char>{port::load<uint32_t>(globals::kPreviewTexts + 4u * pick)};
+        scene->previewTurnStep = globals::previewTurnSteps[pick];
+        scene->previewText = GuestPtr<char>{globals::previewTexts[pick]};
         return 1;
     }
 

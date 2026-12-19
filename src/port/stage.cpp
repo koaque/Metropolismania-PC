@@ -238,7 +238,7 @@ namespace mm
             for (;;)
             {
                 const int32_t at = scene->briefingIndex;
-                const uint32_t stageId = port::load<uint16_t>(globals::kBriefingExtraStages + 2u * static_cast<uint32_t>(at));
+                const uint32_t stageId = globals::briefingExtraStages[at];
                 if (stageId == 0)
                 {
                     scene->briefingIndex = 0;
@@ -248,7 +248,7 @@ namespace mm
                 {
                     scene->briefingIndex = at + 1;
                     sdk::strcpy(port::guest(scene->text),
-                                port::load<uint32_t>(globals::kBriefingExtraTexts + 4u * static_cast<uint32_t>(at)));
+                                globals::briefingExtraTexts[at]);
                     found = true;
                     break;
                 }
@@ -261,7 +261,7 @@ namespace mm
         }
         const int32_t stage = scene->stage;
         sdk::sprintf(port::guest(scene->text), globals::kBriefingTextMission, static_cast<uint32_t>(stage),
-                     port::load<uint32_t>(globals::kBriefingStageTexts + 4u * static_cast<uint32_t>(remainder(stage - 1, 0x19))));
+                     globals::briefingStageTexts[remainder(stage - 1, 0x19)]);
         scene->briefingPhase = scene->briefingPhase + 1;
         scene->briefingIndex = 0;
         scene->nextAnimation = 2;
@@ -383,7 +383,7 @@ namespace mm
                     port::store<uint8_t>(end, 0x20);
                 port::store<uint8_t>(end, 0);
                 TextBox_AppendText(text(), GuestPtr<char>{line}, 1);
-                Text_FormatPadded(GuestPtr<char>{line}, port::load<int32_t>(globals::kFriendshipCounts + 4u * i), 5);
+                Text_FormatPadded(GuestPtr<char>{line}, globals::friendshipCounts[i], 5);
                 TextBox_AppendText(text(), GuestPtr<char>{line}, 1);
             }
             nextCaptionPhase(s);
@@ -428,7 +428,7 @@ namespace mm
             makeCaptionBox(scene, 0x11, 0x14);
             TextBox_SetCharSize(text(), 0, 0xD0, 0, 0x140);
             if (kind != 2)
-                TextBox_SetText(text(), GuestPtr<char>{port::load<uint32_t>(globals::kTelopTexts + 4u * kind)}, 0);
+                TextBox_SetText(text(), GuestPtr<char>{globals::telopTexts[kind]}, 0);
             else
             {
                 TextBox_SetText(text(), GuestPtr<char>{globals::kTelopTextThanks}, 0);
@@ -444,7 +444,7 @@ namespace mm
                         port::load<int8_t>(globals::kMayorName + static_cast<uint32_t>(sdk::strlen(globals::kMayorName)) - 1u) != 0x73)
                         append(globals::kTelopTextS);
                 }
-                append(port::load<uint32_t>(globals::kTelopTexts + 0x8u));
+                append(globals::telopTexts[2]);
             }
             scene->scroll = 0;
             scene->fade = 0;
@@ -454,7 +454,7 @@ namespace mm
         case 1:
             if (Sound_IsBusy() == 0)
             {
-                SoundCmd_MidiSetVolume(0, port::load<int32_t>(globals::kTelopVolumes + 4u * kind), 0);
+                SoundCmd_MidiSetVolume(0, globals::telopVolumes[kind], 0);
                 SoundCmd_MidiPlay(0, 7, 0, 0, 0);
                 nextPhase();
             }
@@ -470,7 +470,7 @@ namespace mm
                 uint32_t buttons = Pad_Held(0);
                 if (stage == 6)
                     buttons = 0;
-                if (buttons == 0x800u || buttons == 0x40u || port::load<int32_t>(globals::kTelopScrollEnds + 4u * kind) < scene->scroll)
+                if (buttons == 0x800u || buttons == 0x40u || globals::telopScrollEnds[kind] < scene->scroll)
                 {
                     scene->fade = 1;
                     SoundCmd_MidiFade(0, 0, 0x20, 0);
@@ -661,7 +661,7 @@ namespace mm
         DmaList_QueueClearScreen();
         const int32_t stage = scene->stage;
         const uint32_t row = static_cast<uint32_t>(stage < 8 ? stage : 7);
-        const uint32_t action = port::load<uint8_t>(globals::kStageSceneActions + (row << 3) + scene->step);
+        const uint32_t action = globals::stageSceneActions[(row << 3) + scene->step];
         const auto nextPhase = [scene]() { scene->step = static_cast<uint8_t>(scene->step + 1); };
         // The caption box (caption) is deleted once the scene moves on.
         const auto goOn = [&]() {

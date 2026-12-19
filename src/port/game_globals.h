@@ -25,13 +25,13 @@ namespace mm
 namespace mm::globals
 {
     // family: three bitsets with one bit per family id (0x4E4 bytes each).
-    inline constexpr uint32_t kFamiliesInCity = 0x001D4410u; // A: the family lives in the city
-    inline constexpr uint32_t kFamiliesKnown = 0x001D4900u;  // B: known through the Town's Pages
-    inline constexpr uint32_t kFamiliesLeft = 0x001D4DF0u;   // C: the family moved away
+    inline constexpr GuestPtr<uint32_t> familiesInCityBits{0x001D4410u}; // A: the family lives in the city
+    inline constexpr GuestPtr<uint32_t> familiesKnown{0x001D4900u};  // B: known through the Town's Pages
+    inline constexpr GuestPtr<uint32_t> familiesLeftBits{0x001D4DF0u};   // C: the family moved away
 
     // random: Knuth's subtractive generator. Entries 1..55 of an int64_t table (entry 0 unused) and the
     // index of the last value handed out (gp-0x7CD4).
-    inline constexpr uint32_t kRandomTable = 0x001F55D0u;
+    inline constexpr GuestPtr<int64_t> randomTable{0x001F55D0u};
     inline constexpr uint32_t kRandomNext = 0x001BDC9Cu;
     // Five words that mm_Random_TimerMix runs as a cascade (each adds the one before it), with timer 0 mixed
     // into the first.
@@ -74,7 +74,7 @@ namespace mm::globals
     // 0x30 per bank) and each bank's tempo word.
     inline constexpr uint32_t kBgmTracks = 0x001F8120u;
     inline constexpr uint32_t kBgmBanks = 0x001B2A10u;
-    inline constexpr uint32_t kBgmTempos = 0x001B2DD0u;
+    inline constexpr GuestPtr<int32_t> bgmTempos{0x001B2DD0u};
     inline constexpr uint32_t kSoundTable = 0x001B2EE0u;                // 0x10 bytes per sound id; flag 0x10 = owned
     inline constexpr uint32_t kSoundStatus = 0x0020B7C0u;               // driver status block (0x40 bytes) as received
     inline constexpr uint32_t kSoundStatusView = 0x0020B840u;           // the same with the queued commands merged in
@@ -86,11 +86,11 @@ namespace mm::globals
     inline constexpr GuestVar<uint32_t> padData{0x001BDCCCu};        // pad buffer of port 0 read this frame (0 = none)
     inline constexpr GuestVar<int32_t> padFocusOwner{0x001BDCB0u};   // 0 = nobody (mm_Pad_TakeFocus)
     inline constexpr GuestVar<uint32_t> padFocusMask{0x001BDCB4u};   // buttons other owners do not see
-    inline constexpr uint32_t kPadPortStates = 0x001BDB08u;          // int32_t per port, 100 = ready (gp-0x7E68)
+    inline constexpr GuestPtr<int32_t> padPortStates{0x001BDB08u};          // int32_t per port, 100 = ready (gp-0x7E68)
     inline constexpr uint32_t kPadBuffers = 0x001F3AC0u;             // 0x20 bytes per port
 
     // family: one member byte per (family * 6 + member): friendship meter in bits 0-6, friend flag in bit 7.
-    inline constexpr uint32_t kMemberBytes = 0x001C59B0u;
+    inline constexpr GuestPtr<uint8_t> memberBytes{0x001C59B0u};
 
     // font, claims: data loaded from DATA\FONT1222.GF and DATA\BIN\CLAIM.BIN.
     inline constexpr GuestVar<uint32_t> fontData{0x001BDC98u};       // 0x90 bytes per glyph; the first is the blank
@@ -206,7 +206,7 @@ namespace mm::globals
     inline constexpr uint32_t kMemberStatus = 0x001F32F0u;
 
     // laptop: the active entries (one word each) and their count.
-    inline constexpr uint32_t kLaptopEntries = 0x001F36F0u;
+    inline constexpr GuestPtr<int32_t> laptopEntries{0x001F36F0u};
     inline constexpr GuestVar<int32_t> laptopEntryCount{0x001BDAB8u};
     inline constexpr uint32_t kLaptopLift = 0x001AF680u; // (1.86, 0.45, -7.8, 0): the selected entry's offset (mm_Laptop_Animate)
 
@@ -215,8 +215,8 @@ namespace mm::globals
 
     // char: 25 slots of people recently turned to face the player (person index, 6000 = free), their timers and
     // the direction each faces (Vec4; mm_Person_TurnToPlayer).
-    inline constexpr uint32_t kCharTypeSlots = 0x001C5110u;
-    inline constexpr uint32_t kCharTypeTimers = 0x001C5310u;
+    inline constexpr GuestPtr<int32_t> charTypeSlots{0x001C5110u};
+    inline constexpr GuestPtr<int32_t> charTypeTimers{0x001C5310u};
     inline constexpr uint32_t kCharTypeFacings = 0x001C5180u;
 
     // stage: the stage state saved with the city (0x284 bytes); it starts with the city's name (saves show
@@ -246,7 +246,7 @@ namespace mm::globals
     inline constexpr uint32_t kWordsBlockCache = 0x00718190u, kWordsBlockCacheEnd = 0x007181B0u;
 
     // bag: the slots of each bag size (bytes 0, 4, 10, 20 for sizes 0 to 3).
-    inline constexpr uint32_t kBagSlotsBySize = 0x001B5B08u;
+    inline constexpr GuestPtr<uint8_t> bagSlotsBySize{0x001B5B08u};
 
     // family: the families living in the city, and those that joined and left since the last payday (mm_EvPayday_Update starts
     // the two again); all three are saved.
@@ -254,9 +254,9 @@ namespace mm::globals
     inline constexpr GuestVar<int32_t> familiesJoinedSincePayday{0x001F32E4u};
     inline constexpr GuestVar<int32_t> familiesLeftSincePayday{0x001F32E8u};
     inline constexpr uint32_t kFamilyTableA = 0x001F26E0u; // 256 words, cleared by mm_Family_ResetState
-    inline constexpr uint32_t kFamilyTableB = 0x001F2AE0u; // 256 words
+    inline constexpr GuestPtr<uint32_t> familyTableB{0x001F2AE0u}; // 256 words
     // The family record cache (mm_Family_Get, mm_Family_Prefetch): 256 slots; for each slot the family number
-    // (kFamilyTableA), the frame it was last used (kFamilyTableB) and the file queue request still reading it or -1 (kFamilyTableC).
+    // (kFamilyTableA), the frame it was last used (familyTableB) and the file queue request still reading it or -1 (kFamilyTableC).
     inline constexpr uint32_t kFamilyTableC = 0x001F2EE0u;
     inline constexpr uint32_t kFamilyRecords = 0x001D52E0u;  // 0x1D4 bytes each; the halfword at +0x20 is 0 while it loads
     inline constexpr GuestVar<uint32_t> familyFile{0x001BDA94u};        // the GameFile of FAMILY.BIN (asynchronous)
@@ -287,12 +287,12 @@ namespace mm::globals
     // save: per card port (two words each): card type (2 = PS2 memory card), free space, formatted, the
     // type at the last check, the type when the save slot scan ended, and the last result (-1, -2: a new
     // card); then the entries returned by the scan's last directory read.
-    inline constexpr uint32_t kCardType = 0x001BDB60u;
-    inline constexpr uint32_t kCardFree = 0x001BDB68u;
-    inline constexpr uint32_t kCardFormatted = 0x001BDB70u;
-    inline constexpr uint32_t kCardTypeChecked = 0x001BDB78u;
-    inline constexpr uint32_t kCardTypeScanned = 0x001BDB80u;
-    inline constexpr uint32_t kCardResult = 0x001BDB88u;
+    inline constexpr GuestPtr<int32_t> cardType{0x001BDB60u};
+    inline constexpr GuestPtr<int32_t> cardFree{0x001BDB68u};
+    inline constexpr GuestPtr<int32_t> cardFormatted{0x001BDB70u};
+    inline constexpr GuestPtr<int32_t> cardTypeChecked{0x001BDB78u};
+    inline constexpr GuestPtr<int32_t> cardTypeScanned{0x001BDB80u};
+    inline constexpr GuestPtr<int32_t> cardResult{0x001BDB88u};
     inline constexpr GuestVar<int32_t> cardDirEntries{0x001BDB90u};
     // save: the 16 save slots (8 per card): entries found when scanned (1 for a save, -4 = unknown), title
     // (from icon.sys), directory entry and folder name (0x20 bytes).
@@ -343,18 +343,18 @@ namespace mm::globals
     inline constexpr uint32_t kAmbienceGrid = 0x001FC690u;
     inline constexpr uint32_t kAmbienceCounts = 0x001B35F0u;
     // Terrain ambience variant by an object's look[4] byte (10 entries; 0 = decide by the object's type).
-    inline constexpr uint32_t kAmbienceKinds = 0x001B3728u;
+    inline constexpr GuestPtr<uint8_t> ambienceKinds{0x001B3728u};
 
     // gfx: model instance slots for this frame: the two buffers (by frame), which one is current, how many are
     // used (0x708 at most), and a second count with its own limit for mm_Instance_DrawNodeLimited.
-    inline constexpr uint32_t kInstanceBuffers = 0x001BDA20u;
+    inline constexpr GuestPtr<uint32_t> instanceBuffers{0x001BDA20u};
     inline constexpr GuestVar<int32_t> instanceCount{0x001BDA28u};
     inline constexpr GuestVar<int32_t> instanceBuffer{0x001BDA30u};
     inline constexpr GuestVar<int32_t> instanceLimitedCount{0x001BDA34u};
     inline constexpr GuestVar<int32_t> instanceLimit{0x001BD980u};
     inline constexpr GuestVar<float> frameLoad{0x001BD9B8u};          // the last frame's work in percent of a 60 Hz frame (timer 0 ticks)
 
-    // city: building drawing. The four facings' matrices (a turn about y by kFacingHeadings), which the draw slots fill
+    // city: building drawing. The four facings' matrices (a turn about y by facingHeadings), which the draw slots fill
     // in with the translation in the last row, the models holding the road and building meshes and the wasteland
     // meshes, and the steps to the four neighbouring 2x2 blocks (north, east, south, west).
     inline constexpr uint32_t kBuildingMatrices = 0x001B2590u;
@@ -369,29 +369,29 @@ namespace mm::globals
     inline constexpr GuestVar<GuestPtr<A3DObject>> ranchModelA{0x001BDBE8u};     // the ranch once built, always drawn
     inline constexpr GuestVar<GuestPtr<A3DObject>> ranchModelB{0x001BDBECu};     // drawn on top when the type's slot +0x24 answers yes
     inline constexpr GuestVar<GuestPtr<A3DObject>> ranchModelC{0x001BDBF0u};     // drawn on top when it answers no
-    inline constexpr uint32_t kBlockStepX = 0x001B13F0u; // int[4]: 0, 2, 0, -2
-    inline constexpr uint32_t kBlockStepZ = 0x001B1400u; // int[4]: -2, 0, 2, 0
-    inline constexpr uint32_t kBlockDirBit = 0x001B1410u; // int[4]: 1, 2, 4, 8 (road shape bit per direction)
+    inline constexpr GuestPtr<int32_t> blockStepX{0x001B13F0u}; // int[4]: 0, 2, 0, -2
+    inline constexpr GuestPtr<int32_t> blockStepZ{0x001B1400u}; // int[4]: -2, 0, 2, 0
+    inline constexpr GuestPtr<int32_t> blockDirBit{0x001B1410u}; // int[4]: 1, 2, 4, 8 (road shape bit per direction)
     // city camera (mm_CityCamera_Update): per zoom level the eye's offset in the player's frame, for clear
     // weather and for the rest (four Vec4 each); the near levels' target, 2 ahead of the player (0, 0, -2, 0);
     // the fog's far distance by level height, 29.5, 29.5, 32.5 and 40.5.
     inline constexpr uint32_t kCameraLevelsClear = 0x001AEF30u;
     inline constexpr uint32_t kCameraLevelsWeather = 0x001AEF70u;
     inline constexpr uint32_t kCameraLookAhead = 0x001AEFB0u;
-    inline constexpr uint32_t kFogFarByLevel = 0x001AEFC0u;
-    inline constexpr uint32_t kPathStepX = 0x001AEFD0u; // int[4]: 0, 2, 0, -2 (the same steps, mm_Path_NextWaypoint's copy)
-    inline constexpr uint32_t kPathStepZ = 0x001AEFE0u; // int[4]: -2, 0, 2, 0
+    inline constexpr GuestPtr<float> fogFarByLevel{0x001AEFC0u};
+    inline constexpr GuestPtr<int32_t> pathStepX{0x001AEFD0u}; // int[4]: 0, 2, 0, -2 (the same steps, mm_Path_NextWaypoint's copy)
+    inline constexpr GuestPtr<int32_t> pathStepZ{0x001AEFE0u}; // int[4]: -2, 0, 2, 0
     // The heading (turn about y) for each facing 0..3 (mm_Map_GetTileFacing), float[4]: pi, -pi/2, 0, pi/2. The
     // building people, the road corners and the my-home view turn by it.
-    inline constexpr uint32_t kFacingHeadings = 0x001B2690u;
+    inline constexpr GuestPtr<uint32_t> facingHeadings{0x001B2690u};
     // Housing blocks: mesh offset of each of the four block parts, per unit shape (int8[11][4]).
-    inline constexpr uint32_t kHousingPartMesh = 0x001B14F0u;
+    inline constexpr GuestPtr<int8_t> housingPartMesh{0x001B14F0u};
     // The eight tiles around a tile and the tile itself, as x and z steps (int[9] each).
-    inline constexpr uint32_t kNeighbourStepX = 0x001AEFF0u;
+    inline constexpr GuestPtr<int32_t> neighbourStepX{0x001AEFF0u};
     // The eight tiles around a tile, without itself (int[8] each), clockwise from the south.
-    inline constexpr uint32_t kRingStepX = 0x001AF2A0u;
-    inline constexpr uint32_t kRingStepZ = 0x001AF2C0u;
-    inline constexpr uint32_t kNeighbourStepZ = 0x001AF020u;
+    inline constexpr GuestPtr<int32_t> ringStepX{0x001AF2A0u};
+    inline constexpr GuestPtr<int32_t> ringStepZ{0x001AF2C0u};
+    inline constexpr GuestPtr<int32_t> neighbourStepZ{0x001AF020u};
 
     // gfx: start of the packet buffer (mm_DmaList_BeginScene rewinds to it).
     inline constexpr GuestVar<uint32_t> packetBufBase{0x001BDCE4u};
@@ -402,7 +402,7 @@ namespace mm::globals
     inline constexpr uint32_t kPauseWindowOpen = 0x001B0910u;
     inline constexpr uint32_t kPauseWindowClosed = 0x001B0920u;
     // ui: the status panel alert's 15 colours (a pulse), moved along one entry per frame.
-    inline constexpr uint32_t kAlertColours = 0x001AF370u;
+    inline constexpr GuestPtr<uint32_t> alertColours{0x001AF370u};
     // ui: the status panel's 19 sprites (0x20 bytes each: two ST float pairs, then two XY word pairs in 1/16
     // pixel units), drawn from its packet (mm_StatusPanel_BuildPacket).
     inline constexpr uint32_t kStatusPanelSprites = 0x001AF3B0u;
@@ -413,13 +413,13 @@ namespace mm::globals
     inline constexpr uint32_t kLogoLetterPlaces = 0x001B17E0u;
     // title: the logo intro's timed effects: the animation frame of each (float, 84 to 664, then 9000 as an
     // end mark) and its sound (uint8).
-    inline constexpr uint32_t kIntroSoundFrames = 0x001B1A20u;
-    inline constexpr uint32_t kIntroSounds = 0x001B1A10u;
+    inline constexpr GuestPtr<float> introSoundFrames{0x001B1A20u};
+    inline constexpr GuestPtr<uint8_t> introSounds{0x001B1A10u};
     // title: the idle wobble of the selected choice, (0, -5, 0, 1) and (0, -10, 0, 1) (mm_Title_DrawChoicesIdle).
     inline constexpr uint32_t kChoiceWobbleSmall = 0x001B1850u;
     inline constexpr uint32_t kChoiceWobbleLarge = 0x001B1860u;
     // title: the sound test code, pad words ending in 0: Up, Up, Down, Down, Left, Right, Left, Right, L1, R1.
-    inline constexpr uint32_t kSoundTestCode = 0x001B1790u;
+    inline constexpr GuestPtr<uint32_t> soundTestCode{0x001B1790u};
     // the loading screen sprite's circling offset, (0, -10, 0, 1) (mm_LoadingScreen_Update).
     inline constexpr uint32_t kLoadingCircle = 0x001B13D0u;
     // Town's Pages contents (mm_TownPages_FillContents): the heading, CLOSE, the dashes line before a page
@@ -544,11 +544,11 @@ namespace mm::globals
     inline constexpr uint32_t kZeroVector = 0x001B26B0u;  // (0, 0, 0, 0)
     // terrain generation (mm_TerrainGen_Generate): by terrain type 0..4, the Smooth strength, radius and floor
     // (floats), and for the plants of a cell the 16 object kinds (ints) drawn for plant style 2 and 3.
-    inline constexpr uint32_t kHillStrength = 0x001AF1C0u;
-    inline constexpr uint32_t kHillRadius = 0x001AF1E0u;
-    inline constexpr uint32_t kHillTop = 0x001AF200u;
-    inline constexpr uint32_t kScatterKindsStyle2 = 0x001AF220u;
-    inline constexpr uint32_t kScatterKindsStyle3 = 0x001AF260u;
+    inline constexpr GuestPtr<float> hillStrength{0x001AF1C0u};
+    inline constexpr GuestPtr<float> hillRadius{0x001AF1E0u};
+    inline constexpr GuestPtr<float> hillTop{0x001AF200u};
+    inline constexpr GuestPtr<int32_t> scatterKindsStyle2{0x001AF220u};
+    inline constexpr GuestPtr<int32_t> scatterKindsStyle3{0x001AF260u};
     // terrain drawing (mm_Terrain_Draw), by camera zoom step: the projection's x and y extent, the camera's z offset (floats),
     // the reach in tiles (ints) and the far distance in two sets (picked by the caller), plus the camera heights where
     // the zoom steps change, in two sets.
@@ -577,12 +577,12 @@ namespace mm::globals
     inline constexpr GuestVar<int8_t> timeOfDayStarted{0x001BDBB4u};
 
     // char: model parts loaded from CHAR.A3D (pointer table, indexed by CHARTYPE.BIN record bytes).
-    inline constexpr uint32_t kCharParts = 0x001F3B90u;
+    inline constexpr GuestPtr<uint32_t> charParts{0x001F3B90u};
 
     // laptop: the default entry count (4 the first time) and its "set" flag; the entry template.
     inline constexpr GuestVar<int32_t> laptopDefaultCount{0x001BDABCu};
     inline constexpr GuestVar<int8_t> laptopDefaultSet{0x001BDAC0u};
-    inline constexpr uint32_t kLaptopTemplate = 0x001AF640u;
+    inline constexpr GuestPtr<uint32_t> laptopTemplate{0x001AF640u};
 
     // models: OBJECT.A3D's models (kObjectModels, one pointer each) by what draws them.
     inline constexpr GuestVar<GuestPtr<A3DObject>> statusAlertModel{0x001F3B00u};  // model 0: the status panel's alert
@@ -627,11 +627,11 @@ namespace mm::globals
     // Mm_Instance_DrawModelEx stores the part it draws; nothing reads it
     inline constexpr GuestVar<GuestPtr<A3DObject>> lastAttachedPart{0x001BDA38u};
 
-    // models: the player and the boss (entries 81 and 54 of kCharParts) and the MYHOME files' blocks after the first
+    // models: the player and the boss (entries 81 and 54 of charParts) and the MYHOME files' blocks after the first
     // (kMyHomeBlocks: MYHOME.A3L, COLLI.A3L, PROFILE.BIN); the building types keep the collision block
     // (mm_BldgType_BaseCtor; collide.cpp reads it).
     inline constexpr GuestVar<GuestPtr<A3DObject>> playerModel{0x001F3CD4u};
-    // Entry 54 of kCharParts: the boss in the briefing
+    // Entry 54 of charParts: the boss in the briefing
     inline constexpr GuestVar<GuestPtr<A3DObject>> bossModel{0x001F3C68u};
     inline constexpr GuestVar<uint32_t> colliBlock{0x001F3CE4u};             // COLLI.A3L
     // PROFILE.BIN: per character type three profile texts (halfword offsets), mm_TalkCard_FillText
@@ -708,7 +708,7 @@ namespace mm::globals
     // Int per member look: how far mm_Words_CollectNearbyHomes looks
     inline constexpr uint32_t kLookRanges = 0x001B97F0u;
     // Per argument a pointer to a zero-ended list of character types (mm_Words_PickResidentByType)
-    inline constexpr uint32_t kResidentTypeLists = 0x001BE950u;
+    inline constexpr GuestPtr<uint32_t> residentTypeLists{0x001BE950u};
     // The starting word the want iterators copy into their locals (gp statics)
     inline constexpr GuestVar<uint32_t> claimResidentStart{0x001BDC1Cu};
     inline constexpr GuestVar<uint32_t> acquaintanceSupplyStart{0x001BDC20u};
@@ -734,7 +734,7 @@ namespace mm::globals
     // ui: the status panel: four sprites' screen corners inside kStatusPanelSprites (the XY pairs at +0x10 and +0x18 of
     // sprites 8, 9 and 10), the digit glyphs after the sprites, and the theme words by mission kind.
     inline constexpr uint32_t kStatusPanelGlyphs = 0x001AF610u; // the digit glyphs' sprite words
-    inline constexpr uint32_t kThemeNames = 0x001B6470u;        // pointers by mission kind ("", offices, ..., up-scale)
+    inline constexpr GuestPtr<uint32_t> themeNames{0x001B6470u};        // pointers by mission kind ("", offices, ..., up-scale)
 
     // ui: the laptop: the selected and other entries' colours (Vec4), and each entry's description (0x80 bytes per
     // line).
@@ -755,14 +755,14 @@ namespace mm::globals
     // scroll ends by kind; the per-stage briefing words (25) and the extra briefing texts with their stage ids
     // (zero-ended); the actions per row and step (mm_StageScene_Update); the camera's eye and target.
     inline constexpr uint32_t kFriendshipNames = 0x001B0790u;
-    inline constexpr uint32_t kFriendshipCounts = 0x001C5780u;    // int[4]
-    inline constexpr uint32_t kTelopTexts = 0x001B0800u;
-    inline constexpr uint32_t kTelopVolumes = 0x001B07A8u;
-    inline constexpr uint32_t kTelopScrollEnds = 0x001B0810u;
-    inline constexpr uint32_t kBriefingStageTexts = 0x001B0820u;
-    inline constexpr uint32_t kBriefingExtraTexts = 0x001B0890u;
-    inline constexpr uint32_t kBriefingExtraStages = 0x001B71F0u;
-    inline constexpr uint32_t kStageSceneActions = 0x001B07C0u;
+    inline constexpr GuestPtr<int32_t> friendshipCounts{0x001C5780u};    // int[4]
+    inline constexpr GuestPtr<uint32_t> telopTexts{0x001B0800u};
+    inline constexpr GuestPtr<int32_t> telopVolumes{0x001B07A8u};
+    inline constexpr GuestPtr<int32_t> telopScrollEnds{0x001B0810u};
+    inline constexpr GuestPtr<uint32_t> briefingStageTexts{0x001B0820u};
+    inline constexpr GuestPtr<uint32_t> briefingExtraTexts{0x001B0890u};
+    inline constexpr GuestPtr<uint16_t> briefingExtraStages{0x001B71F0u};
+    inline constexpr GuestPtr<uint8_t> stageSceneActions{0x001B07C0u};
     inline constexpr uint32_t kStageSceneEye = 0x001B08D0u;
     inline constexpr uint32_t kStageSceneTarget = 0x001B08E0u;
     // The telop bank's three file names built at run time (0x20 bytes each)
@@ -782,15 +782,15 @@ namespace mm::globals
     inline constexpr uint32_t kWantsWinClosed = 0x001B0900u;
 
     // ui: the name entry's key sets (a pointer per set).
-    inline constexpr uint32_t kNameEntryKeySets = 0x001B13E0u;
+    inline constexpr GuestPtr<uint32_t> nameEntryKeySets{0x001B13E0u};
 
     // title: the camera (eye, target), the new game's camera, the character preview's turn steps (float) and texts.
     inline constexpr uint32_t kTitleEye = 0x001B17C0u;
     inline constexpr uint32_t kTitleTarget = 0x001B17D0u;
     inline constexpr uint32_t kNewGameEye = 0x001B19F0u;
     inline constexpr uint32_t kNewGameTarget = 0x001B1A00u;
-    inline constexpr uint32_t kPreviewTurnSteps = 0x001B1870u;
-    inline constexpr uint32_t kPreviewTexts = 0x001B1930u;
+    inline constexpr GuestPtr<float> previewTurnSteps{0x001B1870u};
+    inline constexpr GuestPtr<uint32_t> previewTexts{0x001B1930u};
 
     // ui: the Town's Pages book's open and closed places (Vec4, slid between in mm_TownPages_Update).
     inline constexpr uint32_t kTownPagesOpen = 0x001B1A50u;
@@ -802,8 +802,8 @@ namespace mm::globals
 
     // ui: the applicant card: the state colours (byte per entry state below 8), the frame's node per card kind and the
     // markers' x offsets, the card nodes' luminosity groups (bytes per node), its text buffer and the bytes it cuts.
-    inline constexpr uint32_t kApplicantStateColours = 0x001BD998u;
-    inline constexpr uint32_t kApplicantNodeGroups = 0x001B7A10u;
+    inline constexpr GuestPtr<uint8_t> applicantStateColours{0x001BD998u};
+    inline constexpr GuestPtr<uint8_t> applicantNodeGroups{0x001B7A10u};
     inline constexpr uint32_t kApplicantFrameNodes = 0x001B7A18u;
     inline constexpr uint32_t kApplicantMarkerX = 0x001B7A20u;
     inline constexpr uint32_t kApplicantText = 0x001F3790u;
@@ -817,8 +817,8 @@ namespace mm::globals
     // city: housing unit shapes from neighbours (bytes, 7 per row and 6 per row), field ground textures by unit shape
     // (halfwords), the road's signal meshes by traffic phase, the road corner places and headings by shape, the
     // wasteland's spot steps, the office collision mesh tables (floor and nearest hit), the scene's camera.
-    inline constexpr uint32_t kHousingShapeByPair = 0x001B1480u;
-    inline constexpr uint32_t kHousingShapeByFirst = 0x001B14C0u;
+    inline constexpr GuestPtr<uint8_t> housingShapeByPair{0x001B1480u};
+    inline constexpr GuestPtr<uint8_t> housingShapeByFirst{0x001B14C0u};
     inline constexpr uint32_t kFieldGroundByShape = 0x001B1520u;
     inline constexpr uint32_t kRoadSignalMeshes = 0x001B1540u;
     inline constexpr uint32_t kRoadCornerX = 0x001B15E0u;
@@ -827,8 +827,8 @@ namespace mm::globals
     inline constexpr uint32_t kRoadShapeCorners = 0x001B1670u;
     // Vec4: the first two members' spots, the rest share the second
     inline constexpr uint32_t kFieldPeopleSpots = 0x001B1460u;
-    inline constexpr uint32_t kWastelandStepX = 0x001B1770u;
-    inline constexpr uint32_t kWastelandStepZ = 0x001B1780u;
+    inline constexpr GuestPtr<int32_t> wastelandStepX{0x001B1770u};
+    inline constexpr GuestPtr<int32_t> wastelandStepZ{0x001B1780u};
     inline constexpr uint32_t kOfficeHitMeshes = 0x001B1408u;
     inline constexpr uint32_t kOfficeFloorMeshes = 0x001B1428u;
     inline constexpr uint32_t kCityEye = 0x001B2480u;
@@ -862,13 +862,13 @@ namespace mm::globals
     // per schedule state), the farm fields' block steps and tile steps, the building list's first distance (halfword
     // per list).
     inline constexpr uint32_t kAnimFrameSteps = 0x001AF080u;
-    inline constexpr uint32_t kAnimRestarts = 0x001AF050u;
-    inline constexpr uint32_t kScheduleDestinations = 0x001B0BD0u;
-    inline constexpr uint32_t kFieldBlockStepX = 0x001B0C50u;
-    inline constexpr uint32_t kFieldBlockStepZ = 0x001B0CB0u;
-    inline constexpr uint32_t kFieldTileStepX = 0x001B0D10u;
-    inline constexpr uint32_t kFieldTileStepZ = 0x001B0D20u;
-    inline constexpr uint32_t kBuildingListRanges = 0x001B0D30u;
+    inline constexpr GuestPtr<int32_t> animRestarts{0x001AF050u};
+    inline constexpr GuestPtr<uint8_t> scheduleDestinations{0x001B0BD0u};
+    inline constexpr GuestPtr<int32_t> fieldBlockStepX{0x001B0C50u};
+    inline constexpr GuestPtr<int32_t> fieldBlockStepZ{0x001B0CB0u};
+    inline constexpr GuestPtr<int32_t> fieldTileStepX{0x001B0D10u};
+    inline constexpr GuestPtr<int32_t> fieldTileStepZ{0x001B0D20u};
+    inline constexpr GuestPtr<uint16_t> buildingListRanges{0x001B0D30u};
     inline constexpr uint32_t kMarkerOffsets = 0x001B0DB0u;        // the circle markers' offsets (mm_Markers_ctor)
     // Pointers to the town texts by mission kind (mm_Stage_FormatTargetText)
     inline constexpr uint32_t kGoalTowns = 0x001B5C90u;
@@ -876,9 +876,9 @@ namespace mm::globals
     // mm_Schedule_Evaluate's rows (schedule::), drawn by the family's number plus the member's: a wife's (% 3: worker, shopper,
     // shopper), other adults' (a husband by parity: the home type's or no job; the rest % 3), and young adults' past the spouse
     // (% 3: the home type's, university, no job).
-    inline constexpr uint32_t kScheduleRowsWives = 0x001BD9A4u;
-    inline constexpr uint32_t kScheduleRowsAdults = 0x001BD9A8u;
-    inline constexpr uint32_t kScheduleRowsYoungAdults = 0x001BD9ACu;
+    inline constexpr GuestPtr<uint8_t> scheduleRowsWives{0x001BD9A4u};
+    inline constexpr GuestPtr<uint8_t> scheduleRowsAdults{0x001BD9A8u};
+    inline constexpr GuestPtr<uint8_t> scheduleRowsYoungAdults{0x001BD9ACu};
     // The CHARTYPE.BIN record count (mm_CharType_LoadAll)
     inline constexpr GuestVar<uint32_t> charClassCount{0x001BDA40u};
 
@@ -887,7 +887,7 @@ namespace mm::globals
     inline constexpr uint32_t kTalkDimAway = 0x001B1AD0u;
     inline constexpr uint32_t kTalkDimPerson = 0x001B1AE0u;
     inline constexpr uint32_t kTalkAsleepColour = 0x001B1B00u;
-    inline constexpr uint32_t kTalkTierTexts = 0x001B1B10u;
+    inline constexpr GuestPtr<uint32_t> talkTierTexts{0x001B1B10u};
     inline constexpr uint32_t kTalkCardColumns = 0x001B1B28u;
     inline constexpr uint32_t kTalkCardX = 0x001B1B38u;
     inline constexpr uint32_t kTalkNameBuffer = 0x001F4E90u;
@@ -895,8 +895,8 @@ namespace mm::globals
     // save: the month names and number suffixes the slot text uses (pointers), the scan's clock, the save file's port
     // and name (mm_SaveFile_PrepareDir, mm_SaveFile_Open), the format result, the icon image buffer and the file
     // number.
-    inline constexpr uint32_t kMonthNames = 0x001B0B8Cu;
-    inline constexpr uint32_t kNumberSuffixes = 0x001B0BC0u;
+    inline constexpr GuestPtr<uint32_t> monthNames{0x001B0B8Cu};
+    inline constexpr GuestPtr<uint32_t> numberSuffixes{0x001B0BC0u};
     inline constexpr uint32_t kSaveClock = 0x001BDBA0u;           // BcdClock
     inline constexpr GuestVar<int32_t> saveFilePort{0x001BDB94u};
     inline constexpr GuestVar<int32_t> saveFileName{0x001BDB98u};
@@ -956,26 +956,26 @@ namespace mm::globals
     inline constexpr uint32_t kSoundRpcReply = 0x0020B800u;
 
     // event: the handler table (a pointer per EventType.handler), the shopping serial, the text buffers.
-    inline constexpr uint32_t kEventHandlers = 0x001AF0D0u;
+    inline constexpr GuestPtr<uint32_t> eventHandlers{0x001AF0D0u};
     inline constexpr GuestVar<int32_t> shoppingSerial{0x001BDD5Cu};
     inline constexpr uint32_t kEventTextBuffer = 0x001C5990u;
     inline constexpr uint32_t kEventText = 0x0020B890u;
 
     // map: the terrain quad words (mm_Terrain_AddQuad): the first word's high bits and the texture coordinate sets.
     inline constexpr uint32_t kTerrainQuadWord = 0x001BD990u;
-    inline constexpr uint32_t kTerrainCoordSets = 0x001AF360u;
+    inline constexpr GuestPtr<uint32_t> terrainCoordSets{0x001AF360u};
 
     // pad: the frame counters, the fault flag and the unused word (mm_Pad_TakeFocus's statics), the act align data, the
     // library's DMA buffers (0x100 bytes per port).
-    inline constexpr uint32_t kPadLastFrame = 0x001BDB10u;
-    inline constexpr uint32_t kPadFrame = 0x001BDB18u;
-    inline constexpr uint32_t kPadFault = 0x001BDB20u;
-    inline constexpr uint32_t kPadUnused = 0x001BDB30u;
-    inline constexpr uint32_t kPadActAlignData = 0x001BDB28u; // the 6 bytes handed to scePadSetActAlign
+    inline constexpr GuestPtr<int32_t> padLastFrame{0x001BDB10u};
+    inline constexpr GuestPtr<int32_t> padFrame{0x001BDB18u};
+    inline constexpr GuestPtr<int32_t> padFault{0x001BDB20u};
+    inline constexpr GuestPtr<int32_t> padUnused{0x001BDB30u};
+    inline constexpr GuestPtr<uint8_t> padActAlignData{0x001BDB28u}; // the 6 bytes handed to scePadSetActAlign
     inline constexpr uint32_t kPadPortBuffers = 0x001F38C0u;  // 0x100 bytes per port for the library's DMA
 
     // text: the powers of ten (nine int32_t).
-    inline constexpr uint32_t kPowersOfTen = 0x001B9AB0u; // nine int32_t
+    inline constexpr GuestPtr<int32_t> powersOfTen{0x001B9AB0u}; // nine int32_t
 
     // movie: the player's state (src/port/movie.cpp). The vblank handler shows pictures while movieDisplayOn is set.
     inline constexpr GuestVar<int32_t> movieField{0x001BDD64u};       // the GS field at the last vblank (CSR bit 13)
@@ -986,7 +986,7 @@ namespace mm::globals
     inline constexpr GuestVar<int32_t> movieHandoff{0x001BDD78u};     // set to 1 by each vblank; nothing sets the 2 its other branch waits for
     inline constexpr GuestVar<int16_t> movieFadeStep{0x001BDD7Cu};    // the fade overlay's alpha in 1/16 (0x7F0: faded out)
     inline constexpr GuestVar<int16_t> movieFadeSpeed{0x001BDD80u};   // added to the step each picture; 0 no fade, 0x4000 to the end at once
-    inline constexpr uint32_t kMovieFadeColour = 0x001BDD84u;          // the overlay's red, green and blue bytes
+    inline constexpr GuestPtr<uint8_t> movieFadeColour{0x001BDD84u};          // the overlay's red, green and blue bytes
     inline constexpr GuestVar<uint32_t> movieSubtitleCells{0x001BDD90u}; // the subtitle packet's first glyph cell (0x100 bytes each)
     inline constexpr GuestVar<int32_t> movieDecodeThread{0x001BDD94u};
     inline constexpr GuestVar<int32_t> movieIdleThread{0x001BDD98u};

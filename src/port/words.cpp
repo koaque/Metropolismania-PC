@@ -776,7 +776,7 @@ namespace mm
         const GuestPtr<Bag> bag = ctx->city->bag;
         if (bag->size == 0)
             return 0;
-        const uint32_t slots = port::load<uint8_t>(globals::kBagSlotsBySize + bag->size);
+        const uint32_t slots = globals::bagSlotsBySize[bag->size];
         return GuestPtr<BagSlot>{bag.address + 4u + 16u * (slots - 1u)}->group != 0 ? 1 : 0;
     }
 
@@ -1235,7 +1235,7 @@ namespace mm
         const GuestPtr<WordsCtx> ctx = words->ctx;
         const GuestPtr<Bag> bag = ctx->city->bag;
         const uint32_t first = bag.address + 4u;
-        const uint32_t end = first + 16u * port::load<uint8_t>(globals::kBagSlotsBySize + bag->size);
+        const uint32_t end = first + 16u * globals::bagSlotsBySize[bag->size];
         int count = 0;
         for (GuestPtr<BagSlot> slot{first}; slot->group != 0 && slot.address < end; ++slot)
         {
@@ -1409,7 +1409,7 @@ namespace mm
         if (code != -2002)
             return 5;
         const GuestPtr<Bag> bag = city->bag;
-        const uint32_t end = bag.address + 4u + 16u * port::load<uint8_t>(globals::kBagSlotsBySize + bag->size);
+        const uint32_t end = bag.address + 4u + 16u * globals::bagSlotsBySize[bag->size];
         int count = 1;
         for (GuestPtr<BagSlot> slot{bag.address + 4u}; slot->group != 0 && slot.address < end; ++slot)
         {
@@ -1445,7 +1445,7 @@ namespace mm
                 bool fits = false;
                 if (arg < 0)
                 {
-                    for (uint32_t type = port::load<uint32_t>(globals::kResidentTypeLists + 4u * static_cast<uint32_t>(arg));
+                    for (uint32_t type = globals::residentTypeLists[arg];
                          port::load<uint8_t>(type) != 0; ++type)
                         if (person->charType == port::load<uint8_t>(type))
                         {
@@ -2382,7 +2382,7 @@ namespace mm
         pickScriptWords(block);
         globals::wordsHiddenChoices.set(4);
         const GuestPtr<Bag> bag = city->bag;
-        const uint32_t end = bag.address + 4u + 16u * port::load<uint8_t>(globals::kBagSlotsBySize + bag->size);
+        const uint32_t end = bag.address + 4u + 16u * globals::bagSlotsBySize[bag->size];
         for (GuestPtr<BagSlot> slot{bag.address + 4u}; slot->group != 0 && slot.address < end; ++slot)
         {
             const uint32_t category = globals::goodsAt(slot->group, slot->index)->kind;
@@ -2541,7 +2541,7 @@ namespace mm
         if (code == -0x7D2)
         {
             const GuestPtr<Bag> bag = city->bag;
-            const uint32_t end = bag.address + 4u + 16u * port::load<uint8_t>(globals::kBagSlotsBySize + bag->size);
+            const uint32_t end = bag.address + 4u + 16u * globals::bagSlotsBySize[bag->size];
             int counted = 0;
             for (GuestPtr<BagSlot> slot{bag.address + 4u}; slot->group != 0 && slot.address < end; ++slot)
             {

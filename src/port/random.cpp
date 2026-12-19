@@ -10,8 +10,8 @@ namespace mm
     {
         constexpr int64_t kModulus = 1000000000;
 
-        int64_t randomEntry(int i) { return port::load<int64_t>(globals::kRandomTable + 8u * static_cast<uint32_t>(i)); }
-        void setRandomEntry(int i, int64_t value) { port::store<int64_t>(globals::kRandomTable + 8u * static_cast<uint32_t>(i), value); }
+        int64_t randomEntry(int i) { return globals::randomTable[i]; }
+        void setRandomEntry(int i, int64_t value) { globals::randomTable[i] = value; }
 
         int64_t subtractWrapped(int64_t a, int64_t b)
         {

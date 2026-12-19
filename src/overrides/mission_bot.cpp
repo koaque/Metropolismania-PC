@@ -74,7 +74,7 @@ namespace mm::bot
         {
             const int32_t count = static_cast<int32_t>(globals::laptopEntryCount.get());
             for (int32_t i = 0; i < count && i < 14; ++i)
-                if (port::load<int32_t>(globals::kLaptopEntries + 4u * static_cast<uint32_t>(i)) == entry)
+                if (globals::laptopEntries[i] == entry)
                     return true;
             return false;
         }
@@ -1692,7 +1692,7 @@ namespace mm::bot
                 s.wantLaptop = -1;
                 return press(kTriangle, 3, 20);
             }
-            const int32_t at = port::load<int32_t>(globals::kLaptopEntries + 4u * static_cast<uint32_t>(laptop->selected));
+            const int32_t at = globals::laptopEntries[laptop->selected];
             if (at == s.wantLaptop)
             {
                 if (at == kLaptopResign)

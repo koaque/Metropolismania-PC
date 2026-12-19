@@ -67,7 +67,7 @@ namespace mm
     int Pad_GetData(int padPort)
     {
         const uint32_t index = static_cast<uint32_t>(padPort);
-        if (port::load<int32_t>(globals::kPadPortStates + 4u * index) != 100)
+        if (globals::padPortStates[index] != 100)
             return 0;
         return static_cast<int>(globals::kPadBuffers + 0x20u * index);
     }
@@ -120,11 +120,11 @@ namespace mm
         sdk::scePadInit(0);
         for (uint32_t port = 0; port < 2u; ++port)
         {
-            port::store<int32_t>(globals::kPadPortStates + 4u * port, 0);
-            port::store<int32_t>(globals::kPadFrame + 4u * port, 0);
-            port::store<int32_t>(globals::kPadLastFrame + 4u * port, 0);
-            port::store<int32_t>(globals::kPadFault + 4u * port, 0);
-            port::store<int32_t>(globals::kPadUnused + 4u * port, 0);
+            globals::padPortStates[port] = 0;
+            globals::padFrame[port] = 0;
+            globals::padLastFrame[port] = 0;
+            globals::padFault[port] = 0;
+            globals::padUnused[port] = 0;
             sdk::scePadPortOpen(static_cast<int>(port), 0, globals::kPadPortBuffers + 0x100u * port);
         }
         sdk::sceGsSyncPath(0, 0);
@@ -138,8 +138,8 @@ namespace mm
         for (int port = 0; port < 2; ++port)
         {
             const uint32_t at = 4u * static_cast<uint32_t>(port);
-            const uint32_t stateWord = globals::kPadPortStates + at;
-            const uint32_t faultWord = globals::kPadFault + at;
+            const uint32_t stateWord = globals::padPortStates.address + at;
+            const uint32_t faultWord = globals::padFault.address + at;
             const int64_t status = sdk::scePadGetState(port, 0);
             if (status == 0)
                 port::store<int32_t>(stateWord, 0);
@@ -173,11 +173,11 @@ namespace mm
                 }
                 break;
             case ActAlign:
-                port::store<uint8_t>(globals::kPadActAlignData + 0, 0);
-                port::store<uint8_t>(globals::kPadActAlignData + 1, 1);
+                globals::padActAlignData[0] = 0;
+                globals::padActAlignData[1] = 1;
                 for (uint32_t i = 2; i < 6u; ++i)
-                    port::store<uint8_t>(globals::kPadActAlignData + i, 0xFF);
-                if (sdk::scePadSetActAlign(0, 0, globals::kPadActAlignData) != 0)
+                    globals::padActAlignData[i] = 0xFF;
+                if (sdk::scePadSetActAlign(0, 0, globals::padActAlignData.address) != 0)
                     port::store<int32_t>(stateWord, port::load<int32_t>(stateWord) + 1);
                 break;
             case SetModeWait:
@@ -229,13 +229,13 @@ namespace mm
                 {
                     port::store<int32_t>(stateWord, Ready);
                     sdk::scePadRead(port, 0, globals::kPadBuffers + 0x20u * static_cast<uint32_t>(port));
-                    const int32_t last = port::load<int32_t>(globals::kPadLastFrame + at);
-                    if (last != 0 && port::load<int32_t>(globals::kPadFrame + at) != last)
+                    const int32_t last = globals::padLastFrame[port];
+                    if (last != 0 && globals::padFrame[port] != last)
                     {
-                        port::store<int32_t>(globals::kPadLastFrame + at, 0);
+                        globals::padLastFrame[port] = 0;
                         port::store<int32_t>(stateWord, 0);
                     }
-                    port::store<int32_t>(globals::kPadLastFrame + at, port::load<int32_t>(globals::kPadFrame + at));
+                    globals::padLastFrame[port] = globals::padFrame[port];
                 }
                 break;
             }

@@ -16,7 +16,7 @@ namespace mm
     {
         for (uint32_t slot = 0; slot < 0x51; ++slot)
         {
-            const GuestPtr<A3DObject> model{port::load<uint32_t>(globals::kCharParts + 4u * slot)};
+            const GuestPtr<A3DObject> model{globals::charParts[slot]};
             const int32_t per = GuestPtr<CharPartModel>{model.address}->groupSize;
             const GuestPtr<A3DModel> data = model->model;
             int32_t first = 0;
@@ -208,7 +208,7 @@ namespace mm
                                                        globals::assetLoadIndex.get() == 0x52 ? 1 : 0);
             if (result == 1)
             {
-                port::store<uint32_t>(globals::kCharParts + 4u * static_cast<uint32_t>(globals::assetLoadIndex.get()), globals::assetLoadModel.get());
+                globals::charParts[globals::assetLoadIndex.get()] = globals::assetLoadModel.get();
                 globals::assetLoadIndex.set(globals::assetLoadIndex.get() + 1);
                 uint32_t model = sdk::operator_new(0x70u);
                 if (model != 0u)
@@ -218,7 +218,7 @@ namespace mm
             }
             else if (result == -1)
             {
-                port::store<uint32_t>(globals::kCharParts + 4u * static_cast<uint32_t>(globals::assetLoadIndex.get()), globals::assetLoadModel.get());
+                globals::charParts[globals::assetLoadIndex.get()] = globals::assetLoadModel.get();
                 assetStepOn();
                 globals::assetLoadCount.set(globals::assetLoadCount.get() + 1);
             }
@@ -289,7 +289,7 @@ namespace mm
             globals::assetLoadsDone.set(done + 1);
             globals::assetLoadCount.set(0);
             for (uint32_t slot = 0; slot < 0x53u; ++slot)
-                port::store<uint32_t>(globals::kCharParts + 4u * slot, 0u);
+                globals::charParts[slot] = 0u;
             break;
         }
         case 1:

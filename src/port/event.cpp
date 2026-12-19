@@ -210,7 +210,7 @@ namespace mm
         // Event handlers: the table 0x1AF0D0 points at one EventHandler per handler id (EventType.handler, 0 = none).
         GuestPtr<EventHandler> eventHandler(uint32_t id)
         {
-            return GuestPtr<EventHandler>{port::load<uint32_t>(globals::kEventHandlers + 4u * id)};
+            return GuestPtr<EventHandler>{globals::eventHandlers[id]};
         }
 
         // The handler slot `slot` of the event's type; 0 when the type has no handler or the handler lacks the slot.

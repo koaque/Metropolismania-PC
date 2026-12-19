@@ -623,7 +623,7 @@ namespace mm
             ++level;
         const ps2f low = levels[level].y;
         const ps2f u = (eyeY - low) / (levels[level + 1].y - low);
-        const auto fogAt = [](int i) { return ps2f(port::load<float>(globals::kFogFarByLevel + 4u * static_cast<uint32_t>(i))); };
+        const auto fogAt = [](int i) { return ps2f(globals::fogFarByLevel[i]); };
         const ps2f fogFar = (one - u) * fogAt(level) + u * fogAt(level + 1);
         ps2f extra = 0.0f;
         if (city->weatherToday != 0)

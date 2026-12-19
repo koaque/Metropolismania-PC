@@ -12,10 +12,10 @@ namespace mm
     // Families: member bytes, the three bitsets, the member status entries and the three counters.
     void Family_LoadState(GuestPtr<McManager> mc)
     {
-        SaveFile_Read(mc, static_cast<int>(globals::kMemberBytes), 60000);
-        SaveFile_Read(mc, static_cast<int>(globals::kFamiliesInCity), 0x4E4);
-        SaveFile_Read(mc, static_cast<int>(globals::kFamiliesKnown), 0x4E4);
-        SaveFile_Read(mc, static_cast<int>(globals::kFamiliesLeft), 0x4E4);
+        SaveFile_Read(mc, static_cast<int>(globals::memberBytes.address), 60000);
+        SaveFile_Read(mc, static_cast<int>(globals::familiesInCityBits.address), 0x4E4);
+        SaveFile_Read(mc, static_cast<int>(globals::familiesKnown.address), 0x4E4);
+        SaveFile_Read(mc, static_cast<int>(globals::familiesLeftBits.address), 0x4E4);
         SaveFile_Read(mc, static_cast<int>(globals::kMemberStatus), 0x400);
         SaveFile_Read(mc, static_cast<int>(globals::familiesInCity.address), 0xC);
     }
@@ -23,7 +23,7 @@ namespace mm
     // Friendship meter of a member (bits 0-6 of the member byte), capped at 120.
     uint8_t Family_GetFriendship(int family, int member)
     {
-        const uint8_t meter = port::load<uint8_t>(globals::kMemberBytes + static_cast<uint32_t>(family * 6 + member)) & 0x7Fu;
+        const uint8_t meter = globals::memberBytes[family * 6 + member] & 0x7Fu;
         return meter > 120 ? 120 : meter;
     }
 
@@ -51,28 +51,27 @@ namespace mm
         return 0;
     }
 
-    // A family living in the city moves away: its bit goes from bitset A to bitset C, the moved-in count drops and
-    // the left count rises.
+    // A family living in the city moves away: its bit goes from the families in the city to those that left, and the counts follow.
     void Family_MoveAway(uint32_t family)
     {
         const int32_t id = static_cast<int32_t>(family);
-        const uint32_t offset = static_cast<uint32_t>(4 * (id / 32));
+        const int32_t word = id / 32;
         const uint32_t bit = 1u << (id & 31);
-        const uint32_t inCity = port::load<uint32_t>(globals::kFamiliesInCity + offset);
+        const uint32_t inCity = globals::familiesInCityBits[word];
         if ((inCity & bit) == 0)
             return;
-        port::store<uint32_t>(globals::kFamiliesInCity + offset, inCity & ~bit);
-        port::store<uint32_t>(globals::kFamiliesLeft + offset, port::load<uint32_t>(globals::kFamiliesLeft + offset) | bit);
+        globals::familiesInCityBits[word] = inCity & ~bit;
+        globals::familiesLeftBits[word] = globals::familiesLeftBits[word] | bit;
         globals::familiesInCity.set(globals::familiesInCity.get() - 1);
         globals::familiesLeftSincePayday.set(globals::familiesLeftSincePayday.get() + 1);
     }
 
-    // A family moves in: its bit in bitset A and both moved-in counters.
+    // A family moves in: its bit, and the counts of families in the city and joined since the payday.
     void Family_MoveIn(uint32_t family)
     {
         const int32_t id = static_cast<int32_t>(family);
-        const uint32_t word = globals::kFamiliesInCity + static_cast<uint32_t>(4 * (id / 32));
-        port::store<uint32_t>(word, port::load<uint32_t>(word) | (1u << (id & 31)));
+        uint32_t &word = globals::familiesInCityBits[id / 32];
+        word = word | (1u << (id & 31));
         globals::familiesInCity.set(globals::familiesInCity.get() + 1);
         globals::familiesJoinedSincePayday.set(globals::familiesJoinedSincePayday.get() + 1);
     }
@@ -94,17 +93,17 @@ namespace mm
     {
         for (uint32_t i = 0; i < 0x139; ++i)
         {
-            port::store<uint32_t>(globals::kFamiliesKnown + 4u * i, 0);
-            port::store<uint32_t>(globals::kFamiliesInCity + 4u * i, 0);
-            port::store<uint32_t>(globals::kFamiliesLeft + 4u * i, 0);
+            globals::familiesKnown[i] = 0;
+            globals::familiesInCityBits[i] = 0;
+            globals::familiesLeftBits[i] = 0;
         }
         for (uint32_t i = 0; i < 0x100; ++i)
         {
-            port::store<uint32_t>(globals::kFamilyTableB + 4u * i, 0);
+            globals::familyTableB[i] = 0;
             port::store<uint32_t>(globals::kFamilyTableA + 4u * i, 0);
         }
         for (uint32_t i = 0; i < 60000; ++i)
-            port::store<uint8_t>(globals::kMemberBytes + i, 0);
+            globals::memberBytes[i] = 0;
         globals::familiesInCity.set(0);
         globals::familiesJoinedSincePayday.set(0);
         globals::familiesLeftSincePayday.set(0);
@@ -122,11 +121,11 @@ namespace mm
         }
     }
 
-    int Family_HasLeft(uint32_t family) { return familyBit(globals::kFamiliesLeft, family); }
+    int Family_HasLeft(uint32_t family) { return familyBit(globals::familiesLeftBits.address, family); }
 
-    int Family_IsKnown(uint32_t family) { return familyBit(globals::kFamiliesKnown, family); }
+    int Family_IsKnown(uint32_t family) { return familyBit(globals::familiesKnown.address, family); }
 
-    int Family_InCity(uint32_t family) { return familyBit(globals::kFamiliesInCity, family); }
+    int Family_InCity(uint32_t family) { return familyBit(globals::familiesInCityBits.address, family); }
 
     int Family_AddFriendshipScaled(int family, int member, GuestPtr<int32_t> approval, int points, int sign)
     {
@@ -135,7 +134,7 @@ namespace mm
 
     namespace
     {
-        uint32_t memberByte(int family, int member) { return globals::kMemberBytes + static_cast<uint32_t>(family * 6 + member); }
+        uint32_t memberByte(int family, int member) { return globals::memberBytes.address + static_cast<uint32_t>(family * 6 + member); }
     }
 
     void Family_ClearMemberFlag(int family, int member)
@@ -229,8 +228,8 @@ namespace mm
     {
         for (uint32_t i = 0; i < 0x139u; ++i)
         {
-            port::store<uint32_t>(globals::kFamiliesLeft + 4u * i, 0);
-            port::store<uint32_t>(globals::kFamiliesInCity + 4u * i, 0);
+            globals::familiesLeftBits[i] = 0;
+            globals::familiesInCityBits[i] = 0;
         }
         globals::familiesInCity.set(0);
         globals::familiesJoinedSincePayday.set(0);
@@ -239,10 +238,10 @@ namespace mm
 
     void Family_SaveState(GuestPtr<McManager> mc)
     {
-        SaveFile_Write(mc, static_cast<int>(globals::kMemberBytes), 0xEA60);
-        SaveFile_Write(mc, static_cast<int>(globals::kFamiliesInCity), 0x4E4);
-        SaveFile_Write(mc, static_cast<int>(globals::kFamiliesKnown), 0x4E4);
-        SaveFile_Write(mc, static_cast<int>(globals::kFamiliesLeft), 0x4E4);
+        SaveFile_Write(mc, static_cast<int>(globals::memberBytes.address), 0xEA60);
+        SaveFile_Write(mc, static_cast<int>(globals::familiesInCityBits.address), 0x4E4);
+        SaveFile_Write(mc, static_cast<int>(globals::familiesKnown.address), 0x4E4);
+        SaveFile_Write(mc, static_cast<int>(globals::familiesLeftBits.address), 0x4E4);
         SaveFile_Write(mc, static_cast<int>(globals::kMemberStatus), 0x400);
         SaveFile_Write(mc, static_cast<int>(globals::familiesInCity.address), 0xC);
     }
@@ -251,7 +250,7 @@ namespace mm
     void Family_SetKnown(uint32_t family)
     {
         const int32_t id = static_cast<int32_t>(family);
-        const uint32_t word = globals::kFamiliesKnown + static_cast<uint32_t>(4 * (id / 32));
+        const uint32_t word = globals::familiesKnown.address + static_cast<uint32_t>(4 * (id / 32));
         port::store<uint32_t>(word, port::load<uint32_t>(word) | (1u << (id & 31)));
     }
 
@@ -264,7 +263,7 @@ namespace mm
     int64_t Family_AddFriendship(int family, int member, GuestPtr<int32_t> approval, int points)
     {
         int64_t result = static_cast<int64_t>(port::gpr64(port::g_call.ctx, 2));
-        const uint32_t meter = globals::kMemberBytes + static_cast<uint32_t>(member + family * 6);
+        const uint32_t meter = globals::memberBytes.address + static_cast<uint32_t>(member + family * 6);
         const uint8_t byte = port::load<uint8_t>(meter);
         const int sum = (byte & 7) + points;
         uint8_t isFriend = byte & 0x80u;
@@ -303,9 +302,9 @@ namespace mm
     {
         for (int family = 0; family < 10000; ++family)
         {
-            const uint32_t word = globals::kFamiliesKnown + 4u * static_cast<uint32_t>(family / 32);
+            const uint32_t word = globals::familiesKnown.address + 4u * static_cast<uint32_t>(family / 32);
             port::store<uint32_t>(word, port::load<uint32_t>(word) | (1u << (family & 31)));
-            port::store<uint8_t>(globals::kMemberBytes + 6u * static_cast<uint32_t>(family), 0xC0);
+            globals::memberBytes[6u * static_cast<uint32_t>(family)] = 0xC0;
         }
     }
 
@@ -349,7 +348,7 @@ namespace mm
             int32_t best = 0;
             for (int32_t slot = 0; slot < 0x100; ++slot)
             {
-                const uint32_t usedAt = port::load<uint32_t>(globals::kFamilyTableB + 4u * static_cast<uint32_t>(slot));
+                const uint32_t usedAt = globals::familyTableB[slot];
                 if (!(oldest <= usedAt))
                 {
                     oldest = usedAt;
@@ -368,7 +367,7 @@ namespace mm
         // A slot that was claimed but whose record never loaded is emptied.
         void emptyFamilySlot(int32_t slot)
         {
-            port::store<uint32_t>(slotWord(globals::kFamilyTableB, slot), 0u);
+            port::store<uint32_t>(slotWord(globals::familyTableB.address, slot), 0u);
             port::store<uint32_t>(slotWord(globals::kFamilyTableA, slot), 0u);
             port::store<int32_t>(slotWord(globals::kFamilyTableC, slot), -1);
         }
@@ -398,7 +397,7 @@ namespace mm
         const uint32_t record = familyRecord(slot);
         File_Read(file, static_cast<int>(record), 1, 0x1D4, 0);
         port::store<int32_t>(slotWord(globals::kFamilyTableA, slot), family);
-        port::store<int32_t>(slotWord(globals::kFamilyTableB, slot), globals::frameCounter.get());
+        port::store<int32_t>(slotWord(globals::familyTableB.address, slot), globals::frameCounter.get());
         port::store<int32_t>(slotWord(globals::kFamilyTableC, slot), -1);
         FileQueue_WaitAll(flags);
         return GuestPtr<Family>{record};
@@ -432,7 +431,7 @@ namespace mm
             const int requestId = File_Read(file, static_cast<int>(familyRecord(slot)), 1, 0x1D4, static_cast<uint16_t>(flags));
             port::store<int32_t>(slotWord(globals::kFamilyTableC, slot), requestId);
             port::store<int32_t>(slotWord(globals::kFamilyTableA, slot), family);
-            port::store<int32_t>(slotWord(globals::kFamilyTableB, slot), globals::frameCounter.get());
+            port::store<int32_t>(slotWord(globals::familyTableB.address, slot), globals::frameCounter.get());
         }
         return 0;
     }
@@ -742,7 +741,7 @@ namespace mm
             meters[i] = 0;
         for (uint32_t i = 0; i < 60000u; ++i)
         {
-            const uint8_t value = port::load<uint8_t>(globals::kMemberBytes + i);
+            const uint8_t value = globals::memberBytes[i];
             if (value >= 101)
                 ++meters[3];
             else if (value >= 49)

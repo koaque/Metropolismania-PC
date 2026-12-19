@@ -1202,8 +1202,8 @@ namespace mm
         sdk::sceGifPkOpenGifTag(pk, port::Quad{frame->tag[0], frame->tag[1]});
         sdk::sceGifPkAddGsAD(pk, kGsAlpha, 0x2000000044ull);
         sdk::sceGifPkAddGsAD(pk, kGsPrim, 0x46); // a sprite, blended
-        const uint64_t colour = port::load<uint8_t>(globals::kMovieFadeColour) | (static_cast<uint64_t>(port::load<uint8_t>(globals::kMovieFadeColour + 1u)) << 8) |
-                                (static_cast<uint64_t>(port::load<uint8_t>(globals::kMovieFadeColour + 2u)) << 16);
+        const uint64_t colour = globals::movieFadeColour[0] | (static_cast<uint64_t>(globals::movieFadeColour[1]) << 8) |
+                                (static_cast<uint64_t>(globals::movieFadeColour[2]) << 16);
         sdk::sceGifPkAddGsAD(pk, kGsRgbaq, (static_cast<uint64_t>(alpha & 0xFF) << 24) | colour | 0x100000000ull);
         sdk::sceGifPkAddGsAD(pk, kGsXyz2, corner(left, top));
         sdk::sceGifPkAddGsAD(pk, kGsXyz2, corner(left + width * 16, top + halfHeight * 16));
@@ -2082,12 +2082,12 @@ namespace mm
         sdk::strcpy(path, globals::kMovieDiscRoot);
         sdk::strcat(path, name.address);
         sdk::strcat(path, globals::kMovieDiscVersion);
-        port::store<uint8_t>(globals::kMovieFadeColour, 0);
-        port::store<uint8_t>(globals::kMovieFadeColour + 1u, 0);
+        globals::movieFadeColour[0] = 0;
+        globals::movieFadeColour[1] = 0;
         globals::movieFadeStep.set(0);
         globals::movieFadeSpeedSet.set(frame->fadeSpeed);
         globals::movieCutAt.set(cutAt);
-        port::store<uint8_t>(globals::kMovieFadeColour + 2u, 0);
+        globals::movieFadeColour[2] = 0;
         sdk::printf(globals::kMovieLogPlay, path);
         int result = 0;
         if (globals::moviePlaying.get() == 0)

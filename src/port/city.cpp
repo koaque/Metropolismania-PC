@@ -717,7 +717,7 @@ namespace mm
         if ((city->flags & city_flag::kSceneEnds) == 0u)
             return 0;
         Sound_SetCity(GuestPtr<CityScene>{0u});
-        MemberMeters_Reset(GuestPtr<int32_t>{globals::kFriendshipCounts});
+        MemberMeters_Reset(GuestPtr<int32_t>{globals::friendshipCounts.address});
         return 1;
     }
 
