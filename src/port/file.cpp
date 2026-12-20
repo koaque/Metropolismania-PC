@@ -91,7 +91,7 @@ namespace mm
         }
         const GuestPtr<FileRequest> request = requestAt(globals::fileQueueTail);
         request->op = kSeek;
-        request->state = 0;
+        request->state = kNotIssued;
         request->readyMode = readyMode;
         request->fd = file->fd;
         request->offset = offset;
@@ -118,7 +118,7 @@ namespace mm
         }
         const GuestPtr<FileRequest> request = requestAt(globals::fileQueueTail);
         request->op = kRead;
-        request->state = 0;
+        request->state = kNotIssued;
         request->readyMode = readyMode;
         request->fd = file->fd;
         request->buffer = buffer.address;
@@ -141,7 +141,7 @@ namespace mm
             return 0;
         const GuestPtr<FileRequest> request = requestAt(globals::fileQueueTail);
         request->op = kClose;
-        request->state = 0;
+        request->state = kNotIssued;
         request->readyMode = 0;
         request->fd = file->fd;
         return finishRequest();
@@ -166,7 +166,7 @@ namespace mm
         {
             const GuestPtr<FileRequest> request = requestAt(globals::fileQueueTail);
             request->op = kOpen;
-            request->state = 1;
+            request->state = kIssued;
             request->readyMode = 0;
             request->fd = file->fd;
             finishRequest();
@@ -241,7 +241,7 @@ namespace mm
         const GuestPtr<FileRequest> request = requestAt(head);
         if (request->op == kFree)
             return v0;
-        if (request->state == 0)
+        if (request->state == kNotIssued)
         {
             const int64_t ready = sdk::sceCdDiskReady(request->readyMode);
             if (ready != 2)
@@ -273,7 +273,7 @@ namespace mm
                     --attempts;
                 }
             }
-            request->state = 1;
+            request->state = kIssued;
             return v0;
         }
         v0 = sdk::sceIoctl(request->fd, 1, globals::fileQueueIoctl.ptr());
@@ -281,7 +281,7 @@ namespace mm
         {
             if (globals::fileQueueIoctl == 0)
             {
-                request->state = 0;
+                request->state = kNotIssued;
                 request->op = kFree;
                 int32_t next = globals::fileQueueHead + 1;
                 globals::fileQueueHead = next;
@@ -292,7 +292,7 @@ namespace mm
         }
         else
         {
-            request->state = 0;
+            request->state = kNotIssued;
         }
         return v0;
     }

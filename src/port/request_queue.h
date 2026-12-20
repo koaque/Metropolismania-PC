@@ -7,6 +7,7 @@
 namespace mm
 {
     inline constexpr int32_t kRequestSlots = 64;
+    inline constexpr int32_t kNotIssued = 0, kIssued = 1; // a request's state
 
     // A request is done once it is not between the queue head and tail any more (scanning back from the head, wrapping at 64
     // slots); an empty queue has everything done.

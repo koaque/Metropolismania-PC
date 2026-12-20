@@ -1162,7 +1162,7 @@ namespace mm
         case 5:
         {
             const int hour = clock / kSecondsPerHour;
-            if ((hour == 7 || hour == 12 || hour == 15) && (city->weatherToday == weather::kClear || city->weatherToday == 1))
+            if ((hour == 7 || hour == 12 || hour == 15) && (city->weatherToday == weather::kClear || city->weatherToday == weather::kClearB))
                 return onTheHour();
             break;
         }

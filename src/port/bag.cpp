@@ -14,6 +14,22 @@
 
 namespace mm
 {
+    namespace
+    {
+        // Bag.state
+        enum : int32_t
+        {
+            kShut = 0,
+            kSlidesIn = 1,
+            kOpen = 2,
+            kSlidesOut = 3,
+            kThrowAway = 4, // asking
+            kPlacing = 5,
+            kPutAway = 6,   // to place something from it
+            kComesBack = 7,
+        };
+    }
+
     // ---- the bag
 
     // Empty slots, no music tracks, and the bag model scaled by 7 at its place from kBagShown.
@@ -24,7 +40,7 @@ namespace mm
         for (BagMusicTrack &music : bag->musicTracks)
             music.track = -1;
         bag->model = globals::bagModel;
-        bag->state = 0;
+        bag->state = kShut;
         bag->matrix = ptrTo(bag->model->matrix);
         bag->matrix[2].z = 7.0f;
         bag->matrix[1].y = 7.0f;
@@ -145,19 +161,6 @@ namespace mm
 
     namespace
     {
-        // Bag.state
-        enum : int32_t
-        {
-            kShut = 0,
-            kSlidesIn = 1,
-            kOpen = 2,
-            kSlidesOut = 3,
-            kThrowAway = 4, // asking
-            kPlacing = 5,
-            kPutAway = 6,   // to place something from it
-            kComesBack = 7,
-        };
-
         // The kinds that are placed in the city.
         bool isToPlace(uint32_t kind) { return kind == goods::kPaving || kind - goods::kOrnament < 2 || kind == goods::kBigPyramid; }
     }

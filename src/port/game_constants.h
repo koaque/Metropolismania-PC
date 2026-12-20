@@ -305,6 +305,7 @@ namespace mm
     namespace weather
     {
         inline constexpr int32_t kClear = 0, kRain = 2, kSnow = 3;
+        inline constexpr int32_t kClearB = 1; // taken as clear weather; nothing ever sets it
     }
 
     // GoodsRecord.kind (GOODS.BIN)

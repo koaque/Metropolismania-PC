@@ -52,7 +52,7 @@ namespace mm
             const int32_t tail = globals::mcQueueTail;
             const GuestPtr<McRequest> slot = globals::mcRequests + tail;
             slot->command = command;
-            slot->state = 0;
+            slot->state = kNotIssued;
             int32_t i = 0;
             for (int32_t arg : args)
                 slot->args[i++] = arg;
@@ -128,7 +128,7 @@ namespace mm
         const auto buffer = [&](int32_t index) { return GuestPtr<void>{static_cast<uint32_t>(slot->args[index])}; };
         const auto name = [&](int32_t index) { return buffer(index).as<char>(); };
         const auto words = [&](int32_t index) { return buffer(index).as<int32_t>(); };
-        if (slot->state == 0)
+        if (slot->state == kNotIssued)
         {
             int64_t result = -1;
             switch (command)
@@ -173,7 +173,7 @@ namespace mm
                 break;
             }
             if (result == 0)
-                slot->state = 1;
+                slot->state = kIssued;
             return;
         }
         GuestPtr<int32_t> resultAt{slot->result};
@@ -181,7 +181,7 @@ namespace mm
             resultAt = slot.field(&McRequest::result).as<int32_t>();
         if (sdk::sceMcSync(1, slot.field(&McRequest::syncCommand), resultAt) != 0)
         {
-            slot->state = 0;
+            slot->state = kNotIssued;
             slot->command = kFree;
             ++globals::mcQueueHead;
             if (globals::mcQueueHead >= kRequestSlots)

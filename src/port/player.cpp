@@ -21,7 +21,7 @@ namespace mm
     GuestPtr<Player> Player_ctor(GuestPtr<Player> player)
     {
         player->model = globals::playerModel;
-        player->mode = 0;
+        player->mode = player_mode::kPhone;
         player->previousMode = 0;
         player->step = 0;
         player->stepFrames = 0.0f;

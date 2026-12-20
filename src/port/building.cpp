@@ -1564,7 +1564,7 @@ namespace mm
     {
         if ((city->flags & city_flag::kHolidayMonth) != 0)
             return 0;
-        if (city->weatherToday != weather::kClear && city->weatherToday != 1)
+        if (city->weatherToday != weather::kClear && city->weatherToday != weather::kClearB)
             return 0;
         const int hour = city->clock / kSecondsPerHour;
         if (hour < 7 || hour >= 16)

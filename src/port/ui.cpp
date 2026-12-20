@@ -2102,7 +2102,7 @@ namespace mm
         const GuestPtr<A3DObject> model = lifetime::create(A3DObject_Load, globals::kPathDestructA3d, 1);
         A3DObject_dtor(model, 1);
         cursor->lineCount = 0;
-        cursor->mode = 0;
+        cursor->mode = kPointing;
         const auto newFrame = [](int style, int x, int y) {
             return lifetime::create(Frame_ctor, style, x, y, 24, 12, 0xFFF00000u);
         };
@@ -2277,7 +2277,7 @@ namespace mm
         }
         cursor->picked = object;
         CityScene_PushMode(city, city_mode::kBuildingList);
-        cursor->mode = 4;
+        cursor->mode = kTearsDown;
         cursor->openTimer = 30;
         struct Locals
         {
@@ -2311,7 +2311,7 @@ namespace mm
             if (cursor->lineCount != 1)
             {
                 CityScene_PushMode(city, city_mode::kBuildingList);
-                cursor->mode = 1;
+                cursor->mode = kListing;
                 cursor->frameStep = 0;
                 cursor->openTimer = 0;
             }

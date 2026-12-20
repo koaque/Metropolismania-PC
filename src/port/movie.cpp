@@ -19,6 +19,27 @@
 
 namespace mm
 {
+    namespace
+    {
+        // MovieDecoder.state
+        namespace decoder_state
+        {
+            constexpr int32_t kDecoding = 0, kAskedToStop = 1, kEndQueued = 2, kFinished = 3; // the end: the sequence's end code
+        }
+
+        // MovieAudioStream.state
+        namespace audio_state
+        {
+            constexpr int32_t kReadsHeader = 0, kFillsBuffer = 1, kPlays = 2, kStopped = 3; // the buffer on the IOP, for the first time
+        }
+
+        // MoviePicture.state
+        namespace picture_state
+        {
+            constexpr int32_t kShown = 0, kHalfShown = 1, kDecoded = 2; // half: its first field
+        }
+    }
+
     using namespace packet;
 
     namespace
@@ -69,7 +90,7 @@ namespace mm
     // ---- the decoder's state
 
     int Movie_DecoderState(GuestPtr<MovieDecoder> decoder) { return decoder->state; }
-    void Movie_DecoderStop(GuestPtr<MovieDecoder> decoder) { decoder->state = 1; }
+    void Movie_DecoderStop(GuestPtr<MovieDecoder> decoder) { decoder->state = decoder_state::kAskedToStop; }
 
     // ---- the read ring
 
@@ -150,7 +171,7 @@ namespace mm
         queue->count = 0;
         queue->write = 0;
         for (int i = 0; i < slots; ++i)
-            queue->records[i].state = 0;
+            queue->records[i].state = picture_state::kShown;
     }
 
     // The slot the next picture is decoded into (0 when the queue is full).
@@ -183,7 +204,7 @@ namespace mm
     // the ring from the write position (in two pieces when it runs past the ring's end).
     void Movie_AudioSpace(GuestPtr<MovieAudioStream> audio, GuestPtr<int32_t> ptr0, GuestPtr<int32_t> len0, GuestPtr<int32_t> ptr1, GuestPtr<int32_t> len1)
     {
-        if (audio->state == 0)
+        if (audio->state == audio_state::kReadsHeader)
         {
             *ptr0 = audio.field(&MovieAudioStream::header).address + audio->headerFill;
             *len0 = sizeof(MovieAudioHeader) - audio->headerFill;
@@ -417,7 +438,7 @@ namespace mm
     void Movie_PictureQueuePush(GuestPtr<MoviePictureQueue> queue)
     {
         sdk::DIntr();
-        queue->records[queue->write].state = 2;
+        queue->records[queue->write].state = picture_state::kDecoded;
         ++queue->count;
         queue->write = remainder(queue->write + 1, queue->slots);
         sdk::EIntr();
@@ -792,7 +813,7 @@ namespace mm
             const int32_t size = audio->iopSize;
             const int32_t kilobytes = size / 1024;
             sdk::sceSdRemote(1, sound_driver::kBlockTransfer, 0, 0x13, audio->iopBuffer, kilobytes * 1024, audio->iopBuffer + audio->resumeAt);
-            audio->state = 2;
+            audio->state = audio_state::kPlays;
         }
     }
 
@@ -803,13 +824,13 @@ namespace mm
     // with the other counters), the silence block played, the state back to 0.
     void Movie_AudioStop(GuestPtr<MovieAudioStream> audio)
     {
-        audio->state = 3;
+        audio->state = audio_state::kStopped;
         sdk::sceSdRemote(1, sound_driver::kSetParameter, sound_driver::kStreamLeft, 0);
         sdk::sceSdRemote(1, sound_driver::kSetParameter, sound_driver::kStreamRight, 0);
         const int64_t position = sdk::sceSdRemote(1, sound_driver::kBlockTransfer, 0, 2, 0, 0);
         audio->resumeAt = static_cast<int32_t>(position & 0xFFFFFF) - audio->iopBuffer;
         sdk::sceSdRemote(1, sound_driver::kVoiceTransfer, 0, 0, audio->iopSilence, 0x4000, 0x800);
-        audio->state = 0;
+        audio->state = audio_state::kReadsHeader;
         audio->headerFill = 0;
         audio->write = 0;
         audio->fill = 0;
@@ -822,7 +843,7 @@ namespace mm
     // The stream's data arrives as the 40-byte header (state 0, logged once complete) and then PCM, which the ring takes.
     void Movie_AudioAdd(GuestPtr<MovieAudioStream> audio, uint32_t size)
     {
-        if (audio->state == 0)
+        if (audio->state == audio_state::kReadsHeader)
         {
             uint32_t taken = sizeof(MovieAudioHeader) - audio->headerFill;
             if (taken >= size)
@@ -830,7 +851,7 @@ namespace mm
             audio->headerFill += taken;
             if (audio->headerFill >= static_cast<int32_t>(sizeof(MovieAudioHeader)))
             {
-                audio->state = 1;
+                audio->state = audio_state::kFillsBuffer;
                 sdk::printf(globals::kMovieLogAudioTitle);
                 const MovieAudioHeader &h = audio->header;
                 const auto tag = [](const char *chars, int i) { return static_cast<int32_t>(chars[i]); };
@@ -1024,7 +1045,7 @@ namespace mm
         sdk::sceMpegAddCallback(mpeg, 2, addr::Movie_OnStopDma, 0);
         sdk::sceMpegAddCallback(mpeg, 3, addr::Movie_OnRestartDma, 0);
         sdk::sceMpegAddCallback(mpeg, 5, addr::Movie_OnTimeStamp, 0);
-        decoder->state = 0;
+        decoder->state = decoder_state::kDecoding;
         Movie_VideoRingInit(inputOf(decoder), data, tags, blocks, stamps, stampSlots);
         return 1;
     }
@@ -1064,7 +1085,7 @@ namespace mm
         };
         static_assert(offsetof(Locals, silence) == 0x30 && sizeof(Locals) == 0x40);
         port::GuestFrameOf<Locals> frame;
-        audio->state = 0;
+        audio->state = audio_state::kReadsHeader;
         audio->headerFill = 0;
         audio->ring = ring;
         audio->write = 0;
@@ -1108,9 +1129,9 @@ namespace mm
     {
         const int32_t state = audio->state;
         int iop0;
-        if (state == 3 || state == 0)
+        if (state == audio_state::kStopped || state == audio_state::kReadsHeader)
             return 0;
-        if (state == 2)
+        if (state == audio_state::kPlays)
         {
             const int64_t position = sdk::sceSdRemote(1, sound_driver::kBlockPosition, 0);
             iop1 = audio->iopBuffer;
@@ -1129,7 +1150,7 @@ namespace mm
                 iopSize1 = 0;
             }
         }
-        else if (state == 1)
+        else if (state == audio_state::kFillsBuffer)
         {
             const int32_t sent = audio->sent;
             const int32_t size = audio->iopSize;
@@ -1518,7 +1539,7 @@ namespace mm
             return 0;
         if (globals::moviePaused != 0)
             return playerState();
-        if (globals::movieBytesToDemux < 5 || Movie_DecoderState(globals::movieDecoder) == 3 || Movie_ReadAndDemux() == 0)
+        if (globals::movieBytesToDemux < 5 || Movie_DecoderState(globals::movieDecoder) == decoder_state::kFinished || Movie_ReadAndDemux() == 0)
         {
             globals::moviePlaying = 0;
             globals::moviePaused = 0;
@@ -1581,7 +1602,7 @@ namespace mm
         Movie_DecodeLoop(decoder);
         while (globals::moviePictures->count != 0)
             port::checkpoint(); // the original spins here (calling atanf); the checkpoint gives the other threads the processor
-        decoder->state = 3;
+        decoder->state = decoder_state::kFinished;
     }
 
     // Puts the sequence end code into the video ring once there is room for its four bytes (across the two areas the ring
@@ -1619,8 +1640,8 @@ namespace mm
         }
         Movie_VideoRingAdd(globals::movieVideoRing, 4);
         Movie_VideoRingPadBlock(inputOf(decoder));
-        if (decoder->state == 0)
-            decoder->state = 2;
+        if (decoder->state == decoder_state::kDecoding)
+            decoder->state = decoder_state::kEndQueued;
         return 1;
     }
 
@@ -1694,7 +1715,7 @@ namespace mm
         while (Movie_DecoderEndStream(globals::movieDecoder) == 0)
             sdk::RotateThreadReadyQueue(1);
         if (globals::movieReadError == 0)
-            while (Movie_DecoderIsDrained(globals::movieDecoder) == 0 && Movie_DecoderState(globals::movieDecoder) != 3)
+            while (Movie_DecoderIsDrained(globals::movieDecoder) == 0 && Movie_DecoderState(globals::movieDecoder) != decoder_state::kFinished)
                 sdk::RotateThreadReadyQueue(1);
         Movie_DisplayStop();
         if (globals::movieSoundOn != 0)
@@ -1785,7 +1806,7 @@ namespace mm
         int64_t ended = sdk::sceMpegIsEnd(mpeg);
         while (ended == 0)
         {
-            if (decoder->state == 1)
+            if (decoder->state == decoder_state::kAskedToStop)
             {
                 result = -1;
                 sdk::printf(globals::kMovieLogAborted);
@@ -1985,27 +2006,27 @@ namespace mm
                 }
                 if (field == 0)
                 {
-                    if (picture->state == 2)
+                    if (picture->state == picture_state::kDecoded)
                     {
                         sdk::sceGsSetHalfOffset(halfOffsetFor(false, globals::kMovieHalfOffset1, globals::kMovieHalfOffset0), 0x800, 0x800, field ^ 1);
                         sdk::sceGsSetHalfOffset2(halfOffsetFor(false, globals::kMovieHalfOffset1b, globals::kMovieHalfOffset0b), 0x800, 0x800, field ^ 1);
                         sdk::sceGsSwapDBuffDc(globals::movieDisplay, 0);
                         sdk::sceGsSyncPath(0, 0);
                         sdk::sceDmaSend(channel, picture.as<uint8_t>() + kUploadPacket);
-                        picture->state = 1;
+                        picture->state = picture_state::kHalfShown;
                         overlays(channel);
                     }
                 }
                 else if (field == 1)
                 {
-                    if (picture->state == 1)
+                    if (picture->state == picture_state::kHalfShown)
                     {
                         sdk::sceGsSetHalfOffset(halfOffsetFor(true, globals::kMovieHalfOffset1, globals::kMovieHalfOffset0), 0x800, 0x800, field ^ 1);
                         sdk::sceGsSetHalfOffset2(halfOffsetFor(true, globals::kMovieHalfOffset1b, globals::kMovieHalfOffset0b), 0x800, 0x800, field ^ 1);
                         sdk::sceGsSwapDBuffDc(globals::movieDisplay, 1);
                         sdk::sceGsSyncPath(0, 0);
                         sdk::sceDmaSend(channel, picture.as<uint8_t>() + kDrawPacket);
-                        picture->state = 0;
+                        picture->state = picture_state::kShown;
                         overlays(channel);
                         globals::movieSending = 1;
                     }

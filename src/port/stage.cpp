@@ -171,7 +171,7 @@ namespace mm
         scene->step = 0;
         scene->phase = 0;
         scene->unk_30 = 0;
-        scene->fadeMode = 0;
+        scene->fadeMode = kSettled;
         scene->picture = null;
         if (loadStage != 0)
         {
@@ -511,7 +511,7 @@ namespace mm
         };
         static_assert(offsetof(Locals, colour) == 0x40 && offsetof(Locals, matrix) == 0x50 && sizeof(Locals) == 0x90);
         port::GuestFrameOf<Locals> frame;
-        if (scene->fadeMode != 0)
+        if (scene->fadeMode != kSettled)
             return;
         const auto nextStep = [scene]() { ++scene->phase; };
         const uint32_t step = scene->phase;
@@ -558,7 +558,7 @@ namespace mm
                     scene->phase = 7;
                 break;
             case 5:
-                if (scene->window->base.state != 6)
+                if (scene->window->base.state != widget_state::kTyping)
                     scene->phase = static_cast<int32_t>(step) + 1;
                 break;
             case 6:

@@ -172,77 +172,88 @@ namespace mm
         }
     }
 
+    namespace
+    {
+        // The scenes, one after another (Game.state).
+        enum : int32_t
+        {
+            kTitle = 0,
+            kTitleAgain = 1,   // after a game
+            kTitleRuns = 2,    // a new game goes on to the next stage, a loaded one to its own
+            kNextStage = 3,    // its briefing
+            kBriefingRuns = 4,
+            kCity = 5,
+            kCityRuns = 6,     // ends with the next stage or back at the title
+            kLoadedStage = 7,  // its briefing
+        };
+    }
+
     // The game object's sound state and scene pointers start empty.
     void GameInit(GuestPtr<Game> game)
     {
         Sound_InitState();
-        game->state = 0;
+        game->state = kTitle;
         game->title = null;
         game->unk_10 = 0;
         game->city = null;
     }
 
-    // The game's frame. The sound is updated, then the state (+4) picks one step: 0 and 1 make the title scene (a 0x104 byte
-    // object, the argument 0 or 1 for the constructor) and go to 2; 2 runs the title until it answers (1 goes on to the briefing
-    // with state 3, anything else to state 7, the title scene is deleted); 3 and 7 make the briefing scene (0x104 bytes, loading
-    // stage 1 from state 3, 0 from state 7) and go to 4; 4 runs it until it answers, deletes it through its vtable (vtable,
-    // slot +0x4C) and goes to 5; 5 makes the city scene (0xD8 bytes) and goes to 6; 6 runs the city, which answers 2 (back to the
-    // title, state 1) or 1 (the next briefing, state 3) when it ends, and deletes it. The display list is rewound whenever a
-    // scene is deleted. Other states do nothing.
+    // The game's frame: the sound, then the scene that is on, made in one step and run in the next. The display list is rewound whenever a
+    // scene is deleted.
     void GameUpdate(GuestPtr<Game> game)
     {
         port::GuestFrame<0x30> frame; // the original's frame: what the scenes' callees read from unwritten stack depends on it
         Sound_Update();
         switch (game->state)
         {
-        case 0:
-        case 1:
+        case kTitle:
+        case kTitleAgain:
         {
-            game->title = lifetime::create(TitleScene_ctor, game->state == 1 ? 1 : 0);
-            game->state = 2;
+            game->title = lifetime::create(TitleScene_ctor, game->state == kTitleAgain ? 1 : 0);
+            game->state = kTitleRuns;
             break;
         }
-        case 2:
+        case kTitleRuns:
         {
             const int result = TitleScene_Update(game->title);
             if (result == 0)
                 break;
             DmaList_Rewind();
             lifetime::destroy(game->title, TitleScene_dtor);
-            game->state = result == 1 ? 3 : 7;
+            game->state = result == 1 ? kNextStage : kLoadedStage;
             break;
         }
-        case 3:
-        case 7:
+        case kNextStage:
+        case kLoadedStage:
         {
-            game->briefing = lifetime::create(StageScene_ctor, game->state == 3 ? 1 : 0);
-            game->state = 4;
+            game->briefing = lifetime::create(StageScene_ctor, game->state == kNextStage ? 1 : 0);
+            game->state = kBriefingRuns;
             break;
         }
-        case 4:
+        case kBriefingRuns:
         {
             if (StageScene_Update(game->briefing) == 0)
                 break;
             DmaList_Rewind();
             lifetime::destroyVirtual(game->briefing);
-            game->state = 5;
+            game->state = kCity;
             break;
         }
-        case 5:
+        case kCity:
         {
             DmaList_BeginScene();
             game->city = lifetime::create(CityScene_ctor);
-            game->state = 6;
+            game->state = kCityRuns;
             break;
         }
-        case 6:
+        case kCityRuns:
         {
             const uint32_t result = CityScene_Update(game->city);
             if (result != 1 && result != 2)
                 break;
             DmaList_Rewind();
             lifetime::destroy(game->city, CityScene_dtor);
-            game->state = result == 2 ? 1 : 3;
+            game->state = result == 2 ? kTitleAgain : kNextStage;
             break;
         }
         default:

@@ -86,7 +86,7 @@ namespace mm
         frame->target = *globals::kTitleTarget;
         Camera_SetEyeTarget(scene->camera, frame.at(&Locals::eye), frame.at(&Locals::target));
         Camera_UpdateMatrices(scene->camera);
-        scene->mode = 0;
+        scene->mode = kLoads;
         scene->pressStep = 0;
         scene->waitFrames = 0;
         scene->introFrame = 0;

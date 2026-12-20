@@ -505,7 +505,7 @@ namespace mm
         const GuestPtr<Frame> frame = lifetime::create(Frame_ctor, 30, 100, 100, 24, 12, screen::kFrame);
         pages->cursorFrame = frame;
         pages->book = globals::townPagesModel;
-        pages->mode = 0;
+        pages->mode = kBookStarts;
         pages->bookMatrix = pages->book.field(&A3DObject::matrix);
         const GuestPtr<Vec4> bookPlace{globals::kTownPagesClosed};
         pages->bookMatrix[3].x = bookPlace->x;
@@ -1132,7 +1132,7 @@ namespace mm
         for (const int i : {0, 1, 3, 4, 2, 5})
             if (pages->text[i])
                 TextBox_Draw(pages->text[i]);
-        if (pages->text[5] && pages->mode != 6)
+        if (pages->text[5] && pages->mode != kFlipsTo)
         {
             Frame_SetRect(pages->cursorFrame, pages->cursorX + 70, pages->cursorY + 78, 24, 12);
             Dma_AppendCall(pages->cursorFrame);

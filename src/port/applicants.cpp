@@ -81,7 +81,7 @@ namespace mm
         applicants->vtable = globals::kApplicantsVtable;
         applicants->assignIndex = 0;
         applicants->assignTimer = 0;
-        applicants->mode = 0;
+        applicants->mode = kShut;
         applicants->cardPoint.x = 0.0f;
         applicants->cardPoint.y = 2.3f;
         applicants->cardPoint.z = 0.0f;
@@ -200,7 +200,7 @@ namespace mm
     int Applicants_AnyWaiting(GuestPtr<Applicants> applicants)
     {
         for (const ApplicantEntry &entry : applicants->entries)
-            if (entry.state == 2)
+            if (entry.state == applicant_state::kWaiting)
                 return 1;
         return 0;
     }
@@ -285,7 +285,7 @@ namespace mm
         int i = index;
         for (; i < applicants->count - 1; ++i)
             entries[i] = entries[i + 1];
-        entries[i].state = 0;
+        entries[i].state = applicant_state::kFree;
         --applicants->count;
         Applicants_ScrollTo(applicants, index);
     }
@@ -296,7 +296,7 @@ namespace mm
         applicants->shownCount = 0;
         for (int i = 0; i < kMaxApplicants; ++i)
         {
-            applicants->entries[i].state = 0;
+            applicants->entries[i].state = applicant_state::kFree;
             applicants->entries[i].index = i;
         }
         return applicants;
