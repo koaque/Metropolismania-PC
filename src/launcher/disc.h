@@ -58,10 +58,14 @@ namespace launcher
             throw std::runtime_error("This file is not a disc image (a .cue with its .bin, or an .iso).");
         }
 
-        std::vector<DiscFile> files()
+        // Every file on the disc; `cancel` (when given) stops the walk with "Stopped.".
+        std::vector<DiscFile> files(const std::atomic<bool> *cancel = nullptr)
         {
             const std::vector<uint8_t> volume = read(16, kUser);
             std::vector<DiscFile> out;
+            m_cancel = cancel;
+            m_folders = 0;
+            m_folderBytes = 0;
             walk(word(&volume[156 + 2]), word(&volume[156 + 10]), "", 0, out);
             return out;
         }
@@ -69,7 +73,9 @@ namespace launcher
         std::vector<uint8_t> read(uint32_t lba, uint32_t size)
         {
             const uint64_t sectors = (static_cast<uint64_t>(size) + kUser - 1) / kUser;
-            if ((lba + sectors) * m_sector > m_bytes + (m_sector - kUser))
+            // the last raw sector may lack its error correction bytes, never its data
+            const uint64_t spare = m_sector == kRaw ? m_sector - (m_offset + kUser) : 0;
+            if ((lba + sectors) * m_sector > m_bytes + spare)
                 throw std::runtime_error("The disc image is cut short.");
             std::vector<uint8_t> out(static_cast<size_t>(sectors * kUser));
             std::vector<uint8_t> raw(static_cast<size_t>(std::min<uint64_t>(sectors, kAtOnce) * m_sector));
@@ -124,9 +130,14 @@ namespace launcher
                 std::memset(into + m_in.gcount(), 0, size - static_cast<size_t>(m_in.gcount())); // the last raw sector may be short
         }
 
+        // A damaged list may name folders inside themselves over and over: folders and their records are counted (the disc
+        // has a few dozen folders of a sector or two), not only files.
         void walk(uint32_t lba, uint32_t size, const std::string &path, int depth, std::vector<DiscFile> &out)
         {
-            if (depth > 8 || size > (4u << 20) || out.size() > 20000)
+            if (m_cancel != nullptr && m_cancel->load())
+                throw std::runtime_error("Stopped.");
+            m_folderBytes += size;
+            if (depth > 8 || size > (4u << 20) || out.size() > 20000 || ++m_folders > 4096 || m_folderBytes > (16u << 20))
                 throw std::runtime_error("The disc image's file list is damaged.");
             const std::vector<uint8_t> data = read(lba, size);
             for (size_t i = 0; i < data.size();)
@@ -150,7 +161,10 @@ namespace launcher
                                    std::all_of(name.begin(), name.end(), [](unsigned char c) {
                                        return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_' || c == '-' || c == '.';
                                    });
-                if (!plain)
+                // nor the saves' folders beside the disc's files in original/ (mc0, mc1, mc0-backups): no real disc has them
+                std::string top = path.empty() ? name : path.substr(0, path.find('/'));
+                std::transform(top.begin(), top.end(), top.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                if (!plain || top.rfind("mc0", 0) == 0 || top.rfind("mc1", 0) == 0)
                     throw std::runtime_error("The disc image's file list is damaged.");
                 const std::string full = path.empty() ? name : path + "/" + name;
                 if ((record[25] & 2) != 0)
@@ -163,6 +177,9 @@ namespace launcher
         std::ifstream m_in;
         uint64_t m_bytes = 0;
         uint32_t m_sector = kUser, m_offset = 0;
+        const std::atomic<bool> *m_cancel = nullptr;
+        uint32_t m_folders = 0;
+        uint64_t m_folderBytes = 0;
     };
 
     // The import, on a thread of its own: start(), then progress() and finished() from the window's loop.
@@ -220,7 +237,7 @@ namespace launcher
         void run(const std::filesystem::path &image, const std::filesystem::path &original)
         {
             DiscImage disc(image);
-            std::vector<DiscFile> files = disc.files();
+            std::vector<DiscFile> files = disc.files(&m_cancel);
             const auto boot = std::find_if(files.begin(), files.end(), [](const DiscFile &f) { return f.name == kBoot; });
             if (boot == files.end())
                 throw std::runtime_error("This is not the North American Metropolismania disc (SLUS-20377).");
@@ -249,17 +266,21 @@ namespace launcher
                 {
                     std::ofstream out(part, std::ios::binary | std::ios::trunc);
                     constexpr uint32_t kPiece = 2048u * 2048u; // whole sectors
-                    for (uint32_t at = 0; at < f.size; at += kPiece)
+                    const char *kWriteFailed = "A file could not be written (is the disk full, or the folder protected?).";
+                    for (uint64_t at = 0; at < f.size; at += kPiece) // 64-bit: a file near 4 GB must not wrap back to 0
                     {
                         if (m_cancel)
                             throw std::runtime_error("Stopped.");
-                        const std::vector<uint8_t> piece = disc.read(f.lba + at / 2048u, std::min(kPiece, f.size - at));
+                        const uint32_t length = static_cast<uint32_t>(std::min<uint64_t>(kPiece, f.size - at));
+                        const std::vector<uint8_t> piece = disc.read(f.lba + static_cast<uint32_t>(at / 2048u), length);
                         out.write(reinterpret_cast<const char *>(piece.data()), static_cast<std::streamsize>(piece.size()));
+                        if (!out)
+                            throw std::runtime_error(kWriteFailed);
                         m_done += piece.size();
                     }
                     out.close();
                     if (!out)
-                        throw std::runtime_error("A file could not be written (is the disk full, or the folder protected?).");
+                        throw std::runtime_error(kWriteFailed);
                 }
                 std::filesystem::rename(part, to, error); // over an older copy
                 if (error)

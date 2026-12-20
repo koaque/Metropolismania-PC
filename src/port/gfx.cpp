@@ -230,6 +230,7 @@ namespace mm
     // started in chain mode (0x145) after the cache is flushed.
     void DmaList_KickFrame()
     {
+        port::enhance::mouseEndFrame(); // enhancement (mouse look): what a frame without walking got from the mouse is dropped
         const uint32_t start = globals::dmaLists[globals::dmaListIndex];
         uint32_t cursor = globals::dmaListPtr;
         if (static_cast<int32_t>(cursor - start) / 4 < kDmaListWords)

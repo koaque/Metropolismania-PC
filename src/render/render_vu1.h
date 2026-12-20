@@ -80,6 +80,10 @@ namespace mm::render
         // A model's batch from the in-between VIF1 (MMPC_HIGH_REFRESH): all its vertices, in order, those facing away too, so a
         // vertex the main run sends finds its own by VuVertex::source whichever sides each of the two saw.
         bool everyVertex = false;
+        // 0x1A4780's clipped triangle, sent as a fan of its own: 1 + the number of the vertex that ends it in the batch, and its
+        // three corners' clip bits (0 for any other packet). The in-between run's camera may clip other triangles, so a fan
+        // pairs only with that run's fan of the same triangle cut by the same planes (render_vif.h pairRun).
+        uint32_t fan = 0, fanClip = 0;
     };
 
     // `count` new vertices (as VuVertex{} makes them) at the end of `vertices`, for a program to fill in place rather than build
@@ -132,6 +136,7 @@ namespace mm::render
             packet.registers.clear();
             packet.vertices.clear();
             packet.everyVertex = false;
+            packet.fan = packet.fanClip = 0;
             return packet;
         }
         size_t size() const { return m_used; }

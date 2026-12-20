@@ -310,7 +310,7 @@ namespace mm::render
                     for (uint32_t plane : {0x020820u, 0x008208u, 0x004104u, 0x002082u, 0x001041u})
                         outside = outside || (clipHistory & plane) == plane;
                     if (!outside)
-                        clipTriangle(m, top, corners, out);
+                        clipTriangle(m, top, corners, out, static_cast<uint32_t>(k) + 1u, clipHistory & 0x3FFFFu);
                 }
                 m_clipFlags = clipHistory;
                 std::swap(out.add(), m_strip);
@@ -355,7 +355,9 @@ namespace mm::render
                 }
             }
 
-            void clipTriangle(const VuMemory &m, uint32_t top, const Corner (&corners)[3], VuPacketList &out)
+            // `fanNumber` and `fanClip`: which triangle of the batch it is and how its corners fail the test (VuPacket::fan).
+            void clipTriangle(const VuMemory &m, uint32_t top, const Corner (&corners)[3], VuPacketList &out, uint32_t fanNumber,
+                              uint32_t fanClip)
             {
                 m_polygon.assign({corners[2], corners[1], corners[0]}); // oldest first
                 static const struct
@@ -373,6 +375,8 @@ namespace mm::render
                 VuPacket &fan = out.add();
                 fan.tagLo = tagWords(0x8000u | static_cast<uint32_t>(m_polygon.size()), m.word(top + 1, 3));
                 fan.tagHi = tagWords(m.word(top, 2), m.word(top, 3));
+                fan.fan = fanNumber;
+                fan.fanClip = fanClip;
                 for (const Corner &c : m_polygon)
                 {
                     const Vec4 t = transform(c.position, m_screen);

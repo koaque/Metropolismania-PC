@@ -127,6 +127,55 @@ namespace mm::render
         alignas(64) std::atomic<bool> m_running{false};
     };
 
+    // MMPC_HIGH_REFRESH: `take(packet, twin)` for each packet of a run, with the in-between run's packet it pairs with (null for
+    // none). The same data makes the same packets in both runs, so a run pairs packet for packet when both made as many;
+    // only the buildings' clipping mode differs, where the halfway camera may cut other triangles than the frame's: there the
+    // strips pair in order (when both runs made as many) and a fan only with the in-between run's fan of the same triangle cut
+    // by the same planes, whose corners come out in the same order (VuPacket::fan; by place in the run, a fan could take
+    // another triangle's corners).
+    template <typename Take>
+    void pairRun(const VuPacketList &packets, const VuPacketList *between, Take &&take)
+    {
+        bool fans = false;
+        size_t strips = 0, betweenStrips = 0;
+        if (between != nullptr)
+        {
+            for (const VuPacket &packet : packets)
+                fans = fans || packet.fan != 0, strips += packet.fan == 0 ? 1u : 0u;
+            for (const VuPacket &packet : *between)
+                fans = fans || packet.fan != 0, betweenStrips += packet.fan == 0 ? 1u : 0u;
+            if (fans ? strips != betweenStrips : between->size() != packets.size())
+                between = nullptr;
+        }
+        if (between == nullptr || !fans)
+        {
+            size_t i = 0;
+            for (const VuPacket &packet : packets)
+                take(packet, between != nullptr ? &(*between)[i++] : nullptr);
+            return;
+        }
+        size_t nextStrip = 0;
+        for (const VuPacket &packet : packets)
+        {
+            const VuPacket *twin = nullptr;
+            if (packet.fan == 0)
+            {
+                while (nextStrip < between->size() && (*between)[nextStrip].fan != 0)
+                    ++nextStrip;
+                if (nextStrip < between->size())
+                    twin = &(*between)[nextStrip++];
+            }
+            else
+                for (const VuPacket &other : *between)
+                    if (other.fan == packet.fan && other.fanClip == packet.fanClip && other.vertices.size() == packet.vertices.size())
+                    {
+                        twin = &other;
+                        break;
+                    }
+            take(packet, twin);
+        }
+    }
+
     class DirectGsInput final : public GsInput
     {
     public:
@@ -135,13 +184,9 @@ namespace mm::render
         VuPacketList &packetsForRun() override { return m_packets; }
         void vuPackets(VuPacketList &packets) override
         {
-            // with an in-between VIF1: its packets of the same run, packet for packet when the run made as many
-            VuPacketList *between = m_between != nullptr ? m_between->front() : nullptr;
-            if (between != nullptr && between->size() != packets.size())
-                between = nullptr;
-            size_t i = 0;
-            for (const VuPacket &packet : packets)
-                m_gs.vuPacket(packet, between != nullptr ? &(*between)[i++] : nullptr);
+            // with an in-between VIF1: its packets of the same run (pairRun)
+            pairRun(packets, m_between != nullptr ? m_between->front() : nullptr,
+                    [this](const VuPacket &packet, const VuPacket *twin) { m_gs.vuPacket(packet, twin); });
             if (m_between != nullptr)
                 m_between->pop();
         }
@@ -174,6 +219,10 @@ namespace mm::render
         // upload by count in the frame), so its programs draw the world as seen halfway between the two frames. frameEnd()
         // starts the next frame; movedThisFrame() says whether any camera differed from the frame before's.
         void setBetween(bool on) { m_between = on; }
+        // The in-between VIF1 back from a rest (render_native.cpp betweenFrameEnd: a display under 90 Hz), at a frame end:
+        // `main`'s memory and registers, as it would have them had it run the transfers it missed, and its halfway
+        // bookkeeping from nothing (no camera or part of a frame before, so its first frame back is drawn as the frame is).
+        void followFrom(const Vif1 &main);
         void frameEnd()
         {
             m_previousCameras.swap(m_cameras);

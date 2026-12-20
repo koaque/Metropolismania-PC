@@ -1,0 +1,18 @@
+The vertical blank count asked from another thread: EeScheduler::currentVSyncTick returned the game thread's plain
+counter, which the window thread's present loop reads while the game thread counts on (a data race). It now returns the
+shared atomic copy, stored at the same step, so every caller sees the same value as before.
+
+diff --git a/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp b/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp
+index 8afcb73..6447df2 100644
+--- a/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp
++++ b/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp
+@@ -1483,7 +1483,8 @@ double EeScheduler::vsyncRate()
+ 
+ uint64_t EeScheduler::currentVSyncTick() const noexcept
+ {
+-    return m_vsyncTick;
++    // the shared copy: the window thread asks too, while the game thread counts (the same value, stored as it counts)
++    return m_vsyncTickShared.load(std::memory_order_acquire);
+ }
+ 
+ uint32_t EeScheduler::setGsVSyncCallback(uint32_t callback, uint32_t gp, uint32_t sp)

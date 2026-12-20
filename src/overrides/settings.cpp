@@ -208,9 +208,16 @@ namespace mmpc_settings
         std::ifstream file(path);
         Applied applied;
         applied.folder = std::filesystem::absolute(path).parent_path();
+        // Read whole first: a key given twice takes its last value, as the launcher shows and edits it (applied as it was read,
+        // the first would have set the variable and the second then looked like the environment's own).
+        std::vector<std::pair<std::string, std::string>> entries;
         std::string line;
+        bool first = true;
         while (file && std::getline(file, line))
         {
+            if (first && line.rfind("\xEF\xBB\xBF", 0) == 0) // an editor's UTF-8 mark, not part of the first line
+                line.erase(0, 3);
+            first = false;
             line = trim(line);
             if (line.empty() || line[0] == '#' || line[0] == ';' || line[0] == '[')
                 continue;
@@ -224,9 +231,17 @@ namespace mmpc_settings
             if (const size_t comment = value.find_first_of("#;"); comment != std::string::npos)
                 value = trim(value.substr(0, comment));
             const std::string key = trim(line.substr(0, eq));
-            if (!value.empty())
-                apply(key, value, applied);
+            if (value.empty())
+                continue;
+            const auto same = std::find_if(entries.begin(), entries.end(),
+                                           [&](const auto &entry) { return lower(entry.first) == lower(key); });
+            if (same != entries.end())
+                same->second = value;
+            else
+                entries.emplace_back(key, value);
         }
+        for (const auto &[key, value] : entries)
+            apply(key, value, applied);
         // The control bindings gathered from [controls] (an environment variable of the same name wins).
         for (const auto &[name, value] : {std::pair<const char *, const std::string &>{"PS2X_KEYS", applied.keys},
                                           std::pair<const char *, const std::string &>{"PS2X_PAD_BUTTONS", applied.padButtons}})

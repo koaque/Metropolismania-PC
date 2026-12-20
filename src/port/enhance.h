@@ -47,6 +47,10 @@ namespace port::enhance
     // mouseFrame takes the movement since the last city frame (Player_Update, before the camera's update); the rest read
     // that frame's share.
     void mouseFrame();
+    // As the frame list goes out (gfx.cpp DmaList_KickFrame, once a frame, after the frame before ran): the frame's turn and
+    // zoom are cleared, and when it did not walk (mouseFrame did not run) the mouse's movement and wheel since are dropped and
+    // the pointer let go, so a menu's or a talk's mouse never turns or zooms the player afterwards.
+    void mouseEndFrame();
     float mouseTurn();   // radians to add to the player's heading this frame
     float mousePitch();  // radians to add to the camera eye's height angle (kept from frame to frame)
     int mouseZoom();     // zoom steps this frame: below 0 in, above 0 out

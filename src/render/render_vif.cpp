@@ -12,6 +12,24 @@
 
 namespace mm::render
 {
+    void Vif1::followFrom(const Vif1 &main)
+    {
+        m_memory = main.m_memory;
+        m_cl = main.m_cl, m_wl = main.m_wl, m_mode = main.m_mode, m_mask = main.m_mask;
+        std::copy(std::begin(main.m_row), std::end(main.m_row), std::begin(m_row));
+        std::copy(std::begin(main.m_col), std::end(main.m_col), std::begin(m_col));
+        m_base = main.m_base, m_ofst = main.m_ofst, m_tops = main.m_tops, m_itops = main.m_itops;
+        m_dbf = main.m_dbf;
+        m_markLow = main.m_markLow, m_pending = main.m_pending, m_program = main.m_program;
+        m_adjustCamera = main.m_adjustCamera;
+        m_cameras.clear();
+        m_previousCameras.clear();
+        m_parts.clear();
+        m_moved = m_movedLast = false;
+        m_counts = m_countsLast = {};
+        m_partLow = m_part = 0;
+    }
+
     void Vif1::run(const uint8_t *data, size_t size)
     {
         size_t pos = 0;

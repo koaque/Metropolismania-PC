@@ -347,7 +347,10 @@ rain and snow step as the game moves them, once a frame.
   to compare. At each upload of the world camera (the port marks it, `Span::WorldCamera`) it keeps the
   camera's screen and clip matrices and sets them halfway from the same upload in the frame before, element by element
   (the camera moves little in a frame). Its program runs go into `BetweenRuns` and are paired with the first VIF1's run
-  for run, packet for packet when a run made as many.
+  for run (`render_vif.h pairRun`), packet for packet when a run made as many. Where the buildings' clipping mode cut
+  triangles (each sent as a fan of its own), the halfway camera may cut others, so there the strips pair in order and a
+  fan only with the in-between fan of the same triangle cut by the same planes (`VuPacket::fan`); by place in the run, a
+  fan could take another triangle's corners.
 * The port says whose model it is queueing (`port::enhance::Moving` in `Person_Draw`, `Vehicle_Draw`, `Player_Draw` and
   `BldgAmusementPark_Draw`), and the chain walker sends each instance slot's part along with its tag. The second VIF1 keeps
   every part's matrix and sets it halfway from the frame before's. A part that was not drawn then, or that jumped (more than
@@ -355,14 +358,23 @@ rain and snow step as the game moves them, once a frame.
 * A model's vertices are paired by their number in the batch: the in-between run sends all of them, those facing away too,
   so a side that turns out of sight between the two does not cost the others their partners.
 * The GS model makes every other frame vertex's twin from the same slot of the in-between packet (`Frame::betweenVertices`, one
-  for each vertex, so the same batches draw both). A slot drawn here but culled there, a run whose clipping made another
-  number of packets, and everything not from a world program (the HUD, the sky, movies) keep the frame's own vertex.
+  for each vertex, so the same batches draw both). A slot drawn here but culled there (the halfway camera put it outside
+  the clip test, so its position may not be worked out), a run whose strips came out in another number, a clipped fan
+  with no twin, and everything not from a world program (the HUD, the sky, movies) keep the frame's own vertex.
 * The window thread draws the in-between picture into targets of its own, reading as previous frame the one shown until
   now, as the frame itself will; shows it, and asks the host for one more present (`patches/0169`), which the window loop
   makes 8.34 ms after the vertical blank and which shows the frame itself. A frame whose cameras did not move gets none.
+  A frame finished before that extra present waits for the next vertical blank: taken then, it would be shown in place of
+  the frame owed, which would never be seen (`MMPC_FRAME_PACING=1` counts them).
+* On a display under 90 Hz the in-between pictures are not shown, and the in-between VIF1 rests: the render thread
+  switches it off at a frame end once the window thread finds the display slower, so it costs nothing there, and back on
+  when the window moves to a faster display (taking the first VIF1's memory and registers, its halfway bookkeeping from
+  nothing). `MMPC_DISPLAY_HZ=<rate>[:<presents>]` takes the display's rate as that, for tests (for the first `<presents>`
+  presents only when given, then the display's own).
 * The cost: the world programs run twice, on two threads, and the GS model makes two vertices for each. At view distance 3 at
-  street level the game holds 60 frames a second with it (the render and GS threads at about 12 ms each of the 16.7; on
-  one thread, before 2026-12-20, 31 to 35 frames a second and 32 ms).
+  street level the game holds 60 frames a second with it in a 1280x896 window (the render and GS threads at about 12 ms
+  each of the 16.7; on one thread, before 2026-12-20, 31 to 35 frames a second and 32 ms); not yet timed in fullscreen,
+  where the GPU draws two pictures a frame at the larger size.
 * Checked: with the deterministic timer the frames themselves are the same with it on and off, and the in-between pictures
   the same with one thread, with two, and with random waits on every side (`MMPC_FRAME_HASH=2`, 5,000 frames each).
 * A native shot (`MMPC_SHOT_NATIVE`) of a frame with an in-between picture writes that picture too, as

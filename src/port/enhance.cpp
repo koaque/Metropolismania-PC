@@ -6,6 +6,7 @@
 #include "runtime/ps2_host.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -19,6 +20,22 @@
 
 namespace port::enhance
 {
+    namespace
+    {
+        // A setting's number: the whole text a finite number above 0 (so "nan", "inf", "0" or "2x" are not taken).
+        bool positiveNumber(const char *text, float &out)
+        {
+            if (text == nullptr || text[0] == '\0')
+                return false;
+            char *end = nullptr;
+            const float value = std::strtof(text, &end);
+            if (end == text || *end != '\0' || !std::isfinite(value) || value <= 0.0f)
+                return false;
+            out = value;
+            return true;
+        }
+    }
+
     float widescreen()
     {
         static const float factor = [] {
@@ -33,8 +50,16 @@ namespace port::enhance
                 return 1.0f;
             }
             float w = 16.0f, h = 9.0f;
-            if (std::strcmp(value, "1") != 0 && std::sscanf(value, "%f:%f", &w, &h) != 2)
-                return 1.0f;
+            if (std::strcmp(value, "1") != 0)
+            {
+                const char *colon = std::strchr(value, ':');
+                const std::string width = colon != nullptr ? std::string(value, colon) : std::string();
+                if (colon == nullptr || !positiveNumber(width.c_str(), w) || !positiveNumber(colon + 1, h))
+                {
+                    std::cerr << "[mm] widescreen: off, \"" << value << "\" is not a shape such as 16:9 (MMPC_WIDESCREEN)" << std::endl;
+                    return 1.0f;
+                }
+            }
             const float k = std::clamp((w / h) / (4.0f / 3.0f), 1.0f, 3.0f);
             std::cerr << "[mm] widescreen: the city's view " << k << " times as wide as 4:3 (MMPC_WIDESCREEN=" << value << ")"
                       << std::endl;
@@ -59,7 +84,12 @@ namespace port::enhance
             // 4 at most (max): farther, the render thread could not keep 60 frames a second looking along the streets
             // (measured 2026-11-18: 8 times, which reached the whole map from anywhere, ran at 13 to 24).
             constexpr float kMost = 4.0f;
-            const float asked = std::strcmp(value, "max") == 0 ? kMost : static_cast<float>(std::atof(value));
+            float asked = kMost;
+            if (std::strcmp(value, "max") != 0 && !positiveNumber(value, asked))
+            {
+                std::cerr << "[mm] view distance: off, \"" << value << "\" is not one (1 to 4, or max; MMPC_VIEW_DISTANCE)" << std::endl;
+                return 1.0f;
+            }
             const float f = std::clamp(asked, 1.0f, kMost);
             std::cerr << "[mm] view distance: the city drawn " << f << " times as far (MMPC_VIEW_DISTANCE=" << value
                       << (asked > kMost ? ", 4 at most" : "") << ")" << std::endl;
@@ -164,8 +194,8 @@ namespace port::enhance
                     else if (std::strcmp(mode, "always") == 0)
                         s.mode = MouseMode::Always;
                 }
-                if (const char *k = std::getenv("MMPC_MOUSE_SENSITIVITY"))
-                    s.sensitivity = std::clamp(static_cast<float>(std::atof(k)), 0.05f, 20.0f);
+                if (float k = 1.0f; positiveNumber(std::getenv("MMPC_MOUSE_SENSITIVITY"), k))
+                    s.sensitivity = std::clamp(k, 0.05f, 20.0f);
                 if (const char *invert = std::getenv("MMPC_MOUSE_INVERT"))
                     s.invert = invert[0] == '1' || std::strcmp(invert, "on") == 0;
                 if (s.mode != MouseMode::Off && !ps2x::host::headless())
@@ -187,6 +217,7 @@ namespace port::enhance
             int zoom = 0;
             float wheelLeft = 0.0f; // wheel movement short of a step
             bool captured = false;
+            bool walked = false; // mouseFrame ran since the last frame list went out (mouseEndFrame)
         };
 
         MouseFrame &mouse()
@@ -246,6 +277,7 @@ namespace port::enhance
         MouseFrame &m = mouse();
         m.turn = 0.0f;
         m.zoom = 0;
+        m.walked = true;
         MouseScript &script = mouseScript();
         if (s.mode == MouseMode::Off || (ps2x::host::headless() && !script.on))
             return;
@@ -292,6 +324,27 @@ namespace port::enhance
         if (script.on && (state.dx != 0.0f || state.dy != 0.0f || state.wheel != 0.0f))
             std::cerr << "[mm] mouse frame " << script.frame - 1 << ": " << (looking ? "looking" : "not looking") << ", turn " << m.turn
                       << ", pitch " << m.pitch << ", zoom " << m.zoom << std::endl;
+    }
+
+    void mouseEndFrame()
+    {
+        MouseFrame &m = mouse();
+        const bool walked = m.walked;
+        m.walked = false;
+        m.turn = 0.0f; // the frame's share is used up: a frame without mouseFrame (a menu) has none
+        m.zoom = 0;
+        const MouseSettings &s = mouseSettings();
+        if (walked || s.mode == MouseMode::Off || ps2x::host::headless() || mouseScript().on)
+            return;
+        // No walking that frame (a menu, a talk, a load): what the mouse did meanwhile is let go, not turned or zoomed later,
+        // and the pointer is free again until the player walks.
+        (void)ps2x::host::takeMouse();
+        m.wheelLeft = 0.0f;
+        if (m.captured)
+        {
+            m.captured = false;
+            ps2x::host::setMouseCaptured(false);
+        }
     }
 
     float mouseTurn() { return mouse().turn; }

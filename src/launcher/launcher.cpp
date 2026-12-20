@@ -139,17 +139,37 @@ namespace launcher
             {
                 if (!line.empty() && line.back() == '\r')
                     line.pop_back();
+                if (lines.empty() && line.rfind("\xEF\xBB\xBF", 0) == 0) // an editor's UTF-8 mark, not part of the first line
+                    line.erase(0, 3);
                 lines.push_back(line);
             }
             return true;
         }
 
+        // Written beside it first and put in its place once whole, so a full disk never leaves half a settings file.
         bool save(const fs::path &path) const
         {
-            std::ofstream out(path, std::ios::binary | std::ios::trunc);
-            for (const std::string &line : lines)
-                out << line << '\n';
-            return static_cast<bool>(out);
+            fs::path part = path;
+            part += ".part";
+            {
+                std::ofstream out(part, std::ios::binary | std::ios::trunc);
+                for (const std::string &line : lines)
+                    out << line << '\n';
+                out.close();
+                if (!out)
+                {
+                    std::error_code ignored;
+                    fs::remove(part, ignored);
+                    return false;
+                }
+            }
+            std::error_code error;
+            fs::rename(part, path, error);
+            if (!error)
+                return true;
+            std::error_code ignored;
+            fs::remove(part, ignored);
+            return false;
         }
 
         // The value the game would take: the last active line of the key.
@@ -341,10 +361,17 @@ namespace launcher
     // The key names the runtime reads (patches/0164, PS2X_KEYS) for an SDL scancode; empty when it has none. The runtime
     // asks Windows for a letter by what is printed on the key, so a letter is named by the keyboard's own layout (on a
     // French keyboard the key right of Tab is A); the other keys are the same place on every layout.
+    // A layout that prints another alphabet on the letter keys (Russian, Greek, Hebrew, Thai) has Windows name those keys by
+    // the US letter in their place, so they are named that way. F11 is the game's fullscreen key, never a button.
     std::string keyName(SDL_Scancode code)
     {
-        if (const SDL_Keycode printed = SDL_GetKeyFromScancode(code, SDL_KMOD_NONE, false); printed >= SDLK_A && printed <= SDLK_Z)
+        const SDL_Keycode printed = SDL_GetKeyFromScancode(code, SDL_KMOD_NONE, false);
+        if (printed >= SDLK_A && printed <= SDLK_Z)
             return std::string(1, static_cast<char>('A' + (printed - SDLK_A)));
+        if (code >= SDL_SCANCODE_A && code <= SDL_SCANCODE_Z && printed >= 0x80 && (printed & SDLK_SCANCODE_MASK) == 0)
+            return std::string(1, static_cast<char>('A' + (code - SDL_SCANCODE_A)));
+        if (code == SDL_SCANCODE_F11)
+            return "";
         if (code >= SDL_SCANCODE_1 && code <= SDL_SCANCODE_9)
             return std::string(1, static_cast<char>('1' + (code - SDL_SCANCODE_1)));
         if (code == SDL_SCANCODE_0)
@@ -535,11 +562,36 @@ namespace launcher
             fs::path to = backups / stamp();
             for (int n = 2; fs::exists(to); ++n)
                 to = backups / (stamp() + "-" + std::to_string(n));
-            fs::copy(from, to, fs::copy_options::recursive, error);
+            // copied under a working name and named a backup only once whole: a copy that fails (a full disk) is no backup,
+            // and only whole ones count toward the ten kept, so a failure never pushes a good one out
+            fs::path part = to;
+            part += ".part";
+            fs::remove_all(part, error);
+            error.clear();
+            fs::copy(from, part, fs::copy_options::recursive, error);
+            if (!error)
+                fs::rename(part, to, error);
+            if (error)
+            {
+                std::error_code ignored;
+                fs::remove_all(part, ignored);
+                setStatus("The save backup could not be made (" + error.message() + ")");
+                return;
+            }
             std::vector<fs::path> kept;
             for (const auto &entry : fs::directory_iterator(backups, error))
-                if (entry.is_directory() && entry.path().filename().string().find("_slot1") == std::string::npos)
-                    kept.push_back(entry.path());
+            {
+                const std::string name = entry.path().filename().string();
+                if (!entry.is_directory() || name.find("_slot1") != std::string::npos)
+                    continue;
+                if (name.size() > 5 && name.compare(name.size() - 5, 5, ".part") == 0) // one a stopped launch left behind
+                {
+                    std::error_code ignored;
+                    fs::remove_all(entry.path(), ignored);
+                    continue;
+                }
+                kept.push_back(entry.path());
+            }
             std::sort(kept.begin(), kept.end());
             for (size_t i = 0; i + 10 < kept.size(); ++i)
             {

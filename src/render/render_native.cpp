@@ -105,6 +105,7 @@ namespace mm::render
             double vuSeconds = 0.0;
             bool betweenMoved = false; // MMPC_HIGH_REFRESH: a world camera or a person's part of the frame moved since the one before
             Vif1::PartCounts betweenParts;
+            bool betweenNext = true; // and whether the frames after this one get in-between vertices (betweenFrameEnd)
         };
 
         // The GS thread (MMPC_GS_THREAD, LOCAL-AI/docs/plan-render-split-2026-11-20.md). The render thread runs VIF1 and the
@@ -183,6 +184,11 @@ namespace mm::render
             const std::vector<uint8_t> *betweenData = nullptr;
             bool betweenOwnThread = true; // MMPC_BETWEEN_THREAD=0: every transfer as a short one (to compare with, MMPC_FRAME_HASH)
             alignas(64) std::atomic<uint32_t> betweenGiven{0};
+            // Whether the in-between pictures can be shown (the window thread: a display of 90 Hz or more, betweenDisplay), and
+            // whether the in-between VIF1 runs (the render thread, changed only at a frame end to follow it): on a slower
+            // display it rests, and the GS model makes no in-between vertices, so high refresh costs nothing there.
+            std::atomic<bool> betweenShown{true};
+            bool betweenActive = true;
 
             // game thread: what it hands the render thread, and its own bookkeeping
             std::map<uint32_t, uint32_t> programCalls; // MMPC_RENDER_STATS: microcode upload packet -> CALLs this frame
@@ -295,6 +301,7 @@ namespace mm::render
             bool mainWaits = false;      // the in-between frame is shown; the next present shows the frame itself
             bool showingBetween = false; // this present shows the in-between frame
             bool betweenFailed = false;  // its targets could not be made
+            uint32_t framesHeld = 0;     // MMPC_FRAME_PACING: frames finished before the extra present, kept for the next blank
             // a shot recorded into a transfer buffer, written out at the next present (when the GPU is done with it)
             SDL_GPUTransferBuffer *shotBuffer = nullptr;
             SDL_GPUTransferBuffer *betweenShotBuffer = nullptr; // MMPC_HIGH_REFRESH: the frame's in-between picture with it
@@ -581,6 +588,8 @@ namespace mm::render
                 r.missingPending[entry.first] += entry.second;
             if (end.kind == Work::Kind::EndFrame || !r.gs.frame().batches.empty())
                 publishFrame(r, end);
+            if (r.between) // the VIF1s' choice for the frames after this one (betweenFrameEnd)
+                r.gs.setBetween(end.betweenNext);
             std::lock_guard<std::mutex> lock(r.workMutex);
             --r.framesQueued;
             r.workDone.notify_all();
@@ -605,7 +614,7 @@ namespace mm::render
         // The render thread: a transfer through VIF1, and through the in-between one when there is one.
         void runVif(Renderer &r, const std::vector<uint8_t> &data)
         {
-            if (!r.between)
+            if (!r.between || !r.betweenActive)
             {
                 r.vif.run(data.data(), data.size());
                 return;
@@ -622,6 +631,32 @@ namespace mm::render
             r.betweenGiven.notify_one();
             r.vif.run(data.data(), data.size());
             r.betweenRuns.waitFinished();
+        }
+
+        // MMPC_HIGH_REFRESH, the render thread at a frame end: the in-between VIF1's frame closed, and whether it runs the next
+        // ones. It follows betweenShown, but only here, between frames: on a display under 90 Hz it rests (no second run of
+        // the programs, no in-between vertices); back on, it takes VIF1's memory and registers (it missed the transfers in
+        // between) and starts its halfway bookkeeping anew. The GS model follows at this frame's end on its side (endFrame).
+        void betweenFrameEnd(Renderer &r, Work &item)
+        {
+            if (!r.between)
+                return;
+            if (r.betweenActive)
+            {
+                r.betweenVif.frameEnd();
+                item.betweenMoved = r.betweenVif.movedLastFrame();
+                item.betweenParts = r.betweenVif.partsLastFrame();
+            }
+            const bool shown = r.betweenShown.load(std::memory_order_relaxed);
+            if (shown != r.betweenActive)
+            {
+                r.betweenActive = shown;
+                if (shown)
+                    r.betweenVif.followFrom(r.vif);
+                std::cerr << "[render] high refresh: the in-between VIF1 " << (shown ? "runs again" : "rests (the display is under 90 Hz)")
+                          << std::endl;
+            }
+            item.betweenNext = r.betweenActive;
         }
 
         // MMPC_GS_THREAD=0: one item through VIF1 (and from there the programs) and the GS model, as one thread.
@@ -650,11 +685,7 @@ namespace mm::render
             case Work::Kind::EndFrameIfDrawn:
                 item.missingRuns.swap(r.vif.missingRuns());
                 r.vif.missingRuns().clear();
-                if (r.between)
-                {
-                    r.betweenVif.frameEnd();
-                    item.betweenMoved = r.betweenVif.movedLastFrame(); item.betweenParts = r.betweenVif.partsLastFrame();
-                }
+                betweenFrameEnd(r, item);
                 r.renderSeconds += secondsSince(start);
                 endFrame(r, item);
                 recycleBuffer(r, std::move(item.data));
@@ -702,10 +733,8 @@ namespace mm::render
                     break;
                 case StreamEvent::Kind::VuPackets:
                 {
-                    const VuPacketList *between = event.between != ~0u ? &chunk.lists[event.between] : nullptr;
-                    size_t i = 0;
-                    for (const VuPacket &packet : chunk.lists[event.index])
-                        r.gs.vuPacket(packet, between != nullptr ? &(*between)[i++] : nullptr);
+                    pairRun(chunk.lists[event.index], event.between != ~0u ? &chunk.lists[event.between] : nullptr,
+                            [&r](const VuPacket &packet, const VuPacket *twin) { r.gs.vuPacket(packet, twin); });
                     break;
                 }
                 case StreamEvent::Kind::Span:
@@ -799,8 +828,7 @@ namespace mm::render
             VuPacketList &packetsForRun() override { return m_current; }
             void vuPackets(VuPacketList &packets) override
             {
-                // MMPC_HIGH_REFRESH: the in-between VIF1's packets of the same run go with these, packet for packet when the
-                // run made as many
+                // MMPC_HIGH_REFRESH: the in-between VIF1's packets of the same run go with these (the GS side pairs them, pairRun)
                 VuPacketList *between = m_between != nullptr ? m_between->front() : nullptr;
                 if (packets.size() == 0)
                 {
@@ -816,7 +844,7 @@ namespace mm::render
                 event.index = static_cast<uint32_t>(m_r.chunk.lists.size());
                 m_r.chunk.lists.push_back(std::move(packets));
                 packets = takeList(); // the list VIF1 filled went into the chunk: the next run fills a free one
-                if (between != nullptr && between->size() == m_r.chunk.lists.back().size())
+                if (between != nullptr && between->size() != 0)
                 {
                     event.between = static_cast<uint32_t>(m_r.chunk.lists.size());
                     m_r.chunk.lists.push_back(std::move(*between));
@@ -946,11 +974,7 @@ namespace mm::render
             case Work::Kind::EndFrameIfDrawn:
                 item.missingRuns.swap(r.vif.missingRuns());
                 r.vif.missingRuns().clear();
-                if (r.between)
-                {
-                    r.betweenVif.frameEnd();
-                    item.betweenMoved = r.betweenVif.movedLastFrame(); item.betweenParts = r.betweenVif.partsLastFrame();
-                }
+                betweenFrameEnd(r, item);
                 item.vuSeconds = r.vuSecondsFrame + secondsSince(start);
                 r.vuSecondsFrame = 0.0;
                 add(StreamEvent::Kind::EndFrame, static_cast<uint32_t>(r.chunk.ends.size()));
@@ -1789,7 +1813,15 @@ namespace mm::render
             }
             if (textureUpload != nullptr)
             {
-                // cycled: the GPU may still be reading what the last frame put there
+                // cycled: the GPU may still be reading what the last frame put there. Every image is written first and the
+                // copies recorded once the buffer is unmapped, as SDL asks (SDL_MapGPUTransferBuffer).
+                struct Copy
+                {
+                    uint32_t offset;
+                    SDL_GPUTextureRegion region;
+                };
+                static std::vector<Copy> copies;
+                copies.clear();
                 auto *mapped = static_cast<uint8_t *>(SDL_MapGPUTransferBuffer(r.device, textureUpload, true));
                 uint32_t offset = 0;
                 for (auto &entry : newTextures)
@@ -1819,11 +1851,6 @@ namespace mm::render
                         if (l > 0)
                             mipAt += static_cast<size_t>(w) * h;
                         std::memcpy(mapped + offset, pixels, static_cast<size_t>(w) * h * 4u);
-                        SDL_GPUTextureTransferInfo source{};
-                        source.transfer_buffer = textureUpload;
-                        source.offset = offset;
-                        source.pixels_per_row = w;
-                        source.rows_per_layer = h;
                         SDL_GPUTextureRegion region{};
                         region.texture = texture;
                         region.mip_level = l;
@@ -1832,15 +1859,26 @@ namespace mm::render
                         region.w = w;
                         region.h = h;
                         region.d = 1;
-                        // the copy is recorded now and reads the transfer buffer when the command buffer runs
-                        SDL_UploadToGPUTexture(copy, &source, &region, false);
+                        copies.push_back({offset, region});
                         offset += w * h * 4u;
                     }
                     placed.lastUsed = r.framesDrawn;
                     r.textures[entry.first] = placed;
                 }
                 if (mapped != nullptr)
+                {
                     SDL_UnmapGPUTransferBuffer(r.device, textureUpload);
+                    // recorded now, they read the transfer buffer when the command buffer runs
+                    for (const Copy &c : copies)
+                    {
+                        SDL_GPUTextureTransferInfo source{};
+                        source.transfer_buffer = textureUpload;
+                        source.offset = c.offset;
+                        source.pixels_per_row = c.region.w;
+                        source.rows_per_layer = c.region.h;
+                        SDL_UploadToGPUTexture(copy, &source, &c.region, false);
+                    }
+                }
             }
             static const uint32_t kWhite = 0xFFFFFFFFu;
             static bool s_whiteDone = false;
@@ -2286,7 +2324,11 @@ namespace mm::render
             std::cerr << "[pacing] " << gaps.size() << " presents, gap " << mean << " ms on average (deviation "
                       << std::sqrt(std::max(0.0, squares / n - mean * mean)) << ", " << low << " to " << high << "), " << early
                       << " more than 2 ms early, " << late << " more than 2 ms late; "
-                      << static_cast<double>(tick - windowStartTick) / seconds << " vertical blanks a second" << std::endl;
+                      << static_cast<double>(tick - windowStartTick) / seconds << " vertical blanks a second";
+            if (r.between)
+                std::cerr << "; " << r.framesHeld << " frame(s) finished before the in-between present, kept for the next blank";
+            std::cerr << std::endl;
+            r.framesHeld = 0;
             gaps.clear();
             windowStart = now;
             windowStartTick = tick;
@@ -2297,7 +2339,21 @@ namespace mm::render
         bool betweenDisplay(Renderer &r)
         {
             (void)r;
-            const float hz = ps2x::host::monitorRefreshRate();
+            // MMPC_DISPLAY_HZ=<rate>[:<presents>]: the display's rate taken as that (tests of a 60 Hz display on a faster one),
+            // for the first <presents> presents only when given (then the display's own: a window moved to a faster one)
+            static float s_forced = -1.0f;
+            static uint64_t s_forcedFor = ~0ull, s_presents = 0;
+            static const bool s_read = [] {
+                if (const char *v = std::getenv("MMPC_DISPLAY_HZ"))
+                {
+                    s_forced = static_cast<float>(std::atof(v));
+                    if (const char *colon = std::strchr(v, ':'))
+                        s_forcedFor = std::strtoull(colon + 1, nullptr, 10);
+                }
+                return true;
+            }();
+            (void)s_read;
+            const float hz = s_forced >= 0.0f && s_presents++ < s_forcedFor ? s_forced : ps2x::host::monitorRefreshRate();
             const bool fast = hz == 0.0f || hz >= 90.0f;
             static float s_said = -1.0f;
             if (hz != s_said)
@@ -2320,7 +2376,15 @@ namespace mm::render
             std::unordered_map<uint64_t, TextureImage> newTextures;
             std::vector<Frame> frames;
             std::string now; // a shot of the frame drawn before: downloaded before a new frame is drawn over it
-            if (gpu)
+            // MMPC_HIGH_REFRESH: the present half a frame after the vertical blank shows the frame whose in-between picture the
+            // one before showed. A frame finished since then waits for the next blank: taken now, it would be shown in its
+            // place, and that frame never would.
+            if (gpu && r.mainWaits)
+            {
+                std::lock_guard<std::mutex> lock(r.mutex);
+                r.framesHeld += r.ready.empty() ? 0u : 1u;
+            }
+            else if (gpu)
                 takeFrames(r, frames, newTextures, now);
             // the targets: made at first use, and again when the window asks for another scale or a frame for another width
             // (widened city frames, MMPC_WIDESCREEN)
@@ -2346,6 +2410,8 @@ namespace mm::render
                     gpu = targetsFor(r.current);
                 // MMPC_HIGH_REFRESH: in-between pictures on a display of 90 Hz or more (at 60 the frames come one a refresh)
                 const bool betweenOn = r.between && !r.betweenFailed && betweenDisplay(r);
+                if (r.between) // the render thread follows at its next frame end (betweenFrameEnd)
+                    r.betweenShown.store(betweenOn, std::memory_order_relaxed);
                 // every frame finished since the last present, in order; the last is shown
                 for (size_t index = 0; index < frames.size(); ++index)
                 {

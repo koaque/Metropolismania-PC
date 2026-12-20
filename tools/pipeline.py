@@ -798,7 +798,9 @@ def keep_newest(folder: Path, count: int) -> None:
     def made(p: Path) -> tuple:
         info = p.stat()
         return (getattr(info, "st_birthtime", info.st_ctime), p.name)
-    cards = (p for p in folder.iterdir() if p.is_dir() and not p.name.endswith("_slot1"))
+    for left in folder.glob("*.part"):  # a copy that never finished (back_up_card)
+        shutil.rmtree(left, ignore_errors=True)
+    cards = (p for p in folder.iterdir() if p.is_dir() and not p.name.endswith(("_slot1", ".part")))
     for old in sorted(cards, key=made)[:-count]:
         shutil.rmtree(old, ignore_errors=True)
         shutil.rmtree(old.with_name(old.name + "_slot1"), ignore_errors=True)
@@ -837,7 +839,16 @@ def back_up_card() -> None:
         return
     CARD_BACKUPS.mkdir(parents=True, exist_ok=True)
     backup = new_folder_name(CARD_BACKUPS, f"{dt.datetime.now():%Y%m%d-%H%M%S}")
-    shutil.copytree(card, backup)
+    # copied under a working name and named a backup once whole: a failed copy (a full disk) is no backup and never counts
+    # toward the ten kept
+    part = backup.with_name(backup.name + ".part")
+    shutil.rmtree(part, ignore_errors=True)
+    try:
+        shutil.copytree(card, part)
+        part.rename(backup)
+    except OSError:
+        shutil.rmtree(part, ignore_errors=True)
+        raise
     keep_newest(CARD_BACKUPS, 10)
     log(f"memory card backed up to {backup}")
 
