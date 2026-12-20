@@ -671,7 +671,7 @@ namespace mm
         return person->target;
     }
 
-    // Takes a child to daycare: a daycare-age child of the family at home (a resident in schedule state 2) heads for
+    // Takes a child to daycare: a daycare-age child of the family at home (a resident in schedule state kDaycare) heads for
     // their target (or their school, mm_Person_TargetSchool) and follows the person (flag kFollows), who leads them
     // (flag kLeads). Returns the target, 0x3F80 when nobody fits.
     int16_t Person_TakeToDaycare(GuestPtr<CityScene> city, GuestPtr<MapPerson> person)
@@ -1922,7 +1922,7 @@ namespace mm
     }
 
     // A person's schedule row (SCHEDULE.BIN, 0x60 bytes each): 29 during a farewell party, 30 when ill (person flag 0x10),
-    // for schedule state 15 the home type's own (15 + its schedule), else the state's row.
+    // for schedule state kHomeType the home type's own (15 + its schedule), else the state's row.
     GuestPtr<uint8_t> Schedule_PickEntry(int, int, int homeType, int state, int party, int ill)
     {
         const GuestPtr<uint8_t> rows = globals::scheduleData.get();

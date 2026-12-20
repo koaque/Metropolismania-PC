@@ -64,7 +64,7 @@ namespace mm
     // 0x100000, 0x1000 or code 1 gives 4; plus 8 while laying road (the chalk, Cross held), else plus 4 when at least
     // 0.4 under the surface. A changed animation restarts at frame 0 (animTime); frames advance by 1 and wrap to 0, or
     // to a fifth of the length (mm_A3D_GetAnimLength) for animations 4 and up. Walking with pad 0x40 held while moving
-    // plays sound 5.
+    // plays sound kLayRoad.
     void Player_UpdateAction(GuestPtr<Player> player, GuestPtr<Vec4> move, GuestPtr<CityScene> city)
     {
         const bool deep = !(player->position.y < 0.4f + city->waterLevel);
@@ -106,7 +106,7 @@ namespace mm
     // animations 8-11 (3), and only on the ground (jump speed 0..0.01). For 4-7, in the water (at or under the water
     // level) gives 4; on dry ground the object on the tile decides: a road (type 4) or a type with flag kPeopleInside gives 0,
     // type 2 (wasteland) with weeds (look[4], read as entranceTile's low byte) at 1..9 gives 2, anything else 1. In
-    // snow (weather 3) from 3:00 to 23:00, 0 becomes 1.
+    // snow (weather kSnow) from 3:00 to 23:00, 0 becomes 1.
     void Player_PlayFootstep(GuestPtr<Player> player, GuestPtr<CityScene> city)
     {
         const int anim = player->animation;
@@ -568,8 +568,8 @@ namespace mm
     // Placing a Small Goods item from the bag with the player's cursor: the item's footprint (the size of its
     // building type, the first small goods + the item's kind) is centred on the tile under the cursor (half a tile further for an odd size)
     // and tested (mm_Map_CanPlace); the footprint is highlighted in blue when it can be placed and red when not. Cross places it
-    // (mm_Map_PlaceSmallGoods, sound 3, one of the item used up) or, when it cannot be placed, plays sound 4; Triangle cancels
-    // (sound 2, the item kept). Placing and cancelling, and an item with no setup kind (-1), take the player back to its previous
+    // (mm_Map_PlaceSmallGoods, sound kPlace, one of the item used up) or, when it cannot be placed, plays sound kCannotPlace; Triangle cancels
+    // (sound kCancel, the item kept). Placing and cancelling, and an item with no setup kind (-1), take the player back to its previous
     // mode with the step, sway and target cleared.
     void Player_PlaceBagItem(GuestPtr<Player> player, GuestPtr<CityScene> city)
     {
@@ -640,8 +640,8 @@ namespace mm
     // (the type's size) is centred on the tile under the cursor as for a bag item and tested (mm_Map_CanPlace for
     // the family; 1 means free and is highlighted in blue). Any other answer but 2 asks mm_Placement_FindSpot for a spot nearby
     // (red when there is none); the highlight is mode 2 (cleared) when the spot is taken. Cross places it (levels the ground, the
-    // applicant now to be placed on its tile, back to the list, sound 3) when it can be placed, else plays sound 4; Triangle goes back to the
-    // list (sound 2).
+    // applicant now to be placed on its tile, back to the list, sound kPlace) when it can be placed, else plays sound kCannotPlace; Triangle goes back to the
+    // list (sound kCancel).
     void Player_PlaceForApplicant(GuestPtr<Player> player, GuestPtr<CityScene> city)
     {
         port::GuestFrameOf<PlaceHomeFrame> frame;

@@ -510,7 +510,7 @@ namespace mm
     // Message windows draw in pass 2: the window node, scaled in x by the open (state 1) or close (state 4)
     // timer, then while shown the text and, in state 3, the "more" arrow blinking every 16 frames (a frame
     // counter at msgWinBlinkFrames, set up on first use like a static local, flag msgWinBlinkStarted).
-    // The message window's update (vtable slot 0x14). While typing (state 6), Cross skips the typing delay and
+    // The message window's update (vtable slot 0x14). While typing (state kTyping), Cross skips the typing delay and
     // the next character goes out; the result is then whatever the caller had in s0, which the original hands
     // back without setting v0 (its caller compares it with 7). Otherwise the widget update and its state.
     int MsgWin_Update(GuestPtr<MsgWin> msgwin)
@@ -561,7 +561,7 @@ namespace mm
         constexpr int kLineLength = 36; // columns of a message; four lines show
     }
 
-    // Starts the next text (in state 3): copied in, typing from its start up to the first delimiter (kMsgWinWordBreaks);
+    // Starts the next text (in state kActive): copied in, typing from its start up to the first delimiter (kMsgWinWordBreaks);
     // with four lines shown the oldest scrolls away. Returns 1, or 0 in other states.
     int MsgWin_NextLine(GuestPtr<MsgWin> msgwin, GuestPtr<char> text)
     {
@@ -1069,7 +1069,7 @@ namespace mm
     }
 
     // Menu windows draw in pass 2 over a cleared Z: the window node for their size, scaled in y by the open
-    // (state 1) or close (state 4) timer, and their list once active (state 3).
+    // (state kOpening) or close (state kClosing) timer, and their list once active (state kActive).
     void MenuWin_Draw(GuestPtr<MenuWin> menuwin, int pass)
     {
         if (pass != 2 || menuwin->base.state == widget_state::kIdle)
@@ -1938,7 +1938,7 @@ namespace mm
     // kStatusPanelGlyphs (two floats a digit, 10 blank): the month (the city's monthCount mod 12, plus 1), the year (the count over 12,
     // plus 1, with the frame words beside it moved 0xC0 outward or inward by the digits), the four digit population (the map's population),
     // and the signed three digit approval (the colour word by its size, 50 and 100 the limits, and a minus sign when negative). The alert
-    // (alert) is the city flag kPopular; the detail view (detail) is on in the city mode 2. With the detail view on, the timer (infoFrames, 960
+    // (alert) is the city flag kPopular; the detail view (detail) is on in the city mode kLaptop. With the detail view on, the timer (infoFrames, 960
     // long) shows the stage target text for 480 frames and then the goal's remainder and the mission progress text, and the two money lines
     // go into the other text boxes. The marks shown (markCount) are the count of the city's stamina object times 20 over two million.
     void StatusPanel_Update(GuestPtr<StatusPanel> panel, GuestPtr<CityScene> city)
@@ -2265,8 +2265,8 @@ namespace mm
         }
     }
 
-    // Picking a building: one marked by an event (flag kInEvent) queues event 0x106; otherwise the building menu opens
-    // (mode 0xA) for it, the cursor in mode 4 with its open timer at 30, and this frame's view gets its opening box
+    // Picking a building: one marked by an event (flag kInEvent) queues event kNoRetreat; otherwise the building menu opens
+    // (mode kBuildingList) for it, the cursor in mode 4 with its open timer at 30, and this frame's view gets its opening box
     // (openPickBox).
     void CityCursor_SelectTile(GuestPtr<CityCursor> cursor, int object, GuestPtr<CityScene> city)
     {
@@ -2336,7 +2336,7 @@ namespace mm
     // starting with the pointed one (the chain of the objects' nextOnTile, ended by 0x3F80): the family name (a family
     // not in the cache gets the text at kCursorEmptyText) and a frame style 9 plus the best friendship band of its members. A
     // person gives one line, "name" over "phone" from the formats at kCursorTextName, with the frame style of its band. The
-    // window's own frame is style 0x32 with no line, 0x35 when the player is in mode 3, else 0x34. The anchor is the
+    // window's own frame is style 0x32 with no line, 0x35 when the player is in mode kExpulsionOrder, else 0x34. The anchor is the
     // pointed place (a building's centre, a person's feet) with its height from the terrain, 0.6 above it for anything
     // pointed at (heights grow downwards), and the window is laid out next to its projection
     // (mm_CityCursor_LayoutInfo).
@@ -2431,7 +2431,7 @@ namespace mm
     // to an entry: the entries are the chain of ids from target, each record's next in nextOnTile, ending at 0x3F80),
     // picking the tile in the placing mode (3) and starting a talk otherwise; Triangle closes it (mode 0, the city mode
     // popped); up (when there is a line above) and down (when the step is above 0) start the step scrolling (modes 2
-    // and 3, sound 0). 2 and 3 move the step by one a frame (up, down) for twelve frames (openTimer), then back to 1. 4
+    // and 3, sound kMove). 2 and 3 move the step by one a frame (up, down) for twelve frames (openTimer), then back to 1. 4
     // clears the picked building: this frame's view's sprite (SpritePacket) opens out around the info frame's position
     // as the timer runs down (25 by 100 units a step, at most 15 steps, kept in the 16 bit range), and when the timer
     // (30 at the pick) runs out the picked building is plotted on the minimap, its family removed from the applicants,

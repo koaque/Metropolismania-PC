@@ -382,7 +382,7 @@ namespace mm
     // at hillStrength, hillRadius and hillTop; 6 a lake and 7 the sea, dug by TerrainGen_Basin) and a plant style in bits 4..6,
     // plants only on cells below 5. In turn: the basins, the two rivers (header bytes 0..3), the hills, 16 plant spots
     // per cell (style 0 none, 1 kind 2, 2 and 3 a kind drawn from a table, any other keeps the last kind) each with a
-    // scatter of kind 2 and the drawn kind, the border objects (type 11) on the edge tiles, and every tile's geometry.
+    // scatter of kind 2 and the drawn kind, the border objects (type kKeepOut) on the edge tiles, and every tile's geometry.
     void TerrainGen_Generate(GuestPtr<CityMap> map, GuestPtr<uint8_t> params)
     {
         port::GuestFrame<0x110> frame;

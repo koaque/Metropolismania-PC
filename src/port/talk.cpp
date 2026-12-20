@@ -412,7 +412,7 @@ namespace mm
     }
 
     // A conversation: its message window, the menu, the card, the panel while set and, in pass 2 while a name is
-    // entered (state 8), the name entry.
+    // entered (state kNameEntry), the name entry.
     void TalkConv_Draw(GuestPtr<TalkConv> conv, int pass)
     {
         MsgWin_Draw(ptrTo(conv->base), pass);
@@ -424,7 +424,7 @@ namespace mm
             NameEntry_Draw(conv->nameEntry);
     }
 
-    // Once the opening (its Step slot, by 0.1) is done, the conversation goes to state 3 and its first line.
+    // Once the opening (its Step slot, by 0.1) is done, the conversation goes to state kActive and its first line.
     void TalkConv_Opening(GuestPtr<TalkConv> conv)
     {
         if (callVirtual(conv, &WidgetVtable::step, 0.1f) != 0)
@@ -471,8 +471,8 @@ namespace mm
         MsgWin_SetMessage(conv.as<MsgWin>(), slot, globals::charClass(charType)->voice);
     }
 
-    // Updates the conversation: the money panel (panel), the name entry (nameEntry; in state 8 a finished entry, result 2, is stored at the
-    // table stageState for the codes below -0x7A8 or checked as the typed answer of the script, then closed, back to state 3 and the
+    // Updates the conversation: the money panel (panel), the name entry (nameEntry; in state kNameEntry a finished entry, result 2, is stored at the
+    // table stageState for the codes below -0x7A8 or checked as the typed answer of the script, then closed, back to state kActive and the
     // next line), the business card (card) and the message window below. When the window reports 7 (a menu asked for) and the
     // menu (menu) has closed, its choice (the last entry when none) is applied to the script (mm_Words_ApplyChoice), the state
     // goes back to 3 with the next line, and the speaker is given the player's money. The window's result is returned.
@@ -522,7 +522,7 @@ namespace mm
 
     // Reads the next piece of the script into the message window's buffer (text) and acts on what the script returned
     // (code): at the end of a conversation (kEnd) the speaker's friendship goes up once (by the speaker's class bits
-    // 21 to 23 plus 4; not for a person asleep, activity 5, in a building with people inside unless the talk came from
+    // 21 to 23 plus 4; not for a person asleep, activity kAsleep, in a building with people inside unless the talk came from
     // an event actor or a call, origin 2 or 3, nor for a family member whose schedule says asleep unless phoned, origin
     // 3) and the end flag (ended) is set; the main menu (kQuestions) sets the end flag too and the goods menu (kGoods) the flag that
     // goods were offered (offeredGoods), which keeps the friendship as it is. The text is then shown (mm_MsgWin_NextLine).
@@ -573,7 +573,7 @@ namespace mm
 
     // The conversation window closing: once its close call (the step slot, by 0.1) is done the money panel (panel) is
     // deleted and the state goes back to 0. The speaker's friendship status then moves on, unless the speaker was
-    // asleep (as in mm_TalkConv_NextLine: activity 5 for a person in a building with people inside, origin 0 or 1; the
+    // asleep (as in mm_TalkConv_NextLine: activity kAsleep for a person in a building with people inside, origin 0 or 1; the
     // schedule says 5 for a member of a family not phoned): when the conversation ended well (the end flag, ended, or a
     // change the script made) the status byte advances (mm_TalkStatus_RecordTalk or mm_MemberStatus_RecordTalk),
     // otherwise a status level of 14 or more drops back to 13.
@@ -610,10 +610,10 @@ namespace mm
 
     // The conversation's state for what the script asked for (the code in code). A code from -6000 up to -2001 is a menu of choices
     // (mm_Words_CountChoices of them, listed in the menu window, menu); -2001 also opens the money panel (panel, made when
-    // missing). A code from -2000 up is a name entry (state 8): the entry window (nameEntry, made when missing) is set up with a slot of
+    // missing). A code from -2000 up is a name entry (state kNameEntry): the entry window (nameEntry, made when missing) is set up with a slot of
     // the answer table at stageState for codes below -1960, else with the script's default answer copied to talkNameBuffer without its
     // trailing blanks (the longest answer being that of the default). Below -6000 the line is shown and waits for a button: Triangle
-    // (when the script allows cancelling) or, at the end of the conversation (kEnd in state 3), Cross closes the panel, the card
+    // (when the script allows cancelling) or, at the end of the conversation (kEnd in state kActive), Cross closes the panel, the card
     // and the conversation; any other Cross goes on to the next line.
     void TalkConv_Active(GuestPtr<TalkConv> conv)
     {
@@ -880,7 +880,7 @@ namespace mm
         TextBox_SetText(card->lowerText, line, 0);
     }
 
-    // The business card, drawn in pass 2 while it is showing (state 3): its model's matrix (the node at +0x670 of the model's
+    // The business card, drawn in pass 2 while it is showing (state kActive): its model's matrix (the node at +0x670 of the model's
     // data) is the standard one put at the card's place (x from the table at kTalkCardX by the card's slot, -0.0608 and -4.4),
     // stretched 1.5 across and 1.3 up, the model's node 8 is drawn, then the texts, the gauges and the frame.
     void TalkCard_Draw(GuestPtr<TalkCard> card, int pass)
@@ -1447,7 +1447,7 @@ namespace mm
         TalkView_CountPeople(view);
     }
 
-    // Whether everyone is asleep (schedule activity 5, the night hours): for a family (`byFamily` 1, `target` the family) every
+    // Whether everyone is asleep (schedule activity kAsleep, the night hours): for a family (`byFamily` 1, `target` the family) every
     // member; for a building the people on its tile that count (not in a vehicle class, outside or in this view's building).
     // 1 when all are.
     int TalkView_AllAsleep(GuestPtr<TalkView> view, int byFamily, int target)

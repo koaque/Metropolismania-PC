@@ -494,7 +494,7 @@ namespace mm
     // keeps the shared building model (talkSceneModel) in office and the model at bossModel in boss, with the fade at 128; 1 fades in (4 a
     // frame); 2 sets the window's first message (sound 0x3C); 3 and 8 wait for the window's slots 0x28 and 0x24 to say they are done;
     // 4 builds the next briefing text (StageScene_BuildBriefingText): with text it goes into the window (MsgWin_NextLine) and on to 5,
-    // without the scene goes to 7; 5 waits out the typing (window state 6); 6 waits for Cross alone (sound 1, back to 4); 7 calls slot
+    // without the scene goes to 7; 5 waits out the typing (window state 6); 6 waits for Cross alone (sound kDecide, back to 4); 7 calls slot
     // 0x10 once; 9 fades out (4 a frame) and, at 128, deletes the window and starts over with the stage count (step) one up, drawing
     // nothing more this frame. Every other frame draws: the window (slot 0x14), the light set and camera, the building model with its
     // matrix moved to (0, -0.16, -3.84) and node 0x12, and the boss model put in place (translation row 0, 0.4, -3.65, 1) and

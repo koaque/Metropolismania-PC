@@ -1172,7 +1172,7 @@ namespace mm
         return constructBuildingType(btype, record, id, kBusiness, globals::kBldgMyHomeVtable);
     }
 
-    // My Home: the common tick, and when it has nothing to report, the objects of type 2 along the side the home
+    // My Home: the common tick, and when it has nothing to report, the objects of type kWasteland along the side the home
     // faces (the row or column next to it, one tile past each corner) lose their weeds (look[4] cleared).
     int BldgMyHome_Tick(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj)
     {
@@ -1556,7 +1556,7 @@ namespace mm
         return btype;
     }
 
-    // A field is worked from 7:00 to 15:59 on ordinary days (weather 0 or 1, not a holiday): its meter (claimMeter, signed)
+    // A field is worked from 7:00 to 15:59 on ordinary days (without rain or snow, not a holiday): its meter (claimMeter, signed)
     // drops by 1 (8 when its family is not in the city) and every person on it who is headed for it adds 6,
     // or 25 once the field is established (claimSlot); at 120 it becomes established with the meter at 250.
     // Marks the field on the minimap and returns 1 when the meter has fallen below -49.
@@ -2010,7 +2010,7 @@ namespace mm
 
     // Whether leveled ground can go on an area of `size` at (x, z): the ring around it is counted per side, how
     // many of the `size` tiles along each side carry an object of a type with flag kWalkable, with flag kPeopleInside, and
-    // that are not roads (type 3). Sides that are full count; which sides are needed depends on how long applicants
+    // that are not roads (type kLeveledLand). Sides that are full count; which sides are needed depends on how long applicants
     // have waited (CityMap.applicantWait): below 2 two sides of flag kWalkable or kPeopleInside (and with `needsFlag2`, one of flag kWalkable), 2 the same
     // or one of flag kWalkable with another not road, above that any two sides of the three kinds with one of flag kWalkable or kPeopleInside.
     int BldgLeveled_CheckArea(GuestPtr<BuildingType>, GuestPtr<CityScene> city, int x, int z, int size, int needsFlag2)
@@ -2058,7 +2058,7 @@ namespace mm
     // neighbours' (x + 1, z), (x + 1, z + 1) and (x, z + 1) that are leveled ground at the same height (else 0), plus
     // one while the object has no flag kHighlight. The ground settles (lowered ground to 0.05), and every waiting applicant
     // (state 2) whose home would fit (its size within that word, CheckArea and Map_CanPlace) gets the area
-    // highlighted and its state 3 with this tile. The minimap shows it (colour 4).
+    // highlighted and its state kToBePlaced with this tile. The minimap shows it (colour 4).
     int BldgLeveled_Tick(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj)
     {
         port::GuestFrame<0xC0> frame; // the original's frame; the applicant cursor sits at +0xBC

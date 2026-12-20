@@ -118,7 +118,7 @@ namespace mm
     // on. 0: on at once when the card manager reports a save or a slot is fine; waits while a card is still
     // being read; else places the warning box. 1: the warning: no card in either slot, or which slot lacks the
     // space (both, 1 or 2), and "press Cross". 2: moves on when a save or a fine card turns up, goes back to 1
-    // when a slot's status changes (and is not being read), and moves on with Cross (sound 1) too. 3: after 40
+    // when a slot's status changes (and is not being read), and moves on with Cross (sound kDecide) too. 3: after 40
     // more frames empties the box. 4: done. With `noPolling` set, step 0 waits and step 2 only takes Cross.
     int TitleScene_MemoryCardCheck(GuestPtr<TitleScene> scene, int noPolling)
     {
@@ -798,7 +798,7 @@ namespace mm
     // The logo intro, one step (pressStep) per frame. 0 starts the intro music (sequence slot 15) and goes
     // straight on to 1: the logo model's animation under the title layers until mm_Title_DrawCommon reports
     // them done. 2 plays the rest of the animation; 3 fades the title sprite in (alpha 0 to 127, one a frame),
-    // then plays sound 0x4F; 4 shows it while the logo letters bounce in; 5 holds it 50 frames and returns 1
+    // then plays sound kTitleLogo; 4 shows it while the logo letters bounce in; 5 holds it 50 frames and returns 1
     // (every other frame 0). In steps 1 and 2 each timed effect plays as the animation reaches its frame.
     int Title_Intro(GuestPtr<TitleScene> scene)
     {
@@ -953,9 +953,9 @@ namespace mm
     }
 
     // The menu's input. Entering the sound test code (soundTestCode; a wrong button starts it over)
-    // shows the "[SELECT]SoundTest" line, with sound 0x50. While the selected choice pulses: -2, then the choice
-    // once the pulse is over. Otherwise Up and Down move the cursor (sound 0) when there is more than one choice,
-    // the choices are drawn at rest, and Cross or Start start the pulse (sound 1). Returns -2 after Up, Down,
+    // shows the "[SELECT]SoundTest" line, with sound kCodeEntered. While the selected choice pulses: -2, then the choice
+    // once the pulse is over. Otherwise Up and Down move the cursor (sound kMove) when there is more than one choice,
+    // the choices are drawn at rest, and Cross or Start start the pulse (sound kDecide). Returns -2 after Up, Down,
     // Cross or Start, 10 for Select while the sound test line shows, else -1.
     int Title_MenuInput(GuestPtr<TitleScene> scene)
     {

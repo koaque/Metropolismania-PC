@@ -137,7 +137,7 @@ namespace mm
         Widget_Close(view.as<Widget>());
     }
 
-    // Pass 1, while open (state 3): the light packets and, for a built home, its model node (of the second
+    // Pass 1, while open (state kActive): the light packets and, for a built home, its model node (of the second
     // half) placed by the object matrix (w set to 1) and drawn.
     void MyHome_Draw(GuestPtr<TalkView> view, int pass)
     {

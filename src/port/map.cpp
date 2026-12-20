@@ -688,7 +688,7 @@ namespace mm
     }
 
     // Clears an object off the map: its people (its own list and everyone tied to it), then, unless it is wasteland
-    // (type 2), its tile link and footprint, whose tiles take the first object left on its tile; the record is
+    // (type kWasteland), its tile link and footprint, whose tiles take the first object left on its tile; the record is
     // deleted, and a footprint left empty is filled with wasteland. A type with flag kFamilyMovesIn marks the objects
     // changed.
     void CityMap_ClearObject(GuestPtr<CityMap> map, int object)
@@ -782,7 +782,7 @@ namespace mm
 
     // The map's object part: the tile array first, then the counters cleared, the tile lists (0x8040 bytes), and the 0x3F80
     // object records constructed in one block; object 0 is the "none" object, and the rest of the set-up creates the grass
-    // (type 2) on tiles 2 to 0x7D and the border walls (type 9) round the map on every second tile of its four edges.
+    // (type 2) on tiles 2 to 0x7D and the border walls (type kProhibited) round the map on every second tile of its four edges.
     GuestPtr<CityMap> MapObjects_ctor(GuestPtr<CityMap> map)
     {
         MapTiles_ctor(map);
@@ -901,7 +901,7 @@ namespace mm
         return map;
     }
 
-    // An object starts as type 0.
+    // An object starts as type kNone.
     GuestPtr<MapObject> MapObject_ctor(GuestPtr<MapObject> object)
     {
         object->type = types::kNone;
@@ -931,7 +931,7 @@ namespace mm
         map->people[person].flags &= ~person_flag::kOffTile;
     }
 
-    // Moves the next-record index on to a free object record (type 0), wrapping from the last one to 1, and returns it;
+    // Moves the next-record index on to a free object record (type kNone), wrapping from the last one to 1, and returns it;
     // 0 when every record has been tried.
     int MapObj_FindFreeSlot(GuestPtr<CityMap> map)
     {
@@ -1475,7 +1475,7 @@ namespace mm
     }
 
     // Unpacks the save buffer into the tiles, rebuilds every tile's corner heights, frees the buffer, and recounts the buildings
-    // per category from the objects (category 4 only without type flag kField; category 5 of size 3 and up also counted apart).
+    // per category from the objects (category kField only without type flag kField; category kHome of size 3 and up also counted apart).
     void MapSave_UnpackTiles(GuestPtr<CityMap> map)
     {
         for (int i = 0; i < kMapTiles; ++i)

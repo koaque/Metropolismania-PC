@@ -343,7 +343,7 @@ namespace mm
         return (typeAt(Family_GetTypeIndex(family))->flags & 0x100u) != 0 ? 1 : 0;
     }
 
-    // Whether family A's home is a police station (type 0x104 or 0x105; always 0 with an argument).
+    // Whether family A's home is a police station (one of two types; always 0 with an argument).
     int WordsFn_HomeIsPoliceStation(GuestPtr<WordsCtx> ctx)
     {
         const int type = Family_GetTypeIndex(ctx->familyA);
@@ -722,8 +722,8 @@ namespace mm
         return ((ctx->city->flags & city_flag::kPopular) != 0 ? 1 : 0) | agrees;
     }
 
-    // Whether family A is the first family of a set type: the Noodle Shop (argument 0), the Studio Appartment of type 0xB8
-    // (1) or the Police Station of type 0x105 (2), the families the noodles and thief events bring in.
+    // Whether family A is the first family of a set type: the Noodle Shop (argument 0), the Studio Appartment of type kStudioAppartmentB8
+    // (1) or the Police Station of type kPoliceStation105 (2), the families the noodles and thief events bring in.
     int WordsFn_IsSpecialFamily(GuestPtr<WordsCtx> ctx)
     {
         uint32_t type;
@@ -1845,7 +1845,7 @@ namespace mm
         return 1;
     }
 
-    // The first of the member's acquaintances that lives in a business of category 5 and may apply (becomes the result).
+    // The first of the member's acquaintances that lives in a business of category kHome and may apply (becomes the result).
     int WordsFn_FindOutsideAcquaintance(GuestPtr<WordsCtx> ctx)
     {
         const MemberRef who = ctx->arg == 0 ? MemberRef{ctx->familyA, ctx->memberA} : MemberRef{ctx->familyB, ctx->memberB};
@@ -1865,7 +1865,7 @@ namespace mm
         return ctx->result != 0 ? 1 : 0;
     }
 
-    // Whether the character likes the bag item: for a business of category 4 it is the item 0x96 and the rule 0; else the
+    // Whether the character likes the bag item: for a business of category kField it is the item 0x96 and the rule 0; else the
     // item's id is in the character type's list of liked items.
     int WordsFn_LikesBagItem(GuestPtr<WordsCtx> ctx)
     {
@@ -2270,7 +2270,7 @@ namespace mm
         return static_cast<int64_t>(activity) == static_cast<int64_t>(ctx->arg) ? 1 : 0;
     }
 
-    // Invites the script's family (+8) as an applicant when it can apply to the city, with sound 0x17.
+    // Invites the script's family (+8) as an applicant when it can apply to the city, with sound kNewApplicant.
     void WordsFn_InviteFamily(GuestPtr<WordsCtx> ctx)
     {
         if (Family_CanApply(ctx->familyA, ctx->city) != 0)

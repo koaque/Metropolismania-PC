@@ -1612,7 +1612,7 @@ namespace mm
             Frame_Draw(popup->frame);
     }
 
-    // Shows notice 1 and closes on Cross (0x40).
+    // Shows notice kLastDay and closes on Cross (0x40).
     void PartyPopup_Update(GuestPtr<PartyPopup>, GuestPtr<CityScene> city)
     {
         Notice_Show(city->notice, notice_text::kLastDay);

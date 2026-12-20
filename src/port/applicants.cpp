@@ -720,7 +720,7 @@ namespace mm
     // 0), a gap between them starts a step: forward (top < cursor: direction +1, the icon of the top entry lit on the eight nodes of the
     // table at applicantNodeGroups, the cursor's on the first) or backward (direction -1, rollPhase at 40, the other way round). Moving, the
     // phase runs by twice the direction; at 20 the shown entry steps toward the cursor (by the direction when they are next to each
-    // other, else to the entry beside it), the info text is rebuilt (mode 1) and sound 9 plays; past 40 or below 0 the step ends and
+    // other, else to the entry beside it), the info text is rebuilt (mode 1) and sound kTurnPage plays; past 40 or below 0 the step ends and
     // the shown entry's icon is lit on all the nodes. An icon's colour (mm_ClaimIcon_GetColor, level 1) is brightened by halving
     // its distance from 1 on each of red, green and blue.
     void Applicants_DrawDetails(GuestPtr<Applicants> applicants)

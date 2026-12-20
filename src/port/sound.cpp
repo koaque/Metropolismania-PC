@@ -1459,9 +1459,9 @@ namespace mm
             requestPlain(0x3B, 0);
     }
 
-    // Rain (weather 2): sound 0x36 at a distance that falls from 16 between 2:00 and 6:00, is 0 by day,
+    // Rain (weather kRain): sound kRain at a distance that falls from 16 between 2:00 and 6:00, is 0 by day,
     // rises from 0 between 18:00 and 22:00 and is out of range (100) otherwise; in months 7 and 8 also
-    // sound 0x37 at 13:00 and 15:00, shifted by the month count's minutes.
+    // sound kSummerAfternoon at 13:00 and 15:00, shifted by the month count's minutes.
     void Se_UpdateTimeOfDay()
     {
         if (globals::soundCity->weatherToday != weather::kRain)

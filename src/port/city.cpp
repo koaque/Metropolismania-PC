@@ -302,7 +302,7 @@ namespace mm
 
     // One tick of the city clock: 30 seconds before 6:00, then 3. Every 110 ticks the popular flag (4) is checked: a
     // popular city loses a point of approval and the flag below 100 (or with flag kFarewellParty); otherwise, without flag kFarewellParty, it
-    // becomes popular at 118 and event 0x206 is queued from 100. At midnight the month advances: holiday months (0,
+    // becomes popular at 118 and event kManInTheLimelight is queued from 100. At midnight the month advances: holiday months (0,
     // 3, 7, 10) get flag kHolidayMonth, the weather moves on a day (tomorrow rain on every fifth month from the second, snow in
     // months 11, 0 and 1), the placement history moves, and in months 9 to 2 flag kColdGoingRound is set with a one-in-two
     // chance. The traffic lights then step (trafficTimer counts to 1000; phases from 0, 400, 500 and 900).
@@ -420,7 +420,7 @@ namespace mm
     }
 
     // Starts a talk (mm_Talk_Start on the city's session): when it starts, the city's mode stack moves one place down
-    // with mode 5 (the talk) on top, and the applicants window is set to 2. 1 when it started, otherwise 0. `origin` is
+    // with mode kTalk (the talk) on top, and the applicants window is set to 2. 1 when it started, otherwise 0. `origin` is
     // how the talk began: 0 the cursor, 1 the town pages, 2 an event actor at a person, 3 a phone call (or the town
     // pages for a family without a home while stage flag 2 is set).
     int CityScene_StartTalk(GuestPtr<CityScene> city, int byFamily, int target, int member, int origin)

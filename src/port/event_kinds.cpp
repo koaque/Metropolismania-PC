@@ -395,7 +395,7 @@ namespace mm
 
     // ---- advertise
 
-    // The person's home is their own shop, of category 7 or 9 (not type 0x100), and unless it is newly built (flag kNewlyBuilt:
+    // The person's home is their own shop, of category 7 or 9 (not type kNoodleShop), and unless it is newly built (flag kNewlyBuilt:
     // then any month), (family + member) % 12 is this month.
     int EvAdvertise_Check(GuestPtr<EventData>, GuestPtr<CityScene> city, GuestPtr<MapPerson> person)
     {
@@ -1004,7 +1004,7 @@ namespace mm
 
     // ---- bug damage
 
-    // 150 objects of type 10 on the map.
+    // 150 objects of type kRubbleHeap on the map.
     int EvBugDamage_Check(GuestPtr<EventData>, GuestPtr<CityScene> city)
     {
         const GuestPtr<MapObject> first = Map_GetRecord(city->map, 0);
@@ -1948,7 +1948,7 @@ namespace mm
 
     // The farewell party is the player's own: the town is a success and the next one waits. The phone calls are cleared. The guests are the
     // residents (character types 1 to 0x1D) with friendship band 3 and up, living in a building other than types 0xB9 and 0x105 (the
-    // thief's and the officers') with its claim meter at level 0 (guests counts them); of those in schedule state 6 and up the best
+    // thief's and the officers') with its claim meter at level 0 (guests counts them); of those in schedule state kUniversity and up the best
     // friend (the first on a tie) is the one who phones, and their home is marked. The party goes on until 13:00 plus an hour per 50
     // guests (partyTime, seconds, 19:00 at the latest).
     GuestPtr<MapObject> EvFarewellParty_Start(GuestPtr<EventData> data, GuestPtr<CityScene> city)
@@ -2508,8 +2508,8 @@ namespace mm
     }
 
     // Argument 0 pays the first payday: after a good month (as mm_EvPayday_Update reckons it) the salary rises by 2500
-    // with a happy sound (0x16, returning 1), else sound 0x11; the money gains the salary (both saturating) and the
-    // counts are reset. 1 adds laptop entry 9 with sound 0x15, 2 entry 0xC. 3: whether any resident (character types
+    // with a happy sound (kGoodPayday, returning 1), else sound kPoorPayday; the money gains the salary (both saturating) and the
+    // counts are reset. 1 adds laptop entry 9 with sound kNewNote, 2 entry 0xC. 3: whether any resident (character types
     // 1 to 0x1D) in schedule state 6 and up with friendship band 3 and up works at a building with its claim meter at
     // level 0. 4 queues event 3 and ends this one.
     int EvMsg_Answer(GuestPtr<EventData> data, GuestPtr<CityScene> city, GuestPtr<ActorRef>, int mode)
@@ -3166,7 +3166,7 @@ namespace mm
     }
 
     // Mode 0 (the story starts): the noodle shop's family applies, its first two members the owner and his son; Anzu is the first member of
-    // the first family of type 0xB8 (a Studio Appartment). None has a person or building yet, and there are 60 minutes to wait. Mode 1:
+    // the first family of type kStudioAppartmentB8 (a Studio Appartment). None has a person or building yet, and there are 60 minutes to wait. Mode 1:
     // Anzu applies. The result is 0.
     int EvNoodles_Answer(GuestPtr<EventData> data, GuestPtr<CityScene> city, GuestPtr<ActorRef> actor, int mode)
     {
@@ -3340,7 +3340,7 @@ namespace mm
 
     // ---- shopping
 
-    // A resident at home (a building of category 5) asks the player to do the shopping. The list (ShoppingList, 0x28 bytes each in the
+    // A resident at home (a building of category kHome) asks the player to do the shopping. The list (ShoppingList, 0x28 bytes each in the
     // table at shoppingLists, taken in turn: counter shoppingSerial) has up to four goods (its number is stored in shop and the goods counted in
     // goodsCount). The buildings around the home (a square 30 tiles wider on every side) that sell goods, are built and neither flag 0x240
     // are searched, in the order of the map's 80 tile lists, for one that sells a wanted item this season: its family's first member becomes
@@ -3722,8 +3722,8 @@ namespace mm
         }
     }
 
-    // The thief lives in a studio flat (the first family of type 0xB9) and strikes once the first family of the Police Station
-    // (type 0x105) is in the city too, both with a home, and there is a building to rob (mm_EvThief_FindBuilding: a home, else
+    // The thief lives in a studio flat (the first family of type kStudioAppartmentB9) and strikes once the first family of the Police Station
+    // (type kPoliceStation105) is in the city too, both with a home, and there is a building to rob (mm_EvThief_FindBuilding: a home, else
     // an office). Actor 0 is the thief, actors 1 and 2 the station's first two members, the officer and the partner, and actor 3
     // the family robbed; the buildings are marked.
     int EvThief_Check(GuestPtr<EventData> data, GuestPtr<CityScene> city)

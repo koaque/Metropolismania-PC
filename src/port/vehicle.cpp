@@ -24,7 +24,7 @@ namespace mm
     // drawn and eases its height towards the ground: 0.1 per frame within 0.2 of it, straight
     // onto it beyond. Only a person at height 0.5 or below is drawn: lit (colour w word 12) before 4:00 and
     // from 17:00 unless target (the driver) holds 6000 (compared as a person id here), as node 7 or 8 of the first model
-    // part when its home is of type 0xAF or 0xB1 (the spaceman's and the caveman's), else node (own index % 7), turned by place.w about y
+    // part when its home is the spaceman's or the caveman's, else node (own index % 7), turned by place.w about y
     // and moved to place.xyz.
     void Vehicle_Draw(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> person, GuestPtr<Vec4> colour,
                     int flags, GuestPtr<Vec4> place)
