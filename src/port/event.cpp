@@ -3,8 +3,9 @@
 
 #include "game_functions.h"
 #include "game_globals.h"
-#include "render.h"
 #include "lifetime.h"
+#include "people.h"
+#include "render.h"
 #include "sdk.h"
 #include "vu0.h"
 
@@ -443,10 +444,6 @@ namespace mm
             }
         }
         return events->talks[0]->kind;
-    }
-
-    namespace
-    {
     }
 
     // A talk script starts an event for the person: with fewer than five events running and none of them waiting on the
@@ -1400,23 +1397,6 @@ namespace mm
 
     namespace
     {
-        // The person leaves the building they are in: one that is neither their home nor their target and
-        // counts its people (type flag 0x40) loses one, and their walk tiles reset (0x4000). When they were inside,
-        // v0 becomes the building record (the actor functions leave it there).
-        void leaveBuilding(GuestPtr<CityScene> city, GuestPtr<MapPerson> person, int32_t &v0)
-        {
-            if (person->inside == kNoObject)
-                return;
-            const GuestPtr<MapObject> building = Map_GetRecord(city->map, person->inside);
-            v0 = static_cast<int32_t>(building.address);
-            if (building->id != person->home && building->id != person->target && (typeOf(building)->flags & type_flag::kPeopleInside) != 0 &&
-                building->occupants > 0)
-                --building->occupants;
-            person->walkTile = kNoTile;
-            person->previousTile = kNoTile;
-            person->inside = kNoObject;
-        }
-
         // A person who starts following someone takes flag 0x40 in rain and snow (weather 2 and 3) and loses it
         // otherwise.
         void weatherFlag(GuestPtr<CityScene> city, GuestPtr<MapPerson> person)
@@ -1518,14 +1498,6 @@ namespace mm
 
     namespace
     {
-        // The person's tile from the position (z converted first, as the originals do).
-        uint32_t tileOf(GuestPtr<MapPerson> person)
-        {
-            const int z = sdk::fptosi(64.0f - person->z);
-            const int x = sdk::fptosi(64.0f + person->x);
-            return (static_cast<uint32_t>(x) + (static_cast<uint32_t>(z) << 7)) & 0xFFFFu;
-        }
-
         // Whether the actor may go into building `to`: always into the event's own building, the person's target or
         // a building that does not count its people (type flag 0x40); otherwise as one more occupant when it must
         // arrive or there is room (the type's capacity).

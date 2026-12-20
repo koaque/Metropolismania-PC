@@ -58,9 +58,6 @@ namespace mm
 
     namespace
     {
-
-        bool onMap(int x, int z) { return x >= 0 && x < kMapSize && z >= 0 && z < kMapSize; }
-
         MapTile &tileAt(GuestPtr<CityMap> map, int x, int z) { return map->tiles[tileOf(x, z)]; }
 
         uint16_t tileFlag(GuestPtr<CityMap> map, int x, int z, uint16_t flag)

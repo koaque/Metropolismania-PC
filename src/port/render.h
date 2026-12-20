@@ -17,6 +17,32 @@ namespace mm::packet
     inline constexpr uint32_t kRet = 0x60000000u;
     inline constexpr uint32_t kEnd = 0x70000000u;
 
+    // A packet is rows of four words. A DMA tag is its kind with the quadwords it sends (what follows the tag, or what stands at the
+    // address), the address, and two VIF codes the tag takes along.
+    constexpr uint32_t cnt(uint32_t quadwords = 0) { return kCnt | quadwords; }
+    constexpr uint32_t ref(uint32_t quadwords) { return kRef | quadwords; }
+
+    // The codes for VU1's memory and programs.
+    namespace vif
+    {
+        inline constexpr uint32_t kFlush = 0x11000000u;    // waits until VU1 and the way to the GS are done
+        inline constexpr uint32_t kStart = 0x14000000u;    // the program from its beginning
+        inline constexpr uint32_t kContinue = 0x17000000u; // the program from where it stopped
+        inline constexpr uint32_t kWhole = 0x01000101u;    // unpack writes every quadword (cycle 1, 1)
+        constexpr uint32_t base(uint32_t at) { return 0x03000000u | at; }          // the first of the two buffers that take turns
+        constexpr uint32_t offset(uint32_t distance) { return 0x02000000u | distance; } // the second from the first
+        constexpr uint32_t unpack(uint32_t quadwords, uint32_t at) { return 0x6C000000u | quadwords << 16 | at; }
+        constexpr uint32_t unpackNext(uint32_t quadwords) { return unpack(quadwords, 0x8000u); } // into the buffer whose turn it is
+        constexpr uint32_t direct(uint32_t quadwords) { return 0x50000000u | quadwords; }        // on to the GS
+    }
+
+    // A GIF tag says what follows for the GS: rows of a value (two words) and its register, or a picture's texels.
+    namespace gif
+    {
+        constexpr uint32_t last(uint32_t loops) { return 0x8000u | loops; } // the packet ends with them
+        inline constexpr uint32_t kOneRegister = 0x10000000u, kAd = 0xEu, kImage = 0x08000000u;
+    }
+
     // The guest address of an object in guest memory (a struct field the packet points the DMA at).
     template <typename T>
     uint32_t addressOf(const T &object)
@@ -30,6 +56,8 @@ namespace mm::packet
     {
         return addressOf(object) & 0x7FFFFFFFu;
     }
+
+    inline uint32_t dmaAddress(uint32_t address) { return address & 0x7FFFFFFFu; }
 
     // Words or floats one after the other from `at`.
     inline void putWords(uint32_t at, std::initializer_list<uint32_t> words)
@@ -86,8 +114,9 @@ namespace mm::packet
     inline constexpr uint32_t kPsmCt32 = 0x00u, kPsmT8 = 0x13u, kPsmT4 = 0x14u;
 
     // GS register addresses, as A+D writes name them.
-    inline constexpr uint32_t kGsPrim = 0x00u, kGsRgbaq = 0x01u, kGsSt = 0x02u, kGsXyzf2 = 0x04u, kGsXyz2 = 0x05u,
-                              kGsTex0_1 = 0x06u, kGsTest1 = 0x47u;
+    inline constexpr uint32_t kGsPrim = 0x00u, kGsRgbaq = 0x01u, kGsSt = 0x02u, kGsUv = 0x03u, kGsXyzf2 = 0x04u, kGsXyz2 = 0x05u,
+                              kGsTex0_1 = 0x06u, kGsTex0_2 = 0x07u, kGsClamp1 = 0x08u, kGsTex1_1 = 0x14u, kGsTexflush = 0x3Fu,
+                              kGsAlpha1 = 0x42u, kGsAlpha2 = 0x43u, kGsTest1 = 0x47u, kGsBitbltbuf = 0x50u, kGsTrxpos = 0x51u, kGsTrxreg = 0x52u, kGsTrxdir = 0x53u;
 
     // One A+D write: the register's value (low word, high word), then its address.
     inline void putAd(GsAdWrite &write, uint32_t low, uint32_t high, uint32_t reg)

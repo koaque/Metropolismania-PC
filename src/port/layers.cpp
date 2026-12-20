@@ -14,15 +14,8 @@
 
 namespace mm
 {
-    using packet::addressOf;
-    using packet::putFloats;
-    using packet::putHalvesStq;
-    using packet::putWords;
-    using packet::tagAddress;
-    using packet::packTex0;
-    using packet::kGsTex0_1;
-    using packet::kPsmCt32;
-    using packet::kPsmT4;
+    using namespace packet;
+
 
     // ---- the bottom of the water
 
@@ -49,20 +42,20 @@ namespace mm
     {
         layer->seaPacket = packet;
         putWords(packet.address, {
-            0x10000000u, 0, 0, 0x11000000u,                                  // cnt 0; VIF flush
-            0x50000000u, globals::kVu1WaterBottomProgram, 0, 0,                                  // call
-            0x30000013u, tagAddress(layer->params), 0x01000101u, 0x6C13001Cu, // ref 19 quadwords; unpack to 0x1C
-            0x10000000u, 0, 0x03000056u, 0x020001D5u,                        // VIF base 0x56, offset 0x1D5
-            0x10000000u, 0, 0x14000000u, 0x11000000u,                        // mscal; flush
-            0x60000000u, 0, 0, 0,                                            // ret
+            cnt(), 0, 0, vif::kFlush,
+            kCall, globals::kVu1WaterBottomProgram, 0, 0,
+            ref(19), tagAddress(layer->params), vif::kWhole, vif::unpack(19, 0x1C),
+            cnt(), 0, vif::base(0x56), vif::offset(0x1D5),
+            cnt(), 0, vif::kStart, vif::kFlush,
+            kRet, 0, 0, 0,
         });
         layer->lakePacket = packet + 0x60 / 4;
         putWords(packet.address + 0x60u, {
-            0x10000000u, 0, 0, 0x11000000u,                                  // cnt 0; flush
-            0x30000001u, tagAddress(layer->lakeTex0), 0x01000101u, 0x6C01001Du, // ref 1 quadword; unpack to 0x1D
-            0x30000001u, tagAddress(layer->lakeMask), 0x01000101u, 0x6C01002Du, // ref 1 quadword; unpack to 0x2D
-            0x10000000u, 0, 0x14000000u, 0x11000000u,                        // mscal; flush
-            0x60000000u, 0, 0, 0,                                            // ret
+            cnt(), 0, 0, vif::kFlush,
+            ref(1), tagAddress(layer->lakeTex0), vif::kWhole, vif::unpack(1, 0x1D),
+            ref(1), tagAddress(layer->lakeMask), vif::kWhole, vif::unpack(1, 0x2D),
+            cnt(), 0, vif::kStart, vif::kFlush,
+            kRet, 0, 0, 0,
         });
         return packet + 0x2C;
     }
@@ -74,7 +67,7 @@ namespace mm
     // lakes).
     void WaterBottomLayer_InitParams(GuestPtr<WaterBottomLayer> layer)
     {
-        packet::putPassParams(layer->params, {128.0f, 128.0f, 128.0f, 128.0f}, 0x9930a698u, 0x4004b085u, 0x3cu);
+        putPassParams(layer->params, {128.0f, 128.0f, 128.0f, 128.0f}, 0x9930a698u, 0x4004b085u, 0x3cu);
         putWords(layer->params.mask, {0x0u, 0x0u, 0x0u, 0x20u});
         putFloats(layer->extra, 0.6f, 0.08f, 0.0f, 0.0f);
         putWords(layer->lakeMask, {0x0u, 0x0u, 0x0u, 0x40u});
@@ -219,20 +212,24 @@ namespace mm
     {
         const uint32_t layerTag = tagAddress(*layer);
         const auto header = [&](uint32_t at) {
-            putWords(at + 0x0u, {0x10000005u, 0x0u, 0x11000000u, 0x50000005u});
-            putWords(at + 0x10u, {0x8004u, 0x10000000u, 0xEu, 0x0u});
-            putWords(at + 0x20u, {0x48u, 0x50u, 0x42u, 0x0u});
-            putWords(at + 0x30u, {0x64u, 0x50u, 0x43u, 0x0u});
-            putWords(at + 0x40u, {0x9930A78Cu, 0x4004F105u, 0x6u, 0x0u});
-            putWords(at + 0x50u, {0x9930A78Cu, 0x4004F105u, 0x7u, 0x0u});
-            putWords(at + 0x60u, {0x50000000u, 0x1A6440u, 0x0u, 0x0u});
-            putWords(at + 0x70u, {0x30000021u, layerTag, 0x1000101u, 0x6C21001Cu});
-            putWords(at + 0x80u, {0x10000000u, 0x0u, 0x300003Eu, 0x20001E1u});
-            putWords(at + 0x90u, {0x10000000u, 0x0u, 0x14000000u, 0x11000000u});
+            putWords(at, {
+                cnt(5), 0, vif::kFlush, vif::direct(5),
+                gif::last(4), gif::kOneRegister, gif::kAd, 0,
+                0x48u, 0x50u, kGsAlpha1, 0,
+                0x64u, 0x50u, kGsAlpha2, 0,
+                0x9930A78Cu, 0x4004F105u, kGsTex0_1, 0,
+                0x9930A78Cu, 0x4004F105u, kGsTex0_2, 0,
+                kCall, globals::kVu1WaterProgram, 0, 0,
+                ref(33), layerTag, vif::kWhole, vif::unpack(33, 0x1C),
+                cnt(), 0, vif::base(0x3E), vif::offset(0x1E1),
+                cnt(), 0, vif::kStart, vif::kFlush,
+            });
         };
         const auto chunk = [](uint32_t at, uint32_t source) {
-            putWords(at + 0x0u, {0x30000040u, source & 0x7FFFFFFFu, 0x0u, 0x6C408000u});
-            putWords(at + 0x10u, {0x10000000u, 0x0u, 0x0u, 0x17000000u});
+            putWords(at, {
+                ref(64), dmaAddress(source), 0, vif::unpackNext(64),
+                cnt(), 0, 0, vif::kContinue,
+            });
         };
         uint32_t at = packet.address;
         layer->packets[0] = packet;
@@ -255,7 +252,7 @@ namespace mm
                 at += 0x20u;
                 source += 0x400u;
             }
-            putWords(at + 0x0u, {0x60000000u, 0x0u, 0x0u, 0x0u});
+            putWords(at, {kRet, 0, 0, 0});
             if (section == 1)
                 return GuestPtr<uint32_t>{at + 0x10u};
             layer->packets[1] = GuestPtr<uint32_t>{at + 0x10u};
@@ -292,22 +289,22 @@ namespace mm
     {
         layer->packet = packet;
         putWords(packet.address, {
-            0x10000002u, 0, 0x11000000u, 0x50000002u,                        // cnt 2 quadwords; flush, direct 2
-            0x8001u, 0x10000000u, 0xEu, 0,                                   // GIF tag: one A+D register
-            0x48u, 0x30u, 0x42u, 0,                                          // ALPHA_1
-            0x10000000u, 0, 0, 0x11000000u,                                  // cnt 0; flush
-            0x50000000u, globals::kVu1LitRoadProgram, 0, 0,                                  // call
-            0x30000013u, tagAddress(layer->params), 0x01000101u, 0x6C13001Cu, // ref 19 quadwords; unpack to 0x1C
-            0x10000000u, 0, 0x03000056u, 0x020001D5u,                        // VIF base 0x56, offset 0x1D5
-            0x10000000u, 0, 0x14000000u, 0x11000000u,                        // mscal; flush
-            0x60000000u, 0, 0, 0,                                            // ret
+            cnt(2), 0, vif::kFlush, vif::direct(2),
+            gif::last(1), gif::kOneRegister, gif::kAd, 0,
+            0x48u, 0x30u, kGsAlpha1, 0,
+            cnt(), 0, 0, vif::kFlush,
+            kCall, globals::kVu1LitRoadProgram, 0, 0,
+            ref(19), tagAddress(layer->params), vif::kWhole, vif::unpack(19, 0x1C),
+            cnt(), 0, vif::base(0x56), vif::offset(0x1D5),
+            cnt(), 0, vif::kStart, vif::kFlush,
+            kRet, 0, 0, 0,
         });
         return packet + 0x24;
     }
 
     void LitRoadLayer_InitParams(GuestPtr<LitRoadLayer> layer)
     {
-        packet::putPassParams(layer->params, {128.0f, 128.0f, 128.0f, 128.0f}, 0x9930A7A4u, 0x4004F405u, 0x7Cu);
+        putPassParams(layer->params, {128.0f, 128.0f, 128.0f, 128.0f}, 0x9930A7A4u, 0x4004F405u, 0x7Cu);
         putWords(layer->params.mask, {0, 0, 0, 0x10u});
     }
 
@@ -363,25 +360,27 @@ namespace mm
         layer->highlightPacket = packet;
         layer->markerPacket = packet + 0xC0 / 4;
         layer->endPacket = packet + 0x80 / 4;
-        putWords(p + 0x0u, {0x10000000u, 0x0u, 0x0u, 0x11000000u});
-        putWords(p + 0x10u, {0x10000002u, 0x0u, 0x11000000u, 0x50000002u});
-        putWords(p + 0x20u, {0x8001u, 0x10000000u, 0xeu, 0x0u});
-        putWords(p + 0x30u, {0x48u, 0x30u, 0x42u, 0x0u});
-        putWords(p + 0x40u, {0x50000000u, 0x1a7b30u, 0x0u, 0x0u});
-        putWords(p + 0x50u, {0x30000007u, tagAddress(layer->fillColour), 0x1000101u, 0x6c07001cu});
-        putWords(p + 0x60u, {0x10000000u, 0x0u, 0x3000056u, 0x20001d5u});
-        putWords(p + 0x70u, {0x60000000u, 0x0u, 0x14000000u, 0x11000000u});
-        putWords(p + 0x80u, {0x10000002u, 0x0u, 0x11000000u, 0x50000002u});
-        putWords(p + 0x90u, {0x8001u, 0x10000000u, 0xeu, 0x0u});
-        putWords(p + 0xa0u, {0x44u, 0x20u, 0x42u, 0x0u});
-        putWords(p + 0xb0u, {0x60000000u, 0x0u, 0x0u, 0x0u});
-        putWords(p + 0xc0u, {0x3000001au, tagAddress(layer->colours), 0x1000101u, 0x6c1a0012u});
-        putWords(p + 0xd0u, {0x10000000u, 0x0u, 0x0u, 0x11000000u});
-        putWords(p + 0xe0u, {0x10000002u, 0x0u, 0x11000000u, 0x50000002u});
-        putWords(p + 0xf0u, {0x8001u, 0x10000000u, 0xeu, 0x0u});
-        putWords(p + 0x100u, {0x48u, 0x30u, 0x42u, 0x0u});
-        putWords(p + 0x110u, {0x50000000u, 0x1a8330u, 0x0u, 0x0u});
-        putWords(p + 0x120u, {0x60000000u, 0x0u, 0x3000042u, 0x20001dfu});
+        putWords(p, {
+            cnt(), 0, 0, vif::kFlush,
+            cnt(2), 0, vif::kFlush, vif::direct(2),
+            gif::last(1), gif::kOneRegister, gif::kAd, 0,
+            0x48u, 0x30u, kGsAlpha1, 0,
+            kCall, globals::kVu1HighlightProgram, 0, 0,
+            ref(7), tagAddress(layer->fillColour), vif::kWhole, vif::unpack(7, 0x1C),
+            cnt(), 0, vif::base(0x56), vif::offset(0x1D5),
+            kRet, 0, vif::kStart, vif::kFlush,
+            cnt(2), 0, vif::kFlush, vif::direct(2),
+            gif::last(1), gif::kOneRegister, gif::kAd, 0,
+            0x44u, 0x20u, kGsAlpha1, 0,
+            kRet, 0, 0, 0,
+            ref(26), tagAddress(layer->colours), vif::kWhole, vif::unpack(26, 0x12),
+            cnt(), 0, 0, vif::kFlush,
+            cnt(2), 0, vif::kFlush, vif::direct(2),
+            gif::last(1), gif::kOneRegister, gif::kAd, 0,
+            0x48u, 0x30u, kGsAlpha1, 0,
+            kCall, globals::kVu1UnlitProgram, 0, 0,
+            kRet, 0, vif::base(0x42), vif::offset(0x1DF),
+        });
         return GuestPtr<uint32_t>{p + 0x130u};
     }
 
@@ -444,11 +443,11 @@ namespace mm
         layer->model = globals::claimMetModel;
         for (ClaimMetInstance &instance : layer->instances)
         {
-            putWords(instance.packet, {0x10000002u, 0, 0x11000000u, 0x50000002u, 0x8001u, 0x10000000u, 0xEu, 0});
+            putWords(instance.packet, {cnt(2), 0, vif::kFlush, vif::direct(2), gif::last(1), gif::kOneRegister, gif::kAd, 0});
             instance.alpha = 0x68;
             instance.fade = 0x80;
             putWords(instance.alphaRegister, {0x42, 0});
-            putWords(instance.ret, {0x60000000u, 0, 0, 0});
+            putWords(instance.ret, {kRet, 0, 0, 0});
         }
         layer->outputOffset[0] = 0x110;
         putFloats(layer->colour, 1.0f, 1.0f, 1.0f, 1.0f);
@@ -468,17 +467,17 @@ namespace mm
     {
         layer->startPacket = packet;
         putWords(packet.address, {
-            0x30000002u, tagAddress(layer->outputOffset), 0x01000101u, 0x6C02002Au, // ref 2 quadwords; stcycl, unpack v4-32 to 0x2A
-            0x10000000u, 0, 0, 0x11000000u,                                         // cnt 0; VIF flush
-            0x50000000u, globals::kVu1UnlitProgram, 0, 0,                           // call
-            0x60000000u, 0, 0x03000042u, 0x020001DFu,                               // ret; VIF base 0x42, offset 0x1DF
+            ref(2), tagAddress(layer->outputOffset), vif::kWhole, vif::unpack(2, 0x2A),
+            cnt(), 0, 0, vif::kFlush,
+            kCall, globals::kVu1UnlitProgram, 0, 0,
+            kRet, 0, vif::base(0x42), vif::offset(0x1DF),
         });
         layer->endPacket = packet + 0x40 / 4;
         putWords(packet.address + 0x40u, {
-            0x10000002u, 0, 0x11000000u, 0x50000002u, // cnt 2 quadwords; flush, direct 2
-            0x8001u, 0x10000000u, 0xEu, 0,            // GIF tag: one A+D register
-            0x44u, 0x20u, 0x42u, 0,                   // ALPHA_1
-            0x60000000u, 0, 0, 0,                     // ret
+            cnt(2), 0, vif::kFlush, vif::direct(2),
+            gif::last(1), gif::kOneRegister, gif::kAd, 0,
+            0x44u, 0x20u, kGsAlpha1, 0,
+            kRet, 0, 0, 0,
         });
         return packet + 0x20;
     }
@@ -598,7 +597,7 @@ namespace mm
         };
         for (int i = 0; i < 24; ++i)
             putFloats(layer->streaks[i], kStreaks[i][0], kStreaks[i][1], kStreaks[i][2], 1.0f);
-        packet::putPassParams(layer->ground, {128.0f, 128.0f, 128.0f, 128.0f}, 0x9930a7b8u, 0x4004f685u, 0x7cu);
+        putPassParams(layer->ground, {128.0f, 128.0f, 128.0f, 128.0f}, 0x9930a7b8u, 0x4004f685u, 0x7cu);
         putWords(layer->ground.mask, {0x0u, 0x0u, 0x0u, 0x1u});
         putFloats(layer->groundExtra, 0.0f, -0.01f, 0.0f, 1.0f);
     }
@@ -613,18 +612,22 @@ namespace mm
         const uint32_t layerTag = tagAddress(*layer);
         const uint32_t paramsTag = tagAddress(layer->ground);
         const auto chunk = [](uint32_t at, uint32_t source) {
-            putWords(at + 0x0u, {0x30000020u, source & 0x7FFFFFFFu, 0x0u, 0x6C208000u});
-            putWords(at + 0x10u, {0x10000000u, 0x0u, 0x0u, 0x17000000u});
+            putWords(at, {
+                ref(32), dmaAddress(source), 0, vif::unpackNext(32),
+                cnt(), 0, 0, vif::kContinue,
+            });
         };
         uint32_t at = packet.address;
         for (int buffer = 0; buffer < 2; ++buffer)
         {
             layer->startPackets[buffer] = GuestPtr<uint32_t>{at};
-            putWords(at + 0x0u, {0x10000000u, 0x0u, 0x0u, 0x11000000u});
-            putWords(at + 0x10u, {0x50000000u, 0x1A8A00u, 0x0u, 0x0u});
-            putWords(at + 0x20u, {0x3000002Cu, layerTag, 0x1000101u, 0x6C2C0012u});
-            putWords(at + 0x30u, {0x10000000u, 0x0u, 0x30000BEu, 0x20001A1u});
-            putWords(at + 0x40u, {0x10000000u, 0x0u, 0x14000000u, 0x11000000u});
+            putWords(at, {
+                cnt(), 0, 0, vif::kFlush,
+                kCall, globals::kVu1RainProgram, 0, 0,
+                ref(44), layerTag, vif::kWhole, vif::unpack(44, 0x12),
+                cnt(), 0, vif::base(0xBE), vif::offset(0x1A1),
+                cnt(), 0, vif::kStart, vif::kFlush,
+            });
             uint32_t source = buffers[buffer];
             at += 0x50u;
             uint32_t chunks = 0;
@@ -641,24 +644,28 @@ namespace mm
                 at += 0x20u;
                 source += 0x200u;
             }
-            putWords(at + 0x0u, {0x60000000u, 0x0u, 0x0u, 0x0u});
+            putWords(at, {kRet, 0, 0, 0});
             layer->groundPackets[buffer] = GuestPtr<uint32_t>{at + 0x10u};
-            putWords(at + 0x10u, {0x10000002u, 0x0u, 0x11000000u, 0x50000002u});
-            putWords(at + 0x20u, {0x8001u, 0x10000000u, 0xEu, 0x0u});
-            putWords(at + 0x30u, {0x64u, 0xFFu, 0x42u, 0x0u});
-            putWords(at + 0x40u, {0x10000000u, 0x0u, 0x0u, 0x11000000u});
-            putWords(at + 0x50u, {0x50000000u, 0x1A8E20u, 0x0u, 0x0u});
-            putWords(at + 0x60u, {0x30000013u, paramsTag, 0x1000101u, 0x6C13001Cu});
-            putWords(at + 0x70u, {0x10000000u, 0x0u, 0x3000056u, 0x20001D5u});
-            putWords(at + 0x80u, {0x10000000u, 0x0u, 0x14000000u, 0x11000000u});
-            putWords(at + 0x90u, {0x60000000u, 0x0u, 0x0u, 0x0u});
+            putWords(at + 0x10, {
+                cnt(2), 0, vif::kFlush, vif::direct(2),
+                gif::last(1), gif::kOneRegister, gif::kAd, 0,
+                0x64u, 0xFFu, kGsAlpha1, 0,
+                cnt(), 0, 0, vif::kFlush,
+                kCall, globals::kVu1RainGroundProgram, 0, 0,
+                ref(19), paramsTag, vif::kWhole, vif::unpack(19, 0x1C),
+                cnt(), 0, vif::base(0x56), vif::offset(0x1D5),
+                cnt(), 0, vif::kStart, vif::kFlush,
+                kRet, 0, 0, 0,
+            });
             at += 0xA0u;
         }
         layer->endPacket = GuestPtr<uint32_t>{at};
-        putWords(at + 0x0u, {0x10000002u, 0x0u, 0x11000000u, 0x50000002u});
-        putWords(at + 0x10u, {0x8001u, 0x10000000u, 0xEu, 0x0u});
-        putWords(at + 0x20u, {0x44u, 0x20u, 0x42u, 0x0u});
-        putWords(at + 0x30u, {0x60000000u, 0x0u, 0x0u, 0x0u});
+        putWords(at, {
+            cnt(2), 0, vif::kFlush, vif::direct(2),
+            gif::last(1), gif::kOneRegister, gif::kAd, 0,
+            0x44u, 0x20u, kGsAlpha1, 0,
+            kRet, 0, 0, 0,
+        });
         return GuestPtr<uint32_t>{at + 0x40u};
     }
 
@@ -740,26 +747,32 @@ namespace mm
         const uint32_t layerTag = tagAddress(*layer);
         const uint32_t paramsTag = tagAddress(layer->ground);
         const auto chunk = [](uint32_t at, uint32_t source) {
-            putWords(at + 0x0u, {0x30000020u, source & 0x7FFFFFFFu, 0x0u, 0x6C208000u});
-            putWords(at + 0x10u, {0x10000000u, 0x0u, 0x0u, 0x17000000u});
+            putWords(at, {
+                ref(32), dmaAddress(source), 0, vif::unpackNext(32),
+                cnt(), 0, 0, vif::kContinue,
+            });
         };
         uint32_t at = packet.address;
         for (int buffer = 0; buffer < 2; ++buffer)
         {
             layer->startPackets[buffer] = GuestPtr<uint32_t>{at};
-            putWords(at + 0x0u, {0x10000004u, 0x0u, 0x11000000u, 0x50000004u});
-            putWords(at + 0x10u, {0x8003u, 0x10000000u, 0xEu, 0x0u});
-            putWords(at + 0x20u, {0x80808080u, 0x3F800000u, 0x1u, 0x0u});
-            putWords(at + 0x30u, {0x48u, 0x30u, 0x42u, 0x0u});
+            putWords(at, {
+                cnt(4), 0, vif::kFlush, vif::direct(4),
+                gif::last(3), gif::kOneRegister, gif::kAd, 0,
+                0x80808080u, bitsOf(1.0f), kGsRgbaq, 0,
+                0x48u, 0x30u, kGsAlpha1, 0,
+            });
             // TEX0_1 of the flake: 32 by 32, 4-bit with a 32-bit palette.
             const uint32_t width = Math_Log2(32), height = Math_Log2(32);
             const uint64_t tex0 = packTex0({.tbp0 = 0x3F70u, .tbw = 1u, .psm = kPsmT4, .tw = width, .th = height, .tcc = 1u, .tfx = 0u,
                                             .cbp = 0x3F72u, .cpsm = kPsmCt32, .csm = 0u, .csa = 0u, .cld = 1u});
-            putWords(at + 0x40u, {static_cast<uint32_t>(tex0), static_cast<uint32_t>(tex0 >> 32), kGsTex0_1, 0x0u});
-            putWords(at + 0x50u, {0x50000000u, 0x1A9A90u, 0x0u, 0x0u});
-            putWords(at + 0x60u, {0x30000056u, layerTag, 0x1000101u, 0x6C560012u});
-            putWords(at + 0x70u, {0x10000000u, 0x0u, 0x300007Cu, 0x20001C2u});
-            putWords(at + 0x80u, {0x10000000u, 0x0u, 0x14000000u, 0x11000000u});
+            putWords(at + 0x40, {
+                static_cast<uint32_t>(tex0), static_cast<uint32_t>(tex0 >> 32), kGsTex0_1, 0,
+                kCall, globals::kVu1SnowProgram, 0, 0,
+                ref(86), layerTag, vif::kWhole, vif::unpack(86, 0x12),
+                cnt(), 0, vif::base(0x7C), vif::offset(0x1C2),
+                cnt(), 0, vif::kStart, vif::kFlush,
+            });
             uint32_t source = buffers[buffer];
             at += 0x90u;
             uint32_t chunks = 0;
@@ -777,23 +790,27 @@ namespace mm
                 source += 0x200u;
             }
             layer->groundPackets[buffer] = GuestPtr<uint32_t>{at + 0x10u};
-            putWords(at + 0x0u, {0x60000000u, 0x0u, 0x0u, 0x0u});
-            putWords(at + 0x10u, {0x10000002u, 0x0u, 0x11000000u, 0x50000002u});
-            putWords(at + 0x20u, {0x8001u, 0x10000000u, 0xEu, 0x0u});
-            putWords(at + 0x30u, {0x64u, 0x60u, 0x42u, 0x0u});
-            putWords(at + 0x40u, {0x10000000u, 0x0u, 0x0u, 0x11000000u});
-            putWords(at + 0x50u, {0x50000000u, 0x1A9F10u, 0x0u, 0x0u});
-            putWords(at + 0x60u, {0x30000013u, paramsTag, 0x1000101u, 0x6C13001Cu});
-            putWords(at + 0x70u, {0x10000000u, 0x0u, 0x3000056u, 0x20001D5u});
-            putWords(at + 0x80u, {0x10000000u, 0x0u, 0x14000000u, 0x11000000u});
-            putWords(at + 0x90u, {0x60000000u, 0x0u, 0x0u, 0x0u});
+            putWords(at, {
+                kRet, 0, 0, 0,
+                cnt(2), 0, vif::kFlush, vif::direct(2),
+                gif::last(1), gif::kOneRegister, gif::kAd, 0,
+                0x64u, 0x60u, kGsAlpha1, 0,
+                cnt(), 0, 0, vif::kFlush,
+                kCall, globals::kVu1SnowGroundProgram, 0, 0,
+                ref(19), paramsTag, vif::kWhole, vif::unpack(19, 0x1C),
+                cnt(), 0, vif::base(0x56), vif::offset(0x1D5),
+                cnt(), 0, vif::kStart, vif::kFlush,
+                kRet, 0, 0, 0,
+            });
             at += 0xA0u;
         }
         layer->endPacket = GuestPtr<uint32_t>{at};
-        putWords(at + 0x0u, {0x10000002u, 0x0u, 0x11000000u, 0x50000002u});
-        putWords(at + 0x10u, {0x8001u, 0x10000000u, 0xEu, 0x0u});
-        putWords(at + 0x20u, {0x44u, 0x20u, 0x42u, 0x0u});
-        putWords(at + 0x30u, {0x60000000u, 0x0u, 0x0u, 0x0u});
+        putWords(at, {
+            cnt(2), 0, vif::kFlush, vif::direct(2),
+            gif::last(1), gif::kOneRegister, gif::kAd, 0,
+            0x44u, 0x20u, kGsAlpha1, 0,
+            kRet, 0, 0, 0,
+        });
         return GuestPtr<uint32_t>{at + 0x40u};
     }
 
@@ -833,7 +850,7 @@ namespace mm
             flake.y = -sdk::fmodf(randomScale(), 40.0f);
             flake.z = sdk::fmodf(randomScale(), 1.0f) - ps2f(0.5f);
         }
-        packet::putPassParams(layer->ground, {255.0f, 255.0f, 255.0f, 64.0f}, 0x9930A8F8u, 0x4004F685u, 0x6Cu);
+        putPassParams(layer->ground, {255.0f, 255.0f, 255.0f, 64.0f}, 0x9930A8F8u, 0x4004F685u, 0x6Cu);
         layer->ground.mask[0] = 0x8u;
         putWords(addressOf(layer->groundExtra), {0x0u, 0xBC23D70Au, 0x0u, 0x3F800000u}); // (0, -0.01, 0, 1)
     }

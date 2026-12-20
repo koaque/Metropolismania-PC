@@ -10,6 +10,7 @@
 #include "game_functions.h"
 #include "game_globals.h"
 #include "lifetime.h"
+#include "people.h"
 #include "render.h"
 #include "sdk.h"
 
@@ -505,17 +506,6 @@ namespace mm
     {
         releaseWantHolds(data, city, 1);
         unmarkBuilding(city, data->actor.object);
-    }
-
-    namespace
-    {
-        // The person's tile from the position (z converted first, as the originals do).
-        uint32_t tileOf(GuestPtr<MapPerson> person)
-        {
-            const int z = sdk::fptosi(64.0f - person->z);
-            const int x = sdk::fptosi(64.0f + person->x);
-            return (static_cast<uint32_t>(x) + (static_cast<uint32_t>(z) << 7)) & 0xFFFFu;
-        }
     }
 
     // The advertisement keeps the families told (visitors, fifteen (family, member) pairs, a zero family ends them) and
@@ -1339,12 +1329,6 @@ namespace mm
 
     namespace
     {
-        // mm_Map_FindPersonEntry with the halfwords as the original loads them (zero-extended).
-        GuestPtr<MapPerson> findPerson(GuestPtr<CityScene> city, uint16_t family, uint16_t member)
-        {
-            return port::callGuest<GuestPtr<MapPerson>>(addr::Map_FindPersonEntry, city->map, static_cast<int>(family), static_cast<int>(member));
-        }
-
         // One of them phones, from the day (waitMonth) and the time (waitTime) on: the call waits 60 minutes, and the time moves
         // six hours on for the call after a refusal. Unanswered, it comes again (the time back, a phase back).
         void cultPhones(GuestPtr<EventData> data, GuestPtr<CityScene> city, GuestPtr<ActorRef> actor)
@@ -1395,7 +1379,7 @@ namespace mm
             }
             break;
         case 9: // and has moved in
-            if (const GuestPtr<MapPerson> person = findPerson(city, cult->actors[cult_cast::kRouran].family, cult->actors[cult_cast::kRouran].member))
+            if (const GuestPtr<MapPerson> person = findPerson(city->map, cult->actors[cult_cast::kRouran].family, cult->actors[cult_cast::kRouran].member))
             {
                 cult->actors[cult_cast::kRouran].person = person->index;
                 data->var = 10;
@@ -1428,7 +1412,7 @@ namespace mm
             }
             break;
         case 21:
-            if (const GuestPtr<MapPerson> person = findPerson(city, data->actor.family, data->actor.member))
+            if (const GuestPtr<MapPerson> person = findPerson(city->map, data->actor.family, data->actor.member))
             {
                 data->actor.person = person->index;
                 data->var = 22;
@@ -2698,26 +2682,6 @@ namespace mm
 
     int64_t EvNoodles_Start(GuestPtr<EventData> data, GuestPtr<CityScene> city) { return markActorBuildings(city, data, noodle_cast::kReporters, 6); }
 
-    namespace
-    {
-        // The person leaves the building they are in: one that is neither their home nor their target and
-        // counts its people (type flag 0x40) loses one, and their walk tiles reset (0x4000). When they were inside,
-        // v0 becomes the building record (the actor functions leave it there).
-        void leaveBuilding(GuestPtr<CityScene> city, GuestPtr<MapPerson> person, int32_t &v0)
-        {
-            if (person->inside == kNoObject)
-                return;
-            const GuestPtr<MapObject> building = Map_GetRecord(city->map, person->inside);
-            v0 = static_cast<int32_t>(building.address);
-            if (building->id != person->home && building->id != person->target && (typeOf(building)->flags & type_flag::kPeopleInside) != 0 &&
-                building->occupants > 0)
-                --building->occupants;
-            person->walkTile = kNoTile;
-            person->previousTile = kNoTile;
-            person->inside = kNoObject;
-        }
-    }
-
     // The phases (var, set and tested by the talk scripts too: the phases that only keep people in place, or are missing, are the talks').
     // The three visits of the reporters take nine phases each and share their code: 4 to 12 the magazine's, 13 to 21 the newspaper's, 22
     // to 30 the TV station's. The timer (timer) counts minutes, month and time are a day and a time of day to wait for. A call waits 60
@@ -3394,10 +3358,10 @@ namespace mm
                     return 1;
             }
         }
-        const GuestPtr<MapPerson> first = findPerson(city, actor->family, actor->member);
+        const GuestPtr<MapPerson> first = findPerson(city->map, actor->family, actor->member);
         if (!first || first->target == kNoObject)
             return 0;
-        const GuestPtr<MapPerson> second = findPerson(city, data->actor.family, data->actor.member);
+        const GuestPtr<MapPerson> second = findPerson(city->map, data->actor.family, data->actor.member);
         if (!second)
             return 0;
         return second->target == first->target ? 1 : 0;
@@ -3686,7 +3650,7 @@ namespace mm
         actorAt(data, together_cast::kShop)->object = shop->id;
         actorAt(data, together_cast::kShop)->family = shop->family;
         actorAt(data, together_cast::kShop)->member = 0;
-        findPerson(city, actorAt(data, together_cast::kShop)->family, actorAt(data, together_cast::kShop)->member);
+        findPerson(city->map, actorAt(data, together_cast::kShop)->family, actorAt(data, together_cast::kShop)->member);
         return 1;
     }
 
@@ -3809,7 +3773,7 @@ namespace mm
             actor->object = home->id;
             actor->family = home->family;
             actor->member = member;
-            actor->person = findPerson(city, actor->family, actor->member)->index;
+            actor->person = findPerson(city->map, actor->family, actor->member)->index;
         }
     }
 

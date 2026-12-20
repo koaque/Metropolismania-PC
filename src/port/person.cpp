@@ -4,6 +4,7 @@
 #include "game_functions.h"
 #include "game_globals.h"
 #include "lifetime.h"
+#include "people.h"
 #include "render.h"
 #include "sdk.h"
 #include "vu0.h"
@@ -735,17 +736,6 @@ namespace mm
         return null;
     }
 
-    namespace
-    {
-        // The person tile from the position (x + 64, 64 - z; z converted first, as the originals do).
-        uint32_t personTileZFirst(GuestPtr<MapPerson> person)
-        {
-            const int z = sdk::fptosi(64.0f - person->z);
-            const int x = sdk::fptosi(64.0f + person->x);
-            return (static_cast<uint32_t>(x) + (static_cast<uint32_t>(z) << 7)) & 0xFFFFu;
-        }
-    }
-
     // Whether the actor (or an actor without a person) is at the target building: inside it, or not inside
     // anything and standing on it.
     int Person_IsAtBuilding(GuestPtr<CityScene> city, GuestPtr<ActorRef> actor, GuestPtr<ActorRef> target)
@@ -756,7 +746,7 @@ namespace mm
         const GuestPtr<MapPerson> person = map->people + actor->person;
         if (person->inside != kNoObject && person->inside != target->object)
             return 0;
-        const GuestPtr<MapObject> on = Map_FindPersonObjectOnTile(map, person->index, personTileZFirst(person));
+        const GuestPtr<MapObject> on = Map_FindPersonObjectOnTile(map, person->index, tileOf(person));
         if (!on)
             return 0;
         return on->id == target->object ? 1 : 0;
@@ -770,7 +760,7 @@ namespace mm
         const GuestPtr<MapPerson> person = map->people + actor->person;
         if ((person->flags & person_flag::kAwayByCar) != 0)
             return 0;
-        const GuestPtr<MapObject> on = Map_FindPersonObjectOnTile(map, person->index, personTileZFirst(person));
+        const GuestPtr<MapObject> on = Map_FindPersonObjectOnTile(map, person->index, tileOf(person));
         if (!on)
             return 0;
         return (typeOf(on)->flags & type_flag::kPeopleInside) != 0 ? 0 : 1;

@@ -21,6 +21,7 @@ namespace mm
     constexpr int xOf(uint16_t tile) { return tile & 0x7F; }
     constexpr int zOf(uint16_t tile) { return tile >> 7; }
     constexpr int tileOf(int x, int z) { return x + z * kMapSize; }
+    constexpr bool onMap(int x, int z) { return x >= 0 && x < kMapSize && z >= 0 && z < kMapSize; }
 
     // FAMILY.BIN: the family ids stay below 10000 (0 is none) and a family has up to six members. The sets of families keep a bit for each.
     inline constexpr int kFamilies = 10000, kFamilyMembers = 6;

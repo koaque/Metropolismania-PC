@@ -11,6 +11,7 @@
 
 #include "game_functions.h"
 #include "game_globals.h"
+#include "render.h"
 #include "sdk.h"
 
 #include <cstddef>
@@ -18,6 +19,8 @@
 
 namespace mm
 {
+    using namespace packet;
+
     namespace
     {
         // Sums and differences that wrap as the EE's addu and subu do.
@@ -29,9 +32,6 @@ namespace mm
         constexpr uint32_t kUploadPacket = offsetof(MoviePicture, uploadPacket);
         constexpr uint32_t kDrawPacket = offsetof(MoviePicture, drawPacket);
 
-        // The GS registers the player's packets write (A+D).
-        constexpr int kGsPrim = 0x00, kGsRgbaq = 0x01, kGsUv = 0x03, kGsXyz2 = 0x05, kGsTex0 = 0x06, kGsTex1 = 0x14, kGsTexflush = 0x3F;
-        constexpr int kGsAlpha = 0x42, kGsBitbltbuf = 0x50, kGsTrxpos = 0x51, kGsTrxreg = 0x52, kGsTrxdir = 0x53;
         constexpr uint32_t kGsCsr = 0x12001000u;
 
         // An address through the uncached view of main memory, where the DMA sees at once what is written.
@@ -645,9 +645,9 @@ namespace mm
         sdk::sceGifPkEnd(pk);
         sdk::sceGifPkOpenGifTag(pk, quadAt(drawTag));
         sdk::sceGifPkAddGsAD(pk, kGsTexflush, 0);
-        sdk::sceGifPkAddGsAD(pk, kGsTex1, 0x60);
+        sdk::sceGifPkAddGsAD(pk, kGsTex1_1, 0x60);
         const MovieTexture texture = movieTexture();
-        sdk::sceGifPkAddGsAD(pk, kGsTex0, (static_cast<uint64_t>(texture.width) << 14) | static_cast<uint64_t>(static_cast<int64_t>(texture.base)) | 0xAA8000000ull);
+        sdk::sceGifPkAddGsAD(pk, kGsTex0_1, (static_cast<uint64_t>(texture.width) << 14) | static_cast<uint64_t>(static_cast<int64_t>(texture.base)) | 0xAA8000000ull);
         sdk::sceGifPkAddGsAD(pk, kGsPrim, 0x116); // a textured sprite, UV coordinates
         sdk::sceGifPkAddGsAD(pk, kGsUv, 0x80008);
         sdk::sceGifPkAddGsAD(pk, kGsXyz2, corner(left, top));
@@ -673,23 +673,25 @@ namespace mm
                 at += 4;
             }
         };
-        words(kHeader + 0x00u, {0x10000008u, 0u, 0x11000000u, 0x50000008u});
-        words(kHeader + 0x10u, {0x6u, 0x10000000u, 0xEu, 0u});
-        words(kHeader + 0x20u, {0x44u, 0x10000020u, 0x42u, 0u});
-        words(kHeader + 0x30u, {0xFu, 0x10000000u, 0x47u, 0u});
-        words(kHeader + 0x40u, {0u, 0u, 0x51u, 0u});
-        words(kHeader + 0x50u, {0x8u, 0x2u, 0x52u, 0u});
-        words(kHeader + 0x60u, {0u, 0x12580u, 0x50u, 0u});
-        words(kHeader + 0x70u, {0u, 0u, 0x53u, 0u});
-        words(kHeader + 0x80u, {0x8004u, 0x8000000u, 0u, 0u});
-        words(kHeader + 0x90u, {0x30000004u, globals::kMovieGlyphSheet & 0x7FFFFFFFu, 0u, 0x50000004u});
-        words(kHeader + 0xA0u, {0x10000002u, 0u, 0x11000000u, 0x50000002u});
-        words(kHeader + 0xB0u, {0x8001u, 0x10000000u, 0xEu, 0u});
-        words(kHeader + 0xC0u, {0xCu, 0x16u, 0x52u, 0u});
-        words(kHeader + 0xD0u, {0x10000003u, 0u, 0x11000000u, 0x50000003u});
-        words(kHeader + 0xE0u, {0x8002u, 0x10000000u, 0xEu, 0u});
-        words(kHeader + 0xF0u, {0x4C00Au, 0x54u, 0x8u, 0u});
-        words(kHeader + 0x100u, {0x80808080u, 0x3F800000u, 0x1u, 0u});
+        words(kHeader, {
+            cnt(8), 0, vif::kFlush, vif::direct(8),
+            6, gif::kOneRegister, gif::kAd, 0,
+            0x44u, 0x10000020u, kGsAlpha1, 0,
+            0xFu, 0x10000000u, kGsTest1, 0,
+            0, 0, kGsTrxpos, 0,
+            0x8u, 0x2u, kGsTrxreg, 0,
+            0, 0x12580u, kGsBitbltbuf, 0,
+            0, 0, kGsTrxdir, 0,
+            gif::last(4), gif::kImage, 0, 0,
+            ref(4), dmaAddress(globals::kMovieGlyphSheet), 0, vif::direct(4),
+            cnt(2), 0, vif::kFlush, vif::direct(2),
+            gif::last(1), gif::kOneRegister, gif::kAd, 0,
+            0xCu, 0x16u, kGsTrxreg, 0,
+            cnt(3), 0, vif::kFlush, vif::direct(3),
+            gif::last(2), gif::kOneRegister, gif::kAd, 0,
+            0x4C00Au, 0x54u, kGsClamp1, 0,
+            0x80808080u, bitsOf(1.0f), kGsRgbaq, 0,
+        });
         uint32_t cell = kHeader + 0x110u;
         globals::movieSubtitleCells = cell;
         const int32_t depth = sdk::fptosi(16000000.0f);
@@ -699,35 +701,43 @@ namespace mm
             int32_t left = 0x6CA0;
             for (int column = 0; column < kSubtitleColumns; ++column)
             {
-                words(cell + 0x00u, {0x10000004u, 0u, 0x11000000u, 0x50000004u});
-                words(cell + 0x10u, {2u, 0x10000000u, 0xEu, 0u});
-                words(cell + 0x20u, {0u, 0x14012581u, 0x50u, 0u});
-                words(cell + 0x30u, {0u, 0u, 0x53u, 0u});
-                words(cell + 0x40u, {0x8009u, 0x08000000u, 0u, 0u});
-                words(cell + 0x50u, {0x30000009u, 0u, 0u, 0x50000009u});
+                words(cell, {
+                    cnt(4), 0, vif::kFlush, vif::direct(4),
+                    2, gif::kOneRegister, gif::kAd, 0,
+                    0, 0x14012581u, kGsBitbltbuf, 0,
+                    0, 0, kGsTrxdir, 0,
+                    gif::last(9), gif::kImage, 0, 0,
+                    ref(9), 0, 0, vif::direct(9),
+                });
                 port::store<int32_t>(cell + kCellGlyph, Font_GetGlyph(0));
-                words(cell + 0x60u, {0x10000002u, 0u, 0x11000000u, 0x50000002u});
-                words(cell + 0x70u, {0x8001u, 0x10000000u, 0xEu, 0u});
-                words(cell + 0x80u, {0u, 0u, 0x3Fu, 0u});
-                words(cell + 0x90u, {0x10000006u, 0u, 0x11000000u, 0x50000006u});
-                words(cell + 0xA0u, {0x8001u, 0x502B4000u, 0x52526u, 0u});
+                words(cell + 0x60, {
+                    cnt(2), 0, vif::kFlush, vif::direct(2),
+                    gif::last(1), gif::kOneRegister, gif::kAd, 0,
+                    0, 0, kGsTexflush, 0,
+                    cnt(6), 0, vif::kFlush, vif::direct(6),
+                    0x8001u, 0x502B4000u, 0x52526u, 0u,
+                });
                 if (left < 0 || left + 0xC0 >= 0x10000)
                     left = 0;
-                words(cell + 0xB0u, {0x55406581u, 0x4004B005u, 6u, 0u}); // TEX0
-                words(cell + 0xC0u, {0u, 0u, 0u, 0u});
-                words(cell + 0xD0u, {static_cast<uint32_t>(left), static_cast<uint32_t>(top), static_cast<uint32_t>(depth), 0xFFu});
-                words(cell + 0xE0u, {0x3EC00000u, 0x3F300000u, 0u, 0u});
-                words(cell + 0xF0u, {static_cast<uint32_t>(left + 0xC0), static_cast<uint32_t>(bottom), static_cast<uint32_t>(depth), 0xFFu});
+                words(cell + 0xB0, {
+                    0x55406581u, 0x4004B005u, kGsTex0_1, 0,
+                    0, 0, kGsPrim, 0,
+                    static_cast<uint32_t>(left), static_cast<uint32_t>(top), static_cast<uint32_t>(depth), 0xFFu,
+                    0x3EC00000u, 0x3F300000u, 0u, 0u,
+                    static_cast<uint32_t>(left + 0xC0), static_cast<uint32_t>(bottom), static_cast<uint32_t>(depth), 0xFFu,
+                });
                 cell += kCellBytes;
                 left += 0xC0;
             }
             top += 0xB0;
             bottom += 0xB0;
         }
-        words(cell + 0x00u, {0x10000002u, 0u, 0x11000000u, 0x50000002u});
-        words(cell + 0x10u, {0x8001u, 0x10000000u, 0xEu, 0u});
-        words(cell + 0x20u, {0u, 0u, 8u, 0u});
-        words(cell + 0x30u, {0x60000000u, 0u, 0u, 0u});
+        words(cell, {
+            cnt(2), 0, vif::kFlush, vif::direct(2),
+            gif::last(1), gif::kOneRegister, gif::kAd, 0,
+            0, 0, kGsClamp1, 0,
+            kRet, 0, 0, 0,
+        });
         *globals::movieSubtitleText = 0;
     }
 
@@ -1204,7 +1214,7 @@ namespace mm
         const int32_t top = screenTop();
         const int32_t alpha = (globals::movieFadeStep >> 4) & 0xFF;
         sdk::sceGifPkOpenGifTag(pk, port::Quad{frame->tag[0], frame->tag[1]});
-        sdk::sceGifPkAddGsAD(pk, kGsAlpha, 0x2000000044ull);
+        sdk::sceGifPkAddGsAD(pk, kGsAlpha1, 0x2000000044ull);
         sdk::sceGifPkAddGsAD(pk, kGsPrim, 0x46); // a sprite, blended
         const uint64_t colour = globals::movieFadeColour[0] | (static_cast<uint64_t>(globals::movieFadeColour[1]) << 8) |
                                 (static_cast<uint64_t>(globals::movieFadeColour[2]) << 16);

@@ -11,16 +11,13 @@
 
 namespace mm
 {
-    using packet::addressOf;
-    using packet::putFloats;
-    using packet::putWords;
-    using packet::tagAddress;
+    using namespace packet;
+
 
     // ---- making the terrain
 
     namespace
     {
-
         MapTile &tileAt(GuestPtr<CityMap> map, int x, int z) { return map->tiles[tileOf(x, z)]; }
     }
 
@@ -300,11 +297,6 @@ namespace mm
         } while (x >= y);
     }
 
-    namespace
-    {
-        bool onMap(int x, int z) { return x >= 0 && x < kMapSize && z >= 0 && z < kMapSize; }
-    }
-
     // Terrain generation: one river. It starts on the map's edge at a point set by `start` and walks in steps. Each
     // step moves the position by (0, 0, 1.5 + width) turned by two Y rotations, one swaying with sin(phase) and one
     // turning with cos(heading), and drops a mode 3 bump of reach 1.5 + width + |cos(phase)| (and 1.4 times that for
@@ -506,16 +498,20 @@ namespace mm
     {
         const uint32_t tag = tagAddress(map->sideColour);
         const auto header = [&](uint32_t at) {
-            putWords(at + 0x0u, {0x10000000u, 0x0u, 0x0u, 0x11000000u});
-            putWords(at + 0x10u, {0x50000000u, 0x1A76F0u, 0x0u, 0x0u});
-            putWords(at + 0x20u, {0x30000011u, tag, 0x1000101u, 0x6C11001Cu});
-            putWords(at + 0x30u, {0x10000000u, 0x0u, 0x3000056u, 0x20001D5u});
-            putWords(at + 0x40u, {0x10000000u, 0x0u, 0x14000000u, 0x11000000u});
-            putWords(at + 0x50u, {0x10000000u, 0x0u, 0x1000101u, 0x0u});
+            putWords(at, {
+                cnt(), 0, 0, vif::kFlush,
+                kCall, globals::kVu1CliffProgram, 0, 0,
+                ref(17), tag, vif::kWhole, vif::unpack(17, 0x1C),
+                cnt(), 0, vif::base(0x56), vif::offset(0x1D5),
+                cnt(), 0, vif::kStart, vif::kFlush,
+                cnt(), 0, vif::kWhole, 0,
+            });
         };
         const auto chunk = [](uint32_t at, uint32_t source) {
-            putWords(at + 0x0u, {0x3000006Cu, source & 0x7FFFFFFFu, 0x0u, 0x6C6C8000u});
-            putWords(at + 0x10u, {0x10000000u, 0x0u, 0x0u, 0x17000000u});
+            putWords(at, {
+                ref(108), dmaAddress(source), 0, vif::unpackNext(108),
+                cnt(), 0, 0, vif::kContinue,
+            });
         };
         uint32_t at = packet.address;
         map->sidePackets[0] = packet;
@@ -538,7 +534,7 @@ namespace mm
                 at += 0x20u;
                 source += 0x6C0u;
             }
-            putWords(at + 0x0u, {0x60000000u, 0x0u, 0x0u, 0x0u});
+            putWords(at, {kRet, 0, 0, 0});
             if (section == 1)
                 return GuestPtr<uint32_t>{at + 0x10u};
             map->sidePackets[1] = packet; // the game's: the first section's start again
@@ -554,17 +550,21 @@ namespace mm
     GuestPtr<uint32_t> Terrain_BuildGroundPackets(GuestPtr<CityMap> map, GuestPtr<uint32_t> packet)
     {
         const auto chunk = [](uint32_t at, uint32_t source) {
-            putWords(at + 0x0u, {0x30000068u, source & 0x7FFFFFFFu, 0x0u, 0x6C688000u});
-            putWords(at + 0x10u, {0x10000000u, 0x0u, 0x0u, 0x17000000u});
+            putWords(at, {
+                ref(104), dmaAddress(source), 0, vif::unpackNext(104),
+                cnt(), 0, 0, vif::kContinue,
+            });
         };
         uint32_t at = packet.address;
         map->groundPacket = packet;
-        putWords(at + 0x0u, {0x10000000u, 0x0u, 0x0u, 0x11000000u});
-        putWords(at + 0x10u, {0x50000000u, 0x1A5EB0u, 0x0u, 0x0u});
-        putWords(at + 0x20u, {0x30000012u, tagAddress(map->groundParams), 0x1000101u, 0x6C12001Cu});
-        putWords(at + 0x30u, {0x10000000u, 0x0u, 0x3000056u, 0x20001D5u});
-        putWords(at + 0x40u, {0x10000000u, 0x0u, 0x14000000u, 0x11000000u});
-        putWords(at + 0x50u, {0x60000000u, 0x0u, 0x0u, 0x0u});
+        putWords(at, {
+            cnt(), 0, 0, vif::kFlush,
+            kCall, globals::kVu1GroundProgram, 0, 0,
+            ref(18), tagAddress(map->groundParams), vif::kWhole, vif::unpack(18, 0x1C),
+            cnt(), 0, vif::base(0x56), vif::offset(0x1D5),
+            cnt(), 0, vif::kStart, vif::kFlush,
+            kRet, 0, 0, 0,
+        });
         at += 0x60u;
         map->chunkPackets[0] = GuestPtr<uint32_t>{at};
         for (int section = 0; section < 2; ++section)
@@ -577,7 +577,7 @@ namespace mm
                 at += 0x100u;
                 source += 0x3400u;
             }
-            putWords(at + 0x0u, {0x60000000u, 0x0u, 0x0u, 0x0u});
+            putWords(at, {kRet, 0, 0, 0});
             if (section == 1)
                 return GuestPtr<uint32_t>{at + 0x10u};
             at += 0x10u;

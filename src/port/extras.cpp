@@ -45,8 +45,6 @@ namespace mm
             float distance, x, z;
         };
 
-        bool onMap(int x, int z) { return x >= 0 && x < kMapSize && z >= 0 && z < kMapSize; }
-
         // The wider or longer view's tiles that the game's own walk did not draw this frame, near to far. Terrain_Draw's
         // projection and test (map.cpp), with the screen widened by `wide` and the reach and far distance times `distance`.
         void collectTiles(GuestPtr<CityMap> map, GuestPtr<Vec4> view, GuestPtr<Vec4> camera, int zoom, int variant, float wide,

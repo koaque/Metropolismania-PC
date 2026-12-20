@@ -5,6 +5,7 @@
 #include "game_globals.h"
 #include "render.h"
 #include "sdk.h"
+#include "talk_view.h"
 #include "vu0.h"
 
 #include <cstddef>
@@ -417,51 +418,6 @@ namespace mm
         city->talkOverlay = 0;
     }
 
-    namespace
-    {
-        GuestPtr<Camera> cityCamera(GuestPtr<TalkView> view) { return view->city->cityCamera.as<Camera>(); }
-
-        void cameraAt(GuestPtr<TalkView> view, GuestPtr<Vec4> eye, GuestPtr<Vec4> target)
-        {
-            Camera_SetEyeTarget(cityCamera(view), eye, target);
-            Camera_UpdateMatrices(cityCamera(view));
-        }
-
-        // Occupant, person and phone views keep a camera of their own after the base view (TalkPersonView eye and target):
-        // the far views return to it, the near views look through it. Person views draw the person (targetObject) turned by
-        // the angle in facing.
-        GuestPtr<Vec4> ownEye(GuestPtr<TalkView> view) { return GuestPtr<Vec4>::of(view.as<TalkPersonView>()->eye); }
-
-        GuestPtr<Vec4> ownTarget(GuestPtr<TalkView> view) { return GuestPtr<Vec4>::of(view.as<TalkPersonView>()->target); }
-
-        // The widget step moves the timer by dt and says (1) when the state is over.
-        int64_t widgetStep(GuestPtr<Widget> widget, float dt) { return port::callGuest<int64_t>(widget->vtable->step, widget, dt); }
-
-        // The camera moves between the one the view opened with (eye, target) and the near one stored after the
-        // base view (TalkPersonView eye and target), blended by the widget timer t as (1 - t) * a + t * b:
-        // opening from the first to the second, closing back (a and b swapped). The vectors are built in the
-        // caller's 0x40-byte frame (eye at sp + 0x20, target at sp + 0x30), w 1.0; then the camera is set and updated
-        // and the city's talkOverlay raised.
-        void blendNearCamera(GuestPtr<TalkView> view, bool opening, GuestPtr<Vec4> eye, GuestPtr<Vec4> target)
-        {
-            const auto blend = [&](Vec4 &out, const Vec4 &current, const Vec4 &dest) {
-                const Vec4 &from = opening ? current : dest, &to = opening ? dest : current;
-                const ps2f t = view->base.timer;
-                const ps2f u = 1.0f - t;
-                out.x = u * from.x + t * to.x;
-                out.y = u * from.y + t * to.y;
-                out.z = u * from.z + t * to.z;
-                out.w = 1.0f;
-            };
-            blend(*eye, view->eye, *ownEye(view));
-            blend(*target, view->target, *ownTarget(view));
-            cameraAt(view, eye, target);
-            view->city->talkOverlay = 1;
-        }
-
-        int64_t stepNearView(GuestPtr<TalkView> view) { return widgetStep(GuestPtr<Widget>::of(view->base), 0.1f); }
-    }
-
     // My Home: opening marks the entrance once the step ends (if the home is built, flag 0x20); closing also
     // shows the HUD again.
     void MyHome_Opening(GuestPtr<TalkView> view)
@@ -481,22 +437,6 @@ namespace mm
         {
             view->city->talkOverlay = 0;
             view->base.state = widget_state::kIdle;
-        }
-    }
-
-    namespace
-    {
-        // Each view class sets its own vtable (at +8), then runs the base view's destructor without deleting.
-        GuestPtr<TalkView> talkViewDtor(GuestPtr<TalkView> view, int16_t deleteFlag, GuestPtr<WidgetVtable> vtable)
-        {
-            if (view)
-            {
-                view->base.vtable = vtable;
-                TalkView_dtor(view, 0);
-                if (0 < deleteFlag)
-                    sdk::operator_delete(view);
-            }
-            return view;
         }
     }
 

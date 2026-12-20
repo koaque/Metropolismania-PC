@@ -6,6 +6,7 @@
 #include "lifetime.h"
 #include "render.h"
 #include "sdk.h"
+#include "talk_view.h"
 
 #include <bit>
 #include <cmath>
@@ -13,11 +14,8 @@
 
 namespace mm
 {
-    using packet::addressOf;
-    using packet::putWords;
-    using packet::packTex0;
-    using packet::kGsTex0_1;
-    using packet::kPsmCt32;
+    using namespace packet;
+
 
     // ---- the widget base class
 
@@ -78,12 +76,6 @@ namespace mm
         if (widget->state >= widget_state::kTyping)
             widget->state = widget_state::kIdle;
         return 1;
-    }
-
-    namespace
-    {
-        // The widget step moves the timer by dt and says (1) when the state is over.
-        int64_t widgetStep(GuestPtr<Widget> widget, float dt) { return port::callGuest<int64_t>(widget->vtable->step, widget, dt); }
     }
 
     // The four timed states of a plain widget just run the step by a whole second at once; the result is the step's.
@@ -327,36 +319,36 @@ namespace mm
         GuestPtr<uint32_t> p = textbox->packet;
         const int cells = textbox->columns * textbox->rows;
         if (clut != 0)
-            p = packet::emitWords(p, {0x10000006, 0, 0x11000000, 0x50000006,
-                              4, 0x10000000, 0xE, 0,
-                              0, 0, 0x51, 0,
-                              8, 2, 0x52, 0,
-                              0, 0x11E00, 0x50, 0,
-                              0, 0, 0x53, 0,
-                              0x8004, 0x08000000, 0, 0,
-                              0x30000004, static_cast<uint32_t>(clut) & 0x7FFFFFFFu, 0, 0x50000004});
-        p = packet::emitWords(p, {0x10000002, 0, 0x11000000, 0x50000002,
-                          0x8001, 0x10000000, 0xE, 0,
-                          0xC, 0x16, 0x52, 0});
+            p = emitWords(p, {cnt(6), 0, vif::kFlush, vif::direct(6),
+                              4, gif::kOneRegister, gif::kAd, 0,
+                              0, 0, kGsTrxpos, 0,
+                              8, 2, kGsTrxreg, 0,
+                              0, 0x11E00, kGsBitbltbuf, 0,
+                              0, 0, kGsTrxdir, 0,
+                              gif::last(4), gif::kImage, 0, 0,
+                              ref(4), dmaAddress(static_cast<uint32_t>(clut)), 0, vif::direct(4)});
+        p = emitWords(p, {cnt(2), 0, vif::kFlush, vif::direct(2),
+                          gif::last(1), gif::kOneRegister, gif::kAd, 0,
+                          0xC, 0x16, kGsTrxreg, 0});
         textbox->cells = p.address;
         for (int i = 0; i < cells; ++i)
         {
-            packet::emitWords(p, {0x10000004, 0, 0x11000000, 0x50000004,
-                          2, 0x10000000, 0xE, 0,
-                          0, 0x14011E01u + 2u * static_cast<uint32_t>(i), 0x50, 0,
-                          0, 0, 0x53, 0,
-                          0x8009, 0x08000000, 0, 0,
-                          0x30000009});
+            emitWords(p, {cnt(4), 0, vif::kFlush, vif::direct(4),
+                          2, gif::kOneRegister, gif::kAd, 0,
+                          0, 0x14011E01u + 2u * static_cast<uint32_t>(i), kGsBitbltbuf, 0,
+                          0, 0, kGsTrxdir, 0,
+                          gif::last(9), gif::kImage, 0, 0,
+                          ref(9)}); // the glyph's address is put in with the text
             p[22] = 0;
-            p[23] = 0x50000009;
+            p[23] = vif::direct(9);
             p += 24;
         }
         const uint32_t qwc = cells * 5 + 7;
-        p = packet::emitWords(p, {qwc | 0x10000000u, 0, 0x11000000, qwc | 0x50000000u,
-                          3, 0x10000000, 0xE, 0,
-                          0, 0, 0x3F, 0,
-                          0x4C00A, 0x54, 8, 0,
-                          0x80808080u, 0x3F800000, 1, 0,
+        p = emitWords(p, {cnt(qwc), 0, vif::kFlush, vif::direct(qwc),
+                          3, gif::kOneRegister, gif::kAd, 0,
+                          0, 0, kGsTexflush, 0,
+                          0x4C00A, 0x54, kGsClamp1, 0,
+                          0x80808080u, bitsOf(1.0f), kGsRgbaq, 0,
                           static_cast<uint32_t>(cells), 0x500B4000, 0x52526, 0});
         textbox->sprites = p.address;
 
@@ -374,17 +366,17 @@ namespace mm
                 const uint32_t block = static_cast<uint32_t>((column + row * textbox->columns) * 2 + 0x1E01) & 0x3FFFu;
                 const uint64_t tex0 = kTex0 | block;
                 const uint32_t z = textbox->z;
-                p = packet::emitWords(p, {static_cast<uint32_t>(tex0), static_cast<uint32_t>(tex0 >> 32), 6, 0,
-                                  0, 0, 0, 0,
+                p = emitWords(p, {static_cast<uint32_t>(tex0), static_cast<uint32_t>(tex0 >> 32), kGsTex0_1, 0,
+                                  0, 0, kGsPrim, 0,
                                   static_cast<uint32_t>(x), static_cast<uint32_t>(y), z, 0xFF,
                                   0x3EC00000, 0x3F300000, 0, 0,
                                   static_cast<uint32_t>(x) + static_cast<uint32_t>(textbox->charWidth),
                                   static_cast<uint32_t>(y) + static_cast<uint32_t>(textbox->charHeight), z, 0xFF});
             }
         }
-        packet::emitWords(p, {0x8001, 0x10000000, 0xE, 0,
-                      0, 0, 8, 0,
-                      0x60000000, 0, 0, 0});
+        emitWords(p, {gif::last(1), gif::kOneRegister, gif::kAd, 0,
+                      0, 0, kGsClamp1, 0,
+                      kRet, 0, 0, 0});
     }
 
     // Each layout setter rebuilds the box's packet.
@@ -765,15 +757,15 @@ namespace mm
         for (uint32_t offset = 0xE4u; offset < 228u + 32u * 12u; offset += 4u)
             port::store<uint32_t>(m + offset, 0u);
         ListMenuMask &mask = menu->mask;
-        packet::putWords(mask.dmaTag, {packet::kCnt | 0xCu, 0u});
-        packet::putWords(mask.vifCodes, {0x11000000u, 0x5000000Cu});           // FLUSH, DIRECT 12
-        packet::putWords(mask.gifTag, {0x800Bu, 0x10000000u, 0xEu, 0u});       // 11 loops (EOP) of A+D
-        packet::putAd(mask.maskTest, 0x32001u, 0u, packet::kGsTest1);
-        packet::putAd(mask.prim, 6u, 0u, packet::kGsPrim);
+        putWords(mask.dmaTag, {cnt(12), 0});
+        putWords(mask.vifCodes, {vif::kFlush, vif::direct(12)});
+        putWords(mask.gifTag, {gif::last(11), gif::kOneRegister, gif::kAd, 0});
+        putAd(mask.maskTest, 0x32001u, 0u, kGsTest1);
+        putAd(mask.prim, 6u, 0u, kGsPrim);
         for (GsAdWrite &corner : mask.corners)
-            packet::putAd(corner, 0u, 0xFFFFFFFFu, packet::kGsXyzf2);          // Z 0xFFFFFF, the greatest
-        packet::putAd(mask.drawTest, 0x5000Fu, 0u, packet::kGsTest1);
-        packet::putWords(mask.ret, {packet::kRet, 0u, 0u, 0u});
+            putAd(corner, 0u, 0xFFFFFFFFu, kGsXyzf2);          // Z 0xFFFFFF, the greatest
+        putAd(mask.drawTest, 0x5000Fu, 0u, kGsTest1);
+        putWords(mask.ret, {kRet, 0, 0, 0});
         ListMenu_Place(menu, x, y, depth);
         return menu;
     }
@@ -1733,36 +1725,36 @@ namespace mm
     {
         constexpr uint64_t kTex0 = 0x1E01ull | (2ull << 14) | (0x14ull << 20) | (7ull << 26) | (7ull << 30) | (1ull << 34) |
                                    (0x1E00ull << 37) | (2ull << 61);
-        packet::emitWords(minimap.field(&Minimap::packet).as<uint32_t>(),
-                  {0x10000006, 0, 0x11000000, 0x50000006,
-                   4, 0x10000000, 0xE, 0,
-                   0, 0, 0x51, 0,
-                   8, 2, 0x52, 0,
-                   0, 0x11E00, 0x50, 0,
-                   0, 0, 0x53, 0,
-                   0x8004, 0x08000000, 0, 0,
-                   0x30000004, globals::kMinimapUpload & 0x7FFFFFFFu, 0, 0x50000004,
-                   0x10000006, 0, 0x11000000, 0x50000006,
-                   4, 0x10000000, 0xE, 0,
-                   0, 0, 0x51, 0,
-                   0x80, 0x80, 0x52, 0,
-                   0, 0x14021E01, 0x50, 0,
-                   0, 0, 0x53, 0,
-                   0x8200, 0x08000000, 0, 0,
-                   0x30000200, minimap.address & 0x7FFFFFFFu, 0, 0x50000200,
-                   0x10000002, 0, 0, 0x50000002,
-                   0x8001, 0x10000000, 0xE, 0,
-                   0, 0, 0x3F, 0,
-                   0x10000008, 0, 0x11000000, 0x50000008,
-                   0x8007, 0x10000000, 0xE, 0,
-                   0x56, 0, 0, 0,
-                   0x80808080u, 0x3F800000, 1, 0,
-                   static_cast<uint32_t>(kTex0), static_cast<uint32_t>(kTex0 >> 32), 6, 0,
-                   0x3F800000, 0x3F800000, 2, 0,
-                   0x812087A0u, 0x10, 5, 0,
-                   0, 0, 2, 0,
-                   0x85809060u, 0x10, 5, 0,
-                   0x60000000, 0, 0, 0});
+        emitWords(minimap.field(&Minimap::packet).as<uint32_t>(),
+                  {cnt(6), 0, vif::kFlush, vif::direct(6),
+                   4, gif::kOneRegister, gif::kAd, 0,
+                   0, 0, kGsTrxpos, 0,
+                   8, 2, kGsTrxreg, 0,
+                   0, 0x11E00, kGsBitbltbuf, 0,
+                   0, 0, kGsTrxdir, 0,
+                   gif::last(4), gif::kImage, 0, 0,
+                   ref(4), dmaAddress(globals::kMinimapUpload), 0, vif::direct(4),
+                   cnt(6), 0, vif::kFlush, vif::direct(6),
+                   4, gif::kOneRegister, gif::kAd, 0,
+                   0, 0, kGsTrxpos, 0,
+                   0x80, 0x80, kGsTrxreg, 0,
+                   0, 0x14021E01, kGsBitbltbuf, 0,
+                   0, 0, kGsTrxdir, 0,
+                   gif::last(512), gif::kImage, 0, 0,
+                   ref(512), dmaAddress(minimap.address), 0, vif::direct(512),
+                   cnt(2), 0, 0, vif::direct(2),
+                   gif::last(1), gif::kOneRegister, gif::kAd, 0,
+                   0, 0, kGsTexflush, 0,
+                   cnt(8), 0, vif::kFlush, vif::direct(8),
+                   gif::last(7), gif::kOneRegister, gif::kAd, 0,
+                   0x56, 0, kGsPrim, 0,
+                   0x80808080u, bitsOf(1.0f), kGsRgbaq, 0,
+                   static_cast<uint32_t>(kTex0), static_cast<uint32_t>(kTex0 >> 32), kGsTex0_1, 0,
+                   bitsOf(1.0f), bitsOf(1.0f), kGsSt, 0,
+                   0x812087A0u, 0x10, kGsXyz2, 0,
+                   0, 0, kGsSt, 0,
+                   0x85809060u, 0x10, kGsXyz2, 0,
+                   kRet, 0, 0, 0});
     }
 
     // Two colours of the map image's palette (0x1AF1A4, 0x1AF1A8) blink, every 32 and every 8 frames.
@@ -1807,15 +1799,15 @@ namespace mm
         model->matrix[3].z = -2.7f;
         PacketBuf_Seek(StatusPanel_BuildPacket(panel, PacketBuf_Tell()));
         panel->alertModel = globals::statusAlertModel;
-        const uint32_t words[] = {0x10000006u, 0u, 0x11000000u, 0x50000006u,
-                                  4u, 0x10000000u, 0xEu, 0u,
-                                  0u, 0u, 0x51u, 0u,
-                                  8u, 2u, 0x52u, 0u,
-                                  0u, 0x13F7Bu, 0x50u, 0u,
-                                  0u, 0u, 0x53u, 0u,
-                                  0x8004u, 0x08000000u, 0u, 0u,
-                                  0x30000004u, globals::alertColours.address, 0u, 0x50000004u,
-                                  0x60000000u, 0u, 0u, 0u};
+        const uint32_t words[] = {cnt(6), 0, vif::kFlush, vif::direct(6),
+                                  4, gif::kOneRegister, gif::kAd, 0,
+                                  0, 0, kGsTrxpos, 0,
+                                  8u, 2u, kGsTrxreg, 0,
+                                  0, 0x13F7Bu, kGsBitbltbuf, 0,
+                                  0, 0, kGsTrxdir, 0,
+                                  gif::last(4), gif::kImage, 0, 0,
+                                  ref(4), globals::alertColours.address, 0, vif::direct(4),
+                                  kRet, 0, 0, 0};
         for (int i = 0; i < 36; ++i)
             panel.as<uint32_t>()[i] = words[i];
         const auto box = [&](GuestPtr<TextBox> &text, int columns, int rows, int x, int y) {
@@ -1895,11 +1887,11 @@ namespace mm
         const uint64_t tex0 = 0x3F7Cu | (4ull << 14) | (0x13ull << 20) | (static_cast<uint64_t>(Math_Log2(256) & 0xF) << 26) |
                               (static_cast<uint64_t>(Math_Log2(128) & 0xF) << 30) | (1ull << 34) | (0x3FFCull << 37) | (1ull << 61);
         const uint32_t header[20] = {
-            0x10000053u, 0, 0x11000000u, 0x50000053u,                                 // cnt 0x53; VIF flush, direct 0x53
-            0x00008052u, 0x10000000u, 0x0000000Eu, 0,                                 // GIF tag: 0x52 loops, eop, A+D
-            0x80808080u, 0x3F800000u, 0x01u, 0,                                       // RGBAQ: grey, Q 1
-            static_cast<uint32_t>(tex0), static_cast<uint32_t>(tex0 >> 32), 0x06u, 0, // TEX0_1
-            0x16u, 0, 0, 0,                                                           // PRIM: textured sprite
+            cnt(83), 0, vif::kFlush, vif::direct(83),
+            gif::last(82), gif::kOneRegister, gif::kAd, 0,
+            0x80808080u, bitsOf(1.0f), kGsRgbaq, 0, // grey, Q 1
+            static_cast<uint32_t>(tex0), static_cast<uint32_t>(tex0 >> 32), kGsTex0_1, 0,
+            0x16u, 0, kGsPrim, 0, // textured sprite
         };
         GuestPtr<uint32_t> p = packet;
         for (int32_t i = 0; i < 20; ++i)
@@ -1915,14 +1907,14 @@ namespace mm
         for (uint32_t i = 0; i < 19; ++i)
         {
             if (i == 15 || i == 18)
-                put(0x80808080u, 0x3F800000u, 0x01u);
+                put(0x80808080u, bitsOf(1.0f), kGsRgbaq);
             const GuestPtr<uint32_t> sprite = globals::kStatusPanelSprites + (8 * i);
-            put(sprite[0], sprite[1], 0x02u);                               // ST
-            put(sprite[4] | sprite[5] << 16, 0x00FFF000u, 0x05u);            // XYZ2
-            put(sprite[2], sprite[3], 0x02u);
-            put(sprite[6] | sprite[7] << 16, 0x00FFF000u, 0x05u);
+            put(sprite[0], sprite[1], kGsSt);
+            put(sprite[4] | sprite[5] << 16, 0x00FFF000u, kGsXyz2);
+            put(sprite[2], sprite[3], kGsSt);
+            put(sprite[6] | sprite[7] << 16, 0x00FFF000u, kGsXyz2);
         }
-        put(0x60000000u, 0, 0);                                             // ret
+        put(kRet, 0, 0);
         return p;
     }
 
@@ -2147,21 +2139,21 @@ namespace mm
             view->frame = newFrame(50, 100, 100);
             view->fadeFrame = newFrame(30, 100, 100);
             SpritePacket &sprite = view->sprite;
-            packet::putWords(sprite.dmaTag, {packet::kCnt | 8u, 0u});
-            packet::putWords(sprite.vifCodes, {0x11000000u, 0x50000008u});         // FLUSH, DIRECT 8
-            packet::putWords(sprite.gifTag, {0x8007u, 0x10000000u, 0xEu, 0u});     // 7 loops (EOP) of A+D
-            packet::putAd(sprite.rgbaq, 0x80808080u, 0x3F800000u, packet::kGsRgbaq);
+            putWords(sprite.dmaTag, {cnt(8), 0});
+            putWords(sprite.vifCodes, {vif::kFlush, vif::direct(8)});
+            putWords(sprite.gifTag, {gif::last(7), gif::kOneRegister, gif::kAd, 0});
+            putAd(sprite.rgbaq, 0x80808080u, bitsOf(1.0f), kGsRgbaq);
             const uint32_t width = Math_Log2(128), height = Math_Log2(64);
-            packet::putAd(sprite.tex0,
-                          packet::packTex0({.tbp0 = 0x3E8Au, .tbw = 2u, .psm = packet::kPsmT8, .tw = width, .th = height, .tcc = 1u,
-                                            .tfx = 0u, .cbp = 0x3EAAu, .cpsm = packet::kPsmCt32, .csm = 0u, .csa = 0u, .cld = 1u}),
-                          packet::kGsTex0_1);
-            packet::putAd(sprite.prim, 0x16u, 0u, packet::kGsPrim);
-            packet::putSt(sprite.stA, 0.0f, 0.0f);
-            packet::putXyz(sprite.xyzA, 0x79006C00u, 0x0FFF0000u, packet::kGsXyzf2);
-            packet::putSt(sprite.stB, 1.0f, 1.0f);
-            packet::putXyz(sprite.xyzB, 0x80009400u, 0x0FFF0000u, packet::kGsXyzf2);
-            packet::putWords(sprite.ret, {packet::kRet, 0u, 0u, 0u});
+            putAd(sprite.tex0,
+                          packTex0({.tbp0 = 0x3E8Au, .tbw = 2u, .psm = kPsmT8, .tw = width, .th = height, .tcc = 1u,
+                                            .tfx = 0u, .cbp = 0x3EAAu, .cpsm = kPsmCt32, .csm = 0u, .csa = 0u, .cld = 1u}),
+                          kGsTex0_1);
+            putAd(sprite.prim, 0x16u, 0u, kGsPrim);
+            putSt(sprite.stA, 0.0f, 0.0f);
+            putXyz(sprite.xyzA, 0x79006C00u, 0x0FFF0000u, kGsXyzf2);
+            putSt(sprite.stB, 1.0f, 1.0f);
+            putXyz(sprite.xyzB, 0x80009400u, 0x0FFF0000u, kGsXyzf2);
+            putWords(sprite.ret, {kRet, 0, 0, 0});
         }
         return cursor;
     }

@@ -2,11 +2,12 @@
 
 #include "game_functions.h"
 #include "game_globals.h"
-#include "widgets.h"
 #include "lifetime.h"
 #include "render.h"
 #include "sdk.h"
+#include "talk_view.h"
 #include "vu0.h"
+#include "widgets.h"
 
 #include <bit>
 #include <cstddef>
@@ -248,11 +249,6 @@ namespace mm
         }
         talk->view->scrollMode = 3;
         talk->base.state = widget_state::kOpened;
-    }
-
-    namespace
-    {
-        GuestPtr<Camera> cityCamera(GuestPtr<TalkView> view) { return view->city->cityCamera.as<Camera>(); }
     }
 
     // Starts a talk (once: a session already running answers 0) and makes the view for it. `byFamily` 0 talks to a building
@@ -998,12 +994,6 @@ namespace mm
         Text_FormatMoney(text, money->shown, 15, 0);
         TextBox_SetText(money->text, text, 1);
         TextBox_Draw(money->text);
-    }
-
-    namespace
-    {
-        // The widget step moves the timer by dt and says (1) when the state is over.
-        int64_t widgetStep(GuestPtr<Widget> widget, float dt) { return port::callGuest<int64_t>(widget->vtable->step, widget, dt); }
     }
 
     void TalkMoney_Closing(GuestPtr<TalkMoney> money)
@@ -1872,12 +1862,6 @@ namespace mm
     {
         GuestPtr<Vec4> farReturnTarget(GuestPtr<TalkView> view) { return GuestPtr<Vec4>::of(view.as<TalkFarView>()->returnTarget); }
 
-        void cameraAt(GuestPtr<TalkView> view, GuestPtr<Vec4> eye, GuestPtr<Vec4> target)
-        {
-            Camera_SetEyeTarget(cityCamera(view), eye, target);
-            Camera_UpdateMatrices(cityCamera(view));
-        }
-
         void cameraBack(GuestPtr<TalkView> view) { cameraAt(view, farReturnEye(view), farReturnTarget(view)); }
     }
 
@@ -1974,35 +1958,9 @@ namespace mm
         }
     }
 
-    namespace
-    {
-        // Each view class sets its own vtable (at +8), then runs the base view's destructor without deleting.
-        GuestPtr<TalkView> talkViewDtor(GuestPtr<TalkView> view, int16_t deleteFlag, GuestPtr<WidgetVtable> vtable)
-        {
-            if (view)
-            {
-                view->base.vtable = vtable;
-                TalkView_dtor(view, 0);
-                if (0 < deleteFlag)
-                    sdk::operator_delete(view);
-            }
-            return view;
-        }
-    }
-
     GuestPtr<TalkView> TalkBldgFar_dtor(GuestPtr<TalkView> view, int16_t deleteFlag)
     {
         return talkViewDtor(view, deleteFlag, globals::kTalkBldgFarVtable);
-    }
-
-    namespace
-    {
-        // Occupant, person and phone views keep a camera of their own after the base view (TalkPersonView eye and target):
-        // the far views return to it, the near views look through it. Person views draw the person (targetObject) turned by
-        // the angle in facing.
-        GuestPtr<Vec4> ownEye(GuestPtr<TalkView> view) { return GuestPtr<Vec4>::of(view.as<TalkPersonView>()->eye); }
-
-        GuestPtr<Vec4> ownTarget(GuestPtr<TalkView> view) { return GuestPtr<Vec4>::of(view.as<TalkPersonView>()->target); }
     }
 
     // A building seen close up: the camera for the building's person, the building shown and its occupants collected.
@@ -2028,30 +1986,6 @@ namespace mm
 
     namespace
     {
-        // The camera moves between the one the view opened with (eye, target) and the near one stored after the
-        // base view (TalkPersonView eye and target), blended by the widget timer t as (1 - t) * a + t * b:
-        // opening from the first to the second, closing back (a and b swapped). The vectors are built in the
-        // caller's 0x40-byte frame (eye at sp + 0x20, target at sp + 0x30), w 1.0; then the camera is set and updated
-        // and the city's talkOverlay raised.
-        void blendNearCamera(GuestPtr<TalkView> view, bool opening, GuestPtr<Vec4> eye, GuestPtr<Vec4> target)
-        {
-            const auto blend = [&](Vec4 &out, const Vec4 &current, const Vec4 &dest) {
-                const Vec4 &from = opening ? current : dest, &to = opening ? dest : current;
-                const ps2f t = view->base.timer;
-                const ps2f u = 1.0f - t;
-                out.x = u * from.x + t * to.x;
-                out.y = u * from.y + t * to.y;
-                out.z = u * from.z + t * to.z;
-                out.w = 1.0f;
-            };
-            blend(*eye, view->eye, *ownEye(view));
-            blend(*target, view->target, *ownTarget(view));
-            cameraAt(view, eye, target);
-            view->city->talkOverlay = 1;
-        }
-
-        int64_t stepNearView(GuestPtr<TalkView> view) { return widgetStep(GuestPtr<Widget>::of(view->base), 0.1f); }
-
         void openNearView(GuestPtr<TalkView> view)
         {
             port::GuestFrame<0x40> frame;

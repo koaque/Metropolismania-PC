@@ -932,6 +932,14 @@ namespace mm::globals
     inline constexpr uint32_t kVu1UnlitProgram = 0x001A8330u;
     inline constexpr uint32_t kVu1LitRoadProgram = 0x001A91C0u;
     inline constexpr uint32_t kVu1WaterBottomProgram = 0x001AA340u;
+    inline constexpr uint32_t kVu1GroundProgram = 0x001A5EB0u;
+    inline constexpr uint32_t kVu1CliffProgram = 0x001A76F0u;
+    inline constexpr uint32_t kVu1WaterProgram = 0x001A6440u;
+    inline constexpr uint32_t kVu1HighlightProgram = 0x001A7B30u;
+    inline constexpr uint32_t kVu1RainProgram = 0x001A8A00u;
+    inline constexpr uint32_t kVu1RainGroundProgram = 0x001A8E20u;
+    inline constexpr uint32_t kVu1SnowProgram = 0x001A9A90u;
+    inline constexpr uint32_t kVu1SnowGroundProgram = 0x001A9F10u;
 
     // app: the double buffer settings and the two half-offset blocks per field parity (sceGsSetDefDBuffDc), and the two
     // words App_ctor sets to 1.0 (Q of the clear colours).

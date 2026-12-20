@@ -7,6 +7,7 @@
 #include "game_functions.h"
 #include "game_globals.h"
 #include "lifetime.h"
+#include "people.h"
 #include "sdk.h"
 
 namespace mm
@@ -80,8 +81,6 @@ namespace mm
     {
         return globals::stageName(ctx->arg);
     }
-
-
 
     // ---- actions
 
@@ -515,12 +514,6 @@ namespace mm
     {
         // The id of the talk's first event's type (the wants it holds carry it).
         int eventId(GuestPtr<WordsCtx> ctx) { return static_cast<int16_t>(globals::eventType(eventsOf(ctx)->talks[0]->kind)->id); }
-
-        // Map_FindPersonEntry with the halfwords as the original loads them.
-        GuestPtr<MapPerson> findPerson(GuestPtr<WordsCtx> ctx, uint16_t family, uint16_t member)
-        {
-            return port::callGuest<GuestPtr<MapPerson>>(addr::Map_FindPersonEntry, ctx->city->map, static_cast<int>(family), static_cast<int>(member));
-        }
     }
 
     int WordsFn_EventRemoveWant(GuestPtr<WordsCtx> ctx)
@@ -538,7 +531,7 @@ namespace mm
     {
         ctx->familyB = ctx->familyA;
         ctx->memberB = ctx->memberIndex;
-        ctx->personB = findPerson(ctx, ctx->familyB, ctx->memberIndex);
+        ctx->personB = findPerson(ctx->city->map, ctx->familyB, ctx->memberIndex);
         return ctx->personB.address;
     }
 
@@ -546,7 +539,7 @@ namespace mm
     int WordsFn_SelectEventFirstPerson(GuestPtr<WordsCtx> ctx)
     {
         const EventSlot &slot = eventsOf(ctx)->slots[ctx->eventSlot];
-        const GuestPtr<MapPerson> person = findPerson(ctx, slot.familyA, slot.memberA);
+        const GuestPtr<MapPerson> person = findPerson(ctx->city->map, slot.familyA, slot.memberA);
         ctx->personB = person;
         ctx->familyB = slot.familyA;
         ctx->memberB = slot.memberA;
@@ -556,7 +549,7 @@ namespace mm
     int WordsFn_SelectEventSecondPerson(GuestPtr<WordsCtx> ctx)
     {
         const EventSlot &slot = eventsOf(ctx)->slots[ctx->eventSlot];
-        const GuestPtr<MapPerson> person = findPerson(ctx, slot.familyB, slot.memberB);
+        const GuestPtr<MapPerson> person = findPerson(ctx->city->map, slot.familyB, slot.memberB);
         ctx->personB = person;
         ctx->familyB = slot.familyB;
         ctx->memberB = slot.memberB;

@@ -16,15 +16,14 @@
 
 namespace mm
 {
+    using namespace packet;
+
     namespace
     {
         // What a save keeps of the camera: the eye up to the fog's near distance.
         constexpr int kSavedCameraBytes = offsetof(Camera, fogFar) - offsetof(Camera, eye);
     }
 
-    using packet::addressOf;
-    using packet::putWords;
-    using packet::tagAddress;
 
     // ---- the base camera
 
@@ -206,11 +205,11 @@ namespace mm
         camera->packet = PacketBuf_Tell();
         const GuestPtr<uint32_t> p = camera->packet;
         const uint32_t words[20] = {
-            0x10000002u, 0, 0x11000000u, 0x50000002u,                       // cnt 2; VIF flush, direct 2
-            0x00008001u, 0x10000000u, 0x0000000Eu, 0,                       // GIF tag: 1 loop, eop, A+D
+            cnt(2), 0, vif::kFlush, vif::direct(2),
+            gif::last(1), gif::kOneRegister, gif::kAd, 0,
             0, 0, 0x0000003Du, 0,                                            // register 0x3D = 0
-            0x30000012u, tagAddress(camera->worldScreenA), 0x01000101u, 0x6C120000u,   // ref 0x12; stcycl, unpack v4-32
-            0x60000000u, 0, 0, 0,                                            // ret
+            ref(18), tagAddress(camera->worldScreenA), vif::kWhole, vif::unpack(18, 0),
+            kRet, 0, 0, 0,
         };
         for (uint32_t i = 0; i < 20; ++i)
             p[i] = words[i];
@@ -685,42 +684,42 @@ namespace mm
         const uint64_t glowTex = tex0(0x3F2F, 4, glowW, glowH, 0x3F6F);
         const uint32_t words[] = {
             // skyBands: the bands
-            0x1000000Au, 0, 0x11000000u, 0x5000000Au,                         // cnt 10; VIF flush, direct 10
-            0x00008009u, 0x10000000u, 0x0000000Eu, 0,                         // GIF tag: 9 loops, eop, A+D
-            0x0Cu, 0, 0, 0,                                                   // PRIM: gouraud triangle strip
-            0x80800000u, 0x3F800000u, 0x01u, 0,                               // RGBAQ: the top colour
-            0x79006C00u, 1, 0x04u, 0,                                         // XYZ2 (heights from the view's pitch)
-            0x79009400u, 1, 0x04u, 0,
-            0x80000000u, 0x3F800000u, 0x01u, 0,                               // RGBAQ: the low colour
-            0x7E006C00u, 1, 0x04u, 0,
-            0x7E009400u, 1, 0x04u, 0,
-            0x87006C00u, 1, 0x04u, 0,
-            0x87009400u, 1, 0x04u, 0,
-            0x60000000u, 0, 0, 0,                                             // ret
+            cnt(10), 0, vif::kFlush, vif::direct(10),
+            gif::last(9), gif::kOneRegister, gif::kAd, 0,
+            0x0Cu, 0, kGsPrim, 0, // gouraud triangle strip
+            0x80800000u, bitsOf(1.0f), kGsRgbaq, 0, // the top colour
+            0x79006C00u, 1, kGsXyzf2, 0, // the heights from the view's pitch
+            0x79009400u, 1, kGsXyzf2, 0,
+            0x80000000u, bitsOf(1.0f), kGsRgbaq, 0, // the low colour
+            0x7E006C00u, 1, kGsXyzf2, 0,
+            0x7E009400u, 1, kGsXyzf2, 0,
+            0x87006C00u, 1, kGsXyzf2, 0,
+            0x87009400u, 1, kGsXyzf2, 0,
+            kRet, 0, 0, 0,
             // skyPicture: the sky texture
-            0x10000008u, 0, 0x11000000u, 0x50000008u,                         // cnt 8; flush, direct 8
-            0x00008007u, 0x10000000u, 0x0000000Eu, 0,                         // GIF tag: 7 loops, eop, A+D
-            0x70808080u, 0x3F800000u, 0x01u, 0,                               // RGBAQ
-            static_cast<uint32_t>(skyTex), static_cast<uint32_t>(skyTex >> 32), 0x06u, 0, // TEX0_1
-            0x56u, 0, 0, 0,                                                   // PRIM: blended textured sprite
-            0, 0, 0x02u, 0,                                                   // ST (the scroll)
-            0x79006C00u, 1, 0x04u, 0,                                         // XYZ2
-            0x3F800000u, 0x3F800000u, 0x02u, 0,                               // ST
-            0x80009400u, 1, 0x04u, 0,                                         // XYZ2
-            0x60000000u, 0, 0, 0,                                             // ret
+            cnt(8), 0, vif::kFlush, vif::direct(8),
+            gif::last(7), gif::kOneRegister, gif::kAd, 0,
+            0x70808080u, bitsOf(1.0f), kGsRgbaq, 0,
+            static_cast<uint32_t>(skyTex), static_cast<uint32_t>(skyTex >> 32), kGsTex0_1, 0,
+            0x56u, 0, kGsPrim, 0, // blended textured sprite
+            0, 0, kGsSt, 0, // the scroll
+            0x79006C00u, 1, kGsXyzf2, 0,
+            bitsOf(1.0f), bitsOf(1.0f), kGsSt, 0,
+            0x80009400u, 1, kGsXyzf2, 0,
+            kRet, 0, 0, 0,
             // skyGlow: the glow
-            0x1000000Au, 0, 0x11000000u, 0x5000000Au,                         // cnt 10; flush, direct 10
-            0x00008009u, 0x10000000u, 0x0000000Eu, 0,                         // GIF tag: 9 loops, eop, A+D
-            0x48u, 0x30u, 0x42u, 0,                                           // ALPHA_1: additive, fixed 0x30
-            0xFFFFFFFFu, 0x3F800000u, 0x01u, 0,                               // RGBAQ
-            static_cast<uint32_t>(glowTex), static_cast<uint32_t>(glowTex >> 32), 0x06u, 0, // TEX0_1
-            0x56u, 0, 0, 0,                                                   // PRIM
-            0, 0, 0x02u, 0,                                                   // ST (the heading)
-            0x79006C00u, 1, 0x04u, 0,                                         // XYZ2
-            0x3F800000u, 0x3F800000u, 0x02u, 0,                               // ST
-            0x80009400u, 1, 0x04u, 0,                                         // XYZ2
-            0x44u, 0x20u, 0x42u, 0,                                           // ALPHA_1: the usual blend
-            0x60000000u, 0, 0, 0,                                             // ret
+            cnt(10), 0, vif::kFlush, vif::direct(10),
+            gif::last(9), gif::kOneRegister, gif::kAd, 0,
+            0x48u, 0x30u, kGsAlpha1, 0, // additive, fixed 0x30
+            0xFFFFFFFFu, bitsOf(1.0f), kGsRgbaq, 0,
+            static_cast<uint32_t>(glowTex), static_cast<uint32_t>(glowTex >> 32), kGsTex0_1, 0,
+            0x56u, 0, kGsPrim, 0,
+            0, 0, kGsSt, 0, // the heading
+            0x79006C00u, 1, kGsXyzf2, 0,
+            bitsOf(1.0f), bitsOf(1.0f), kGsSt, 0,
+            0x80009400u, 1, kGsXyzf2, 0,
+            0x44u, 0x20u, kGsAlpha1, 0, // the usual blend
+            kRet, 0, 0, 0,
         };
         const GuestPtr<uint32_t> p = camera.field(&CityCamera::skyBands);
         for (int32_t i = 0; i < static_cast<int32_t>(sizeof(words) / sizeof(words[0])); ++i)
@@ -743,15 +742,15 @@ namespace mm
         const uint32_t packet = frame.ptr().address + 0x10u;
         const GuestPtr<A3DObject> model = lifetime::create(A3DObject_Load, globals::kPathSkyA3d, 1);
         A3DObject_dtor(model, 1);
-        const uint32_t words[] = {0x10000006u, 0u, 0x11000000u, 0x50000006u,
-                                  4u, 0x10000000u, 0xEu, 0u,
-                                  0u, 0u, 0x51u, 0u,
-                                  8u, 2u, 0x52u, 0u,
-                                  0u, 0x13F2Eu, 0x50u, 0u,
-                                  0u, 0u, 0x53u, 0u,
-                                  0x8004u, 0x08000000u, 0u, 0u,
-                                  0x30000004u, globals::kSkyUpload, 0u, 0x50000004u,
-                                  0x60000000u, 0u, 0u, 0u};
+        const uint32_t words[] = {cnt(6), 0, vif::kFlush, vif::direct(6),
+                                  4, gif::kOneRegister, gif::kAd, 0,
+                                  0, 0, kGsTrxpos, 0,
+                                  8u, 2u, kGsTrxreg, 0,
+                                  0, 0x13F2Eu, kGsBitbltbuf, 0,
+                                  0, 0, kGsTrxdir, 0,
+                                  gif::last(4), gif::kImage, 0, 0,
+                                  ref(4), globals::kSkyUpload, 0, vif::direct(4),
+                                  kRet, 0, 0, 0};
         for (uint32_t i = 0; i < 36u; ++i)
             GuestPtr<uint32_t>{packet}[i] = words[i];
         Dma_KickVif1Now(packet);

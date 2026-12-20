@@ -20,7 +20,8 @@ matches its original exactly on the differential tests.
 | `game_globals.h`, `game_text.h` | The game's global variables, tables and strings by name and type; a tile's place in the world |
 | `game_constants.h` | Names for the numbers the game's data and state use: pad buttons, the flag bits of tiles, objects, people and building types, building types and categories, schedules and activities, the city's and the player's modes, goods, the memory card's status; a tile's column, row and number; places on the screen in pixels |
 | `lifetime.h`, `widgets.h`, `request_queue.h` | The game's `new` and `delete` (`lifetime::create`, `destroy`, `destroyVirtual`), calls through the widget class table, and the ring the disc and memory card requests wait in |
-| `render.h` | Helpers of the render code: writers for the DMA packets and VU1 parameter blocks it builds, the `.A3D` node lookups and layer A's instances |
+| `render.h` | Helpers of the render code: the words of the DMA packets by name (`cnt(2)`, `vif::direct(2)`, `gif::last(1)`, `kGsAlpha1`), TEX0 from its fields, the VU1 parameter blocks, the `.A3D` node lookups and layer A's instances |
+| `people.h`, `talk_view.h` | What several files ask about a person on the map; the step, cameras and end that the talk views and the view into a home share |
 | `app.cpp` | The application roots: `Main`, `MainLoop` (the frame loop), `GameUpdate` (the scene state machine) and `App_ctor` (the machine's bring-up) |
 | `platform/*.cpp` | The platform layer (plan P7): the SDK and C++ runtime functions the port calls, one file per library (`libc.cpp`, `mwrt.cpp`, `crt0.cpp`, ...), written from what they do and proven against the recompiled functions by the difftest. Their prototypes are in `config/platform_signatures.txt` (names `sdk_<name>`; code labels Ghidra has no function for keep `mm_`), and `PORT_FN` registers them like any other port |
 | the files below | The game. A class lives in one file, and inside it the functions are grouped by class |
@@ -48,7 +49,10 @@ Do not edit the two generated headers; `pipeline.py stage` rewrites them.
 2. Write it in the file of its class inside `namespace mm`, named like the game function
    without `mm_` and with exactly the prototype from `game_functions.h`. Add `PORT_FN(Name);`.
 3. Rules that keep it exact:
-   - Floats are `ps2f`. Never do arithmetic on plain `float`.
+   - Floats are `ps2f`. Never do arithmetic on plain `float`. A literal next to a `ps2f` needs no wrap: `x * 0.5f` is the PS2's
+     multiplication, since a `ps2f` becomes a `float` only when asked. `fromInt(i)` converts an integer, and `fromBits(n)` makes
+     the float with the given 32 bits (a vector's lane that holds a colour table entry or a draw word).
+   - A float comparison keeps the original's direction: `!(a < b)` is not `a >= b` when a value is a NaN on the PC.
    - Integer division by a value that comes from data uses `divide` and `remainder` (`guest.h`):
      the R5900 gives a defined result for a zero divisor, where C++ would trap.
    - Pointers are `GuestPtr<T>`, in prototypes and struct fields alike. Index them and add to them
