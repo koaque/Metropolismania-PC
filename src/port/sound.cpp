@@ -243,12 +243,23 @@ namespace mm
             globals::bgmTrack = found + 0x7F;
     }
 
-    // The driver's status block as the game reads it: a copy with the sequence slots, wave voices and speech tracks
-    // of the commands still waiting in the command ring merged in (words 1, 2 and 6).
     namespace
     {
         constexpr int kFadeOut = 0x800; // the steps a voice goes down by when it is stopped
 
+        // Who a sound that goes on belongs to, when nobody in the city does: the next number, below 255.
+        uint16_t takeSoundOwner()
+        {
+            const uint16_t owner = globals::soundNextOwner;
+            globals::soundNextOwner = owner + 1 == 0xFF ? 0 : owner + 1;
+            return owner;
+        }
+    }
+
+    // The driver's status block as the game reads it: a copy with the sequence slots, wave voices and speech tracks
+    // of the commands still waiting in the command ring merged in (words 1, 2 and 6).
+    namespace
+    {
         void refreshStatusView()
         {
             sdk::memcpy(globals::soundStatusView, globals::soundStatus, 64);
@@ -473,12 +484,9 @@ namespace mm
             port::setGuestV0(0);
             return Se_Request(0, 0, sound, 0, 0, pitch, note, 0, angle, distance);
         }
-        const uint16_t owner = globals::soundNextOwner;
-        globals::soundNextOwner = owner + 1;
+        const uint16_t owner = takeSoundOwner();
         port::setGuestV0(owner + 1);
         const int result = Se_Request(owner, 0, sound, 0, 0, pitch, note, 0, angle, distance);
-        if (globals::soundNextOwner == 0xFF)
-            globals::soundNextOwner = 0;
         return result;
     }
 
@@ -784,11 +792,8 @@ namespace mm
                 Se_Request(0, 0, sound, 0, 0, pitch, kOwnPitch, 0, 0.0f, 0.0f);
                 return;
             }
-            const uint16_t owner = globals::soundNextOwner;
-            globals::soundNextOwner = static_cast<uint16_t>(owner + 1);
+            const uint16_t owner = takeSoundOwner();
             Se_Request(owner, 0, sound, 0, 0, pitch, kOwnPitch, 0, 0.0f, 0.0f);
-            if (globals::soundNextOwner == 0xFF)
-                globals::soundNextOwner = 0;
         }
 
         // Group B has one volume: the mean of left and right plus the offset, kept within 1..0x3FFF.
@@ -1260,12 +1265,9 @@ namespace mm
         {
             if ((sound & sound_state::kSound) != kNoSound)
             {
-                const uint16_t next = globals::soundNextOwner;
-                globals::soundNextOwner = next + 1;
+                const uint16_t next = takeSoundOwner();
                 Se_Request(next, 0, sound, 0, cooldown, pitch,
                            kOwnPitch, 0, 0.0f, 0.0f);
-                if (globals::soundNextOwner == 0xFF)
-                    globals::soundNextOwner = 0;
             }
         }
         else if (group == 3)
@@ -1854,11 +1856,8 @@ namespace mm
             Se_Request(0, 0, sound, 0, 0, pitch, kOwnPitch, 0, 0.0f, 0.0f);
             return;
         }
-        const uint16_t owner = globals::soundNextOwner;
-        globals::soundNextOwner = static_cast<uint16_t>(owner + 1);
+        const uint16_t owner = takeSoundOwner();
         Se_Request(owner, 0, sound, 0, 0, pitch, kOwnPitch, 0, 0.0f, 0.0f);
-        if (globals::soundNextOwner == 0xFF)
-            globals::soundNextOwner = 0;
     }
 
     PORT_FN(Se_PlayMessageSound);

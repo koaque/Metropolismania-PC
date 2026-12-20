@@ -4,6 +4,7 @@
 #include "game_functions.h"
 #include "game_globals.h"
 #include "lifetime.h"
+#include "people.h"
 #include "render.h"
 #include "sdk.h"
 #include "talk_view.h"
@@ -174,8 +175,8 @@ namespace mm
             x0 = x1 = 0;
         if (y0 < 0 || y1 < 0 || y0 > 0xFFFF || y1 > 0xFFFF)
             y0 = y1 = 0;
-        frame->sprite.xyzA.xy = static_cast<uint32_t>(x0) | (static_cast<uint32_t>(y0) << 16);
-        frame->sprite.xyzB.xy = static_cast<uint32_t>(x1) | (static_cast<uint32_t>(y1) << 16);
+        frame->sprite.xyzA.xy = packCorner(x0, y0);
+        frame->sprite.xyzB.xy = packCorner(x1, y1);
     }
 
     // The frame's corners in GS units (12.4 fixed point with the screen at 0x6C0, 0x790), as mm_Frame_SetCorners takes
@@ -2259,8 +2260,8 @@ namespace mm
                 box->y1 = 0;
                 box->y0 = 0;
             }
-            view->sprite.xyzA.xy = static_cast<uint32_t>(box->x0) | (static_cast<uint32_t>(box->y0) << 16);
-            view->sprite.xyzB.xy = static_cast<uint32_t>(box->x1) | (static_cast<uint32_t>(box->y1) << 16);
+            view->sprite.xyzA.xy = packCorner(box->x0, box->y0);
+            view->sprite.xyzB.xy = packCorner(box->x1, box->y1);
         }
     }
 
@@ -2326,9 +2327,7 @@ namespace mm
         const GuestPtr<CityMap> map = city->map;
         const uint32_t person = cursor->target;
         const GuestPtr<MapPerson> record = map->people + person;
-        const int x = sdk::fptosi(64.0f + record->x);
-        const int z = sdk::fptosi(64.0f - record->z);
-        const GuestPtr<MapObject> object = Map_FindPersonObjectOnTile(map, person, static_cast<uint16_t>(x + (z << 7)));
+        const GuestPtr<MapObject> object = Map_FindPersonObjectOnTile(map, person, tileOf(record));
         CityScene_StartTalk(city, 0, object->id, cursor->target, 0);
     }
 

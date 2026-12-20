@@ -2,6 +2,7 @@
 
 #include "game_functions.h"
 #include "game_globals.h"
+#include "people.h"
 #include "render.h"
 #include "sdk.h"
 
@@ -135,9 +136,7 @@ namespace mm
         // The object the person is standing on, if the map has one for the person's tile.
         const auto objectOf = [&](uint32_t person) {
             const GuestPtr<MapPerson> who = city->map->people + person;
-            const int x = sdk::fptosi(64.0f + who->x);
-            const int z = sdk::fptosi(64.0f - who->z);
-            return Map_FindPersonObjectOnTile(city->map, person & 0xFFFF, (x + (z << 7)) & 0xFFFF);
+            return Map_FindPersonObjectOnTile(city->map, person & 0xFFFF, tileOf(who));
         };
         const GuestPtr<char> caller = ptrTo(phone->caller);
         const int32_t state = phone->state;

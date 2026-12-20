@@ -4252,7 +4252,7 @@ uint8_t Schedule_BusinessActivity(GuestPtr<CityScene> city, uint32_t family, int
 uint8_t Schedule_MemberActivity(GuestPtr<CityScene> city, uint32_t family, int member);
 uint8_t Schedule_GetActivity(GuestPtr<CityScene> city, GuestPtr<MapPerson> person);
 uint8_t Schedule_GetBuildingActivity(GuestPtr<CityScene> city, GuestPtr<MapPerson> person);
-int Schedule_PickEntry(int family, int member, int homeType, int state, int party, int ill);
+GuestPtr<uint8_t> Schedule_PickEntry(int family, int member, int homeType, int state, int party, int ill);
 uint8_t Schedule_Evaluate(uint32_t family, int member);
 void Schedule_Load();
 void MenuWin_FillItems(GuestPtr<MenuWin> menuwin, GuestPtr<char> item);

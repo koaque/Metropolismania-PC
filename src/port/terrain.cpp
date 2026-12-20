@@ -1,6 +1,7 @@
 // The ground: the stage's terrain made from its map (mm_TerrainGen_*), and the VU1 packets that draw it.
 
 #include "enhance.h"
+#include "chance.h"
 #include "game_functions.h"
 #include "game_globals.h"
 #include "render.h"
@@ -79,7 +80,7 @@ namespace mm
                 else
                 {
                     const int chance = sdk::fptosi(ps2f(10.0f) * (1.0f - d / radius));
-                    const int roll = static_cast<int32_t>(Random_Next()) % 10;
+                    const int roll = randomBelow(10);
                     if (chance >= roll)
                         *mark = kind;
                 }
@@ -451,9 +452,9 @@ namespace mm
                     for (int j = 0; j < 4; ++j)
                     {
                         if (style == 3)
-                            kind = globals::scatterKindsStyle3[static_cast<int32_t>(Random_Next()) % 16];
+                            kind = globals::scatterKindsStyle3[randomBelow(16)];
                         else if (style == 2)
-                            kind = globals::scatterKindsStyle2[static_cast<int32_t>(Random_Next()) % 16];
+                            kind = globals::scatterKindsStyle2[randomBelow(16)];
                         else if (style == 1)
                             kind = 2;
                         else if (style == 0)

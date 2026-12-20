@@ -32,7 +32,7 @@ namespace mm
             const uint16_t index = person->index;
             const int z = sdk::fptosi(64.0f - person->z);
             const int x = sdk::fptosi(64.0f + person->x);
-            GuestPtr<MapObject> obj = Map_GetTileFirstObject(map, x + (z << 7));
+            GuestPtr<MapObject> obj = Map_GetTileFirstObject(map, tileOf(x, z));
             while (People_UnlinkFromList(map, ptrTo(obj->firstPerson), index) == 0 && obj->nextOnTile != kNoObject)
                 obj = map->objects + obj->nextOnTile;
             const GuestPtr<MapObject> home = Map_GetRecord(map, person->home);
@@ -189,7 +189,7 @@ namespace mm
         c->z = z1;
         d->x = x0;
         d->z = z1;
-        const MapTile &tile = map->tiles[ix + iz * kMapSize];
+        const MapTile &tile = map->tiles[tileOf(ix, iz)];
         a->y = tile.verts[0];
         b->y = tile.verts[1];
         c->y = tile.verts[2];
@@ -527,7 +527,7 @@ namespace mm
                     if (nx < 0 || nx >= kMapSize)
                         continue;
                     count += 1.0f;
-                    sum += map->tiles[nx + nz * kMapSize].height;
+                    sum += map->tiles[tileOf(nx, nz)].height;
                 }
                 total += sum / count;
             }

@@ -189,7 +189,7 @@ namespace mm
                 return;
             const int tileX = sdk::fptosi(64.0f + vehicle->x);
             const int tileZ = sdk::fptosi(64.0f - vehicle->z);
-            if (tile != static_cast<uint32_t>(tileX) + (static_cast<uint32_t>(tileZ) << 7))
+            if (tile != static_cast<uint32_t>(tileOf(tileX, tileZ)))
                 Map_UnlinkPersonFromTile(city->map, tile, vehicle->index);
         }
     }
@@ -391,7 +391,7 @@ namespace mm
         }
         const int x = sdk::fptosi(64.0f + vehicle->x);
         const int z = sdk::fptosi(64.0f - vehicle->z);
-        const int tile = x + (z << 7);
+        const int tile = tileOf(x, z);
         const auto carryDriver = [&]() {
             const GuestPtr<MapPerson> driver = city->map->people + vehicle->target;
             driver->x = vehicle->x;

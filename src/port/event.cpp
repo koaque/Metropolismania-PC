@@ -647,9 +647,7 @@ namespace mm
             }
             if (row->place != 0)
             {
-                const int tileX = sdk::fptosi(64.0f + person->x);
-                const int tileZ = sdk::fptosi(64.0f - person->z);
-                const GuestPtr<MapObject> here = Map_FindPersonObjectOnTile(city->map, person->index, (tileX + (tileZ << 7)) & 0xFFFF);
+                const GuestPtr<MapObject> here = Map_FindPersonObjectOnTile(city->map, person->index, tileOf(person));
                 if (!here)
                     return 0;
                 const GuestPtr<BuildingType> hereType = typeOf(here);
@@ -1455,10 +1453,7 @@ namespace mm
         {
             const GuestPtr<CityMap> map = city->map;
             const GuestPtr<MapPerson> person = map->people + actor->person;
-            const int z = sdk::fptosi(64.0f - person->z);
-            const int x = sdk::fptosi(64.0f + person->x);
-            const uint32_t tile = (static_cast<uint32_t>(x) + (static_cast<uint32_t>(z) << 7)) & 0xFFFF;
-            if (!Map_FindPersonObjectOnTile(map, person->index, tile))
+            if (!Map_FindPersonObjectOnTile(map, person->index, tileOf(person)))
                 return 0;
         }
         return PhoneCall_Post(city->phoneCalls, actor->person, actor->family, actor->member, 0);
@@ -1601,9 +1596,7 @@ namespace mm
         if (actor->person == kNoPerson)
             return CityScene_StartTalk(city, 1, actor->family, actor->member, 3);
         const GuestPtr<MapPerson> person = city->map->people + actor->person;
-        const int z = sdk::fptosi(64.0f - person->z);
-        const int x = sdk::fptosi(64.0f + person->x);
-        const GuestPtr<MapObject> object = Map_FindPersonObjectOnTile(city->map, person->index, static_cast<uint32_t>(x + (z << 7)) & 0xFFFF);
+        const GuestPtr<MapObject> object = Map_FindPersonObjectOnTile(city->map, person->index, tileOf(person));
         if (!object)
             return 0;
         return CityScene_StartTalk(city, 0, object->id, person->index, 2);

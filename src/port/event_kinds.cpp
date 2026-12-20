@@ -7,12 +7,14 @@
 //   Text    a text for the talk
 //   Answer  a value for the talk (0 unless the argument is 0, where nothing else is said)
 
+#include "chance.h"
 #include "game_functions.h"
 #include "game_globals.h"
 #include "lifetime.h"
 #include "people.h"
 #include "render.h"
 #include "sdk.h"
+#include "stage_state.h"
 
 #include <cstddef>
 
@@ -1702,7 +1704,7 @@ namespace mm
         frame->wide.z0 = frame->near.z0 - 20;
         frame->wide.x1 = frame->near.x1 + 20;
         frame->wide.z1 = frame->near.z1 + 20;
-        GuestPtr<int32_t> list = table + static_cast<int32_t>(Random_Next()) % lists;
+        GuestPtr<int32_t> list = table + randomBelow(lists);
         for (int tries = 0; tries < lists; ++tries, ++list)
         {
             if (!(list < table + lists))
@@ -1710,7 +1712,7 @@ namespace mm
             const GuestPtr<uint16_t> items = Map_GetTileList(city->map, *list, count);
             if (*count == 0)
                 continue;
-            GuestPtr<uint16_t> item = items + static_cast<int32_t>(Random_Next()) % static_cast<int32_t>(*count);
+            GuestPtr<uint16_t> item = items + randomBelow(*count);
             for (int i = 0; i < static_cast<int32_t>(*count); ++i, ++item)
             {
                 if (!(item < items + *count))
@@ -1820,20 +1822,6 @@ namespace mm
             return null;
         Text_FormatMoney(globals::eventMoneyTextA, item->price, 15, 1);
         return globals::eventMoneyTextA;
-    }
-
-    namespace
-    {
-        // The money changes by `delta` and, when that leaves it negative, becomes 0 (or the largest value when the
-        // delta was positive: the sum wrapped).
-        void changeMoney(int32_t delta)
-        {
-            const GuestPtr<StageState> stage = globals::stageState;
-            const int32_t sum = static_cast<uint32_t>(stage->money) + static_cast<uint32_t>(delta);
-            stage->money = sum;
-            if (sum < 0)
-                stage->money = delta > 0 ? INT32_MAX : 0;
-        }
     }
 
     // The talk's questions and actions: 0 the catalogue (entry), 1 and 2 whether the player is within 1 tile of the customer's building and
@@ -2527,35 +2515,16 @@ namespace mm
         {
         case 0:
         {
-            int result = 0;
-            const GuestPtr<StageState> stage = globals::stageState;
-            const uint32_t score = static_cast<uint32_t>(city->paydayScore) + 2 * static_cast<uint32_t>(globals::familiesJoinedSincePayday) -
-                                   4 * static_cast<uint32_t>(globals::familiesLeftSincePayday);
-            if (static_cast<int32_t>(score) < 100)
-                Sound_PlaySe(se::kPoorPayday, 0, kOwnPitch, 0.0f, 0.0f);
-            else
-            {
-                stage->salary += 2500;
-                if (stage->salary < 0)
-                    stage->salary = INT32_MAX;
-                Sound_PlaySe(se::kGoodPayday, 0, kOwnPitch, 0.0f, 0.0f);
-                result = 1;
-            }
-            const int32_t salary = stage->salary;
-            stage->money += salary;
-            if (stage->money < 0)
-                stage->money = salary > 0 ? INT32_MAX : 0;
-            city->paydayScore = 0;
-            globals::familiesLeftSincePayday = 0;
-            globals::familiesJoinedSincePayday = 0;
-            return result;
+            const bool good = payDay(city, 2500);
+            Sound_PlaySe(good ? se::kGoodPayday : se::kPoorPayday, 0, kOwnPitch, 0.0f, 0.0f);
+            return good ? 1 : 0;
         }
         case 1:
-            Laptop_AddEntry(city->laptop, 9);
+            Laptop_AddEntry(city->laptop, laptop_entry::kExpulsionOrder);
             Sound_PlaySe(se::kNewNote, 0, kOwnPitch, 0.0f, 0.0f);
             return 0;
         case 2:
-            Laptop_AddEntry(city->laptop, 12);
+            Laptop_AddEntry(city->laptop, laptop_entry::kResignationLetter);
             return 0;
         case 3:
         {
@@ -3244,22 +3213,7 @@ namespace mm
         if (data->var == 3)
         {
             data.as<EvMessageData>()->callPosted = 0;
-            const GuestPtr<StageState> stage = globals::stageState;
-            const uint32_t score = static_cast<uint32_t>(city->paydayScore) + 2 * static_cast<uint32_t>(globals::familiesJoinedSincePayday) -
-                                   4 * static_cast<uint32_t>(globals::familiesLeftSincePayday);
-            if (static_cast<int32_t>(score) >= 100)
-            {
-                stage->salary += 1250;
-                if (stage->salary < 0)
-                    stage->salary = INT32_MAX;
-            }
-            const int32_t salary = stage->salary;
-            stage->money += salary;
-            if (stage->money < 0)
-                stage->money = salary > 0 ? INT32_MAX : 0;
-            city->paydayScore = 0;
-            globals::familiesLeftSincePayday = 0;
-            globals::familiesJoinedSincePayday = 0;
+            payDay(city, 1250);
             Event_Finish(city->events, city, 1);
             return;
         }
@@ -3298,9 +3252,7 @@ namespace mm
             Text_FormatThousands(out, city->paydayScore);
             break;
         case 6:
-            Text_FormatThousands(out, static_cast<uint32_t>(city->paydayScore) +
-                                                       2 * static_cast<uint32_t>(globals::familiesJoinedSincePayday) -
-                                                       4 * static_cast<uint32_t>(globals::familiesLeftSincePayday));
+            Text_FormatThousands(out, paydayPoints(city));
             break;
         default:
             *globals::eventText = 0;
@@ -3597,10 +3549,10 @@ namespace mm
             changeMoney(shopping->bill);
             return 0;
         case 7:
-            changeMoney(0 - static_cast<uint32_t>(shopping->bill));
+            changeMoney(-shopping->bill);
             return 0;
         case 8:
-            changeMoney(0 - (static_cast<uint32_t>(shopping->bill) + static_cast<uint32_t>(shopping->refund)));
+            changeMoney(-(shopping->bill + shopping->refund));
             return 0;
         case 9:
             for (GuestPtr<uint16_t> entry = goods; entry < goods + 4; ++entry)

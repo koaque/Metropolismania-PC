@@ -1,6 +1,7 @@
 // Claims: what a building wants round it (CLAIM.BIN), the meter that rises while a claim is unmet, the check that looks
 // for suppliers nearby, and the wants list with its window.
 
+#include "chance.h"
 #include "game_functions.h"
 #include "game_globals.h"
 #include "lifetime.h"
@@ -260,7 +261,7 @@ namespace mm
         }
         if (sum == 0)
             return;
-        int draw = static_cast<int32_t>(Random_Next()) % sum;
+        int draw = randomBelow(sum);
         uint8_t slot = 0;
         while ((draw -= weights[slot]) >= 0)
             ++slot;

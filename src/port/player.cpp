@@ -702,8 +702,7 @@ namespace mm
             }
             Map_LevelArea(city->map, frame->footprint.x0, frame->footprint.z0, size, city);
             entry->state = applicant_state::kToBePlaced;
-            entry->tile = frame->footprint.x0 +
-                                                (frame->footprint.z0 << 7);
+            entry->tile = tileOf(frame->footprint.x0, frame->footprint.z0);
             Applicants_StartPlacing(city->applicants, city);
             Sound_PlaySe(se::kPlace, 0, kOwnPitch, 0.0f, 0.0f);
             return;

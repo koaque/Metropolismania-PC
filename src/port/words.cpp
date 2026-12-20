@@ -4,11 +4,13 @@
 // function it hands on to, or v0 as it came in. Callbacks that reach blocking code (mm_Family_Get,
 // mm_Event_FormatText, mm_WordsFn_SuppliesWantBody) wait for the threading phase.
 
+#include "chance.h"
 #include "game_functions.h"
 #include "game_globals.h"
 #include "lifetime.h"
 #include "people.h"
 #include "sdk.h"
+#include "stage_state.h"
 
 namespace mm
 {
@@ -691,14 +693,10 @@ namespace mm
             return port::callGuest<int>(type->vtable->isOpen, type, ctx->city, building, heldA3);
         }
 
-        // The person's building on their tile (mm_Map_FindPersonObjectOnTile), the tile from the position as
-        // (x + 64, 64 - z).
+        // The person's building on their tile (mm_Map_FindPersonObjectOnTile).
         GuestPtr<MapObject> buildingUnderPerson(GuestPtr<WordsCtx> ctx, GuestPtr<MapPerson> person)
         {
-            const int x = sdk::fptosi(64.0f + person->x);
-            const int z = sdk::fptosi(64.0f - person->z);
-            const uint32_t tile = (static_cast<uint32_t>(x) + (static_cast<uint32_t>(z) << 7)) & 0xFFFF;
-            return Map_FindPersonObjectOnTile(ctx->city->map, person->index, tile);
+            return Map_FindPersonObjectOnTile(ctx->city->map, person->index, tileOf(person));
         }
 
         // Building B, family B and type B become the building's.
@@ -2148,10 +2146,7 @@ namespace mm
             month += 3;
         const GuestPtr<GoodsRecord> record = Goods_GetRecordOffset(ctx->buildingTypeB, ctx->familyB, month >> 2, frame.at(&Locals::offset));
         const int32_t price = Goods_GetPrice(record);
-        const int32_t money = static_cast<uint32_t>(globals::stageState->money) - static_cast<uint32_t>(price);
-        globals::stageState->money = money;
-        if (money < 0)
-            globals::stageState->money = static_cast<int32_t>(0u - static_cast<uint32_t>(price)) > 0 ? INT32_MAX : 0;
+        changeMoney(-price);
         int points;
         if (price < 11)
             points = 2;
@@ -2774,15 +2769,15 @@ namespace mm
             return result;
         if (ctx->candidateCount == 0)
             return 0;
-        const int32_t pick = static_cast<int32_t>(Random_Next()) % ctx->candidateCount;
+        const int pick = randomBelow(ctx->candidateCount);
         ctx->buildingB = Map_GetRecord(ctx->city->map, ctx->candidates[pick]);
         ctx->buildingTypeB = ctx->buildingB->type;
         const GuestPtr<Family> residents = Family_Get(ctx->buildingB->family, 0);
         const uint32_t count = residents->memberCount;
         if (count == 0)
             return 0;
-        const int32_t which = static_cast<int32_t>(Random_Next()) % static_cast<int32_t>(count);
-        ctx->personB = Map_FindPersonEntry(ctx->city->map, static_cast<int16_t>(ctx->buildingB->family), static_cast<uint16_t>(which));
+        const int which = randomBelow(count);
+        ctx->personB = Map_FindPersonEntry(ctx->city->map, ctx->buildingB->family, which);
         if (!ctx->personB)
             return 0;
         ctx->familyB = ctx->personB->family;

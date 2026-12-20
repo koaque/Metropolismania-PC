@@ -126,6 +126,9 @@ namespace mm::packet
                (uint64_t{t.csm & 1u} << 55) | (uint64_t{t.csa & 0x1Fu} << 56) | (uint64_t{t.cld & 7u} << 61);
     }
 
+    // A corner's XY word from places in the GS's units (mm::screen::xy takes pixels).
+    constexpr uint32_t packCorner(uint32_t x, uint32_t y) { return x | y << 16; }
+
     // PRIM: what is drawn, and how.
     namespace prim
     {

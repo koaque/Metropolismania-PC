@@ -599,7 +599,7 @@ namespace mm
             return;
         const int tileX = sdk::fptosi(centre + person->x);
         const int tileZ = sdk::fptosi(centre - person->z);
-        if (tile != static_cast<uint32_t>(tileX) + (static_cast<uint32_t>(tileZ) << 7))
+        if (tile != static_cast<uint32_t>(tileOf(tileX, tileZ)))
             Map_UnlinkPersonFromTile(city->map, tile, person->index);
     }
 
@@ -801,7 +801,7 @@ namespace mm
         const int x = sdk::fptosi(64.0f + person->x);
         if (x < x0 || x >= x1 || z < z0 || z >= z1)
             return 1;
-        const GuestPtr<MapObject> on = Map_FindPersonObjectOnTile(city->map, person->index, (static_cast<uint32_t>(x) + (static_cast<uint32_t>(z) << 7)) & 0xFFFF);
+        const GuestPtr<MapObject> on = Map_FindPersonObjectOnTile(city->map, person->index, tileOf(x, z));
         if (!on || typeOf(on)->category == category::kNone)
             return 0;
         return on->id != obj->id ? 1 : 0;
@@ -885,6 +885,27 @@ namespace mm
         return kNoObject;
     }
 
+    namespace
+    {
+        // The schedule table (SCHEDULE.BIN) has rows of 24 hours for each of four variants: +2 in a holiday month, +1 in bad weather. An
+        // hour's low five bits are the activity; the rest says whether what people do in the building counts (mm_Schedule_GetActivity).
+        constexpr int kScheduleRow = 4 * 24;
+        constexpr uint32_t kActivityBits = 0x1F;
+
+        // Where in a row the hour is for a family member. The clock is shifted back by a spread of the member (the square root's bits
+        // of 6 * family + member, mod 3600), so people do not all change at the same second.
+        int scheduleColumn(GuestPtr<CityScene> city, int family, int member)
+        {
+            int32_t shifted = city->clock - static_cast<int32_t>(Math_SqrtBits(member + 6 * family)) % kSecondsPerHour;
+            if (shifted < 0)
+                shifted += kSecondsPerDay;
+            int variant = (city->flags & city_flag::kHolidayMonth) != 0 ? 2 : 0;
+            if (city->weatherToday != weather::kClear)
+                variant += 1;
+            return shifted / kSecondsPerHour + 24 * variant;
+        }
+    }
+
     // Where a resident goes next. The activity comes from the person's schedule entry (mm_Schedule_PickEntry): the clock,
     // shifted by a spread of the person (the square root bits of 6 * family + member, mod 3600), picks the hour, and the row is
     // chosen by the holiday month (+2) and bad weather (+1). It is kept in the person (activity) and in *activity (its low 5 bits).
@@ -909,14 +930,8 @@ namespace mm
             person->schedState = Schedule_Evaluate(person->family, person->member);
         const GuestPtr<MapObject> homeRecord = Map_GetRecord(city->map, person->home);
         const int party = CityScene_InFarewellParty(city);
-        const int entry = Schedule_PickEntry(person->family, person->member, homeRecord->type, person->schedState, party, person->flags & person_flag::kIllToday);
-        int32_t shifted = city->clock - static_cast<int32_t>(Math_SqrtBits(person->member + 6 * person->family)) % 3600;
-        if (shifted < 0)
-            shifted += 86400;
-        int row = (city->flags & city_flag::kHolidayMonth) != 0 ? 2 : 0;
-        if (city->weatherToday != weather::kClear)
-            row += 1;
-        *activity = GuestPtr<uint8_t>{static_cast<uint32_t>(entry)}[shifted / kSecondsPerHour + 24 * row] & 0x1F;
+        const GuestPtr<uint8_t> row = Schedule_PickEntry(person->family, person->member, homeRecord->type, person->schedState, party, person->flags & person_flag::kIllToday);
+        *activity = row[scheduleColumn(city, person->family, person->member)] & kActivityBits;
         person->activity = *activity;
         const int16_t skip = exclude;
         const auto findIn = [&](int list, int mode, int16_t skipB) {
@@ -1012,7 +1027,7 @@ namespace mm
             else
             {
                 const GuestPtr<MapObject> goal = Map_GetRecord(city->map, person->target);
-                const GuestPtr<MapObject> here = Map_GetTileFirstObject(city->map, x + (z << 7));
+                const GuestPtr<MapObject> here = Map_GetTileFirstObject(city->map, tileOf(x, z));
                 if (goal->tile != here->tile)
                     destination = person->home;
                 else
@@ -1865,18 +1880,10 @@ namespace mm
 
     namespace
     {
-        // The schedule table (0x1BDBAC points at it) has rows of 96 bytes: 24 hours for each of four variants (+2 in a holiday month, +1
-        // in bad weather). The column of the hour is the city's clock shifted back by a spread of the family member (the square root
-        // bits of 6 * family + member, mod 3600), so people do not all change at the same second.
+        // What the schedule's row `row` says for the hour it is for this family member.
         uint8_t scheduleByte(GuestPtr<CityScene> city, uint32_t family, int member, uint32_t row)
         {
-            int32_t shifted = city->clock - static_cast<int32_t>(Math_SqrtBits(member + 6 * family)) % 3600;
-            if (shifted < 0)
-                shifted += 86400;
-            int variant = (city->flags & city_flag::kHolidayMonth) != 0 ? 2 : 0;
-            if (city->weatherToday != weather::kClear)
-                variant += 1;
-            return (globals::scheduleData.get() + 96 * row)[shifted / kSecondsPerHour + 24 * variant];
+            return (globals::scheduleData.get() + kScheduleRow * row)[scheduleColumn(city, family, member)];
         }
 
         // The row of a schedule: its own number, or for kHomeType the type's row, counted on from there.
@@ -1901,7 +1908,7 @@ namespace mm
     {
         const int type = Family_GetTypeIndex(family & 0xFFFF);
         const uint32_t row = scheduleRow(Schedule_Evaluate(family, member), type);
-        return scheduleByte(city, family, member, row) & 0x1F;
+        return scheduleByte(city, family, member, row) & kActivityBits;
     }
 
     namespace
@@ -1938,24 +1945,21 @@ namespace mm
     uint8_t Schedule_GetBuildingActivity(GuestPtr<CityScene> city, GuestPtr<MapPerson> person)
     {
         const uint32_t row = personScheduleRow(city, person);
-        return scheduleByte(city, person->family, person->member, row) & 0x1F;
+        return scheduleByte(city, person->family, person->member, row) & kActivityBits;
     }
 
     // A person's schedule row (SCHEDULE.BIN, 0x60 bytes each): 29 during a farewell party, 30 when ill (person flag 0x10),
     // for schedule state 15 the home type's own (15 + its schedule), else the state's row.
-    int Schedule_PickEntry(int, int, int homeType, int state, int party, int ill)
+    GuestPtr<uint8_t> Schedule_PickEntry(int, int, int homeType, int state, int party, int ill)
     {
-        const uint32_t base = globals::scheduleData.get().address;
+        const GuestPtr<uint8_t> rows = globals::scheduleData.get();
         if (party != 0)
-            return base + 29 * 96;
+            return rows + schedule::kPartyRow * kScheduleRow;
         if (ill != 0)
-            return base + 30 * 96;
-        if (state == 15)
-        {
-            const uint32_t own = globals::buildingType(homeType)->schedule;
-            return base + (own + 15) * 96;
-        }
-        return base + static_cast<uint32_t>(state) * 96;
+            return rows + schedule::kIllRow * kScheduleRow;
+        if (state == schedule::kHomeType)
+            return rows + (schedule::kHomeType + globals::buildingType(homeType)->schedule) * kScheduleRow;
+        return rows + state * kScheduleRow;
     }
 
     PORT_FN(CharType_ctor);

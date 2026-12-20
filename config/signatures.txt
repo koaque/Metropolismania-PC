@@ -575,7 +575,7 @@
 0x0015EFB0 uint8_t mm_Schedule_MemberActivity(CityScene *city, uint32_t family, int member);
 0x0015F130 uint8_t mm_Schedule_GetActivity(CityScene *city, MapPerson *person);
 0x0015F340 uint8_t mm_Schedule_GetBuildingActivity(CityScene *city, MapPerson *person);
-0x0015F510 int mm_Schedule_PickEntry(int family, int member, int homeType, int state, int party, int ill);
+0x0015F510 uint8_t *mm_Schedule_PickEntry(int family, int member, int homeType, int state, int party, int ill);
 0x0015F590 uint8_t mm_Schedule_Evaluate(uint32_t family, int member);
 0x0015F8D0 void mm_Schedule_Load(void);
 0x0015F920 void mm_MenuWin_FillItems(MenuWin *menuwin, char *item);
