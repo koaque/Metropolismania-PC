@@ -1264,6 +1264,9 @@ namespace mm
             kEntrySlidesIn = 3,
             kEntrySlidesOut = 4,
         };
+
+        // The keys that type no character.
+        constexpr uint8_t kKeyErase = 0xFD, kKeySpace = 0xFE, kKeyDone = 0xFF;
     }
 
     // The name entry window: its texts, then the board placed at restHeight and z -4.4 (the marker takes the same z) and the
@@ -1460,11 +1463,11 @@ namespace mm
     }
 
     // One frame of the name entry. The keyboard is a grid of 6 columns (column the cursor column, row its row, firstRow
-    // the first row shown of the `rows`, 4 shown) over the keys of the set at nameEntryKeySets (keySet; keyCount keys; a key
-    // byte of 0xFF is "done", 0xFE a space, 0xFD a delete). Held directions (the pad's repeat bits) move the cursor
-    // (up and down scroll the key text and set the arrows moreAbove / moreBelow), the square-like bits 8 and 2 step over or put
-    // a space, 4 and 1 delete, and then the pressed buttons: 0x40 types the key under the cursor, 0x10 finishes
-    // (state becomes 2). The name is in name with its length in length (at most maxLength); blink restarts
+    // the first row shown of the `rows`, 4 shown) over the keys of the set at nameEntryKeySets (keySet; keyCount keys; three
+    // keys are done, a space and an erase). Held directions (the pad's repeat bits) move the cursor
+    // (up and down scroll the key text and set the arrows moreAbove / moreBelow), R1 and R2 step over a character or put
+    // a space, L1 and L2 erase, and then the pressed buttons: Cross types the key under the cursor, Triangle finishes
+    // (kEntryDone). The name is in name with its length in length (at most maxLength); blink restarts
     // the cursor blink. The marker (markerMatrix) follows the cursor column (0.016 a column) and row (0.0227 a row)
     // from the bases markerX / markerY.
     void NameEntry_HandleInput(GuestPtr<NameEntry> entry)
@@ -1495,7 +1498,7 @@ namespace mm
             }
             if (entry->length >= entry->maxLength)
                 --entry->length;
-            click(0);
+            click(se::kMove);
         };
         const auto erase = [&] {
             entry->length = sdk::strlen(ptrTo(entry->name));
@@ -1505,7 +1508,7 @@ namespace mm
             entry->length = at - 1;
             entry->name[at - 1] = static_cast<char>(0);
             entry->blink = 0;
-            click(0);
+            click(se::kMove);
         };
         if ((repeat & pad::kUp) != 0)
         {
@@ -1521,7 +1524,7 @@ namespace mm
                 else
                     stayed = true;
                 arrows();
-                click(0);
+                click(se::kMove);
             }
         }
         else if ((repeat & pad::kDown) != 0)
@@ -1543,7 +1546,7 @@ namespace mm
                     keysText();
                 }
                 arrows();
-                click(0);
+                click(se::kMove);
             }
         }
         else if ((repeat & pad::kLeft) != 0)
@@ -1556,7 +1559,7 @@ namespace mm
                 if (entry->column + entry->row * 6 >= entry->keyCount)
                     entry->column = remainder(entry->keyCount - 1, 6);
             }
-            click(0);
+            click(se::kMove);
             moved = true;
         }
         else if ((repeat & pad::kRight) != 0)
@@ -1567,24 +1570,24 @@ namespace mm
                 entry->column = 0;
             if (entry->column + entry->row * 6 >= entry->keyCount)
                 entry->column = 0;
-            click(0);
+            click(se::kMove);
             moved = true;
         }
-        else if ((repeat & 8) != 0 || (repeat & 2) != 0)
+        else if ((repeat & pad::kR1) != 0 || (repeat & pad::kR2) != 0)
             space();
-        else if ((repeat & 4) != 0 || (repeat & 1) != 0)
+        else if ((repeat & pad::kL1) != 0 || (repeat & pad::kL2) != 0)
             erase();
         else if ((pressed & pad::kCross) != 0)
         {
             const uint8_t code = keys().as<uint8_t>()[entry->column + entry->row * 6];
-            if (code == 0xFF)
+            if (code == kKeyDone)
             {
                 entry->state = kEntryDone;
-                click(1);
+                click(se::kDecide);
             }
-            else if (code == 0xFE)
+            else if (code == kKeySpace)
                 space();
-            else if (code == 0xFD)
+            else if (code == kKeyErase)
                 erase();
             else if (entry->length < entry->maxLength)
             {
@@ -1594,12 +1597,12 @@ namespace mm
                 entry->name[at] = static_cast<char>(code);
                 if (entry->length >= entry->maxLength)
                     --entry->length;
-                click(0);
+                click(se::kMove);
             }
         }
         else if ((pressed & pad::kTriangle) != 0)
         {
-            click(1);
+            click(se::kDecide);
             entry->state = kEntryDone;
         }
         if (moved)
@@ -2333,7 +2336,7 @@ namespace mm
     // The info window of the city cursor: the view for this frame's parity (frameParity & 1) has its five line frames
     // reset to style 0 and the lines refilled from what the cursor points at (target, 0xFFFF for nothing; a building
     // when targetIsPerson is 0, otherwise a person). A building lists the families of all the objects on its tile,
-    // starting with the pointed one (the chain of the objects' nextOnTile, ended by 0x3F80): the family name (a family
+    // starting with the pointed one (the chain of the objects' nextOnTile, ended by kNoObject): the family name (a family
     // not in the cache gets the text at kCursorEmptyText) and a frame style 9 plus the best friendship band of its members. A
     // person gives one line, "name" over "phone" from the formats at kCursorTextName, with the frame style of its band. The
     // window's own frame is style 0x32 with no line, 0x35 when the player is in mode kExpulsionOrder, else 0x34. The anchor is the
@@ -2428,7 +2431,7 @@ namespace mm
     // The city cursor's info window for one frame (nothing while visible is clear). The info text is refreshed
     // (CityCursor_UpdateInfo), then by the mode: 0 moves the cursor (CityCursor_Move, with the enabled flag); 1 is the
     // info list: Cross (with Circle not held) takes the entry the frame step (frameStep) is on (twelve to a line, six
-    // to an entry: the entries are the chain of ids from target, each record's next in nextOnTile, ending at 0x3F80),
+    // to an entry: the entries are the chain of ids from target, each record's next in nextOnTile, ending at kNoObject),
     // picking the tile in the placing mode (3) and starting a talk otherwise; Triangle closes it (mode 0, the city mode
     // popped); up (when there is a line above) and down (when the step is above 0) start the step scrolling (modes 2
     // and 3, sound kMove). 2 and 3 move the step by one a frame (up, down) for twelve frames (openTimer), then back to 1. 4

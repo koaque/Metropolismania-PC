@@ -4046,7 +4046,7 @@ namespace mm
 
     // ---- three unsatisfied
 
-    // Three different kinds of claim unmet at once on buildings of type flag kFamilyMovesIn (claim slot 0x18 =
+    // Three different kinds of claim unmet at once on buildings of type flag kFamilyMovesIn (claim slot kNoClaim =
     // none), counting the claim kinds in the claim section entries.
     int EvThreeUnsatisfied_Check(GuestPtr<EventData>, GuestPtr<CityScene> city)
     {

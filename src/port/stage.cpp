@@ -492,7 +492,7 @@ namespace mm
 
     // The stage briefing scene for one frame (nothing once fadeMode is set). The step (phase): 0 makes the message window (window) and
     // keeps the shared building model (talkSceneModel) in office and the model at bossModel in boss, with the fade at 128; 1 fades in (4 a
-    // frame); 2 sets the window's first message (sound 0x3C); 3 and 8 wait for the window's slots 0x28 and 0x24 to say they are done;
+    // frame); 2 sets the window's first message (with the voice kTalk); 3 and 8 wait for the window's slots 0x28 and 0x24 to say they are done;
     // 4 builds the next briefing text (StageScene_BuildBriefingText): with text it goes into the window (MsgWin_NextLine) and on to 5,
     // without the scene goes to 7; 5 waits out the typing (window state 6); 6 waits for Cross alone (sound kDecide, back to 4); 7 calls slot
     // 0x10 once; 9 fades out (4 a frame) and, at 128, deletes the window and starts over with the stage count (step) one up, drawing

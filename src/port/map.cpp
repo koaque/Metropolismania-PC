@@ -262,7 +262,7 @@ namespace mm
     }
 
     // Takes `person` out of the person list of whichever object on `tile` holds it, and flags it 0x800.
-    // Returns that object's id, or 0x3F80 when no object on the tile has the person.
+    // Returns that object's id, or kNoObject when no object on the tile has the person.
     uint16_t Map_UnlinkPersonFromTile(GuestPtr<CityMap> map, int tile, uint32_t person)
     {
         for (GuestPtr<MapObject> obj = Map_GetTileFirstObject(map, tile);; obj = map->objects + obj->nextOnTile)
@@ -282,7 +282,7 @@ namespace mm
     }
 
     // Whether `type` can stand at (x, z): 1 yes, 2 when its type rule forbids the tile, 0 when its footprint leaves the
-    // map, the map holds 0x3F80 objects, the neighbours forbid it (mm_Placement_CheckNeighbours, which also widens
+    // map, the map holds kObjectSlots objects, the neighbours forbid it (mm_Placement_CheckNeighbours, which also widens
     // `rect`), or a footprint tile's object is of the same type, locked (flag kHighlight), of a type without flag kBuildOver, on ground
     // that is not lowered (at or below 0) for a type with flag kPort (a port stands in the water), or refused by the
     // type (acceptsOn slot). Other than wasteland (2) and leveled land (3), a type placed under the water (deeper than
@@ -342,7 +342,7 @@ namespace mm
         static_assert(offsetof(PlaceObjectFrame, rebuild) == 0x70 && sizeof(PlaceObjectFrame) == 0x80);
     }
 
-    // Places an object of `type` at (x, z) for `owner` when the placement test allows it (0x3F80 when not):
+    // Places an object of `type` at (x, z) for `owner` when the placement test allows it (kNoObject when not):
     // result 1 clears the footprint and creates the object normally; any other result puts a new record on top
     // of the tile's list. The touched area's geometry is then rebuilt and the type is told (tick slot, with
     // the city and the object).
@@ -470,7 +470,7 @@ namespace mm
         }
     }
 
-    // Places a new `type` object for `owner` at (x, z): the next free object record (the search wraps from 0x3F80
+    // Places a new `type` object for `owner` at (x, z): the next free object record (the search wraps from kObjectSlots
     // to 1 and gives record 0 after 0x3F81 tries) is filled (MapObj_Init) and covers the size x size block. Each
     // tile's old object is deleted, the tile points at the new one, keeps only flag kSea and gains kLeveled or
     // kWalkable from a type with the flag of that name. The block is levelled to the mean over its tiles of each one's average neighbour
@@ -780,7 +780,7 @@ namespace mm
 
     // ---- the object array
 
-    // The map's object part: the tile array first, then the counters cleared, the tile lists (0x8040 bytes), and the 0x3F80
+    // The map's object part: the tile array first, then the counters cleared, the tile lists (0x8040 bytes), and the kObjectSlots
     // object records constructed in one block; object 0 is the "none" object, and the rest of the set-up creates the grass
     // (type 2) on tiles 2 to 0x7D and the border walls (type kProhibited) round the map on every second tile of its four edges.
     GuestPtr<CityMap> MapObjects_ctor(GuestPtr<CityMap> map)
@@ -820,7 +820,7 @@ namespace mm
     void MapObjects_ClearObject(GuestPtr<CityMap>) {}
 
     // Every object that stands in the scan's current column of 128 (tickSlice, stepping through 128 stripes; the scan is
-    // 0x3F80 records) asks its building type (tick slot, with the "any flag-8 object" word) whether it falls down; if
+    // kObjectSlots records) asks its building type (tick slot, with the "any flag-8 object" word) whether it falls down; if
     // so, a sound is requested (unless the type is flag kField), the minimap plots the lot, the object is removed (the map's
     // clearObject slot) and rubble is laid where it stood. After the scan has covered all 128 columns the flag-8 count and the
     // approval it gave drop by one, the applicants' counter is reset when nobody waits or the clock is outside
@@ -1132,7 +1132,7 @@ namespace mm
 
     // ---- the people array, and the people lists of the tiles (6000 ends a list)
 
-    // The object map, then the table of 6000 people (0x30 bytes each, constructed through 0x143630); the counts start at 0.
+    // The object map, then the table of kPersonSlots people (0x30 bytes each, constructed through 0x143630); the counts start at 0.
     GuestPtr<CityMap> MapPeople_ctor(GuestPtr<CityMap> map)
     {
         MapObjects_ctor(map);

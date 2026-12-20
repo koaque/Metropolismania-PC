@@ -187,8 +187,8 @@ namespace mm
     }
 
     // After an event's claims are removed (mm_Event_RemoveClaims): the buildings in the 80 tile lists whose chosen claim
-    // now has id 0 (the removed one) drop it: meter 0, claim slot 0x18 (none), flags kClaimMet and kMeterMaxed cleared. Those already
-    // at slot 0x18 are left.
+    // now has id 0 (the removed one) drop it: meter 0, claim slot kNoClaim (none), flags kClaimMet and kMeterMaxed cleared. Those already
+    // at slot kNoClaim are left.
     void Event_DropRemovedClaims(GuestPtr<CityScene> city)
     {
         port::GuestFrame<0x70> frame;
@@ -1576,7 +1576,7 @@ namespace mm
         person->inside = kNoObject;
     }
 
-    // The actor speaks to the player; 1 when the talk started, 0 while something else holds the pad. An actor without a person (6000)
+    // The actor speaks to the player; 1 when the talk started, 0 while something else holds the pad. An actor without a person (kNoPerson)
     // is on the phone (talk_origin::kPhoneCall), any other talks where they are, at the building under them (kEventActor; none, no
     // talk).
     int EvActor_StartTalk(GuestPtr<CityScene> city, GuestPtr<ActorRef> actor)

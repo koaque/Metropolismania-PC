@@ -23,7 +23,7 @@ namespace mm
     // instance (fewer than 1800 queued, fewer than the limit at instanceLimit of the limited ones). Marks the person
     // drawn and eases its height towards the ground: 0.1 per frame within 0.2 of it, straight
     // onto it beyond. Only a person at height 0.5 or below is drawn: lit (colour w word 12) before 4:00 and
-    // from 17:00 unless target (the driver) holds 6000 (compared as a person id here), as node 7 or 8 of the first model
+    // from 17:00 unless target (the driver) holds kNoPerson (compared as a person id here), as node 7 or 8 of the first model
     // part when its home is the spaceman's or the caveman's, else node (own index % 7), turned by place.w about y
     // and moved to place.xyz.
     void Vehicle_Draw(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> person, GuestPtr<Vec4> colour,
@@ -358,7 +358,7 @@ namespace mm
         updateVehicleSpeed(cls, city, vehicle, obj, dir, dx, dz, {-80, -20, 20, 10});
     }
 
-    // One update of a vehicle (a person record of the vehicle classes, its driver the person in target, 6000 for none). With the
+    // One update of a vehicle (a person record of the vehicle classes, its driver the person in target, kNoPerson for none). With the
     // hour a vehicle in a building whose driver's activity has changed heads for the exit (walk tile = the building's tile).
     // Inside a building: on the building's own tile the driver gets out (the vehicle outside, both given the "nowhere" tiles, the
     // driver put where the vehicle is, no driver left); on another tile the vehicle follows the path (mm_Path_NextWaypoint at the

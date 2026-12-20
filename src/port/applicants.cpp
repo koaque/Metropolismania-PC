@@ -418,7 +418,7 @@ namespace mm
     void Applicants_SaveState(GuestPtr<Applicants> applicants, GuestPtr<McManager> mc) { SaveFile_Write(mc, applicants, offsetof(Applicants, shownCount)); }
 
     // Adds a family to the applicants list (up to 32): state, family, the month, the home type of the family, and the
-    // 0x4000 / 0x3F80 markers of an entry not yet placed. Returns the new entry's index, 0 when the list is full.
+    // kNoTile / kNoObject markers of an entry not yet placed. Returns the new entry's index, 0 when the list is full.
     int Applicants_Add(GuestPtr<Applicants> applicants, int family, int month, uint16_t state)
     {
         const int32_t index = applicants->count;

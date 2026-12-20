@@ -180,7 +180,7 @@ namespace mm
     }
 
     // The walkable tile next to a building's footprint (size tiles from (x, z)), trying the four sides at
-    // distance 0, then 1 and 2 blocks out. Returns its object's tile and the side, or 0x4000 and side 0.
+    // distance 0, then 1 and 2 blocks out. Returns its object's tile and the side, or kNoTile and side 0.
     uint16_t BldgType_FindEntrance(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, int x, int z, GuestPtr<int32_t> side)
     {
         for (int ring = 0; ring < 3; ++ring)
@@ -1723,7 +1723,7 @@ namespace mm
         bool isStraightRoad(uint16_t shape) { return shape == road_shape::kStraightZ || shape == road_shape::kStraightX; }
     }
 
-    // A road piece's links (one tile per direction, 0x4000 = none): for each direction its shape opens to
+    // A road piece's links (one tile per direction, kNoTile = none): for each direction its shape opens to
     // (bit d), the first road block along it that is not straight road.
     void BldgRoad_FindNeighbours(GuestPtr<BuildingType>, GuestPtr<CityScene> city, GuestPtr<MapObject> obj, int x, int z)
     {

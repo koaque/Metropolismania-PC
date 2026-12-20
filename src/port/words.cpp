@@ -769,9 +769,9 @@ namespace mm
         return bagSlot(bag, slots - 1)->group != 0 ? 1 : 0;
     }
 
-    // Whether the goods are owned already: laptop goods by the active laptop entries (bit `category`, and
-    // categories 6 and 7 by entries 7 and 8), category kMusic when its track is among the music tracks bought, category
-    // 0x19 when mm_Family_CanApply refuses its value (the family).
+    // Whether the goods are owned already: the laptop's things (their kind is their entry's number) when the
+    // entry is active, the small and the big bag also when the big or the pretty one is; music when its track is among those
+    // bought; a house when mm_Family_CanApply refuses its family (value). Other goods never are.
     int WordsFn_GoodsOwned(GuestPtr<WordsCtx> ctx)
     {
         port::GuestFrame<0x40> frame;
@@ -2125,10 +2125,10 @@ namespace mm
     // The player buys the goods the script points at (by building type B and family B, the season from the city's month):
     // the price comes off the money (saturating: a purchase that overflows leaves INT_MAX, any other shortfall 0) and
     // the seller's family gains friendship by price band (2 up to 100, 3 up to 1000, 4 up to 5000, 5 up to 10000, 20 up to
-    // 50000, 30 above). What happens next depends on the goods' kind: kinds 4, 5, 10 and 11 add a laptop entry; 6 to 8 add one and
-    // make the bag at least the size in byte 5; the goods kinds kPresent to kBigPyramid that go into the bag are added to it (the laptop
-    // entry 6 when the bag is new); 0x12 and 0x14 are eaten; 0x16 adds a music track; 0x19 adds an applicant family. Sound 0x12
-    // plays at the end.
+    // 50000, 30 above). What happens next depends on the goods' kind: the laptop's things add their
+    // entry, and a bag among them makes the bag at least its size (value); a meal and a drink at the bar are had on the spot; music
+    // adds its track; a house adds its family to the applicants; everything else goes into the bag (which starts as the small bag,
+    // with its laptop entry, when there was none).
     void WordsFn_BuyGoods(GuestPtr<WordsCtx> ctx)
     {
         struct Locals

@@ -401,7 +401,7 @@ namespace mm
     // with a priority (the sound's priority bits, then half the distance; lower comes first) and left and right
     // volumes from the pan (angle * 4) and the priority's low byte, scaled by the sound's volume (0 = 100%).
     // A request for the same owner and sound already queued keeps the louder volumes instead; otherwise the new
-    // one goes into the list by priority and the count rises, up to 578. Sounds beyond distance 16, sound 0xFF
+    // one goes into the list by priority and the count rises, up to 578. Sounds beyond distance 16, sound kNoSound
     // and groups from 4 on are ignored. Returns the last voice's fptoui result (the pan for a sound without
     // voices); when it queues nothing, v0 as it found it. `updateOnly` requests only refresh a voice already
     // playing the sound; `cooldown` is the frames before the sound can start again once it starts, `hold` the
@@ -1105,7 +1105,7 @@ namespace mm
     // A building object's ambient sound this frame, as a state word: the low byte is the sound (0xFF none), 0x100
     // marks the part of its window after the lead, 0x200 a built object, 0x400 the type's own sound. Only
     // types with flag kPeopleInside have one, and each object counts once per frame (object flag kVisited; again gives 0x4FF).
-    // Built objects play the type's sound; one being built plays sound 6 in its third stage of
+    // Built objects play the type's sound; one being built plays sound kBuilding in its third stage of
     // work (variant 16 to 23); the sound's schedule decides
     // whether it plays now (see SeSound::schedule). "Occupied" is open (the type's isOpen slot) with people in.
     uint32_t Se_BuildingSoundState(GuestPtr<MapObject> obj, GuestPtr<BuildingType> btype)
@@ -1125,7 +1125,7 @@ namespace mm
             built = sound_state::kBuilt;
         }
         else
-            state = (obj->variant & 0xFF) >> 3 == 2 ? 6 : kNoSound;
+            state = (obj->variant & 0xFF) >> 3 == 2 ? se::kBuilding : kNoSound;
         const uint32_t sound = state & sound_state::kSound;
         if (sound == kNoSound)
             return state;
@@ -1228,9 +1228,9 @@ namespace mm
     }
 
     // Asks for a sound by what makes it. `group` says how `object` is read: 1 a person (the sound is at the person), 2 a
-    // building object (the type's own sound when `sound` is 0xFF; at the footprint's middle), 3 a map tile, 10 a plain
+    // building object (the type's own sound when `sound` is kNoSound; at the footprint's middle), 3 a map tile, 10 a plain
     // effect without a place (owned by a running counter that wraps at 0xFF), anything else a plain request too (group 0,
-    // owner `object`). Group 10 and the others skip sound 0xFF; groups 1 to 3 do nothing while the owner already has a
+    // owner `object`). Group 10 and the others skip sound kNoSound; groups 1 to 3 do nothing while the owner already has a
     // request this frame (group in bits 20 to 23 of the owner key). Placed sounds get their bearing and distance from
     // the listener (VU0), the distance cut to 15.5 from 16 up when `clampFar` is set; `cooldown` goes to the requests
     // (mm_Se_Request). Without a city nothing happens.
@@ -1315,7 +1315,7 @@ namespace mm
     //  - within 8 tiles, with the listener on the ground, the vehicles on its four tiles. The horn is allowed once,
     //    when the clock is at the month's five-minute slot of the hour or half an hour after it.
     // Then the objects' once-per-frame marks are cleared, and at 17:00 a city of 100 people or more with five
-    // built buildings sounding in the quarter rings sound 0x3B. The sound clock is the clock in steps of 12 s (120 s
+    // built buildings sounding in the quarter rings sound kFiveOClock. The sound clock is the clock in steps of 12 s (120 s
     // before 6:00).
     void Se_UpdateCityAmbience(int advance)
     {
@@ -1456,7 +1456,7 @@ namespace mm
             }
 
         if (built >= 5 && city->map->population >= 100 && globals::soundClock == 61200)
-            requestPlain(0x3B, 0);
+            requestPlain(se::kFiveOClock, 0);
     }
 
     // Rain (weather kRain): sound kRain at a distance that falls from 16 between 2:00 and 6:00, is 0 by day,
@@ -1804,41 +1804,41 @@ namespace mm
 
     // ---- message sounds
 
-    // The sound for a character typed in a message: the code picks a voice (0x3F for 0x14, 0xA, 8, 6 and 1 to 4, else
-    // 0x13) and its pitch (+300 for 0x14, -300 for 0xA and 9, -100 for 8 and 7, +100 for 1 to 4, else 0). A voice owned
+    // The sound for a character typed in a message: the code picks a voice (kTalkOther for 20, 10, 8, 6 and 1 to 4, else
+    // kTalk) and its pitch (+300 for 20, -300 for 10 and 9, -100 for 8 and 7, +100 for 1 to 4, else 0). A voice owned
     // by its caller (table flag kOwned) takes the next owner id (counted up, back to 0 at 0xFF); otherwise it has none.
     void Se_PlayMessageSound(char code)
     {
-        uint8_t sound = 0x13;
+        uint8_t sound = se::kTalk;
         int16_t pitch = 0;
         switch (code)
         {
-        case 0x14:
-            sound = 0x3F;
+        case 20:
+            sound = se::kTalkOther;
             pitch = 300;
             break;
-        case 0x0A:
-            sound = 0x3F;
+        case 10:
+            sound = se::kTalkOther;
             pitch = -300;
             break;
-        case 0x09:
+        case 9:
             pitch = -300;
             break;
-        case 0x08:
-            sound = 0x3F;
+        case 8:
+            sound = se::kTalkOther;
             pitch = -100;
             break;
-        case 0x07:
+        case 7:
             pitch = -100;
             break;
-        case 0x06:
-            sound = 0x3F;
+        case 6:
+            sound = se::kTalkOther;
             break;
-        case 0x04:
-        case 0x03:
-        case 0x02:
-        case 0x01:
-            sound = 0x3F;
+        case 4:
+        case 3:
+        case 2:
+        case 1:
+            sound = se::kTalkOther;
             pitch = 100;
             break;
         default:

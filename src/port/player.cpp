@@ -15,6 +15,39 @@
 
 namespace mm
 {
+    namespace
+    {
+        // Player.step: what the player is in the middle of.
+        enum : int32_t
+        {
+            kNoStep = 0,
+            kStepsForwards = 1,
+            kStepsBack = 2,
+            kTurnsRight = 3,
+            kTurnsLeft = 4,
+            kStepsLeft = 5,
+            kStepsRight = 6,
+        };
+
+        // Player.animation: standing, or one of the three ways of moving plus the direction.
+        enum : int32_t
+        {
+            kStands = 0,
+            kStandsInWater = 1,
+            kStandsUnpopular = 2,
+            kWalks = 4,
+            kWades = 8,
+            kLaysRoad = 12,
+        };
+        enum : int32_t
+        {
+            kForwards = 0,
+            kBackwards = 1,
+            kToTheRight = 2,
+            kToTheLeft = 3,
+        };
+    }
+
     // ---- the player
 
     // The player starts in mode 0 at the origin, with its model from playerModel.
@@ -23,7 +56,7 @@ namespace mm
         player->model = globals::playerModel;
         player->mode = player_mode::kPhone;
         player->previousMode = 0;
-        player->step = 0;
+        player->step = kNoStep;
         player->stepFrames = 0.0f;
         player->animTime = 0.0f;
         player->heading = 0.0f;
@@ -58,35 +91,33 @@ namespace mm
         Instance_DrawModelLit(player->model, player.field(&Player::colour), player->mode, city->bag->outfit);
     }
 
-    // The player's animation from its movement and the pad. Standing still: 1 when at least 0.4 under the water
-    // surface (heights grow downwards), else 2 while approval is below 0, else 0. Moving, by direction (pad bits or the
-    // player's step code): 0x400000, 0x4000 or code 2 gives 5; 0x800000 or code 5 gives 7; 0x200000 or code 6 gives 6;
-    // 0x100000, 0x1000 or code 1 gives 4; plus 8 while laying road (the chalk, Cross held), else plus 4 when at least
-    // 0.4 under the surface. A changed animation restarts at frame 0 (animTime); frames advance by 1 and wrap to 0, or
-    // to a fifth of the length (mm_A3D_GetAnimLength) for animations 4 and up. Walking with pad 0x40 held while moving
-    // plays sound kLayRoad.
+    // The player's animation from its movement and the pad. Standing still: in the water (at least 0.4 under its surface;
+    // heights grow downwards), unpopular (approval below 0) or plain. Moving: laying road (the chalk, Cross held), wading or
+    // walking, in the direction of the pad or of the step under way. A changed animation restarts at frame 0 (animTime);
+    // frames advance by 1 and wrap to 0, or to a fifth of the length (mm_A3D_GetAnimLength) when moving. Laying road
+    // while moving plays sound kLayRoad.
     void Player_UpdateAction(GuestPtr<Player> player, GuestPtr<Vec4> move, GuestPtr<CityScene> city)
     {
         const bool deep = !(player->position.y < 0.4f + city->waterLevel);
         const auto still = [&] { return move->x == 0.0f && move->z == 0.0f; };
-        int anim = 0;
+        int anim = kStands;
         if (still())
-            anim = deep ? 1 : (city->approval < 0 ? 2 : 0);
+            anim = deep ? kStandsInWater : (city->approval < 0 ? kStandsUnpopular : kStands);
         else
         {
-            const auto pick = [&](int base) {
+            const auto moves = [&](int walk) {
                 if (player->mode == player_mode::kChalk && padHeld(pad::kCross))
-                    return base + 8;
-                return deep ? base + 4 : base;
+                    return walk + (kLaysRoad - kWalks);
+                return deep ? walk + (kWades - kWalks) : walk;
             };
-            if (padHeld(pad::kRightStickDown) || padHeld(pad::kDown) || player->step == 2)
-                anim = pick(5);
-            else if (padHeld(pad::kRightStickLeft) || player->step == 5)
-                anim = pick(7);
-            else if (padHeld(pad::kRightStickRight) || player->step == 6)
-                anim = pick(6);
-            else if (padHeld(pad::kRightStickUp) || padHeld(pad::kUp) || player->step == 1)
-                anim = pick(4);
+            if (padHeld(pad::kRightStickDown) || padHeld(pad::kDown) || player->step == kStepsBack)
+                anim = moves(kWalks + kBackwards);
+            else if (padHeld(pad::kRightStickLeft) || player->step == kStepsLeft)
+                anim = moves(kWalks + kToTheLeft);
+            else if (padHeld(pad::kRightStickRight) || player->step == kStepsRight)
+                anim = moves(kWalks + kToTheRight);
+            else if (padHeld(pad::kRightStickUp) || padHeld(pad::kUp) || player->step == kStepsForwards)
+                anim = moves(kWalks + kForwards);
         }
         if (player->animation != anim)
         {
@@ -96,14 +127,14 @@ namespace mm
         const ps2f length = A3D_GetAnimLength(player->model, player->animation);
         player->animTime += 1.0f;
         if (!(player->animTime < length))
-            player->animTime = player->animation < 4 ? ps2f(0.0f) : length / 5.0f;
+            player->animTime = player->animation < kWalks ? ps2f(0.0f) : length / 5.0f;
         if (player->mode != player_mode::kChalk || !padHeld(pad::kCross) || still())
             return;
         playSound(se::kLayRoad);
     }
 
-    // The player's footsteps (mm_Se_PlayVariant), on frames 10 and 30 of animations 4-7 and frame 10 of
-    // animations 8-11 (3), and only on the ground (jump speed 0..0.01). For 4-7, in the water (at or under the water
+    // The player's footsteps (mm_Se_PlayVariant), on frames 10 and 30 of walking and frame 10 of
+    // wading (3), and only on the ground (jump speed 0..0.01). Walking, in the water (at or under the water
     // level) gives 4; on dry ground the object on the tile decides: a road (type 4) or a type with flag kPeopleInside gives 0,
     // type 2 (wasteland) with weeds (look[4], read as entranceTile's low byte) at 1..9 gives 2, anything else 1. In
     // snow (weather kSnow) from 3:00 to 23:00, 0 becomes 1.
@@ -111,7 +142,7 @@ namespace mm
     {
         const int anim = player->animation;
         uint8_t variant;
-        if (anim >= 4 && anim < 8)
+        if (anim >= kWalks && anim < kWades)
         {
             if (!(player->animTime == 10.0f) && !(player->animTime == 30.0f))
                 return;
@@ -131,7 +162,7 @@ namespace mm
             if (city->weatherToday == weather::kSnow && variant == 0 && city->clock >= clockTime(3) && city->clock <= clockTime(23))
                 variant = 1;
         }
-        else if (anim >= 8 && anim < 12 && player->animTime == 10.0f)
+        else if (anim >= kWades && anim < kLaysRoad && player->animTime == 10.0f)
             variant = 3;
         else
             return;
@@ -297,9 +328,9 @@ namespace mm
         CityCursor_SetTarget(city->cursor, player->target, player->targetIsPerson, to);
     }
 
-    // The player's grid steps. With no step under way and pad 0x20 not held, the pad starts one, each test
-    // in turn and the last match winning: Up or 0x100000 forwards (1), Down or 0x400000 back (2), 0x200000 (6)
-    // and 0x800000 (5) to the sides, each lasting 2 / speed frames; Right (3) and Left (4) turn for 32 frames.
+    // The player's grid steps. With no step under way and Circle not held, the pad starts one, each test
+    // in turn and the last match winning: Up and Down (or the right stick) forwards and back, the right stick to
+    // the sides, each lasting 2 / speed frames; Right and Left turn for 32 frames.
     // With no step under way the position also eases onto the middle of its 2 x 2 block (at most the speed per
     // frame) and the heading onto the nearest quarter turn (pi/64 per frame). The step then moves the move
     // vector by the speed along z or x, or turns the heading by pi/64 (kept within -pi..pi), until its frames
@@ -309,7 +340,7 @@ namespace mm
         // The float constants of the original: pi and its quarters, and the turn step pi/64.
         const ps2f pi = 3.1415927f, halfPi = 1.5707964f, quarterPi = 0.7853982f, threeQuarterPi = 2.3561945f;
         const ps2f twoPi = 6.2831855f, turn = 0.049087387f, zero = 0.0f;
-        if (player->step == 0)
+        if (player->step == kNoStep)
         {
             if (!padHeld(pad::kCircle))
             {
@@ -317,22 +348,22 @@ namespace mm
                     player->stepFrames = 2.0f / player->moveSpeed;
                     player->step = step;
                 };
-                if (padHeld(pad::kUp) || padHeld(pad::kRightStickUp)) // up
-                    start(1);
-                if (padHeld(pad::kDown) || padHeld(pad::kRightStickDown)) // down
-                    start(2);
+                if (padHeld(pad::kUp) || padHeld(pad::kRightStickUp))
+                    start(kStepsForwards);
+                if (padHeld(pad::kDown) || padHeld(pad::kRightStickDown))
+                    start(kStepsBack);
                 if (padHeld(pad::kRightStickRight))
-                    start(6);
+                    start(kStepsRight);
                 if (padHeld(pad::kRightStickLeft))
-                    start(5);
-                if (padHeld(pad::kRight)) // right
+                    start(kStepsLeft);
+                if (padHeld(pad::kRight))
                 {
-                    player->step = 3;
+                    player->step = kTurnsRight;
                     player->stepFrames = 32.0f;
                 }
-                if (padHeld(pad::kLeft)) // left
+                if (padHeld(pad::kLeft))
                 {
-                    player->step = 4;
+                    player->step = kTurnsLeft;
                     player->stepFrames = 32.0f;
                 }
             }
@@ -386,20 +417,20 @@ namespace mm
             if (left <= zero)
             {
                 player->stepFrames = zero;
-                player->step = 0;
+                player->step = kNoStep;
             }
         };
         switch (player->step)
         {
-        case 1:
+        case kStepsForwards:
             move->z -= player->moveSpeed;
             countDown();
             break;
-        case 2:
+        case kStepsBack:
             move->z += player->moveSpeed;
             countDown();
             break;
-        case 3:
+        case kTurnsRight:
         {
             const ps2f heading = player->heading + turn;
             player->heading = heading;
@@ -408,7 +439,7 @@ namespace mm
             countDown();
             break;
         }
-        case 4:
+        case kTurnsLeft:
         {
             const ps2f heading = player->heading - turn;
             player->heading = heading;
@@ -417,11 +448,11 @@ namespace mm
             countDown();
             break;
         }
-        case 5:
+        case kStepsLeft:
             move->x += player->moveSpeed;
             countDown();
             break;
-        case 6:
+        case kStepsRight:
             move->x -= player->moveSpeed;
             countDown();
             break;
@@ -439,7 +470,7 @@ namespace mm
         player->previousMode = player->mode;
         player->mode = mode;
         player->stepFrames = 0.0f;
-        player->step = 0;
+        player->step = kNoStep;
         player->animTime = 0.0f;
         player->target = -1;
         Pad_SwallowCross();
@@ -579,7 +610,7 @@ namespace mm
             player->previousMode = player->mode;
             player->mode = previous;
             player->stepFrames = 0.0f;
-            player->step = 0;
+            player->step = kNoStep;
             player->animTime = 0.0f;
             player->target = -1;
             Pad_SwallowCross();
@@ -806,7 +837,7 @@ namespace mm
                     const int32_t step = player->step;
                     if (step == 1 || step == 2)
                     {
-                        player->step = step == 1 ? 2 : 1;
+                        player->step = step == kStepsForwards ? kStepsBack : kStepsForwards;
                         player->stepFrames = 2.0f / player->moveSpeed - player->stepFrames;
                     }
                 }

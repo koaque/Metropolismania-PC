@@ -391,12 +391,15 @@ namespace mm
     {
         inline constexpr int kMove = 0, kDecide = 1, kCancel = 2;                        // in any list
         inline constexpr int kPlace = 3, kCannotPlace = 4, kLayRoad = 5;                  // on the map
+        inline constexpr int kBuilding = 6; // a building going up
         inline constexpr int kOpen = 7, kClose = 8, kTurnPage = 9;                        // windows and books
         inline constexpr int kLaptopOpens = 0xA, kLaptopShuts = 0xB, kLaptopTurns = 0xC;
         inline constexpr int kEat = 0xE, kThrowAway = 0xF, kTakeOut = 0x10;               // the bag
         inline constexpr int kPoorPayday = 0x11, kBuy = 0x12, kNewFriend = 0x14, kNewNote = 0x15, kGoodPayday = 0x16, kNewApplicant = 0x17;
         inline constexpr int kEngine = 0x18, kHorn = 0x1A, kClaimMet = 0x1B, kRain = 0x36; // in the city
         inline constexpr int kSummerAfternoon = 0x37; // July and August, after 13:00 and 15:00
+        inline constexpr int kFiveOClock = 0x3B;      // in a city of 100 people
+        inline constexpr int kTalk = 0x13, kTalkOther = 0x3F; // a character typed in a message, the two voices
         inline constexpr int kPhoneRings = 0x27, kTearDown = 0x44, kAlien = 0x45, kThiefCaught = 0x46;
         inline constexpr int kTitleLogo = 0x4F, kCodeEntered = 0x50;
     }

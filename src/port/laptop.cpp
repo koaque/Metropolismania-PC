@@ -1342,10 +1342,10 @@ namespace mm
         }
     }
 
-    // The music page's input: up and down pick the song (0 to 0x13, wrapping), left and right the tempo (within
-    // +-0xFF, reset on 0x200), the two keys 4 and 1 the volume (by 100 within 0..0x3FFF, both held 0x27FF). The
-    // song plays on 0x40 (the same song again just plays; another first fades out and loads its bank once it is
-    // out) and stops on 0x10. While a bank loads (bankLoading) the page waits for the driver. Returns 1 when the page
+    // The music page's input: up and down pick the song (of 20, wrapping), left and right the tempo (within
+    // +-255, L3 resets it), L1 and L2 the volume (up and down by 100, within 0 and kFullVolume; both held, kTestVolume). Cross
+    // plays the song (the same song again just plays; another first fades out and loads its bank once it is
+    // out) and Triangle stops it. While a bank loads (bankLoading) the page waits for the driver. Returns 1 when the page
     // changed (the text is then rebuilt and drawn here, so 0 is returned when it drew).
     int SoundTest_BgmPage(GuestPtr<TitleScene> scene, uint32_t repeated, uint32_t pressed, uint32_t held)
     {

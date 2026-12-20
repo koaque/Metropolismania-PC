@@ -194,8 +194,8 @@ namespace mm
         return state;
     }
 
-    // The input of the choosing state: the Triangle button (0x10; unless a choice is already forced in the view, forcedChoice) or a talk
-    // that must end at once (endChoosing) closes the talk and its view and ends it. The Cross button (0x40) or a forced choice
+    // The input of the choosing state: the Triangle button (unless a choice is already forced in the view, forcedChoice) or a talk
+    // that must end at once (endChoosing) closes the talk and its view and ends it. The Cross button or a forced choice
     // takes the choice the view reports: for a building it is a person (whose family and member are noted) and the conversation
     // starts about them, for a family it is a member. The view goes to mode 3 and the talk is open.
     void Talk_ChooseInput(GuestPtr<TalkSession> talk)
@@ -284,7 +284,7 @@ namespace mm
     }
 
     // Starts a talk (once: a session already running answers 0) and makes the view for it. `byFamily` 0 talks to a building
-    // (target) and the person (member, 6000 for none), 1 to a family (target) and its member (6 = the whole family): the family
+    // (target) and the person (member, kNoPerson for none), 1 to a family (target) and its member (6 = the whole family): the family
     // and the member of a building talk are those of the person; a family talk looks up the family's home and the member's entry on
     // the map when the family is in the city. The view depends on whether the building is within 20 of the camera (the distance
     // in the ground plane, from the camera's eye to the building's centre; a talk with no building counts as near) and what is
@@ -717,7 +717,7 @@ namespace mm
         return card;
     }
 
-    // Opens the card for a person (6000: the family member `family`, `member`) at a place on the screen: the two
+    // Opens the card for a person (kNoPerson: the family member `family`, `member`) at a place on the screen: the two
     // texts and the face frame move to the column from the table at kTalkCardColumns; the friendship is kept as a float,
     // and for a person on the map the mood face shows how well the member is known: none when the member is not a
     // friend yet or their level is above 13, else 4 or 3 by the level when they are at stage 0 of both low and middle
@@ -763,7 +763,7 @@ namespace mm
     }
 
     // The card's friendship meter follows the real friendship of the person (or the family member by phone when
-    // the person is 6000) towards it: up by 0.02 a frame below 1, else 0.1 (and down by 0.1), snapping on arrival. The
+    // the person is kNoPerson) towards it: up by 0.02 a frame below 1, else 0.1 (and down by 0.1), snapping on arrival. The
     // face frame takes the friendship band (style 0, or the band + 9). The gauge node of the building model (node 9) is then
     // laid out as a bar whose length is the meter within its band (below 1: nothing; 1..24 over 23, 24..48 over 24, 48..100
     // over 52, above 100 over 20), at the card's slot, 1.5 long and 1.3 high.
@@ -1198,7 +1198,7 @@ namespace mm
         eye->w = 1.0f;
     }
 
-    // For a talk at a building (building; 0x3F80, a talk with a family, has nothing to do): the building's residents
+    // For a talk at a building (building; kNoObject, a talk with a family, has nothing to do): the building's residents
     // among the people listed at it, outside or already in it and of no vehicle, are sorted by
     // their member number, highest first, then each is unlinked from the building's tile and, when it was linked
     // there, added to the building. The sorted list sits in the original's frame (sp + 0x60, its cursor at
@@ -1260,7 +1260,7 @@ namespace mm
         }
     }
 
-    // The person under the cursor in a talk at a building, 0x3F80 when there is none.
+    // The person under the cursor in a talk at a building, kNoObject when there is none.
     uint16_t TalkView_CursorPerson(GuestPtr<TalkView> view)
     {
         port::GuestLocal<uint16_t> cursor;
@@ -1585,7 +1585,7 @@ namespace mm
     }
 
     // The people of a talk view, in a row from the view's scroll position (rowX) at 0.3 apart, at height 0.4 and depth
-    // -3.65: the members of the family when the view is by family (building is 0x3F80), else the people of the building
+    // -3.65: the members of the family when the view is by family (building is kNoObject), else the people of the building
     // that count (no vehicle, outside or in this building). Those left of -0.8 are only counted past;
     // drawing goes on while the position is at most 0.8. Someone who is away (activity or schedule 5) is the view's
     // second model (awayModel) swaying with a phase of its own (dimmed when nobody is home); anyone else is drawn by
@@ -2280,7 +2280,7 @@ namespace mm
 
     // ---- the phone
 
-    // By family: the family is kept as the target and shown from the start (the building is 0x3F80, meaning none).
+    // By family: the family is kept as the target and shown from the start (the building is kNoObject, meaning none).
     GuestPtr<TalkView> TalkPhoneFamily_ctor(GuestPtr<TalkView> view, GuestPtr<CityScene> city, int family)
     {
         TalkView_ctor(view, city);
