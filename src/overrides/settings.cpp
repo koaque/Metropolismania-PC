@@ -241,6 +241,13 @@ namespace mmpc_settings
                 applied.set.push_back(std::string(name) + "=" + value);
             }
         }
+        // The user's own gamepad layouts, in the community list's format, beside the settings file.
+        if (const std::filesystem::path layouts = applied.folder / "gamecontrollerdb.txt";
+            std::getenv("PS2X_PAD_LAYOUTS") == nullptr && std::filesystem::exists(layouts))
+        {
+            setVariable("PS2X_PAD_LAYOUTS", layouts.string());
+            applied.set.push_back("PS2X_PAD_LAYOUTS=" + layouts.string());
+        }
         // The native renderer unless the file or the environment says otherwise (renderer = emulated).
         if (std::getenv("MMPC_RENDERER") == nullptr)
         {

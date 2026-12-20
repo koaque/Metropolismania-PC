@@ -11,7 +11,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <deque>
+#include <memory>
+#include <utility>
 #include <vector>
 #if defined(_M_X64) || defined(__x86_64__)
 #include <xmmintrin.h>
@@ -65,6 +66,7 @@ namespace mm::render
         bool hasSt = true;    // the packet gives this vertex an ST (the rain's lines do not)
         bool hasRgba = true;  // and an RGBAQ (the snow's sprites do not: their colour is the packet before's)
         bool adc = false;     // drawing kick off: the vertex only moves the strip on
+        uint16_t source = 0;  // a model's vertex: its number in the batch (VuPacket::everyVertex)
     };
     static_assert(sizeof(VuRegister) == 16 && sizeof(VuVertex) == 72, "VuVertex's packing");
 
@@ -75,6 +77,9 @@ namespace mm::render
         uint64_t tagLo = 0, tagHi = 0;
         std::vector<std::pair<uint32_t, uint64_t>> registers; // A+D writes (register, value), in order, before the vertices
         std::vector<VuVertex> vertices;
+        // A model's batch from the in-between VIF1 (MMPC_HIGH_REFRESH): all its vertices, in order, those facing away too, so a
+        // vertex the main run sends finds its own by VuVertex::source whichever sides each of the two saw.
+        bool everyVertex = false;
     };
 
     // `count` new vertices (as VuVertex{} makes them) at the end of `vertices`, for a program to fill in place rather than build
@@ -101,29 +106,52 @@ namespace mm::render
     // The packets of one program run. The packets and their buffers are kept from run to run (clear() only forgets them), so
     // once the list has grown to the busiest run's size a run allocates nothing: with a long view distance thousands of runs a
     // frame allocated and freed their packets, and the heap calls took a quarter of the render thread. A packet stays where it
-    // is while later ones are added (a deque), so a program may keep a reference to one it is still filling.
+    // is while later ones are added (each has its own place), so a program may keep a reference to one it is still filling.
+    // Lists are moved between the threads by the thousand: moving one only hands over a pointer (a std::deque, with MSVC, has
+    // a heap block for every element).
     class VuPacketList
     {
     public:
+        VuPacketList() = default;
+        VuPacketList(VuPacketList &&o) noexcept : m_packets(std::move(o.m_packets)), m_used(std::exchange(o.m_used, 0)) {}
+        VuPacketList &operator=(VuPacketList &&o) noexcept
+        {
+            m_packets = std::move(o.m_packets);
+            m_used = std::exchange(o.m_used, 0);
+            return *this;
+        }
+
         void clear() { m_used = 0; }
         // A new, empty packet at the end.
         VuPacket &add()
         {
             if (m_used == m_packets.size())
-                m_packets.emplace_back();
-            VuPacket &packet = m_packets[m_used++];
+                m_packets.push_back(std::make_unique<VuPacket>());
+            VuPacket &packet = *m_packets[m_used++];
             packet.tagLo = packet.tagHi = 0;
             packet.registers.clear();
             packet.vertices.clear();
+            packet.everyVertex = false;
             return packet;
         }
         size_t size() const { return m_used; }
-        const VuPacket &operator[](size_t i) const { return m_packets[i]; }
-        std::deque<VuPacket>::const_iterator begin() const { return m_packets.begin(); }
-        std::deque<VuPacket>::const_iterator end() const { return m_packets.begin() + static_cast<std::ptrdiff_t>(m_used); }
+        const VuPacket &operator[](size_t i) const { return *m_packets[i]; }
+        struct Iterator
+        {
+            const std::unique_ptr<VuPacket> *at;
+            const VuPacket &operator*() const { return **at; }
+            Iterator &operator++()
+            {
+                ++at;
+                return *this;
+            }
+            bool operator!=(const Iterator &o) const { return at != o.at; }
+        };
+        Iterator begin() const { return {m_packets.data()}; }
+        Iterator end() const { return {m_packets.data() + m_used}; }
 
     private:
-        std::deque<VuPacket> m_packets;
+        std::vector<std::unique_ptr<VuPacket>> m_packets;
         size_t m_used = 0;
     };
 

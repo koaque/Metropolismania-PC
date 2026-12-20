@@ -8,6 +8,13 @@
 #include <cstdint>
 #include <cstring>
 
+#if defined(_M_X64) || defined(__x86_64__)
+#include <emmintrin.h>
+#define MM_UNPACK_SSE 1
+#else
+#define MM_UNPACK_SSE 0
+#endif
+
 namespace mm::render::unpack
 {
     struct Job
@@ -60,10 +67,53 @@ namespace mm::render::unpack
         }
     }
 
+    // Every vector from the data as it is, WL of every CL qwords written: what most UNPACKs of the world are (a model's
+    // positions, normals, colours and texture coordinates go into every fourth qword each).
+    template <uint32_t VL, uint32_t COMPONENTS, bool V45>
+    void plain(const Job &job)
+    {
+        const uint8_t *v = job.data;
+        uint32_t at = job.address;
+        for (uint32_t i = 0, cycle = 0; i < job.count; ++i, v += job.vectorBytes, ++at)
+        {
+            uint32_t *lanes = job.memory + static_cast<size_t>(at & 0x3FFu) * 4u;
+#if MM_UNPACK_SSE
+            if constexpr (!V45 && VL == 1 && COMPONENTS == 4) // four 16-bit integers
+            {
+                const __m128i x = _mm_loadl_epi64(reinterpret_cast<const __m128i *>(v));
+                _mm_storeu_si128(reinterpret_cast<__m128i *>(lanes), job.zeroExtend ? _mm_unpacklo_epi16(x, _mm_setzero_si128())
+                                                                                    : _mm_srai_epi32(_mm_unpacklo_epi16(x, x), 16));
+            }
+            else if constexpr (!V45 && VL == 2 && COMPONENTS == 4) // four bytes
+            {
+                int32_t four;
+                std::memcpy(&four, v, 4);
+                const __m128i x = _mm_cvtsi32_si128(four), zero = _mm_setzero_si128();
+                _mm_storeu_si128(reinterpret_cast<__m128i *>(lanes),
+                                 job.zeroExtend ? _mm_unpacklo_epi16(_mm_unpacklo_epi8(x, zero), zero)
+                                                : _mm_srai_epi32(_mm_unpacklo_epi16(_mm_unpacklo_epi8(x, x), _mm_unpacklo_epi8(x, x)), 24));
+            }
+            else
+#endif
+                decode<VL, COMPONENTS, V45>(v, job.zeroExtend, lanes);
+            if (++cycle == job.wl)
+            {
+                cycle = 0;
+                at += job.cl - job.wl;
+            }
+        }
+    }
+
     // ROW: 0 data as it is, 1 data plus ROW (offset mode), 2 data plus ROW, kept in ROW (difference mode).
     template <uint32_t VL, uint32_t COMPONENTS, bool V45, uint32_t ROW, bool MASKED>
     void run(const Job &job)
     {
+        if constexpr (ROW == 0 && !MASKED)
+            if (job.cl >= job.wl && job.sourceVectors >= job.count)
+            {
+                plain<VL, COMPONENTS, V45>(job);
+                return;
+            }
         // what each field of each cycle slot takes (mask: 0 data, 1 ROW, 2 COL, 3 protected); a vector filled without
         // data (CL < WL) takes ROW where it would take data
         uint8_t spec[4][4] = {}, filled[4][4];

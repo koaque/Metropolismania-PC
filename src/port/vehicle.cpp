@@ -1,6 +1,7 @@
 // Vehicles: the character class of the cars (CHARTYPE.BIN kind 2), their speed behind one another and at junctions, and
 // moving along the road blocks.
 
+#include "enhance.h"
 #include "game_functions.h"
 #include "game_globals.h"
 #include "people.h"
@@ -65,6 +66,7 @@ namespace mm
         const GuestPtr<Vec4> matrix = worldMatrix(modelNode(model, node));
         sdk::sceVu0RotMatrixY(matrix, globals::kIdentityMatrix, place->w);
         copyPlace(matrix[3], *place);
+        const port::enhance::Moving moving(port::enhance::Mover::Person, person->index); // enhancement (MMPC_HIGH_REFRESH)
         Instance_DrawNodeLimited(cls->parts[0].as<A3DObject>(), colour, node, flags);
     }
 

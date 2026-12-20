@@ -1186,6 +1186,7 @@ namespace mm
                 slot->matrix[row] = matrix[row];
             slot->matrix[3].w = fromBits(mode);
             slot->colour = *colour;
+            port::enhance::noteInstance(slot.address, matrix.address); // enhancement (MMPC_HIGH_REFRESH)
             Dma_AppendCall(slot);
         }
 

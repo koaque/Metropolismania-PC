@@ -14,6 +14,8 @@
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_sdlgpu3.h"
 
+#include "runtime/ps2_host_pads.h"
+
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -333,11 +335,13 @@ namespace launcher
         {"right", "Right", "Right, D", "right"},
     }};
 
-    // The key names the runtime reads (patches/0164, PS2X_KEYS) for an SDL scancode; empty when it has none.
+    // The key names the runtime reads (patches/0164, PS2X_KEYS) for an SDL scancode; empty when it has none. The runtime
+    // asks Windows for a letter by what is printed on the key, so a letter is named by the keyboard's own layout (on a
+    // French keyboard the key right of Tab is A); the other keys are the same place on every layout.
     std::string keyName(SDL_Scancode code)
     {
-        if (code >= SDL_SCANCODE_A && code <= SDL_SCANCODE_Z)
-            return std::string(1, static_cast<char>('A' + (code - SDL_SCANCODE_A)));
+        if (const SDL_Keycode printed = SDL_GetKeyFromScancode(code, SDL_KMOD_NONE, false); printed >= SDLK_A && printed <= SDLK_Z)
+            return std::string(1, static_cast<char>('A' + (printed - SDLK_A)));
         if (code >= SDL_SCANCODE_1 && code <= SDL_SCANCODE_9)
             return std::string(1, static_cast<char>('1' + (code - SDL_SCANCODE_1)));
         if (code == SDL_SCANCODE_0)
@@ -411,6 +415,9 @@ namespace launcher
         std::string capturing;
         bool capturingPad = false;
         Uint64 captureStarted = 0;
+
+        // the controllers connected now
+        std::vector<SDL_Gamepad *> pads;
 
         SDL_Process *game = nullptr;
         SDL_IOStream *gameLog = nullptr;
@@ -813,7 +820,13 @@ namespace launcher
             return;
         ImGui::TableSetupColumn("PS2 button", ImGuiTableColumnFlags_WidthFixed, 110.0f);
         ImGui::TableSetupColumn("Keyboard", ImGuiTableColumnFlags_WidthStretch, 1.2f);
-        ImGui::TableSetupColumn("Controller", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+        std::string controllers; // the column is named after what is connected
+        for (SDL_Gamepad *pad : app.pads)
+            if (const char *name = SDL_GetGamepadName(pad))
+                controllers += (controllers.empty() ? "" : ", ") + std::string(name);
+        if (controllers.empty())
+            controllers = "Controller";
+        ImGui::TableSetupColumn(controllers.c_str(), ImGuiTableColumnFlags_WidthStretch, 1.0f);
         ImGui::TableHeadersRow();
         for (const Button &b : kButtons)
         {
@@ -1035,6 +1048,7 @@ int main(int argc, char **argv)
     app.root = findRoot(argc, argv, app.exeDir);
     app.settingsPath = app.root / "settings.ini";
     app.loadSettings();
+    ps2x::host::pads::loadLayouts((app.root / "gamecontrollerdb.txt").string().c_str());
 
     const float scale = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
     SDL_Window *window = SDL_CreateWindow("Metropolismania PC", static_cast<int>(900 * scale), static_cast<int>(640 * scale),
@@ -1073,16 +1087,23 @@ int main(int argc, char **argv)
     info.MSAASamples = SDL_GPU_SAMPLECOUNT_1;
     ImGui_ImplSDLGPU3_Init(&info);
 
-    std::vector<SDL_Gamepad *> pads;
     bool done = false;
     while (!done)
     {
         SDL_Event e;
         while (SDL_PollEvent(&e))
         {
-            if (e.type == SDL_EVENT_GAMEPAD_ADDED)
+            if (e.type == SDL_EVENT_JOYSTICK_ADDED)
+                ps2x::host::pads::addGuessedLayout(e.jdevice.which);
+            if (e.type == SDL_EVENT_GAMEPAD_ADDED && SDL_GetGamepadFromID(e.gdevice.which) == nullptr)
                 if (SDL_Gamepad *pad = SDL_OpenGamepad(e.gdevice.which))
-                    pads.push_back(pad);
+                    app.pads.push_back(pad);
+            if (e.type == SDL_EVENT_GAMEPAD_REMOVED)
+                if (SDL_Gamepad *pad = SDL_GetGamepadFromID(e.gdevice.which))
+                {
+                    std::erase(app.pads, pad);
+                    SDL_CloseGamepad(pad);
+                }
             if (app.captureEvent(e))
                 continue;
             ImGui_ImplSDL3_ProcessEvent(&e);
@@ -1135,7 +1156,7 @@ int main(int argc, char **argv)
     ImGui_ImplSDL3_Shutdown();
     ImGui_ImplSDLGPU3_Shutdown();
     ImGui::DestroyContext();
-    for (SDL_Gamepad *pad : pads)
+    for (SDL_Gamepad *pad : app.pads)
         SDL_CloseGamepad(pad);
     SDL_ReleaseWindowFromGPUDevice(device, window);
     SDL_DestroyGPUDevice(device);

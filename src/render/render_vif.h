@@ -8,10 +8,17 @@
 #include "render_vu1.h"
 
 #include <array>
+#include <atomic>
 #include <cstdint>
-#include <deque>
 #include <map>
+#include <thread>
+#include <unordered_map>
+#include <utility>
 #include <vector>
+
+#if defined(_M_X64) || defined(__x86_64__)
+#include <emmintrin.h>
+#endif
 
 namespace mm::render
 {
@@ -21,6 +28,9 @@ namespace mm::render
     // And a tag the port marked (port::enhance::markFrameList, widened frames only) with one carrying the span: the HUD or a
     // backdrop starts, or the world camera's packet follows (its upload is adjusted, see m_adjustCamera).
     constexpr uint32_t kSpanMark = 0xA7;
+    // And, for the in-between picture (MMPC_HIGH_REFRESH), an instance slot's tag with two that carry which part of which
+    // person, vehicle or ride it holds (port::enhance::instancePart).
+    constexpr uint32_t kPartMarkLow = 0xA8, kPartMarkHigh = 0xA9;
 
     // Where VIF1 hands what it produces, in the order it meets it: DIRECT payloads, each program run's packets, and the span
     // marks. The GS model itself (DirectGsInput, one render thread) or the stream to a GS thread of its own (render_native.cpp,
@@ -38,46 +48,83 @@ namespace mm::render
         virtual void tintExtras(bool on) = 0;
     };
 
-    // MMPC_HIGH_REFRESH: the program runs of the in-between VIF1 (Vif1::setBetween), which runs each transfer just before the
-    // main one does: their packets in order, one list a run, taken by the main VIF1's output run for run (the runs match one
-    // for one, since both take the same VIF codes). Its DIRECT payloads and spans are the main one's to send, so they are
-    // dropped here. Render thread only.
+    // MMPC_HIGH_REFRESH: the program runs of the in-between VIF1 (Vif1::setBetween), which takes each transfer beside the main
+    // one, on a thread of its own when the transfer is long: their packets in order, one list a run, taken by the main VIF1's
+    // output run for run (the runs match one for one, since both take the same VIF codes). One thread writes and one reads;
+    // whichever is ahead waits. The in-between one's DIRECT payloads and spans are the main one's to send, so they are dropped.
     class BetweenRuns final : public GsInput
     {
     public:
+        // Room for the runs of a transfer short enough to be taken whole by one thread after the other (kShortTransfer: a run
+        // takes a VIF code of 4 bytes at least).
+        static constexpr uint32_t kRuns = 512;
+        static constexpr size_t kShortTransfer = 4u * (kRuns - 1);
+
+        // Room for `runs` runs (a power of two), before any run: for both VIF1s on one thread whatever the transfer.
+        void setRoom(uint32_t runs) { m_runs = std::vector<VuPacketList>(runs); }
+
         void gif(const uint8_t *, size_t) override {}
         VuPacketList &packetsForRun() override { return m_current; }
         void vuPackets(VuPacketList &packets) override
         {
-            m_runs.push_back(std::move(packets));
-            if (!m_spare.empty())
-            {
-                packets = std::move(m_spare.back());
-                m_spare.pop_back();
-            }
-            else
-                packets = VuPacketList{};
+            const uint32_t at = m_written.load(std::memory_order_relaxed);
+            for (uint32_t tries = 0; at - m_taken.load(std::memory_order_acquire) >= m_runs.size(); ++tries)
+                pause(tries);
+            std::swap(m_runs[at % m_runs.size()], packets);
+            m_written.store(at + 1, std::memory_order_release);
         }
         void beginSpan(uint8_t) override {}
         void tintExtras(bool) override {}
-        // The in-between packets of the main VIF1's next run (null when none is waiting), then taken off with pop().
-        VuPacketList *front() { return m_runs.empty() ? nullptr : &m_runs.front(); }
+
+        // The main VIF1's side: begin() before a transfer is handed to the in-between one, which calls finish() at its end.
+        void begin() { m_running.store(true, std::memory_order_relaxed); }
+        void finish() { m_running.store(false, std::memory_order_release); }
+        void waitFinished() const
+        {
+            for (uint32_t tries = 0; m_running.load(std::memory_order_acquire); ++tries)
+                pause(tries);
+        }
+        // The in-between packets of the main VIF1's next run, once they are there (null when the transfer had no more), then
+        // taken off with pop().
+        VuPacketList *front()
+        {
+            const uint32_t at = m_taken.load(std::memory_order_relaxed);
+            for (uint32_t tries = 0; m_written.load(std::memory_order_acquire) == at; ++tries)
+            {
+                if (!m_running.load(std::memory_order_acquire) && m_written.load(std::memory_order_acquire) == at)
+                    return nullptr;
+                pause(tries);
+            }
+            return &m_runs[at % m_runs.size()];
+        }
         void pop()
         {
-            if (m_runs.empty())
-                return;
-            if (m_spare.size() < 16)
-            {
-                m_runs.front().clear();
-                m_spare.push_back(std::move(m_runs.front()));
-            }
-            m_runs.pop_front();
+            const uint32_t at = m_taken.load(std::memory_order_relaxed);
+            if (m_written.load(std::memory_order_acquire) != at)
+                m_taken.store(at + 1, std::memory_order_release);
         }
 
     private:
+        // The other side is a run or so away: a short spin, then the rest of the time slice to whoever can use it.
+        static void pause(uint32_t tries)
+        {
+            if (tries < 2000)
+                spinPause();
+            else
+                std::this_thread::yield();
+        }
+        static void spinPause()
+        {
+#if defined(_M_X64) || defined(__x86_64__)
+            _mm_pause();
+#endif
+        }
+
         VuPacketList m_current;
-        std::deque<VuPacketList> m_runs;
-        std::vector<VuPacketList> m_spare;
+        std::vector<VuPacketList> m_runs = std::vector<VuPacketList>(kRuns);
+        alignas(64) std::atomic<uint32_t> m_written{0};
+        alignas(64) std::atomic<uint32_t> m_taken{0};
+        alignas(64) std::atomic<bool> m_running{false};
     };
 
     class DirectGsInput final : public GsInput
@@ -133,8 +180,19 @@ namespace mm::render
             m_cameras.clear();
             m_movedLast = m_moved;
             m_moved = false;
+            m_countsLast = m_counts;
+            m_counts = {};
+            ++m_frame;
+            if ((m_frame & 0x3FFu) == 0) // those long gone
+                std::erase_if(m_parts, [this](const auto &entry) { return entry.second.frame + 1 < m_frame; });
         }
         bool movedLastFrame() const { return m_movedLast; }
+        // The parts of the frame before last frameEnd(): shown halfway, left because they jumped, and not drawn the frame before.
+        struct PartCounts
+        {
+            uint32_t halfway = 0, jumped = 0, fresh = 0;
+        };
+        const PartCounts &partsLastFrame() const { return m_countsLast; }
 
         // Per frame: program runs that had no native version (upload packet -> runs), for the stats.
         std::map<uint32_t, uint32_t> &missingRuns() { return m_missing; }
@@ -162,6 +220,19 @@ namespace mm::render
         bool m_between = false, m_moved = false, m_movedLast = false;
         std::vector<std::array<float, 32>> m_cameras, m_previousCameras; // rows 0 to 7 of each world camera upload
         void moveFarPlane(float d);
+        // The parts of the people, vehicles and rides drawn, for the in-between VIF1: each one's matrix in the last frame that
+        // drew it and in the one before that.
+        struct Part
+        {
+            std::array<float, 16> now{}, before{};
+            uint32_t frame = 0;     // the frame `now` is from
+            bool continued = false; // `before` is from the frame before it
+        };
+        std::unordered_map<uint32_t, Part> m_parts;
+        uint32_t m_frame = 1;
+        uint32_t m_partLow = 0, m_part = 0; // the part whose instance is uploaded next
+        PartCounts m_counts, m_countsLast;
+        void betweenInstance();
         std::map<uint32_t, uint32_t> m_missing;
     };
 }

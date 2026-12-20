@@ -103,7 +103,8 @@ namespace mm::render
             // time on the frame.
             std::map<uint32_t, uint32_t> missingRuns;
             double vuSeconds = 0.0;
-            bool betweenMoved = false; // MMPC_HIGH_REFRESH: a world camera of the frame moved since the frame before
+            bool betweenMoved = false; // MMPC_HIGH_REFRESH: a world camera or a person's part of the frame moved since the one before
+            Vif1::PartCounts betweenParts;
         };
 
         // The GS thread (MMPC_GS_THREAD, LOCAL-AI/docs/plan-render-split-2026-11-20.md). The render thread runs VIF1 and the
@@ -133,10 +134,8 @@ namespace mm::render
         struct StreamChunk
         {
             std::vector<StreamEvent> events;
-            // deques: an element never moves as more are added (the Gif events point into the buffers' data, and a packet
-            // list is not cheap to copy)
-            std::deque<std::vector<uint8_t>> buffers; // the transfers' data the Gif events point into
-            std::deque<VuPacketList> lists;
+            std::vector<std::vector<uint8_t>> buffers; // the transfers' data the Gif events point into (which stays put as these move)
+            std::vector<VuPacketList> lists;
             std::vector<std::array<uint64_t, 10>> environments; // context 1's FRAME, XYOFFSET, SCISSOR, ZBUF, TEST, then context 2's
             std::vector<Work> ends;
             std::vector<std::string> shots;
@@ -175,10 +174,15 @@ namespace mm::render
             Gs gs{vram};
             Vif1 vif{gs};
             // MMPC_HIGH_REFRESH (enhance.h highRefresh): the in-between VIF1 with its own programs, which runs each transfer
-            // before VIF1 does, and its runs, which the GS model takes with VIF1's (render_vif.h BetweenRuns)
+            // beside VIF1, and its runs, which the GS model takes with VIF1's (render_vif.h BetweenRuns). A long transfer (the
+            // frame list is most of a frame) it runs on a thread of its own, handed over by betweenGiven; a short one the render
+            // thread runs through both, one after the other.
             bool between = false;
             Vif1 betweenVif{gs, 1};
             BetweenRuns betweenRuns;
+            const std::vector<uint8_t> *betweenData = nullptr;
+            bool betweenOwnThread = true; // MMPC_BETWEEN_THREAD=0: every transfer as a short one (to compare with, MMPC_FRAME_HASH)
+            alignas(64) std::atomic<uint32_t> betweenGiven{0};
 
             // game thread: what it hands the render thread, and its own bookkeeping
             std::map<uint32_t, uint32_t> programCalls; // MMPC_RENDER_STATS: microcode upload packet -> CALLs this frame
@@ -208,7 +212,8 @@ namespace mm::render
             std::condition_variable chunkReady, chunkTaken;
             std::deque<StreamChunk> chunks;             // render thread -> GS thread
             std::mutex poolMutex;
-            std::deque<VuPacketList> freeLists;         // GS thread -> render thread: packet lists to fill again
+            std::vector<VuPacketList> freeLists;        // GS thread -> render thread: packet lists to fill again
+            std::vector<StreamChunk> freeChunks;        // and chunks, emptied, with their arrays
             std::map<uint32_t, uint32_t> missingPending; // GS side: program runs without a native version, for the next stats line
             double windowVu = 0.0;
 
@@ -325,6 +330,7 @@ namespace mm::render
         {
             uint32_t address = tadr & 0x7FFFFFF0u;
             const bool marked = tagTransfer && port::enhance::frameListMarked();
+            const bool moving = tagTransfer && port::enhance::highRefresh();
             uint32_t stack[2] = {};
             int depth = 0;
             for (int tags = 0; tags < (1 << 20); ++tags)
@@ -371,6 +377,14 @@ namespace mm::render
                                 s_extrasSpliced.fetch_add(1, std::memory_order_relaxed);
                                 spliceAtHud->clear();
                             }
+                        }
+                    }
+                    else if (moving && depth == 1)
+                    {
+                        if (const uint32_t part = port::enhance::instancePart(address); part != 0)
+                        {
+                            nops[0] = (kPartMarkLow << 16) | (part & 0xFFFF);
+                            nops[1] = (kPartMarkHigh << 16) | (part >> 16);
                         }
                     }
                     const auto *bytes = reinterpret_cast<const uint8_t *>(nops);
@@ -422,7 +436,7 @@ namespace mm::render
         void publishFrame(Renderer &r, const Work &end)
         {
             Frame frame = r.gs.takeFrame(end.wide);
-            // MMPC_HIGH_REFRESH: an in-between frame only when a camera moved (else it would be the frame again)
+            // MMPC_HIGH_REFRESH: an in-between frame only when something moved (else it would be the frame again)
             if (!end.betweenMoved || frame.betweenVertices.size() != frame.vertices.size())
                 frame.betweenVertices.clear();
             // MMPC_RENDER_STATS=1: every 120 frames, what the last one held (batches, vertices, their extent).
@@ -466,6 +480,9 @@ namespace mm::render
                     std::cerr << r.windowRender * 1000.0 / n << " ms on the render thread (";
                 std::cerr << r.worstRender * 1000.0 << " worst); " << r.drawnFrames.exchange(0) << " drawn and " << r.windowNewTextures
                           << " new textures since the last line";
+                if (r.between)
+                    std::cerr << "; in-between: " << end.betweenParts.halfway << " parts halfway, " << end.betweenParts.jumped << " jumped, "
+                              << end.betweenParts.fresh << " new, " << frame.betweenPaired << " vertices paired, " << frame.betweenAlone << " not";
                 r.windowGame = r.windowRender = r.worstRender = r.windowVu = 0.0;
                 r.windowFrames = 0;
                 r.windowNewTextures = 0;
@@ -569,6 +586,44 @@ namespace mm::render
             r.workDone.notify_all();
         }
 
+        void stressPause();
+
+        // MMPC_HIGH_REFRESH: the in-between VIF1's thread: each transfer handed over, while the render thread runs the same one
+        // through VIF1 and waits for this one before it lets the data go (runVif).
+        void betweenThread(Renderer *r)
+        {
+            for (uint32_t taken = 0;; ++taken)
+            {
+                r->betweenGiven.wait(taken, std::memory_order_acquire);
+                if (r->gsStress)
+                    stressPause();
+                r->betweenVif.run(r->betweenData->data(), r->betweenData->size());
+                r->betweenRuns.finish();
+            }
+        }
+
+        // The render thread: a transfer through VIF1, and through the in-between one when there is one.
+        void runVif(Renderer &r, const std::vector<uint8_t> &data)
+        {
+            if (!r.between)
+            {
+                r.vif.run(data.data(), data.size());
+                return;
+            }
+            if (data.size() <= BetweenRuns::kShortTransfer || !r.betweenOwnThread)
+            {
+                r.betweenVif.run(data.data(), data.size());
+                r.vif.run(data.data(), data.size());
+                return;
+            }
+            r.betweenRuns.begin();
+            r.betweenData = &data;
+            r.betweenGiven.fetch_add(1, std::memory_order_release);
+            r.betweenGiven.notify_one();
+            r.vif.run(data.data(), data.size());
+            r.betweenRuns.waitFinished();
+        }
+
         // MMPC_GS_THREAD=0: one item through VIF1 (and from there the programs) and the GS model, as one thread.
         void runDirect(Renderer &r, Work &item)
         {
@@ -586,9 +641,7 @@ namespace mm::render
             switch (item.kind)
             {
             case Work::Kind::Vif:
-                if (r.between) // the in-between runs first: VIF1's output takes them run for run
-                    r.betweenVif.run(item.data.data(), item.data.size());
-                r.vif.run(item.data.data(), item.data.size());
+                runVif(r, item.data);
                 break;
             case Work::Kind::Gif:
                 r.gs.gif(item.data.data(), item.data.size());
@@ -600,7 +653,7 @@ namespace mm::render
                 if (r.between)
                 {
                     r.betweenVif.frameEnd();
-                    item.betweenMoved = r.betweenVif.movedLastFrame();
+                    item.betweenMoved = r.betweenVif.movedLastFrame(); item.betweenParts = r.betweenVif.partsLastFrame();
                 }
                 r.renderSeconds += secondsSince(start);
                 endFrame(r, item);
@@ -680,11 +733,20 @@ namespace mm::render
                 recycleBuffer(r, std::move(buffer));
             std::lock_guard<std::mutex> lock(r.poolMutex);
             for (VuPacketList &list : chunk.lists)
-                if (r.freeLists.size() < 256)
+                if (r.freeLists.size() < 16384) // a frame at view distance 3 runs a few thousand programs, twice with high refresh
                 {
                     list.clear();
                     r.freeLists.push_back(std::move(list));
                 }
+            chunk.events.clear();
+            chunk.buffers.clear();
+            chunk.lists.clear();
+            chunk.environments.clear();
+            chunk.ends.clear();
+            chunk.shots.clear();
+            chunk.payload = 0;
+            if (r.freeChunks.size() < 64)
+                r.freeChunks.push_back(std::move(chunk));
         }
 
         // The chunk filled so far goes to the GS side: applied at once on this thread (MMPC_GS_THREAD=inline), or queued for
@@ -695,6 +757,14 @@ namespace mm::render
                 return;
             StreamChunk chunk = std::move(r.chunk);
             r.chunk = StreamChunk{};
+            {
+                std::lock_guard<std::mutex> lock(r.poolMutex);
+                if (!r.freeChunks.empty())
+                {
+                    r.chunk = std::move(r.freeChunks.back());
+                    r.freeChunks.pop_back();
+                }
+            }
             if (r.gsThread == 1)
             {
                 auto start = std::chrono::steady_clock::now();
@@ -750,7 +820,7 @@ namespace mm::render
                 {
                     event.between = static_cast<uint32_t>(m_r.chunk.lists.size());
                     m_r.chunk.lists.push_back(std::move(*between));
-                    *between = VuPacketList{};
+                    *between = takeList(); // for a later in-between run to fill
                     vertices *= 2;
                 }
                 if (m_between != nullptr)
@@ -781,13 +851,23 @@ namespace mm::render
             }
 
         private:
-            VuPacketList takeList()
+            // The lists the GS side is done with, on top of those left: the ones used last, still in the processor's caches, are
+            // filled again first. One lock for many runs (each chunk that goes over, and when there is none left).
+            void takeBack()
             {
                 std::lock_guard<std::mutex> lock(m_r.poolMutex);
-                if (m_r.freeLists.empty())
+                for (VuPacketList &list : m_r.freeLists)
+                    m_free.push_back(std::move(list));
+                m_r.freeLists.clear();
+            }
+            VuPacketList takeList()
+            {
+                if (m_free.empty())
+                    takeBack();
+                if (m_free.empty())
                     return VuPacketList{};
-                VuPacketList list = std::move(m_r.freeLists.back());
-                m_r.freeLists.pop_back();
+                VuPacketList list = std::move(m_free.back());
+                m_free.pop_back();
                 return list;
             }
             void add(const StreamEvent &event, size_t payload)
@@ -798,11 +878,15 @@ namespace mm::render
                 // into its buffer, which goes with the chunk the transfer ends in (later than or the same as this one, and the
                 // GS side takes chunks in order, so the buffer outlives every event that points into it).
                 if (m_r.gsStress || m_r.chunk.payload >= (256u << 10))
+                {
                     flushChunk(m_r);
+                    takeBack();
+                }
             }
 
             Renderer &m_r;
             VuPacketList m_current;
+            std::vector<VuPacketList> m_free; // lists to fill again, taken from the renderer's pool
             bool m_referenced = false;
             BetweenRuns *m_between = nullptr;
         };
@@ -837,9 +921,7 @@ namespace mm::render
             {
             case Work::Kind::Vif:
                 stream->takeReferenced();
-                if (r.between) // the in-between runs first: the stream pairs them with VIF1's run for run
-                    r.betweenVif.run(item.data.data(), item.data.size());
-                r.vif.run(item.data.data(), item.data.size());
+                runVif(r, item.data);
                 // the chunk may be a newer one now (one went over during the run): the buffer goes with the current one
                 if (stream->takeReferenced())
                     r.chunk.buffers.push_back(std::move(item.data));
@@ -867,7 +949,7 @@ namespace mm::render
                 if (r.between)
                 {
                     r.betweenVif.frameEnd();
-                    item.betweenMoved = r.betweenVif.movedLastFrame();
+                    item.betweenMoved = r.betweenVif.movedLastFrame(); item.betweenParts = r.betweenVif.partsLastFrame();
                 }
                 item.vuSeconds = r.vuSecondsFrame + secondsSince(start);
                 r.vuSecondsFrame = 0.0;
@@ -2387,6 +2469,11 @@ namespace mm::render
         r.between = port::enhance::highRefresh();
         if (r.between)
         {
+            if (const char *own = std::getenv("MMPC_BETWEEN_THREAD"); own != nullptr && own[0] == '0')
+            {
+                r.betweenOwnThread = false;
+                r.betweenRuns.setRoom(1u << 17);
+            }
             r.betweenVif.setOutput(&r.betweenRuns);
             r.betweenVif.setBetween(true);
             r.vif.pairWith(&r.betweenRuns);
@@ -2404,6 +2491,8 @@ namespace mm::render
             std::cerr << "[render] GS model " << (r.gsThread == 2 ? "on a thread of its own" : "fed through the stream on the render thread")
                       << (r.gsStress ? " (stress: a chunk an event, random waits)" : "") << " (MMPC_GS_THREAD)" << std::endl;
         }
+        if (r.between && r.betweenOwnThread)
+            std::thread(betweenThread, &r).detach();
         std::thread(renderThread, &r).detach();
         runtime.memory().setDmaStartObserver(onDmaStart, &r);
         ps2x::host::setReplacement(present, &r);

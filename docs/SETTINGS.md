@@ -22,7 +22,7 @@ lists the lines it did not understand.
 | `filter_2d` | `sharp`, `smooth`, `ps2` | `sharp` | `MMPC_RENDER_FILTER_2D`: how the 2D drawn one texel to one pixel (text, the HUD, movies) is enlarged (native renderer): sharp keeps each texel crisp; smooth blends between texels where the PS2 does (its text and pictures); ps2 shows the PS2's own 640x448 picture of it, enlarged |
 | `widescreen` | `off`, `on` (16:9), `16:9`, `21:9`, any `W:H` | `off` | `MMPC_WIDESCREEN`: the city's view opened wider at the same height, the HUD at its proportions (native renderer; [details](RENDERER.md#widescreen-n6)) |
 | `view_distance` | `off`, `1.5`, `2`, `3`, `4` (`max`) | `off` | `MMPC_VIEW_DISTANCE`: the city drawn that many times as far, with the fog moved out as far; the town's logic stays the PS2's (native renderer; [details](RENDERER.md#view-distance-and-the-extras-pass-n6)) |
-| `high_refresh` | `on`, `off` | `off` | `MMPC_HIGH_REFRESH`: an in-between frame for each game frame, the city drawn again with the camera halfway from the frame before, on a display of 90 Hz or more; turning and scrolling move smoothly while the game runs at 59.94 (people and cars step as the game moves them; native renderer; [details](RENDERER.md#high-refresh)) |
+| `high_refresh` | `on`, `off` | `off` | `MMPC_HIGH_REFRESH`: an in-between frame for each game frame, the city drawn again with the camera, the people and the cars halfway from the frame before, on a display of 90 Hz or more; they move smoothly while the game runs at 59.94 (native renderer; [details](RENDERER.md#high-refresh)) |
 | `fullscreen` | `on`, `off` | `off` | `PS2X_FULLSCREEN`: borderless fullscreen; F11 switches while playing |
 | `window_size` | `WxH` | 640x448 | `PS2X_WINDOW_SIZE` |
 | `window_position` | `X,Y` | centred | `PS2X_WINDOW_POS` |
@@ -42,8 +42,16 @@ lists the lines it did not understand.
 Controls by default: Cross `X` and `Space`, Circle `C` and `Escape`, Square `Z` and `Num0`, Triangle `V` and `Num1`, L1 `Q`,
 R1 `E`, L2 `LShift`, R2 `RShift`, Start `Enter`, Select `Tab`, the directions the arrow keys and `W` `A` `S` `D`; on a
 controller south Cross, east Circle, west Square, north Triangle, the shoulders L1 and R1, the triggers L2 and R2, Start,
-Back Select and the stick clicks L3 and R3. Any controller SDL3 knows works (Xbox, PlayStation, Switch and others); an
-XInput one is read first.
+Back Select and the stick clicks L3 and R3.
+
+Controllers (`patches/0174`): Xbox, PlayStation 3 to 5, Switch, Steam, 8BitDo and other common ones work as they are, over
+USB or Bluetooth, and can be plugged in and out while playing. With several connected, the one last touched plays. Others
+are recognised by their layout, from SDL's list and the community's
+[SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB), which the build puts beside the game as
+`gamecontrollerdb.txt`. A gamepad neither list has gets the usual layout; if its buttons come out in the wrong places,
+rebind them, or put a `gamecontrollerdb.txt` with a line for it beside `settings.ini`. Flight sticks and wheels are left
+alone. The original game does not use the controller's vibration. `PS2X_PAD_LOG = 1` writes each controller found, and
+every button as the game sees it, to the log.
 
 Where the file is read from: the file named by `MMPC_SETTINGS` (`play` sets it to the repository's `settings.ini`), or
 else `settings.ini` beside the executable. `MMPC_SETTINGS=none` reads no file; the test commands of `tools/pipeline.py`

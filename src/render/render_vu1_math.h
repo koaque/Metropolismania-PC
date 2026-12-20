@@ -4,7 +4,10 @@
 // chains add, so each lane's result is the scalar one bit for bit (under the programs' rounding toward zero). On x64 the
 // four lanes go through SSE together (separate multiplies and adds, never fused); elsewhere a lane at a time.
 
+#include "render_vu1.h"
+
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 
@@ -97,6 +100,81 @@ namespace mm::render::vumath
             r[i] = std::max(v[i], 0.0f);
         return r;
 #endif
+    }
+
+    // Four lanes kept in a register from step to step (a Vec4 goes through memory each time), with the arithmetic of the
+    // functions above in the same order.
+    struct Lanes
+    {
+#if MM_VU_SSE
+        __m128 v;
+#else
+        Vec4 v;
+#endif
+    };
+#if MM_VU_SSE
+    inline Lanes lanes(const Vec4 &a) { return {get(a)}; }
+    inline Vec4 whole(Lanes a) { return put(a.v); }
+    inline Lanes all(float f) { return {_mm_set1_ps(f)}; }
+    template <int lane> inline Lanes spread(Lanes a) { return {_mm_shuffle_ps(a.v, a.v, _MM_SHUFFLE(lane, lane, lane, lane))}; }
+    inline Lanes operator+(Lanes a, Lanes b) { return {_mm_add_ps(a.v, b.v)}; }
+    inline Lanes operator*(Lanes a, Lanes b) { return {_mm_mul_ps(a.v, b.v)}; }
+    inline Lanes fixed12Lanes(const uint32_t *q)
+    {
+        return {_mm_mul_ps(_mm_cvtepi32_ps(_mm_loadu_si128(reinterpret_cast<const __m128i *>(q))), _mm_set1_ps(1.0f / 4096.0f))};
+    }
+    inline Lanes integerLanes(const uint32_t *q) { return {_mm_cvtepi32_ps(_mm_loadu_si128(reinterpret_cast<const __m128i *>(q)))}; }
+    inline Lanes notNegative(Lanes a) { return {_mm_max_ps(_mm_setzero_ps(), a.v)}; }
+#else
+    inline Lanes lanes(const Vec4 &a) { return {a}; }
+    inline Vec4 whole(Lanes a) { return a.v; }
+    inline Lanes all(float f) { return {{f, f, f, f}}; }
+    template <int lane> inline Lanes spread(Lanes a) { return all(a.v[lane]); }
+    inline Lanes operator+(Lanes a, Lanes b) { return {{a.v.x + b.v.x, a.v.y + b.v.y, a.v.z + b.v.z, a.v.w + b.v.w}}; }
+    inline Lanes operator*(Lanes a, Lanes b) { return {{a.v.x * b.v.x, a.v.y * b.v.y, a.v.z * b.v.z, a.v.w * b.v.w}}; }
+    inline Lanes fixed12Lanes(const uint32_t *q) { return {fixed12(q)}; }
+    inline Lanes integerLanes(const uint32_t *q) { return {integers(q)}; }
+    inline Lanes notNegative(Lanes a) { return {atLeastZero(a.v)}; }
+#endif
+    // CLIPw.xyz: six bits (+x, -x, +y, -y, +z, -z), set when x, y or z lies outside -|w| .. +|w|.
+    inline uint32_t clipBits(Lanes a)
+    {
+#if MM_VU_SSE
+        const __m128 sign = _mm_set1_ps(-0.0f), w = _mm_andnot_ps(sign, _mm_shuffle_ps(a.v, a.v, _MM_SHUFFLE(3, 3, 3, 3)));
+        const int over = _mm_movemask_ps(_mm_cmpgt_ps(a.v, w)) & 7, under = _mm_movemask_ps(_mm_cmplt_ps(a.v, _mm_or_ps(w, sign))) & 7;
+        constexpr uint8_t kEveryOther[8] = {0, 1, 4, 5, 16, 17, 20, 21}; // bits 0, 1, 2 to bits 0, 2, 4
+        return kEveryOther[over] | static_cast<uint32_t>(kEveryOther[under]) << 1;
+#else
+        const float w = std::fabs(a.v.w);
+        uint32_t bits = 0;
+        for (int i = 0; i < 3; ++i)
+            bits |= (a.v[i] > w ? 1u : 0u) << (2 * i) | (a.v[i] < -w ? 2u : 0u) << (2 * i);
+        return bits;
+#endif
+    }
+
+    // Each lane, at most 255, truncated to an integer (the VU's FTOI0) and its low byte kept: a vertex's colour.
+    inline void colourBytes(Lanes a, uint8_t out[4])
+    {
+#if MM_VU_SSE
+        const __m128i whole = _mm_cvttps_epi32(_mm_min_ps(_mm_set1_ps(255.0f), a.v)); // a lane below the range or NaN: 0x80000000
+        const __m128i low = _mm_and_si128(whole, _mm_set1_epi32(0xFF));
+        const int bytes = _mm_cvtsi128_si32(_mm_packus_epi16(_mm_packs_epi32(low, low), low));
+        std::memcpy(out, &bytes, 4);
+#else
+        for (int i = 0; i < 4; ++i)
+            out[i] = static_cast<uint8_t>(vuFtoi0(std::min(a.v[i], 255.0f)));
+#endif
+    }
+
+    inline Lanes transform(Lanes p, const Lanes m[4])
+    {
+        return ((m[0] * spread<0>(p) + m[1] * spread<1>(p)) + m[2] * spread<2>(p)) + m[3] * spread<3>(p);
+    }
+    inline Lanes transform3(Lanes p, const Lanes m[3]) { return (m[0] * spread<0>(p) + m[1] * spread<1>(p)) + m[2] * spread<2>(p); }
+    inline Lanes lightSum(Lanes t, const Lanes c[4])
+    {
+        return ((c[0] * spread<0>(t) + c[1] * spread<1>(t)) + c[2] * spread<2>(t)) + c[3];
     }
 
     // ((c[0] * t.x + c[1] * t.y) + c[2] * t.z) + c[3]: three light colours by their terms, plus the ambient.

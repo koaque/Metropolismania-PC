@@ -1,6 +1,7 @@
 // The people of the city: the character classes (CHARTYPE.BIN), each person's update, the path through the road blocks, the
 // schedules that say where a person goes at which hour, and the drawing.
 
+#include "enhance.h"
 #include "game_functions.h"
 #include "game_globals.h"
 #include "lifetime.h"
@@ -1119,6 +1120,7 @@ namespace mm
         A3DObject_UpdateMatrices(model);
         if (animation != 5 && Family_GetFriendship(person->family, person->member) >= 48)
             Person_TurnToPlayer(cls, city, person);
+        const port::enhance::Moving moving(port::enhance::Mover::Person, person->index); // enhancement (MMPC_HIGH_REFRESH)
         Instance_DrawModelEx(model, colour, mode, claimed,
                              activity & building_activity::kKind, shifted, cult, umbrella);
     }

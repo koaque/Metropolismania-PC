@@ -337,23 +337,34 @@ or longer view adds is drawn by the extras pass (`src/port/extras.cpp`), with th
 ## High refresh
 
 `high_refresh = on` (`MMPC_HIGH_REFRESH=1`) shows two pictures a game frame on a display of 90 Hz or more: the frame, and
-before it an in-between picture of the same frame with the camera halfway from the frame before. Turning and scrolling
-move smoothly at 120 Hz while the game itself runs at 59.94 and is not touched; people and cars step as the game moves
-them, once a frame.
+before it an in-between picture of the same frame with the camera, the people, the vehicles, the player and the park rides
+halfway from the frame before. They move smoothly at 120 Hz while the game itself runs at 59.94 and is not touched. Water,
+rain and snow step as the game moves them, once a frame.
 
-* A second VIF1 (`Vif1` with set 1: its own native programs, `render_vu1.h nativeProgram`) runs every transfer just
-  before the first does. At each upload of the world camera (the port marks it, `Span::WorldCamera`) it keeps the
+* A second VIF1 (`Vif1` with set 1: its own native programs, `render_vu1.h nativeProgram`) runs every transfer beside
+  the first, on a thread of its own when the transfer is long (the frame list is most of a frame). `BetweenRuns` hands its
+  program runs over one by one, whichever side is ahead waiting; `MMPC_BETWEEN_THREAD=0` runs both on the render thread,
+  to compare. At each upload of the world camera (the port marks it, `Span::WorldCamera`) it keeps the
   camera's screen and clip matrices and sets them halfway from the same upload in the frame before, element by element
   (the camera moves little in a frame). Its program runs go into `BetweenRuns` and are paired with the first VIF1's run
   for run, packet for packet when a run made as many.
-* The GS model makes each frame vertex's twin from the same slot of the in-between packet (`Frame::betweenVertices`, one
+* The port says whose model it is queueing (`port::enhance::Moving` in `Person_Draw`, `Vehicle_Draw`, `Player_Draw` and
+  `BldgAmusementPark_Draw`), and the chain walker sends each instance slot's part along with its tag. The second VIF1 keeps
+  every part's matrix and sets it halfway from the frame before's. A part that was not drawn then, or that jumped (more than
+  a tile, or an axis by over 60 degrees), stays where the frame has it.
+* A model's vertices are paired by their number in the batch: the in-between run sends all of them, those facing away too,
+  so a side that turns out of sight between the two does not cost the others their partners.
+* The GS model makes every other frame vertex's twin from the same slot of the in-between packet (`Frame::betweenVertices`, one
   for each vertex, so the same batches draw both). A slot drawn here but culled there, a run whose clipping made another
   number of packets, and everything not from a world program (the HUD, the sky, movies) keep the frame's own vertex.
 * The window thread draws the in-between picture into targets of its own, reading as previous frame the one shown until
   now, as the frame itself will; shows it, and asks the host for one more present (`patches/0169`), which the window loop
   makes 8.34 ms after the vertical blank and which shows the frame itself. A frame whose cameras did not move gets none.
-* The cost: the world programs run twice and the GS model makes two vertices for each, so the render and GS threads do
-  about twice their world work.
+* The cost: the world programs run twice, on two threads, and the GS model makes two vertices for each. At view distance 3 at
+  street level the game holds 60 frames a second with it (the render and GS threads at about 12 ms each of the 16.7; on
+  one thread, before 2026-12-20, 31 to 35 frames a second and 32 ms).
+* Checked: with the deterministic timer the frames themselves are the same with it on and off, and the in-between pictures
+  the same with one thread, with two, and with random waits on every side (`MMPC_FRAME_HASH=2`, 5,000 frames each).
 * A native shot (`MMPC_SHOT_NATIVE`) of a frame with an in-between picture writes that picture too, as
   `<name>-between.ppm`. Checked on a 144 Hz display while the player turns, with MSAA 4, SMAA and view distance 2: every
   shot had its in-between picture, complete and turned a little from its frame (2026-12-06).

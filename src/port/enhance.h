@@ -76,4 +76,26 @@ namespace port::enhance
     // The chain walker (game thread, at the list's transfer): the mark at this tag address, taken (0 when none).
     uint8_t takeFrameListMark(uint32_t tagAddress);
     bool frameListMarked();
+
+    // MMPC_HIGH_REFRESH: whose model is being queued, so that the in-between picture can show each of its parts halfway from
+    // where it was in the frame before (render_vif.cpp, betweenInstance). While one of these lives, every instance slot queued
+    // (gfx.cpp, queueSlot) is kept as a part of that person, vehicle or ride. Game thread; nothing the game can see.
+    enum class Mover : uint32_t
+    {
+        Person = 1, // people and vehicles, by their index in the map's people
+        Player = 2,
+        Ride = 3, // a theme park's ride, by its building's index
+    };
+    class Moving
+    {
+    public:
+        Moving(Mover kind, uint32_t index);
+        ~Moving();
+        Moving(const Moving &) = delete;
+        Moving &operator=(const Moving &) = delete;
+    };
+    // The slot at `slot` was filled from the matrix at `matrix` (one a model part).
+    void noteInstance(uint32_t slot, uint32_t matrix);
+    // The chain walker: the part in the slot at this tag address, 0 for none.
+    uint32_t instancePart(uint32_t tagAddress);
 }

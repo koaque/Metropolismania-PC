@@ -97,6 +97,8 @@ namespace mm::render
         // world as the programs drew it with the camera halfway from the frame before (render_vif.h, Vif1::setBetween).
         // Empty when the frame has none (no camera moved, or high refresh is off).
         std::vector<Vertex> betweenVertices;
+        // and for the stats line: the program vertices that had an in-between one, and those that stood in for it
+        uint32_t betweenPaired = 0, betweenAlone = 0;
         // Texture contents the GS forgot when this frame was handed over (the window thread asked to let them go). This frame
         // and those before it may still draw with them without their pixels; every frame after it sends them again.
         std::vector<uint64_t> forgotten;
@@ -167,7 +169,8 @@ namespace mm::render
         void vuVertex(const VuVertex &in);
         void verifyStrip(const VuPacket &packet);
         static uint64_t frameHash(const Frame &frame);
-        std::vector<Vertex> m_strip; // vuStrip's vertices, kept for reuse
+        std::vector<Vertex> m_strip;
+        std::vector<Vertex> m_triangles; // stripRun's triangles on their way into the frame // vuStrip's vertices, kept for reuse
         DrawState currentState(Topology topology);
         DrawState computeState(Topology topology);
         DrawState finishState(DrawState &s, uint64_t attributes, int ctx);

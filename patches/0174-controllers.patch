@@ -1,0 +1,672 @@
+Controllers: every one the same way, read when the game asks. Before, an Xbox controller was read through XInput and any
+other only when no XInput device was there, so an idle or virtual one kept a PlayStation controller from working; the others
+were up to a frame old; and a device without a layout was dropped without a word. Now ps2x::host::readGamepadInUse reads all
+of them from the device at the pad read (SDL: XInput for Xbox, its own HIDAPI drivers for PlayStation, Switch, Steam, 8BitDo
+and others, DirectInput for the rest) and gives the one last touched: a button pressed, or a stick or trigger pushed past 40%
+of its travel. An untouched one is at rest, whatever its sticks show. Layouts (runtime/ps2_host_pads.h, also for a game's
+launcher): SDL's, the community's gamecontrollerdb.txt fetched by the build (pinned, zlib licence) and put beside the program,
+a file of the user's (PS2X_PAD_LAYOUTS), and for a gamepad none of them has, the order most DirectInput gamepads use; flight
+sticks and the like are left alone, with a line in the log. PS2X_PAD_LOG=1 logs what the game reads from its pad.
+
+diff --git a/ps2xRuntime/CMakeLists.txt b/ps2xRuntime/CMakeLists.txt
+index aac5ed4..4865183 100644
+--- a/ps2xRuntime/CMakeLists.txt
++++ b/ps2xRuntime/CMakeLists.txt
+@@ -548,6 +548,22 @@ endif()
+ 
+ ps2x_stage_ffmpeg_runtime_dlls(ps2EntryRunner)
+ 
++# The community's gamepad layouts (zlib licence, pinned), read beside the program by runtime/ps2_host_pads.h: controllers
++# SDL's own list does not know.
++if(NOT PS2X_IS_VITA AND NOT PS2X_IS_ANDROID)
++    FetchContent_Declare(
++        gamepad_layouts
++        URL "https://raw.githubusercontent.com/mdqinc/SDL_GameControllerDB/3fcd764d7663159540146fc2840e044938581c1e/gamecontrollerdb.txt"
++        URL_HASH SHA256=701c4f7ecb5d00a5cb40129aeb225601a1028868e94fa69c6d06d58b5ead322a
++        DOWNLOAD_NO_EXTRACT TRUE
++    )
++    FetchContent_MakeAvailable(gamepad_layouts)
++    add_custom_command(TARGET ps2EntryRunner POST_BUILD
++        COMMAND ${CMAKE_COMMAND} -E copy_if_different
++            "${gamepad_layouts_SOURCE_DIR}/gamecontrollerdb.txt" "$<TARGET_FILE_DIR:ps2EntryRunner>/gamecontrollerdb.txt"
++        VERBATIM)
++endif()
++
+ # A game's launcher, a separate small program on SDL3 and Dear ImGui (the same libraries as the debug UI), built beside
+ # ps2EntryRunner from the .cpp files in PS2X_GAME_LAUNCHER_DIR when that is set.
+ set(PS2X_GAME_LAUNCHER_DIR "" CACHE PATH "Folder of a game launcher's sources (optional)")
+@@ -555,6 +571,7 @@ if(PS2X_GAME_LAUNCHER_DIR AND TARGET imgui)
+     file(GLOB PS2X_LAUNCHER_SOURCES CONFIGURE_DEPENDS "${PS2X_GAME_LAUNCHER_DIR}/*.cpp")
+     add_executable(ps2xLauncher WIN32 ${PS2X_LAUNCHER_SOURCES})
+     target_link_libraries(ps2xLauncher PRIVATE imgui)
++    target_include_directories(ps2xLauncher PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include) # runtime/ps2_host_pads.h
+     set_target_properties(ps2xLauncher PROPERTIES OUTPUT_NAME launcher)
+ endif()
+ 
+diff --git a/ps2xRuntime/include/runtime/ps2_host.h b/ps2xRuntime/include/runtime/ps2_host.h
+index d5b56ca..2d47e84 100644
+--- a/ps2xRuntime/include/runtime/ps2_host.h
++++ b/ps2xRuntime/include/runtime/ps2_host.h
+@@ -106,6 +106,16 @@ namespace ps2x::host
+     bool gamepadButton(int index, int sdlButton);
+     float gamepadAxis(int index, int sdlAxis); // -1..1 for sticks, 0..1 for triggers
+ 
++    // The controller in use, read from the device now (any thread): the one a button was last pressed or a stick last pushed
++    // on. Until one is touched it is at rest, so a controller that only lies there (or a virtual one) never holds back the
++    // one in the player's hands. False when none is connected. With `update` false it is what the last event poll saw.
++    struct GamepadState
++    {
++        uint32_t buttons = 0; // a bit for each SDL_GamepadButton
++        float axes[6]{};      // by SDL_GamepadAxis: sticks -1..1 (down is positive), triggers 0..1
++    };
++    bool readGamepadInUse(GamepadState &out, bool update = true);
++
+     // Audio output: `callback` is called from SDL's audio thread to fill `frames` stereo 16-bit frames at `rate`.
+     using AudioCallback = void (*)(int16_t *samples, uint32_t frames);
+     bool openAudio(int rate, AudioCallback callback);
+diff --git a/ps2xRuntime/include/runtime/ps2_host_input.h b/ps2xRuntime/include/runtime/ps2_host_input.h
+index b3500f6..0c10d2b 100644
+--- a/ps2xRuntime/include/runtime/ps2_host_input.h
++++ b/ps2xRuntime/include/runtime/ps2_host_input.h
+@@ -3,19 +3,13 @@
+ #include <cstdint>
+ 
+ // Host input read at the moment the game asks for its pad, instead of the state from the window's last event poll (which can
+-// be a whole display period old). On Windows, XInput pads and the keyboard are read directly (the keyboard only while the
+-// game's window has focus, and alongside any pad); other platforms and other controllers keep raylib's state, which the
+-// window loop polls at every vertical blank (ps2_pad.cpp, ps2_runtime.cpp).
++// be a whole display period old): the controllers by ps2x::host::readGamepadInUse (runtime/ps2_host.h), and on Windows the
++// keyboard directly, only while the game's window has focus and alongside any controller. Elsewhere the keyboard keeps the
++// state the window loop polls at every vertical blank (ps2_pad.cpp, ps2_runtime.cpp).
+ 
+-// PS2 pad buttons, set bits = held (the pad's own order: Select 0x0001 ... Square 0x8000), and the sticks (0x80 = centre).
+-struct PS2HostPadState
+-{
+-    uint16_t held = 0;
+-    uint8_t rx = 0x80, ry = 0x80, lx = 0x80, ly = 0x80;
+-};
+-
+-// The first connected XInput pad, read now. False when there is none (or not on Windows).
+-bool ps2xHostReadXInputPad(PS2HostPadState &out);
++// Reads the bindings below from the environment, so that a mistake in them is reported at the first pad read, whether or
++// not a controller or the window is there to use them.
++void ps2xHostLoadBindings();
+ 
+ // The keyboard's pad keys (the same keys ps2_pad.cpp maps), read now, while `window` (the game's native window) has focus.
+ // False when the keyboard cannot be read this way (not on Windows); `held` is 0 when the window is not in front.
+diff --git a/ps2xRuntime/include/runtime/ps2_host_pads.h b/ps2xRuntime/include/runtime/ps2_host_pads.h
+new file mode 100644
+index 0000000..eaa4fe9
+--- /dev/null
++++ b/ps2xRuntime/include/runtime/ps2_host_pads.h
+@@ -0,0 +1,97 @@
++#pragma once
++
++// Which controllers count as gamepads, for every program that reads them (the runtime's host, a game's launcher), so that a
++// controller one of them knows is known to the other, with the same button places.
++//
++// SDL reads Xbox controllers through XInput, the PlayStation, Switch, Steam, 8BitDo and other common ones through drivers
++// of its own (HIDAPI), and the rest through DirectInput. The first two need no layout; a DirectInput device is a gamepad
++// only when a layout says which of its numbered buttons and axes is which. Layouts come from, the later ones winning:
++//   1. SDL's own list,
++//   2. gamecontrollerdb.txt beside the program (the community's list, https://github.com/mdqinc/SDL_GameControllerDB),
++//   3. a file of the user's in the same format,
++//   4. for a controller none of them has, the order most DirectInput gamepads use (addGuessedLayout).
++
++#include <SDL3/SDL.h>
++
++#include <string>
++
++namespace ps2x::host::pads
++{
++    // Adds the layouts of gamecontrollerdb.txt beside the program, then those of `userFile` (may be null or not there).
++    // Returns how many were new. Call after SDL_Init with SDL_INIT_GAMEPAD.
++    inline int loadLayouts(const char *userFile)
++    {
++        int added = 0;
++        const char *base = SDL_GetBasePath();
++        const std::string files[] = {base != nullptr ? std::string(base) + "gamecontrollerdb.txt" : std::string(),
++                                     userFile != nullptr ? std::string(userFile) : std::string()};
++        for (const std::string &file : files)
++        {
++            if (file.empty() || !SDL_GetPathInfo(file.c_str(), nullptr))
++                continue;
++            const int count = SDL_AddGamepadMappingsFromFile(file.c_str());
++            if (count > 0)
++                added += count;
++        }
++        return added;
++    }
++
++    // A device without a layout: gives it the usual one when it has a gamepad's buttons and sticks, and says whether it did
++    // (SDL then reports it as a new gamepad). Flight sticks, throttles, wheels and the like are left alone.
++    inline bool addGuessedLayout(SDL_JoystickID id)
++    {
++        if (SDL_IsGamepad(id))
++            return false;
++        switch (SDL_GetJoystickTypeForID(id))
++        {
++        case SDL_JOYSTICK_TYPE_UNKNOWN:
++        case SDL_JOYSTICK_TYPE_GAMEPAD:
++        case SDL_JOYSTICK_TYPE_ARCADE_STICK:
++            break;
++        default:
++            return false;
++        }
++        SDL_Joystick *device = SDL_OpenJoystick(id);
++        if (device == nullptr)
++            return false;
++        const int axes = SDL_GetNumJoystickAxes(device);
++        const int buttons = SDL_GetNumJoystickButtons(device);
++        const int hats = SDL_GetNumJoystickHats(device);
++        char guid[33] = {};
++        SDL_GUIDToString(SDL_GetJoystickGUID(device), guid, sizeof(guid));
++        const char *deviceName = SDL_GetJoystickName(device);
++        std::string name = deviceName != nullptr ? deviceName : "Controller";
++        SDL_CloseJoystick(device);
++
++        const bool directions = axes >= 2 || hats >= 1;
++        const bool stickWithThrottle = axes == 3 && hats == 0;
++        if (buttons < 8 || !directions || stickWithThrottle)
++            return false;
++        for (char &c : name)
++            if (c == ',')
++                c = ' '; // the layout's own separator
++
++        std::string layout = std::string(guid) + "," + name + ",";
++        // The order of Logitech's and Sony's own pads in DirectInput: West, South, East, North, then the shoulders, the
++        // triggers, Back, Start and the sticks' buttons.
++        static const char *const kButtons[] = {"x", "a", "b", "y", "leftshoulder", "rightshoulder", "lefttrigger",
++                                               "righttrigger", "back", "start", "leftstick", "rightstick"};
++        int index = 0;
++        for (const char *button : kButtons)
++        {
++            if (index < buttons)
++                layout += std::string(button) + ":b" + std::to_string(index) + ",";
++            ++index;
++        }
++        if (hats >= 1)
++            layout += "dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,";
++        if (axes >= 2)
++            layout += "leftx:a0,lefty:a1,";
++        // DirectInput lists the axes as X, Y, Z, Rx, Ry, Rz, those the device has. The right stick is Z and Rz; with six axes the
++        // two between them are the triggers, which are buttons too.
++        if (axes >= 4)
++            layout += std::string("rightx:a2,righty:a") + (axes >= 6 ? "5" : "3") + ",";
++        layout += std::string("platform:") + SDL_GetPlatform() + ",";
++        return SDL_AddGamepadMapping(layout.c_str()) == 1;
++    }
++}
+diff --git a/ps2xRuntime/src/lib/ps2_host_input.cpp b/ps2xRuntime/src/lib/ps2_host_input.cpp
+index d2206c5..f7cd928 100644
+--- a/ps2xRuntime/src/lib/ps2_host_input.cpp
++++ b/ps2xRuntime/src/lib/ps2_host_input.cpp
+@@ -19,8 +19,6 @@
+ #define NOMINMAX
+ #define WIN32_LEAN_AND_MEAN
+ #include <windows.h>
+-#include <Xinput.h>
+-#pragma comment(lib, "Xinput.lib")
+ #endif
+ 
+ namespace
+@@ -208,83 +206,13 @@ namespace
+     double g_ageSumMs = 0.0, g_ageWorstMs = 0.0;
+     uint32_t g_freshReads = 0, g_polledReads = 0;
+ 
+-#if defined(_WIN32)
+-    uint8_t stick(SHORT value, bool invert)
+-    {
+-        int scaled = 128 + (static_cast<int>(value) * 127) / 32767;
+-        if (invert)
+-            scaled = 256 - scaled;
+-        return static_cast<uint8_t>(std::clamp(scaled, 0, 255));
+-    }
+-#endif
+ }
+ 
+-bool ps2xHostReadXInputPad(PS2HostPadState &out)
++void ps2xHostLoadBindings()
+ {
+-    // The bindings are read at the first pad read, so a mistake in them is reported whether or not a pad or the window
+-    // is there to use them.
+-    static const bool loaded = [] {
+-        (void)placeBindings();
++    (void)placeBindings();
+ #if defined(_WIN32)
+-        (void)keyBindings();
+-#endif
+-        return true;
+-    }();
+-    (void)loaded;
+-#if defined(_WIN32)
+-    // The first connected XInput slot. Microsoft advises against asking about empty slots every frame (each call looks for
+-    // a device), so while none is connected the slots are tried once a second.
+-    static std::mutex slotMutex;
+-    static int slot = -1;
+-    static std::chrono::steady_clock::time_point nextScan{};
+-    XINPUT_STATE state{};
+-    {
+-        std::lock_guard<std::mutex> lock(slotMutex);
+-        if (slot >= 0 && XInputGetState(static_cast<DWORD>(slot), &state) != ERROR_SUCCESS)
+-            slot = -1;
+-        if (slot < 0)
+-        {
+-            const auto now = std::chrono::steady_clock::now();
+-            if (now < nextScan)
+-                return false;
+-            nextScan = now + std::chrono::seconds(1);
+-            for (DWORD i = 0; i < XUSER_MAX_COUNT && slot < 0; ++i)
+-                if (XInputGetState(i, &state) == ERROR_SUCCESS)
+-                    slot = static_cast<int>(i);
+-            if (slot < 0)
+-                return false;
+-        }
+-    }
+-    const WORD b = state.Gamepad.wButtons;
+-    uint16_t places = 0;
+-    const struct
+-    {
+-        WORD xinput;
+-        uint16_t place;
+-    } kMap[] = {{XINPUT_GAMEPAD_DPAD_UP, kHostPadDpadUp},         {XINPUT_GAMEPAD_DPAD_DOWN, kHostPadDpadDown},
+-                {XINPUT_GAMEPAD_DPAD_LEFT, kHostPadDpadLeft},     {XINPUT_GAMEPAD_DPAD_RIGHT, kHostPadDpadRight},
+-                {XINPUT_GAMEPAD_A, kHostPadSouth},                {XINPUT_GAMEPAD_B, kHostPadEast},
+-                {XINPUT_GAMEPAD_X, kHostPadWest},                 {XINPUT_GAMEPAD_Y, kHostPadNorth},
+-                {XINPUT_GAMEPAD_LEFT_SHOULDER, kHostPadLeftShoulder}, {XINPUT_GAMEPAD_RIGHT_SHOULDER, kHostPadRightShoulder},
+-                {XINPUT_GAMEPAD_START, kHostPadStart},            {XINPUT_GAMEPAD_BACK, kHostPadBack},
+-                {XINPUT_GAMEPAD_LEFT_THUMB, kHostPadLeftStick},   {XINPUT_GAMEPAD_RIGHT_THUMB, kHostPadRightStick}};
+-    for (const auto &m : kMap)
+-        if ((b & m.xinput) != 0)
+-            places |= m.place;
+-    if (state.Gamepad.bLeftTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD)
+-        places |= kHostPadLeftTrigger;
+-    if (state.Gamepad.bRightTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD)
+-        places |= kHostPadRightTrigger;
+-    out.held = ps2xHostMapPadButtons(places);
+-    // XInput's Y axes point up; the pad's point down.
+-    out.lx = stick(state.Gamepad.sThumbLX, false);
+-    out.ly = stick(state.Gamepad.sThumbLY, true);
+-    out.rx = stick(state.Gamepad.sThumbRX, false);
+-    out.ry = stick(state.Gamepad.sThumbRY, true);
+-    return true;
+-#else
+-    (void)out;
+-    return false;
++    (void)keyBindings();
+ #endif
+ }
+ 
+diff --git a/ps2xRuntime/src/lib/ps2_host_sdl.cpp b/ps2xRuntime/src/lib/ps2_host_sdl.cpp
+index b4d1777..368be57 100644
+--- a/ps2xRuntime/src/lib/ps2_host_sdl.cpp
++++ b/ps2xRuntime/src/lib/ps2_host_sdl.cpp
+@@ -3,6 +3,7 @@
+ 
+ #include "runtime/ps2_host.h"
+ #include "runtime/ps2_host_compat.h"
++#include "runtime/ps2_host_pads.h"
+ 
+ #include <SDL3/SDL.h>
+ 
+@@ -37,6 +38,14 @@ namespace ps2x::host
+ {
+     namespace
+     {
++        struct HostPad
++        {
++            SDL_Gamepad *device = nullptr;
++            SDL_JoystickID id = 0;
++            GamepadState last; // as last read; where its sticks are at the first read is how they rest
++            bool read = false;
++        };
++
+         struct State
+         {
+             SDL_Window *window = nullptr;
+@@ -66,7 +75,8 @@ namespace ps2x::host
+             std::array<uint8_t, SDL_SCANCODE_COUNT> keysBefore{};
+ 
+             std::mutex padMutex;
+-            std::vector<SDL_Gamepad *> pads;
++            std::vector<HostPad> pads;
++            SDL_JoystickID padInUse = 0; // 0 until one is touched
+ 
+             // Mouse: movement gathered by the window thread, taken by whoever reads it (takeMouse).
+             std::mutex mouseMutex;
+@@ -89,6 +99,46 @@ namespace ps2x::host
+             return s;
+         }
+ 
++        const char *padDriver(SDL_Gamepad *device)
++        {
++            // SDL marks in the GUID which of its Windows drivers found the device.
++            switch (SDL_GetJoystickGUIDForID(SDL_GetGamepadID(device)).data[14])
++            {
++            case 'h': return "HIDAPI";
++            case 'x': return "XInput";
++            case 'r': return "raw input";
++            case 'w': return "Windows.Gaming.Input";
++            case 'g': return "GameInput";
++            case 'v': return "virtual";
++            default: return "DirectInput";
++            }
++        }
++
++        GamepadState readDevice(SDL_Gamepad *device)
++        {
++            GamepadState now;
++            for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT && b < 32; ++b)
++                if (SDL_GetGamepadButton(device, static_cast<SDL_GamepadButton>(b)))
++                    now.buttons |= 1u << b;
++            for (int a = 0; a < SDL_GAMEPAD_AXIS_COUNT && a < 6; ++a)
++                now.axes[a] = std::clamp(static_cast<float>(SDL_GetGamepadAxis(device, static_cast<SDL_GamepadAxis>(a))) / 32767.0f,
++                                         -1.0f, 1.0f);
++            return now;
++        }
++
++        // A button pressed, or a stick or trigger pushed past 40% of its travel, since the last read. A stick that is merely
++        // off its centre, or held still, is not a touch.
++        bool touched(const GamepadState &before, const GamepadState &now)
++        {
++            constexpr float kPushed = 0.4f;
++            if ((now.buttons & ~before.buttons) != 0)
++                return true;
++            for (int a = 0; a < 6; ++a)
++                if (std::abs(now.axes[a]) > kPushed && std::abs(before.axes[a]) <= kPushed)
++                    return true;
++            return false;
++        }
++
+         const char *backendName()
+         {
+             const char *value = std::getenv("PS2X_GPU");
+@@ -231,6 +281,8 @@ namespace ps2x::host
+         }
+         if (options.headless)
+             return true;
++        if (const int layouts = pads::loadLayouts(std::getenv("PS2X_PAD_LAYOUTS")); layouts > 0)
++            std::cerr << "[host] " << layouts << " more gamepad layouts" << std::endl;
+ 
+         s.window = SDL_CreateWindow(options.title, options.width, options.height, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN);
+         if (s.window == nullptr)
+@@ -276,9 +328,10 @@ namespace ps2x::host
+         closeAudio();
+         {
+             std::lock_guard<std::mutex> lock(s.padMutex);
+-            for (SDL_Gamepad *pad : s.pads)
+-                SDL_CloseGamepad(pad);
++            for (const HostPad &pad : s.pads)
++                SDL_CloseGamepad(pad.device);
+             s.pads.clear();
++            s.padInUse = 0;
+         }
+         if (s.device != nullptr)
+         {
+@@ -358,22 +411,46 @@ namespace ps2x::host
+                 s.mouseWheel += event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -event.wheel.y : event.wheel.y;
+                 break;
+             }
++            case SDL_EVENT_JOYSTICK_ADDED:
++                // Every controller comes this way first; one SDL has a layout for follows as a gamepad.
++                if (!SDL_IsGamepad(event.jdevice.which))
++                {
++                    const char *name = SDL_GetJoystickNameForID(event.jdevice.which);
++                    const bool guessed = pads::addGuessedLayout(event.jdevice.which);
++                    std::cerr << "[host] " << (name != nullptr ? name : "a controller")
++                              << (guessed ? ": no layout known, taken as a usual gamepad" : ": not a gamepad, left alone") << std::endl;
++                }
++                break;
+             case SDL_EVENT_GAMEPAD_ADDED:
+-                if (SDL_Gamepad *pad = SDL_OpenGamepad(event.gdevice.which))
++            {
+                 {
+                     std::lock_guard<std::mutex> lock(s.padMutex);
+-                    s.pads.push_back(pad);
+-                    std::cerr << "[host] gamepad connected: " << (SDL_GetGamepadName(pad) ? SDL_GetGamepadName(pad) : "?") << std::endl;
++                    if (std::any_of(s.pads.begin(), s.pads.end(),
++                                    [&event](const HostPad &pad) { return pad.id == event.gdevice.which; }))
++                        break; // announced again after its layout changed
++                }
++                if (SDL_Gamepad *device = SDL_OpenGamepad(event.gdevice.which))
++                {
++                    const char *name = SDL_GetGamepadName(device);
++                    std::cerr << "[host] gamepad connected: " << (name != nullptr ? name : "?") << " (" << padDriver(device) << ")"
++                              << std::endl;
++                    std::lock_guard<std::mutex> lock(s.padMutex);
++                    s.pads.push_back({device, event.gdevice.which, {}, false});
+                 }
+                 break;
++            }
+             case SDL_EVENT_GAMEPAD_REMOVED:
+             {
+                 std::lock_guard<std::mutex> lock(s.padMutex);
+                 for (auto it = s.pads.begin(); it != s.pads.end(); ++it)
+                 {
+-                    if (SDL_GetGamepadID(*it) == event.gdevice.which)
++                    if (it->id == event.gdevice.which)
+                     {
+-                        SDL_CloseGamepad(*it);
++                        const char *name = SDL_GetGamepadName(it->device);
++                        std::cerr << "[host] gamepad gone: " << (name != nullptr ? name : "?") << std::endl;
++                        if (s.padInUse == it->id)
++                            s.padInUse = 0;
++                        SDL_CloseGamepad(it->device);
+                         s.pads.erase(it);
+                         break;
+                     }
+@@ -551,7 +628,7 @@ namespace ps2x::host
+         std::lock_guard<std::mutex> lock(s.padMutex);
+         if (index < 0 || index >= static_cast<int>(s.pads.size()))
+             return false;
+-        return SDL_GetGamepadButton(s.pads[static_cast<size_t>(index)], static_cast<SDL_GamepadButton>(sdlButton));
++        return SDL_GetGamepadButton(s.pads[static_cast<size_t>(index)].device, static_cast<SDL_GamepadButton>(sdlButton));
+     }
+ 
+     float gamepadAxis(int index, int sdlAxis)
+@@ -560,10 +637,47 @@ namespace ps2x::host
+         std::lock_guard<std::mutex> lock(s.padMutex);
+         if (index < 0 || index >= static_cast<int>(s.pads.size()))
+             return 0.0f;
+-        const Sint16 value = SDL_GetGamepadAxis(s.pads[static_cast<size_t>(index)], static_cast<SDL_GamepadAxis>(sdlAxis));
++        const Sint16 value = SDL_GetGamepadAxis(s.pads[static_cast<size_t>(index)].device, static_cast<SDL_GamepadAxis>(sdlAxis));
+         return std::clamp(static_cast<float>(value) / 32767.0f, -1.0f, 1.0f);
+     }
+ 
++    bool readGamepadInUse(GamepadState &out, bool update)
++    {
++        State &s = state();
++        out = {};
++        if (s.headless || s.window == nullptr)
++            return false;
++        {
++            std::lock_guard<std::mutex> lock(s.padMutex);
++            if (s.pads.empty())
++                return false;
++        }
++        if (update)
++            SDL_UpdateGamepads();
++        std::lock_guard<std::mutex> lock(s.padMutex);
++        const HostPad *inUse = nullptr;
++        for (HostPad &pad : s.pads)
++        {
++            const GamepadState now = readDevice(pad.device);
++            if (!pad.read) // a button already down (the press that woke a wireless pad) counts; a stick off its centre does not
++                std::copy(now.axes, now.axes + 6, pad.last.axes);
++            if (s.padInUse != pad.id && touched(pad.last, now))
++            {
++                s.padInUse = pad.id;
++                const char *name = SDL_GetGamepadName(pad.device);
++                std::cerr << "[host] gamepad in use: " << (name != nullptr ? name : "?") << std::endl;
++            }
++            pad.last = now;
++            pad.read = true;
++        }
++        for (const HostPad &pad : s.pads)
++            if (pad.id == s.padInUse)
++                inUse = &pad;
++        if (inUse != nullptr)
++            out = inUse->last;
++        return !s.pads.empty();
++    }
++
+     bool openAudio(int rate, AudioCallback callback)
+     {
+         State &s = state();
+diff --git a/ps2xRuntime/src/lib/ps2_pad.cpp b/ps2xRuntime/src/lib/ps2_pad.cpp
+index 0d40125..43c4bcf 100644
+--- a/ps2xRuntime/src/lib/ps2_pad.cpp
++++ b/ps2xRuntime/src/lib/ps2_pad.cpp
+@@ -1,6 +1,9 @@
+ #include "runtime/ps2_pad.h"
+ #include "ps2_host_backend.h"
++#include "runtime/ps2_host.h"
+ #include "runtime/ps2_host_input.h"
++#include <SDL3/SDL_gamepad.h>
++#include <algorithm>
+ #include <atomic>
+ #include <chrono>
+ #include <cstdlib>
+@@ -130,6 +133,38 @@ namespace
+         bool m_started = false;
+     };
+ 
++    // PS2X_PAD_LOG=1: a line whenever what the game reads from its pad changes (buttons, and the sticks in eighths of their
++    // travel, so a stick's jitter does not fill the log).
++    void logPad(uint16_t held, const uint8_t sticks[4])
++    {
++        static const bool on = [] {
++            const char *value = std::getenv("PS2X_PAD_LOG");
++            return value != nullptr && value[0] == '1';
++        }();
++        if (!on)
++            return;
++        static std::mutex mutex;
++        static uint16_t lastHeld = 0;
++        static int lastSticks[4] = {0, 0, 0, 0};
++        int now[4]; // left x, left y, right x, right y: -4 to 4
++        const int order[4] = {2, 3, 0, 1};
++        for (int i = 0; i < 4; ++i)
++            now[i] = (static_cast<int>(sticks[order[i]]) - 128) / 31;
++        std::lock_guard<std::mutex> lock(mutex);
++        if (held == lastHeld && std::equal(now, now + 4, lastSticks))
++            return;
++        lastHeld = held;
++        std::copy(now, now + 4, lastSticks);
++        static const char *const kNames[16] = {"SELECT", "L3", "R3", "START", "UP", "RIGHT", "DOWN", "LEFT",
++                                               "L2", "R2", "L1", "R1", "TRIANGLE", "CIRCLE", "CROSS", "SQUARE"};
++        std::string line;
++        for (int b = 0; b < 16; ++b)
++            if ((held & (1u << b)) != 0)
++                line += std::string(line.empty() ? "" : "+") + kNames[b];
++        std::cerr << "[pad] " << (line.empty() ? "-" : line) << " left " << now[0] << "," << now[1] << " right " << now[2] << ","
++                  << now[3] << std::endl;
++    }
++
+     PadScript g_padScript;
+     std::atomic<uint16_t> g_injectedButtons{0};
+ }
+@@ -152,68 +187,61 @@ bool PSPadBackend::readState(int /*port*/, int /*slot*/, uint8_t *data, size_t s
+     data[4] = data[5] = data[6] = data[7] = kPadStickCenter;
+ 
+     uint16_t btns = 0xFFFFu;
+-    constexpr int kGamepad = 0;
+     auto clearBit = [&btns](uint16_t mask)
+     { btns &= ~mask; };
+ 
+-    // Read the host now (XInput pad, keyboard) rather than use the window's last event poll, which can be a display period old;
+-    // PS2X_HOST_INPUT=polled keeps the polled state only (runtime/ps2_host_input.h).
++    // Read the host now (controllers, keyboard) rather than use the window's last event poll, which can be a display period
++    // old; PS2X_HOST_INPUT=polled keeps the polled state only (runtime/ps2_host_input.h).
+     static const bool freshInput = []()
+     {
++        ps2xHostLoadBindings();
+         const char *value = std::getenv("PS2X_HOST_INPUT");
+         return value == nullptr || std::strcmp(value, "polled") != 0;
+     }();
+-    PS2HostPadState fresh{};
+     uint16_t keys = 0;
+-    const bool xinput = freshInput && ps2xHostReadXInputPad(fresh);
+-    const bool useGamepad = !xinput && IsGamepadAvailable(kGamepad);
++    ps2x::host::GamepadState pad;
++    const bool usePad = ps2x::host::readGamepadInUse(pad, freshInput);
+     // Read fresh, the keyboard works alongside a pad; the polled path keeps the old rule (keyboard only without a pad).
+     const bool freshKeyboard = freshInput && ps2xHostReadKeyboard(GetWindowHandle(), keys);
+-    ps2xNotePadRead(!useGamepad && (xinput || freshKeyboard));
++    ps2xNotePadRead(freshInput && (usePad || freshKeyboard));
+ 
+     if (freshKeyboard)
+     {
+         btns &= static_cast<uint16_t>(~keys);
+     }
+-    if (xinput)
+-    {
+-        btns &= static_cast<uint16_t>(~fresh.held);
+-        data[4] = fresh.rx;
+-        data[5] = fresh.ry;
+-        data[6] = fresh.lx;
+-        data[7] = fresh.ly;
+-    }
+-    else if (useGamepad)
++    if (usePad)
+     {
+         // The controller's buttons by place, then the PS2 buttons they stand for (PS2X_PAD_BUTTONS, ps2_host_input.h).
+         const struct
+         {
+-            int button;
++            SDL_GamepadButton button;
+             uint16_t place;
+-        } kPlaces[] = {{GAMEPAD_BUTTON_LEFT_FACE_UP, kHostPadDpadUp},       {GAMEPAD_BUTTON_LEFT_FACE_DOWN, kHostPadDpadDown},
+-                       {GAMEPAD_BUTTON_LEFT_FACE_LEFT, kHostPadDpadLeft},   {GAMEPAD_BUTTON_LEFT_FACE_RIGHT, kHostPadDpadRight},
+-                       {GAMEPAD_BUTTON_RIGHT_FACE_DOWN, kHostPadSouth},     {GAMEPAD_BUTTON_RIGHT_FACE_RIGHT, kHostPadEast},
+-                       {GAMEPAD_BUTTON_RIGHT_FACE_LEFT, kHostPadWest},      {GAMEPAD_BUTTON_RIGHT_FACE_UP, kHostPadNorth},
+-                       {GAMEPAD_BUTTON_LEFT_TRIGGER_1, kHostPadLeftShoulder}, {GAMEPAD_BUTTON_RIGHT_TRIGGER_1, kHostPadRightShoulder},
+-                       {GAMEPAD_BUTTON_LEFT_TRIGGER_2, kHostPadLeftTrigger}, {GAMEPAD_BUTTON_RIGHT_TRIGGER_2, kHostPadRightTrigger},
+-                       {GAMEPAD_BUTTON_MIDDLE_RIGHT, kHostPadStart},        {GAMEPAD_BUTTON_MIDDLE_LEFT, kHostPadBack},
+-                       {GAMEPAD_BUTTON_LEFT_THUMB, kHostPadLeftStick},      {GAMEPAD_BUTTON_RIGHT_THUMB, kHostPadRightStick}};
++        } kPlaces[] = {{SDL_GAMEPAD_BUTTON_DPAD_UP, kHostPadDpadUp},       {SDL_GAMEPAD_BUTTON_DPAD_DOWN, kHostPadDpadDown},
++                       {SDL_GAMEPAD_BUTTON_DPAD_LEFT, kHostPadDpadLeft},   {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, kHostPadDpadRight},
++                       {SDL_GAMEPAD_BUTTON_SOUTH, kHostPadSouth},          {SDL_GAMEPAD_BUTTON_EAST, kHostPadEast},
++                       {SDL_GAMEPAD_BUTTON_WEST, kHostPadWest},            {SDL_GAMEPAD_BUTTON_NORTH, kHostPadNorth},
++                       {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, kHostPadLeftShoulder},
++                       {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, kHostPadRightShoulder},
++                       {SDL_GAMEPAD_BUTTON_START, kHostPadStart},          {SDL_GAMEPAD_BUTTON_BACK, kHostPadBack},
++                       {SDL_GAMEPAD_BUTTON_LEFT_STICK, kHostPadLeftStick}, {SDL_GAMEPAD_BUTTON_RIGHT_STICK, kHostPadRightStick}};
++        constexpr float kTriggerHeld = 30.0f / 255.0f; // XInput's own threshold for a trigger as a button
+         uint16_t places = 0;
+         for (const auto &p : kPlaces)
+-            if (IsGamepadButtonDown(kGamepad, p.button))
++            if ((pad.buttons & (1u << p.button)) != 0)
+                 places |= p.place;
++        if (pad.axes[SDL_GAMEPAD_AXIS_LEFT_TRIGGER] > kTriggerHeld)
++            places |= kHostPadLeftTrigger;
++        if (pad.axes[SDL_GAMEPAD_AXIS_RIGHT_TRIGGER] > kTriggerHeld)
++            places |= kHostPadRightTrigger;
+         btns &= static_cast<uint16_t>(~ps2xHostMapPadButtons(places));
+ 
+-        float lx = GetGamepadAxisMovement(kGamepad, GAMEPAD_AXIS_LEFT_X);
+-        float ly = GetGamepadAxisMovement(kGamepad, GAMEPAD_AXIS_LEFT_Y);
+-        float rx = GetGamepadAxisMovement(kGamepad, GAMEPAD_AXIS_RIGHT_X);
+-        float ry = GetGamepadAxisMovement(kGamepad, GAMEPAD_AXIS_RIGHT_Y);
+-        data[6] = static_cast<uint8_t>(128 + lx * 127);
+-        data[7] = static_cast<uint8_t>(128 + ly * 127);
+-        data[4] = static_cast<uint8_t>(128 + rx * 127);
+-        data[5] = static_cast<uint8_t>(128 + ry * 127);
++        const auto stick = [&pad](SDL_GamepadAxis axis) { return static_cast<uint8_t>(128 + static_cast<int>(pad.axes[axis] * 127.0f)); };
++        data[4] = stick(SDL_GAMEPAD_AXIS_RIGHTX);
++        data[5] = stick(SDL_GAMEPAD_AXIS_RIGHTY);
++        data[6] = stick(SDL_GAMEPAD_AXIS_LEFTX);
++        data[7] = stick(SDL_GAMEPAD_AXIS_LEFTY);
+     }
+-    else if (!freshKeyboard)
++    if (!freshKeyboard && (!usePad || freshInput))
+     {
+         if (IsKeyDown(KEY_UP) || IsKeyDown(KEY_W))
+             clearBit(PAD_UP);
+@@ -249,5 +277,6 @@ bool PSPadBackend::readState(int /*port*/, int /*slot*/, uint8_t *data, size_t s
+ 
+     data[2] = static_cast<uint8_t>(btns & 0xFF);
+     data[3] = static_cast<uint8_t>(btns >> 8);
++    logPad(static_cast<uint16_t>(~btns), data + 4);
+     return true;
+ }

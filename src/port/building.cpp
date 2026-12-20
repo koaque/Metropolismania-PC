@@ -3,6 +3,7 @@
 // for the types built on the business type) with the same arguments, then puts its own table in vtable and takes what else it
 // needs from the record.
 
+#include "enhance.h"
 #include "game_functions.h"
 #include "game_globals.h"
 #include "places.h"
@@ -1403,6 +1404,7 @@ namespace mm
         const GuestPtr<A3DObject> ride = globals::parkRideModel;
         for (int row = 0; row < 4; ++row)
             ride->matrix[row] = matrix[row];
+        const port::enhance::Moving moving(port::enhance::Mover::Ride, obj->id); // enhancement (MMPC_HIGH_REFRESH)
         Instance_DrawModel(ride, colour, 0, mode);
     }
 

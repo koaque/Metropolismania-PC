@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace mm::render
 {
@@ -57,7 +58,7 @@ namespace mm::render
         // the VU flushes to zero).
         bool positive(float product)
         {
-            return product > 0.0f && std::fpclassify(product) == FP_NORMAL;
+            return product >= std::numeric_limits<float>::min() && product <= std::numeric_limits<float>::max();
         }
 
         uint8_t toByte(float f)
@@ -83,8 +84,9 @@ namespace mm::render
             // (mode 1 clips, mode 0 no fog, others fog) rather than 0x1A3C80's two (mode 0 no fog, others fog).
             // `unlit`: 0x1A8330, 0x1A3C80's no-fog loop with the light replaced by the vertex's own colour (times the batch's
             // red, green and blue only), but for the strip's last vertex, which keeps the lit colour; the draw mode not read.
-            ModelProgram(uint32_t modeAddress, bool clipping, bool unlit = false)
-                : m_modeAddress(modeAddress), m_clipping(clipping), m_unlit(unlit)
+            // `between`: the in-between VIF1's (MMPC_HIGH_REFRESH): the strip loop sends every vertex (VuPacket::everyVertex).
+            ModelProgram(uint32_t modeAddress, bool clipping, bool unlit, bool between)
+                : m_modeAddress(modeAddress), m_clipping(clipping), m_unlit(unlit), m_everyVertex(between)
             {
             }
 
@@ -182,12 +184,19 @@ namespace mm::render
                 const float fogA = m.real(16, 3), fogB = m.real(17, 3);
                 m_screenPos.resize(static_cast<size_t>(count));
                 m_q.resize(static_cast<size_t>(count));
+                using namespace vumath;
+                Lanes screen[4], clip[4], lightMatrix[3], lightColour[4];
+                for (int i = 0; i < 4; ++i)
+                    screen[i] = lanes(m_screen[i]), clip[i] = lanes(m_clip[i]), lightColour[i] = lanes(m_lightColour[i]);
+                for (int i = 0; i < 3; ++i)
+                    lightMatrix[i] = lanes(m_light[i]);
+                const Lanes batchColour = lanes(m_batchColour);
                 for (int32_t j = 0; j < count; ++j)
                 {
-                    const Vec4 t = transform(fixed12(m, base + 4u * j), m_screen);
-                    const float q = 1.0f / t.w;
+                    const Lanes t = vumath::transform(fixed12Lanes(m.qword(base + 4u * j)), screen);
+                    const float q = 1.0f / whole(t).w;
                     m_q[j] = q;
-                    m_screenPos[j] = {t.x * q, t.y * q, t.z * q, t.w * q};
+                    m_screenPos[j] = whole(t * all(q));
                 }
                 m_facing.assign(static_cast<size_t>(count), 0);
                 for (int32_t k = 0; k + 2 < count; ++k)
@@ -204,33 +213,35 @@ namespace mm::render
                 packet.tagLo = tagWords(m.word(top, 0), fog ? m.word(top, 1) : m.word(top + 1, 1)); // no fog: qword 1's tag word
                 packet.tagHi = tagWords(m.word(top, 2), m.word(top, 3));
                 packet.vertices.reserve(static_cast<size_t>(count));
+                packet.everyVertex = m_everyVertex;
                 uint32_t clipHistory = m_clipFlags; // the clip bits of the last three written vertices, newest lowest
                 for (int32_t j = 0; j < count; ++j)
                 {
                     const bool tail = j >= count - 2;
-                    if (!tail && !(facing(j) || facing(j - 1) || facing(j - 2)))
+                    if (!m_everyVertex && !tail && !(facing(j) || facing(j - 1) || facing(j - 2)))
                         continue;
                     const uint32_t v = base + 4u * j;
-                    clipHistory = ((clipHistory << 6) | clipBits(transform(fixed12(m, v), m_clip))) & 0xFFFFFF;
-                    VuVertex o;
+                    clipHistory = ((clipHistory << 6) | vumath::clipBits(vumath::transform(fixed12Lanes(m.qword(v)), clip))) & 0xFFFFFF;
+                    VuVertex &o = packet.vertices.emplace_back();
                     const Vec4 &s = m_screenPos[j];
                     o.x = s.x, o.y = s.y, o.z = s.z;
                     o.fog = fog ? std::max(std::min(fogA + fogB * m_q[j], 255.0f), 0.0f) : s.w;
                     o.s = m.real(v + 3, 0) * m_q[j];
                     o.t = m.real(v + 3, 1) * m_q[j];
                     o.q = m.real(v + 3, 2) * m_q[j];
-                    const Vec4 lit = light(m, v + 1), colour = integers(m, v + 2);
+                    // the light at the vertex, as light() has it
+                    const Lanes lit = vumath::lightSum(notNegative(vumath::transform3(fixed12Lanes(m.qword(v + 1)), lightMatrix)), lightColour);
+                    const Lanes colour = integerLanes(m.qword(v + 2));
                     if (m_unlit)
+                    {
+                        const Vec4 full = whole(j == count - 1 ? lit * colour : colour);
                         for (int i = 0; i < 4; ++i)
-                        {
-                            const float own = j == count - 1 ? lit[i] * colour[i] : colour[i];
-                            o.rgba[i] = toByte(std::min(i < 3 ? own * m_batchColour[i] : own, 255.0f));
-                        }
+                            o.rgba[i] = toByte(std::min(i < 3 ? full[i] * m_batchColour[i] : full[i], 255.0f));
+                    }
                     else
-                        for (int i = 0; i < 4; ++i)
-                            o.rgba[i] = toByte(std::min(lit[i] * colour[i] * m_batchColour[i], 255.0f));
-                    o.adc = (clipHistory & 0x3FFFF) != 0 || !facing(j - 2);
-                    packet.vertices.push_back(o);
+                        colourBytes(lit * colour * batchColour, o.rgba);
+                    o.adc = (clipHistory & 0x3FFFF) != 0 || (!m_everyVertex && !facing(j - 2));
+                    o.source = static_cast<uint16_t>(j);
                 }
                 packet.tagLo = (packet.tagLo & ~0xFFFFFFFFull) | 0x8000u | static_cast<uint32_t>(packet.vertices.size()); // NLOOP, EOP
                 m_clipFlags = clipHistory;
@@ -376,7 +387,7 @@ namespace mm::render
             }
 
             uint32_t m_modeAddress;
-            bool m_clipping, m_unlit;
+            bool m_clipping, m_unlit, m_everyVertex;
             Vec4 m_screen[4], m_clip[4], m_light[3];
             Vec4 m_lightColour[4], m_batchColour;
             bool m_ready = false;
@@ -391,19 +402,19 @@ namespace mm::render
 
     VuProgram *nativeModelProgram0(int set)
     {
-        static ModelProgram s_program(0x32, false), s_between(0x32, false);
+        static ModelProgram s_program(0x32, false, false, false), s_between(0x32, false, false, true);
         return set != 0 ? &s_between : &s_program;
     }
 
     VuProgram *nativeModelProgram1(int set)
     {
-        static ModelProgram s_program(0xC0, true), s_between(0xC0, true);
+        static ModelProgram s_program(0xC0, true, false, false), s_between(0xC0, true, false, true);
         return set != 0 ? &s_between : &s_program;
     }
 
     VuProgram *nativeUnlitModelProgram(int set)
     {
-        static ModelProgram s_program(0x32, false, true), s_between(0x32, false, true);
+        static ModelProgram s_program(0x32, false, true, false), s_between(0x32, false, true, true);
         return set != 0 ? &s_between : &s_program;
     }
 }

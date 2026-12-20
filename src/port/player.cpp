@@ -88,6 +88,7 @@ namespace mm
             return;
         A3D_AnimateIfRoom(player->model, player->animation, player->animTime);
         A3DObject_UpdateMatrices(player->model);
+        const port::enhance::Moving moving(port::enhance::Mover::Player, 0); // enhancement (MMPC_HIGH_REFRESH)
         Instance_DrawModelLit(player->model, player.field(&Player::colour), player->mode, city->bag->outfit);
     }
 

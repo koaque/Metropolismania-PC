@@ -345,4 +345,50 @@ namespace port::enhance
     }
 
     bool frameListMarked() { return !marks().empty(); }
+
+    namespace
+    {
+        constexpr uint32_t kInstanceSlots = 1800; // gfx.cpp InstanceBuf_Init: two buffers of as many
+        uint32_t s_mover = 0;                     // kind and index of the one being drawn, 0 for none
+        uint32_t s_parts[2][kInstanceSlots];      // by buffer and slot: the part in it
+
+        // Which instance slot starts at `address`: its buffer and place, or false.
+        bool slotAt(uint32_t address, uint32_t &buffer, uint32_t &slot)
+        {
+            for (buffer = 0; buffer < 2; ++buffer)
+            {
+                const uint32_t first = mm::globals::instanceBuffers[buffer].address & 0x01FFFFFFu;
+                const uint32_t offset = (address & 0x01FFFFFFu) - first;
+                if (first != 0 && offset < kInstanceSlots * sizeof(mm::InstanceSlot) && offset % sizeof(mm::InstanceSlot) == 0)
+                {
+                    slot = offset / static_cast<uint32_t>(sizeof(mm::InstanceSlot));
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    Moving::Moving(Mover kind, uint32_t index)
+    {
+        if (highRefresh())
+            s_mover = (static_cast<uint32_t>(kind) << 28) | ((index & 0xFFFFu) << 12);
+    }
+
+    Moving::~Moving() { s_mover = 0; }
+
+    void noteInstance(uint32_t slot, uint32_t matrix)
+    {
+        if (!highRefresh())
+            return;
+        uint32_t buffer = 0, place = 0;
+        if (slotAt(slot, buffer, place)) // the part by its node's matrix: its place in the list changes when an umbrella opens
+            s_parts[buffer][place] = s_mover != 0 ? s_mover | ((matrix >> 4) & 0xFFFu) : 0;
+    }
+
+    uint32_t instancePart(uint32_t tagAddress)
+    {
+        uint32_t buffer = 0, place = 0;
+        return slotAt(tagAddress, buffer, place) ? s_parts[buffer][place] : 0;
+    }
 }

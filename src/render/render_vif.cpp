@@ -33,6 +33,10 @@ namespace mm::render
                     m_markLow = imm;
                 else if (num == kProgramMarkHigh)
                     m_pending = (imm << 16) | m_markLow;
+                else if (num == kPartMarkLow)
+                    m_partLow = imm;
+                else if (num == kPartMarkHigh)
+                    m_part = (imm << 16) | m_partLow;
                 else if (num == kSpanMark && imm == static_cast<uint32_t>(port::enhance::Span::WorldCamera))
                     m_adjustCamera = true;
                 else if (num == kSpanMark && imm == static_cast<uint32_t>(port::enhance::Span::Extras))
@@ -158,6 +162,12 @@ namespace mm::render
             }
             if (m_adjustCamera && address == 0 && count >= 8)
                 adjustWorldCamera(count);
+            if (m_part != 0 && address == 0x2B && count >= 5)
+            {
+                if (m_between)
+                    betweenInstance();
+                m_part = 0;
+            }
             return bytes;
         }
 
@@ -179,6 +189,12 @@ namespace mm::render
         unpack::general(job, vn, vl, m_mode);
         if (m_adjustCamera && address == 0 && count >= 8)
             adjustWorldCamera(count);
+        if (m_part != 0 && address == 0x2B && count >= 5)
+        {
+            if (m_between)
+                betweenInstance();
+            m_part = 0;
+        }
         return bytes;
     }
 
@@ -228,6 +244,49 @@ namespace mm::render
         }
     }
 
+    // The in-between VIF1: the instance matrix just uploaded (0x2C to 0x2F, the last w being the draw mode) halfway from where
+    // the same part was in the frame before, element by element as for the camera. A part that was not drawn then, or that
+    // jumped (more than a tile, or an axis turned by over 60 degrees: placed somewhere else, or its animation started over),
+    // stays where the frame has it.
+    void Vif1::betweenInstance()
+    {
+        constexpr uint32_t kMatrix = 0x2C;
+        std::array<float, 16> now;
+        for (uint32_t row = 0; row < 4; ++row)
+            for (uint32_t lane = 0; lane < 4; ++lane)
+                now[row * 4 + lane] = m_memory.real(kMatrix + row, lane);
+        Part &part = m_parts[m_part];
+        if (part.frame != m_frame)
+        {
+            part.continued = part.frame + 1 == m_frame;
+            part.before = part.now;
+            part.now = now;
+            part.frame = m_frame;
+        }
+        const std::array<float, 16> &before = part.before;
+        if (!part.continued)
+            ++m_counts.fresh;
+        if (!part.continued || now == before)
+            return;
+        ++m_counts.jumped; // until it proves not to have
+        const auto dot = [](const float *a, const float *b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+        const float step[3] = {now[12] - before[12], now[13] - before[13], now[14] - before[14]};
+        if (!(dot(step, step) <= 1.0f))
+            return;
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            const float *a = &now[axis * 4], *b = &before[axis * 4];
+            if (!(dot(a, b) >= 0.5f * std::sqrt(dot(a, a) * dot(b, b))))
+                return;
+        }
+        for (uint32_t row = 0; row < 4; ++row)
+            for (uint32_t lane = 0; lane < 3; ++lane)
+                m_memory.setReal(kMatrix + row, lane, 0.5f * (before[row * 4 + lane] + now[row * 4 + lane]));
+        --m_counts.jumped;
+        ++m_counts.halfway;
+        m_moved = true;
+    }
+
     // The far plane d times farther. The programs drop a triangle when a corner fails the clip test, +z included, and the
     // depth past the far plane falls below the far depth (the renderer takes it as 0), so what the extras pass draws past
     // the camera's far plane (50 for the city camera, while the game's own terrain stops at 28 to 35) would not show.
@@ -253,10 +312,9 @@ namespace mm::render
         const double n = -q / (p + 1.0), f = -q / (p - 1.0);
         const double b = ratio(0), a = constant(0, b);
         const double nearDepth = a / n + b, farDepth = a / f + b;
-        static bool s_logged = false; // the first camera's values, once, to see what the upload holds
-        if (!s_logged)
+        static std::atomic<bool> s_logged{false}; // the first camera's values, once, to see what the upload holds
+        if (!s_logged.exchange(true, std::memory_order_relaxed))
         {
-            s_logged = true;
             std::cerr << "[render] view distance: the world camera's near " << n << ", far " << f << " (depth " << nearDepth << " to "
                       << farDepth << "), far moved to " << f * d << std::endl;
         }

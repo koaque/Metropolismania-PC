@@ -454,9 +454,14 @@ namespace mm::render
     void Gs::vuPacket(const VuPacket &packet, const VuPacket *between)
     {
         m_fromVu = true;
-        // the in-between run's packet, slot for slot: only when it has the same slots (a program that clips makes more or
-        // fewer vertices where the camera differs; then this packet's vertices stand in)
-        m_betweenPacket = m_between && between != nullptr && between->vertices.size() == packet.vertices.size() ? between : nullptr;
+        // the in-between run's packet: a model's by its vertices' numbers, any other slot for slot, only when it has the same
+        // slots (a program that clips makes more or fewer vertices where the camera differs; then this packet's stand in)
+        m_betweenPacket = m_between && between != nullptr &&
+                                  (between->everyVertex || between->vertices.size() == packet.vertices.size())
+                              ? between
+                              : nullptr;
+        if (m_between)
+            (m_betweenPacket != nullptr ? m_frame.betweenPaired : m_frame.betweenAlone) += static_cast<uint32_t>(packet.vertices.size());
         m_packetBase = packet.vertices.data();
         struct Done
         {
@@ -621,18 +626,20 @@ namespace mm::render
     {
         if (m_betweenPacket == nullptr || m_packetBase == nullptr)
             return made;
-        const size_t slot = static_cast<size_t>(&in - m_packetBase);
+        const size_t slot = m_betweenPacket->everyVertex ? in.source : static_cast<size_t>(&in - m_packetBase);
         if (slot >= m_betweenPacket->vertices.size())
             return made;
         const VuVertex &other = m_betweenPacket->vertices[slot];
         if (other.stale || (other.adc && !in.adc))
             return made;
+        if (in.hasRgba && in.hasSt)
+            return makeVertex(other); // which reads none of the flags
         VuVertex v = other;
         v.stale = in.stale;
         v.adc = in.adc;
         v.hasSt = in.hasSt;
         v.hasRgba = in.hasRgba;
-        return in.hasRgba && in.hasSt ? makeVertex(v) : makeFilledVertex(v);
+        return makeFilledVertex(v);
     }
 
     // A vertex without its own RGBAQ or ST takes the ones the GS has (kept out of line: the copy is the rare case).
@@ -1159,12 +1166,33 @@ namespace mm::render
             {
                 const uint32_t first = static_cast<uint32_t>(m_frame.vertices.size());
                 uint32_t count = 0;
-                for (size_t j = 2; j < n; ++j)
-                    if (!v[j].adc)
-                    {
-                        putVertices(&m_strip[j - 2], 3, state, m_between ? &m_betweenStrip[j - 2] : nullptr);
-                        count += 3;
-                    }
+                const uint64_t attributes = (m_prmodecont & 1) ? m_prim : m_prmode;
+                if (((attributes >> 3) & 1) != 0 && state.texture != kPreviousFrame) // as putVertices copies these, all at once
+                {
+                    const auto triangles = [&](std::vector<Vertex> &into, const std::vector<Vertex> &strip) {
+                        if (m_triangles.size() < 3 * n)
+                            m_triangles.resize(3 * n);
+                        Vertex *out = m_triangles.data();
+                        for (size_t j = 2; j < n; ++j)
+                            if (!v[j].adc)
+                            {
+                                std::memcpy(out, &strip[j - 2], 3 * sizeof(Vertex));
+                                out += 3;
+                            }
+                        into.insert(into.end(), m_triangles.data(), out);
+                        count = static_cast<uint32_t>(out - m_triangles.data());
+                    };
+                    triangles(m_frame.vertices, m_strip);
+                    if (m_between)
+                        triangles(m_frame.betweenVertices, m_betweenStrip);
+                }
+                else
+                    for (size_t j = 2; j < n; ++j)
+                        if (!v[j].adc)
+                        {
+                            putVertices(&m_strip[j - 2], 3, state, m_between ? &m_betweenStrip[j - 2] : nullptr);
+                            count += 3;
+                        }
                 addToBatch(state, first, count);
             }
         }
@@ -1220,6 +1248,12 @@ namespace mm::render
             for (; i < size; ++i)
                 word(p[i]);
         };
+        // MMPC_FRAME_HASH=2 leaves out DrawState::hud, and with it where that alone starts a new batch: the marks behind it are
+        // only made with widescreen, a longer view or high refresh on, and it changes nothing in a 4:3 frame.
+        static const bool s_noHud = [] {
+            const char *value = std::getenv("MMPC_FRAME_HASH");
+            return value != nullptr && value[0] == '2';
+        }();
         size_t covered = 0; // vertices outside every batch (none expected) are hashed whole, after the batches' own
         for (const Batch &b : frame.batches)
         {
@@ -1238,8 +1272,21 @@ namespace mm::render
         }
         if (covered != frame.vertices.size())
             bytes(frame.vertices.data(), frame.vertices.size() * sizeof(Vertex));
-        for (const Batch &b : frame.batches)
+        for (size_t at = 0; at < frame.batches.size(); ++at)
         {
+            Batch b = frame.batches[at];
+            if (s_noHud)
+            {
+                b.state.hud = 0;
+                for (; at + 1 < frame.batches.size() && frame.batches[at + 1].first == b.first + b.count; ++at)
+                {
+                    DrawState next = frame.batches[at + 1].state;
+                    next.hud = 0;
+                    if (!(next == b.state))
+                        break;
+                    b.count += frame.batches[at + 1].count;
+                }
+            }
             const DrawState &s = b.state;
             word(b.first);
             word(b.count);
@@ -1283,7 +1330,7 @@ namespace mm::render
         }
         static const bool logHash = [] {
             const char *value = std::getenv("MMPC_FRAME_HASH");
-            return value != nullptr && value[0] == '1';
+            return value != nullptr && (value[0] == '1' || value[0] == '2');
         }();
         // each line written whole, so other threads' output cannot land inside it
         const auto logLine = [](const std::ostringstream &line) {
@@ -1296,6 +1343,13 @@ namespace mm::render
             std::ostringstream line;
             line << "[render] frame " << m_frame.number << " hash " << std::hex << frameHash(m_frame) << std::dec << " vertices "
                  << m_frame.vertices.size() << " batches " << m_frame.batches.size();
+            if (m_between) // the in-between picture's vertices, drawn by the same batches
+            {
+                Frame other;
+                other.vertices = m_frame.betweenVertices;
+                other.batches = m_frame.batches;
+                line << " between " << std::hex << frameHash(other) << std::dec;
+            }
             logLine(line);
         }
         // MMPC_FRAME_HASH_AT=N: frame N batch by batch (its range, main state and the hash of it alone), to find where two
