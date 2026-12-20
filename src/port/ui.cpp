@@ -967,7 +967,7 @@ namespace mm
                 menu->cursorY = (menu->visibleItems - 1) * menu->itemHeight;
             }
         }
-        if (padPressed(pad::kCross)) // Cross
+        if (padPressed(pad::kCross))
         {
             if (menu->canSelect == 0)
                 return 0;
@@ -975,7 +975,7 @@ namespace mm
             playSound(se::kDecide);
             return 1;
         }
-        if (padPressed(pad::kTriangle)) // Triangle
+        if (padPressed(pad::kTriangle))
         {
             if (menu->canCancel == 0)
                 return 0;
@@ -983,7 +983,7 @@ namespace mm
             *choice = -1;
             return 1;
         }
-        if (padRepeats(pad::kUp)) // up
+        if (padRepeats(pad::kUp))
         {
             if (menu->cursorY > 0 || menu->scroll < 0)
             {
@@ -992,7 +992,7 @@ namespace mm
             }
             return 0;
         }
-        if (padRepeats(pad::kDown)) // down
+        if (padRepeats(pad::kDown))
         {
             const int shown = menu->itemCount < menu->visibleItems ? menu->itemCount : menu->visibleItems;
             if (menu->cursorY < (shown - 1) * menu->itemHeight || menu->itemHeight * (menu->visibleItems - menu->itemCount) < menu->scroll)
@@ -2291,11 +2291,10 @@ namespace mm
         openPickBox(cursor, view, frame.at(&Locals::box));
     }
 
-    // The Cross button on the thing under the cursor (target; 0xFFFF for nothing), when the city is in mode 1 and the Square-side
-    // button 0x20 is not held. A cursor on a building (targetIsPerson 0) either picks the tile (the player is in mode 3) or
-    // starts a talk about the object (mode view 1), or asks for mode 0xA with its marks reset; with a person view, unless the
-    // player is in mode 3, a talk starts about the building at the person's tile (x and z on the 128-tile map, from the map's
-    // person record).
+    // Cross on what is under the cursor (target; 0xFFFF for nothing), when the city is in its walking mode and Circle is not held. On a
+    // building it either picks the tile (the player holds the expulsion order) or starts a talk about the object, or, where several
+    // buildings are stacked on the tile, opens the list of them. On a person, unless the player holds the expulsion order, a talk starts about the building
+    // on the person's tile.
     void CityCursor_Move(GuestPtr<CityCursor> cursor, GuestPtr<CityScene> city, int enabled)
     {
         if (cursor->target == 0xFFFF || enabled == 0)
@@ -2316,13 +2315,13 @@ namespace mm
                 cursor->frameStep = 0;
                 cursor->openTimer = 0;
             }
-            else if (Player_GetMode(player()) == 3)
+            else if (Player_GetMode(player()) == player_mode::kExpulsionOrder)
                 CityCursor_SelectTile(cursor, cursor->target, city);
             else
                 CityScene_StartTalk(city, 0, cursor->target, kNoPerson, 0);
             return;
         }
-        if (Player_GetMode(player()) == 3)
+        if (Player_GetMode(player()) == player_mode::kExpulsionOrder)
             return;
         const GuestPtr<CityMap> map = city->map;
         const uint32_t person = cursor->target;

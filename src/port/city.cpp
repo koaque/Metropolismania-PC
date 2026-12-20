@@ -1174,7 +1174,7 @@ namespace mm
             {
                 city->shown[city_part::kCursor] = 0;
                 markers->visible = 1;
-                if ((Laptop_CountActive() & 0x10) != 0)
+                if ((Laptop_CountActive() & (1u << laptop_entry::kTownPages)) != 0)
                     markers->nodes[3] = 4;
             }
         }

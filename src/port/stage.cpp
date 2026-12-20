@@ -456,7 +456,7 @@ namespace mm
                 uint32_t buttons = Pad_Held(0);
                 if (stage == 6)
                     buttons = 0;
-                if (buttons == 0x800 || buttons == 0x40 || globals::telopScrollEnds[kind] < scene->scroll)
+                if (buttons == pad::kStart || buttons == pad::kCross || globals::telopScrollEnds[kind] < scene->scroll)
                 {
                     scene->fade = 1;
                     SoundCmd_MidiFade(0, 0, 32, 0);

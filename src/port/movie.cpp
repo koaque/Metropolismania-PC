@@ -2205,10 +2205,10 @@ namespace mm
     }
 
     // The mission movies: nothing (0) while the sound driver is busy or says it is. Missions 1 to 5 play
-    // DATA\MPEG\MISSION<n>.PSS at 640 x 448, skippable with Start or Cross (0x840), the sound faded out at the end and the screen
+    // DATA\MPEG\MISSION<n>.PSS at 640 x 448, skippable with Start or Cross, the sound faded out at the end and the screen
     // cleared; mission 1 first loads its subtitles (MISSION1.BIN, whole, and the subtitle packet built), the only movie with
     // them (the next subtitle starts at -1, none, and is 0 only for it). Mission 6 plays ENDING.PSS with no skipping and cut at
-    // its picture 0x6B4 (1716 of its 1743: the fade speed 0 takes it to the end at once). Returns 1 once the movie has played.
+    // its picture 1716 (of its 1743: the fade speed 0 takes it to the end at once). Returns 1 once the movie has played.
     int PlayMissionMovie(char mission)
     {
         struct Locals
@@ -2253,7 +2253,7 @@ namespace mm
             Movie_BuildSubtitlePacket();
             File_dtor(file, -1);
         }
-        Movie_Play(moviePath, 640, 448, 640, 448, 1, 0x840, 32, 0, 1);
+        Movie_Play(moviePath, 640, 448, 640, 448, 1, pad::kStart | pad::kCross, 32, 0, 1);
         return 1;
     }
 
@@ -2265,7 +2265,7 @@ namespace mm
             return 0;
         if (Sound_IsDriverBusy() != 0)
             return 0;
-        Movie_Play(globals::kPathOpeningPss, 640, 448, 640, 448, 1, 0x840, 32, 0, 1);
+        Movie_Play(globals::kPathOpeningPss, 640, 448, 640, 448, 1, pad::kStart | pad::kCross, 32, 0, 1);
         return 1;
     }
 
