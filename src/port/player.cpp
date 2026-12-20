@@ -583,7 +583,7 @@ namespace mm
     }
 
     // Placing a Small Goods item from the bag with the player's cursor: the item's footprint (the size of its
-    // building type, 0x115 + the item's kind) is centred on the tile under the cursor (half a tile further for an odd size)
+    // building type, the first small goods + the item's kind) is centred on the tile under the cursor (half a tile further for an odd size)
     // and tested (mm_Map_CanPlace); the footprint is highlighted in blue when it can be placed and red when not. Cross places it
     // (mm_Map_PlaceSmallGoods, sound 3, one of the item used up) or, when it cannot be placed, plays sound 4; Triangle cancels
     // (sound 2, the item kept). Placing and cancelling, and an item with no setup kind (-1), take the player back to its previous
@@ -607,7 +607,7 @@ namespace mm
             leave();
             return;
         }
-        const uint32_t typeIndex = frame->kind + 0x115;
+        const uint32_t typeIndex = frame->kind + types::kFirstSmallGoods;
         const int32_t size = globals::buildingType(typeIndex)->size;
         const ps2f half = fromInt(size & 1) / 2.0f;
         const int x = sdk::fptosi(64.0f + (player->position.x + half - 0.5f));

@@ -1628,7 +1628,7 @@ namespace mm
                     if (links(target)[i] == tile)
                         return links(from)[dir];
                 const int shape = block->variant;
-                if (shape == 7 || shape == 0xB || shape == 0xD || shape == 0xE || shape == 0xF)
+                if (road_shape::isJunction(shape))
                 {
                     for (int i = 0; i < 4; ++i)
                     {
@@ -1650,7 +1650,7 @@ namespace mm
                     heading = heading == 0 ? 1 : heading == 3 ? 2 : heading;
                 else if (shape == 9)
                     heading = heading == 1 ? 0 : heading == 2 ? 3 : heading;
-                else if (shape == 0xC)
+                else if (shape == 12)
                     heading = heading == 0 ? 3 : heading == 1 ? 2 : heading;
                 else
                     break;
@@ -1725,7 +1725,7 @@ namespace mm
                     }
                 }
                 const int shape = here->variant;
-                if (shape == 3 || shape == 6 || shape == 9 || shape == 0xC)
+                if (road_shape::isBend(shape))
                 {
                     person->walkTile = waypoint;
                     return waypoint;

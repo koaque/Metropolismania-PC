@@ -7,6 +7,7 @@
 #include "game_functions.h"
 #include "game_globals.h"
 #include "sdk.h"
+#include "sound_driver_commands.h"
 
 #include <cstddef>
 
@@ -247,7 +248,7 @@ namespace mm
     {
         const int32_t index = globals::soundCmdIndex;
         const GuestPtr<SoundCmd> cmd = entryAt(index);
-        begin(cmd, 0xE);
+        begin(cmd, kMidiFade);
         cmd->midiFade.track = voice;
         cmd->midiFade.goal = target;
         cmd->midiFade.step = time;
@@ -257,17 +258,17 @@ namespace mm
 
     int SoundCmd_MidiSetVolume(uint8_t voice, int volume, uint16_t id)
     {
-        return trackCommand(0xF, voice, id, [&](SoundCmdTrackValue &value) { value.volume = volume; });
+        return trackCommand(kMidiSetVolume, voice, id, [&](SoundCmdTrackValue &value) { value.volume = volume; });
     }
 
     int SoundCmd_MidiSetTrackVolume(uint8_t voice, int volume, uint16_t id)
     {
-        return trackCommand(0x10, voice, id, [&](SoundCmdTrackValue &value) { value.volume = volume; });
+        return trackCommand(kMidiSetTrackVolume, voice, id, [&](SoundCmdTrackValue &value) { value.volume = volume; });
     }
 
     int SoundCmd_MidiSetTempo(uint8_t voice, uint16_t tempo, uint16_t id)
     {
-        return trackCommand(0x11, voice, id, [&](SoundCmdTrackValue &value) { value.tempo = tempo; });
+        return trackCommand(kMidiSetTempo, voice, id, [&](SoundCmdTrackValue &value) { value.tempo = tempo; });
     }
 
     // Tells the driver the disc is busy (1) or free (0); only the command and that word are written.
@@ -341,7 +342,7 @@ namespace mm
         const auto waiting = [&]() {
             int32_t count = globals::soundCmdIndex - globals::soundCmdSent;
             if (count < 0)
-                count += 0x100;
+                count += 256;
             return count;
         };
         sdk::FlushCache(0);
@@ -383,7 +384,7 @@ namespace mm
                 const auto call = [&](int number) {
                     sdk::FlushCache(0);
                     sdk::FlushCache(0);
-                    sdk::sceSifCallRpc(globals::soundRpcClient, number, 1, globals::soundRpcSend, 0x100, globals::soundRpcReply,
+                    sdk::sceSifCallRpc(globals::soundRpcClient, number, 1, globals::soundRpcSend, 256, globals::soundRpcReply,
                                        64, 0, 0);
                 };
                 const auto copyArguments = [&](uint32_t bytes, int number) {
@@ -413,28 +414,28 @@ namespace mm
                     wave->target = cmd->openFile;
                     wave->id = cmd->waveOpen.id;
                     wave->type = cmd->waveOpen.type;
-                    call(0x2001);
+                    call(driver_command::kWaveOpen);
                     break;
                 case kWaveClose:
-                    sendPair(0x2003);
+                    sendPair(driver_command::kWaveClose);
                     break;
                 case kWavePlay:
-                    copyArguments(10, 0x2010);
+                    copyArguments(10, driver_command::kWavePlay);
                     break;
                 case kWaveStop:
-                    sendPair(0x2011);
+                    sendPair(driver_command::kWaveStop);
                     break;
                 case kWaveFade:
-                    copyArguments(12, 0x2021);
+                    copyArguments(12, driver_command::kWaveFade);
                     break;
                 case kWaveSetVolume:
-                    copyArguments(12, 0x2020);
+                    copyArguments(12, driver_command::kWaveSetVolume);
                     break;
                 case kWaveSetTrackVolume:
-                    copyArguments(8, 0x2025);
+                    copyArguments(8, driver_command::kWaveSetTrackVolume);
                     break;
                 case kWaveSetPitch:
-                    copyArguments(6, 0x2022);
+                    copyArguments(6, driver_command::kWaveSetPitch);
                     break;
                 case kMidiOpen:
                     path(midi->sqPath, globals::kSoundPathSq, cmd->midiOpen.sqName);
@@ -443,50 +444,50 @@ namespace mm
                     midi->target = cmd->openFile;
                     midi->unk_C4 = 0;
                     midi->id = cmd->midiOpen.id;
-                    call(0x1001);
+                    call(driver_command::kMidiOpen);
                     break;
                 case kSqOpen:
                     path(midi->sqPath, globals::kSoundPathSq, args.as<SqOpenArguments>()->sqName);
                     midi->hdPath[0] = static_cast<char>(args.as<SqOpenArguments>()->slot); // the byte after the one path
                     midi->id = args.as<SqOpenArguments>()->id;
-                    call(0x2002);
+                    call(driver_command::kSqOpen);
                     break;
                 case kMidiClose:
-                    sendPair(0x1003);
+                    sendPair(driver_command::kMidiClose);
                     break;
                 case kMidiPlay:
-                    copyArguments(6, 0x1010);
+                    copyArguments(6, driver_command::kMidiPlay);
                     break;
                 case kMidiStop:
-                    sendPair(0x1011);
+                    sendPair(driver_command::kMidiStop);
                     break;
                 case kMidiFade:
-                    copyArguments(8, 0x1021);
+                    copyArguments(8, driver_command::kMidiFade);
                     break;
                 case kMidiSetVolume:
-                    copyArguments(8, 0x1020);
+                    copyArguments(8, driver_command::kMidiSetVolume);
                     break;
                 case kMidiSetTrackVolume:
-                    copyArguments(8, 0x1025);
+                    copyArguments(8, driver_command::kMidiSetTrackVolume);
                     break;
                 case kMidiSetTempo:
-                    copyArguments(6, 0x1026);
+                    copyArguments(6, driver_command::kMidiSetTempo);
                     break;
                 case kSetCheckId:
                     wave->id = *args.as<uint16_t>();
-                    call(0x3000);
+                    call(driver_command::kSetCheckId);
                     break;
                 case kVoiceFile:
-                    copyArguments(3, 0x2100);
+                    copyArguments(3, driver_command::kVoiceFile);
                     break;
                 case kVoicePlay:
-                    copyArguments(0xC6, 0x2101);
+                    copyArguments(198, driver_command::kVoicePlay);
                     break;
                 case kCopyJointSpu:
-                    copyArguments(6, 0x2200);
+                    copyArguments(6, driver_command::kCopyJointSpu);
                     break;
                 case kClearJointSpu:
-                    copyArguments(6, 0x2201);
+                    copyArguments(6, driver_command::kClearJointSpu);
                     break;
                 case kCommand2:
                     globals::soundRpcSend[0] = args[0];
@@ -494,7 +495,7 @@ namespace mm
                     break;
                 case kSetLoadPause:
                     globals::soundRpcSend[0] = cmd->loadPause;
-                    call(0x3001);
+                    call(driver_command::kSetLoadPause);
                     break;
                 default:
                     break;
@@ -526,7 +527,7 @@ namespace mm
             }
             int32_t kept = write - start;
             if (kept < 0)
-                kept += 0x100;
+                kept += 256;
             globals::soundCmdIndex = write;
             sdk::printf(globals::kSoundTextNumber, kept);
         }

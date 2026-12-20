@@ -878,12 +878,12 @@ namespace mm
                 if (!(camera->y <= -10.0f))
                 {
                     if (dist < 9.0f)
-                        draw = (clip & 0x3B) == 0 || dist <= 2.0f;
+                        draw = (clip & clip_test::kWiderView) == 0 || dist <= 2.0f;
                     else
-                        draw = dist <= farDistance && (clip & 0xFC0) == 0;
+                        draw = dist <= farDistance && (clip & clip_test::kView) == 0;
                 }
                 else
-                    draw = (clip & 0xFC0) == 0;
+                    draw = (clip & clip_test::kView) == 0;
                 if (!draw)
                     continue;
                 const int entry = map->sortedCount;

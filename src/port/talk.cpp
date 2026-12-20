@@ -539,7 +539,7 @@ namespace mm
                 const int32_t origin = conv->origin;
                 const auto points = [](uint32_t charType) {
                     const GuestPtr<CharClass> cls = globals::charClass(charType);
-                    return ((cls->traits & 0xE00000u) >> 21) + 4;
+                    return ((cls->traits & char_traits::kFriendship) >> 21) + 4;
                 };
                 if (conv->byFamily == 0)
                 {

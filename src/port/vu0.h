@@ -87,6 +87,13 @@ namespace mm::vu0
     // cfc2 vi18: the clipping flag.
     inline uint32_t clipFlags() { return context().vu0_clip_flags & 0xFFFFFFu; }
 
+    // A point against two views, the view itself and then one 200 pixels wider (the clipping flags, six bits a test): what must be 0 for
+    // the point to lie in the view, and in the wider one, whose +y side does not count.
+    namespace clip_test
+    {
+        inline constexpr uint32_t kView = 0xFC0, kWiderView = 0x3B;
+    }
+
     // lqc2 / sqc2.
     inline __m128 load(GuestPtr<Vec4> p)
     {

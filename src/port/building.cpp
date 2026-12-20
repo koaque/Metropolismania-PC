@@ -1608,10 +1608,10 @@ namespace mm
             return btype->groundTexture;
         const int16_t meter = obj->claimMeter;
         if (meter < 2)
-            return 0x11;
+            return 17;
         if (meter < 30)
-            return 0x16;
-        return meter < 60 ? 0x17 : 0x18;
+            return 22;
+        return meter < 60 ? 23 : 24;
     }
 
     // The people of a field: residents that are not class-flag-1 and stand on it (outside, or inside it) with no activity
@@ -1727,8 +1727,8 @@ namespace mm
 
     namespace
     {
-        // Straight road pieces (shapes 5 and 10) continue a road; anything else ends it.
-        bool isStraightRoad(uint16_t shape) { return shape == 5 || shape == 10; }
+        // Straight road pieces continue a road; anything else ends it.
+        bool isStraightRoad(uint16_t shape) { return shape == road_shape::kStraightZ || shape == road_shape::kStraightX; }
     }
 
     // A road piece's links (one tile per direction, 0x4000 = none): for each direction its shape opens to
@@ -1766,8 +1766,9 @@ namespace mm
         // 18:02:41) and stay on until 5:00. `time` is seconds of the day.
         bool streetLampLit(int time)
         {
-            return (time > 0xFD20 && time < 0xFD3E) || (time > 0xFD70 && time < 0xFD84) || (time > 0xFD98 && time < 0xFDAC) ||
-                   time > 64960 || time < 18000;
+            const int since = time - clockTime(18);
+            const bool flickers = (since > 0 && since < 30) || (since > 80 && since < 100) || (since > 120 && since < 140);
+            return flickers || since > 160 || time < clockTime(5);
         }
     }
 
@@ -1859,22 +1860,22 @@ namespace mm
         const ps2f rise = 0.8f;
         switch (obj->roadShape)
         {
-        case 0xF:
+        case 15:
             obj->roadMesh = lights;
             break;
-        case 0xE:
+        case 14:
             obj->roadMesh = lights + 1;
             break;
-        case 0xD:
+        case 13:
             obj->roadMesh = lights + 2;
             break;
-        case 0xB:
+        case 11:
             obj->roadMesh = lights + 3;
             break;
-        case 0x7:
+        case 7:
             obj->roadMesh = lights + 4;
             break;
-        case 0x5: // along z
+        case road_shape::kStraightZ:
         {
             const ps2f road = Map_GetTileHeightWord(city->map, obj->tile);
             const ps2f before = Map_GetHeightAt(city->map, x - 1, z);
@@ -1887,7 +1888,7 @@ namespace mm
                 obj->roadMesh = lamps + 1;
             break;
         }
-        case 0xA: // along x
+        case road_shape::kStraightX:
         {
             const ps2f road = Map_GetTileHeightWord(city->map, obj->tile);
             const ps2f before = Map_GetHeightAt(city->map, x, z - 1);

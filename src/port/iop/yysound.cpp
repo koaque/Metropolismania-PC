@@ -3,6 +3,7 @@
 // replaces the original at its address; PS2X_IOP_VERIFY=1 runs the original beside each one and compares the result.
 
 #include "iop_port.h"
+#include "sound_driver_commands.h"
 
 #include "yysound_functions.h"
 #include "yysound_globals.h"
@@ -925,7 +926,7 @@ namespace iop::yysound
             {
                 const IopPtr<ST_COMMAND_LIST> pCL = mCommandList.at(static_cast<int8_t>(file) + 8);
                 ST_COMMAND_ONE &request = pCL->list[pCL->PutPos];
-                request.command = 0x1026;
+                request.command = driver_command::kMidiSetTempo;
                 request.process = 0;
                 request.track = data->track;
                 request.tempo = data->tempo;
@@ -957,7 +958,7 @@ namespace iop::yysound
                 {
                     const IopPtr<ST_COMMAND_LIST> pCL = mCommandList.at(static_cast<int8_t>(file) + 8);
                     ST_COMMAND_ONE &request = pCL->list[pCL->PutPos];
-                    request.command = 0x1020;
+                    request.command = driver_command::kMidiSetVolume;
                     request.process = 0;
                     request.track = data->track;
                     request.lvolume = static_cast<WORD>(data->volume);
@@ -992,7 +993,7 @@ namespace iop::yysound
                 {
                     const IopPtr<ST_COMMAND_LIST> pCL = mCommandList.at(static_cast<int8_t>(file));
                     ST_COMMAND_ONE &request = pCL->list[pCL->PutPos];
-                    request.command = 0x2022;
+                    request.command = driver_command::kWaveSetPitch;
                     request.process = 0;
                     request.track = data->track;
                     request.pitch = data->pitch;
@@ -1031,7 +1032,7 @@ namespace iop::yysound
                     {
                         const IopPtr<ST_COMMAND_LIST> pCL = mCommandList.at(static_cast<int8_t>(file));
                         ST_COMMAND_ONE &request = pCL->list[pCL->PutPos];
-                        request.command = 0x2020;
+                        request.command = driver_command::kWaveSetVolume;
                         request.process = 0;
                         request.track = data->track;
                         request.lvolume = static_cast<WORD>(data->lvolume);
@@ -1101,7 +1102,7 @@ namespace iop::yysound
             const SBYTE file = pMT->fno;
             const IopPtr<ST_COMMAND_LIST> pCL = mCommandList.at(file + 8);
             ST_COMMAND_ONE &request = pCL->list[pCL->PutPos];
-            request.command = 0x1011;
+            request.command = driver_command::kMidiStop;
             request.process = 0;
             request.track = data->track;
             request.id = data->id;
@@ -1122,7 +1123,7 @@ namespace iop::yysound
             const SBYTE file = pWT->fno;
             const IopPtr<ST_COMMAND_LIST> pCL = mCommandList.at(file);
             ST_COMMAND_ONE &request = pCL->list[pCL->PutPos];
-            request.command = 0x2011;
+            request.command = driver_command::kWaveStop;
             request.process = 0;
             request.track = data->track;
             request.id = data->id;
@@ -1143,7 +1144,7 @@ namespace iop::yysound
             const SBYTE file = pMT->fno;
             const IopPtr<ST_COMMAND_LIST> pCL = mCommandList.at(file + 8);
             ST_COMMAND_ONE &request = pCL->list[pCL->PutPos];
-            request.command = 0x1021;
+            request.command = driver_command::kMidiFade;
             request.process = 0;
             request.track = data->track;
             request.lgoal = data->goal;
@@ -1168,7 +1169,7 @@ namespace iop::yysound
             const SBYTE file = pWT->fno;
             const IopPtr<ST_COMMAND_LIST> pCL = mCommandList.at(file);
             ST_COMMAND_ONE &request = pCL->list[pCL->PutPos];
-            request.command = 0x2021;
+            request.command = driver_command::kWaveFade;
             request.process = 0;
             request.track = data->track;
             request.lgoal = data->lgoal;
@@ -1197,7 +1198,7 @@ namespace iop::yysound
                 const IopPtr<ST_MIDI_TRACK> pMT = mMidiTrack.at(data->track);
                 const IopPtr<ST_COMMAND_LIST> pCL = pMT->fno == -1 ? mCommandList.at(0x10) : mCommandList.at(pMT->fno + 8);
                 ST_COMMAND_ONE &request = pCL->list[pCL->PutPos];
-                request.command = 0x1025;
+                request.command = driver_command::kMidiSetTrackVolume;
                 request.process = 0;
                 request.track = data->track;
                 request.lvolume = static_cast<WORD>(data->volume);
@@ -1223,7 +1224,7 @@ namespace iop::yysound
                 const IopPtr<ST_WAVE_TRACK> pWT = mWaveTrack.at(data->track);
                 const IopPtr<ST_COMMAND_LIST> pCL = pWT->fno == -1 ? mCommandList.at(0x10) : mCommandList.at(pWT->fno);
                 ST_COMMAND_ONE &request = pCL->list[pCL->PutPos];
-                request.command = 0x2025;
+                request.command = driver_command::kWaveSetTrackVolume;
                 request.process = 0;
                 request.track = data->track;
                 request.lvolume = static_cast<WORD>(data->volume);
@@ -1306,7 +1307,7 @@ namespace iop::yysound
             if (AddRequestPutPos(pCL, data->fno) == -3)
                 return -3;
             ST_COMMAND_ONE &request = pCL->list[mCommandList[fno + 8].PutPos];
-            request.command = 0x1003;
+            request.command = driver_command::kMidiClose;
             request.fileNo = mFileList->PutPos;
             request.id = data->id;
             if (AddFilePutPos() == -3)
@@ -1336,7 +1337,7 @@ namespace iop::yysound
             if (AddRequestPutPos(pCL, data->fno) == -3)
                 return -3;
             ST_COMMAND_ONE &request = pCL->list[mCommandList[fno].PutPos];
-            request.command = 0x2003;
+            request.command = driver_command::kWaveClose;
             request.fileNo = mFileList->PutPos;
             request.id = data->id;
             if (AddFilePutPos() == -3)
@@ -1370,7 +1371,7 @@ namespace iop::yysound
             const BYTE fno = data->fno;
             const IopPtr<ST_COMMAND_LIST> pCL = mCommandList.at(fno + 8);
             ST_COMMAND_ONE &request = pCL->list[pCL->PutPos];
-            request.command = 0x2002;
+            request.command = driver_command::kSqOpen;
             request.process = 0;
             request.fileNo = mFileList->PutPos;
             request.id = data->id;
@@ -1404,7 +1405,7 @@ namespace iop::yysound
         const BYTE fno = data->fno;
         const IopPtr<ST_COMMAND_LIST> pCL = mCommandList.at(fno);
         ST_COMMAND_ONE &request = pCL->list[pCL->PutPos];
-        request.command = 0x2001;
+        request.command = driver_command::kWaveOpen;
         request.process = 0;
         request.fileNo = mFileList->PutPos;
         request.id = data->id;
@@ -1425,7 +1426,7 @@ namespace iop::yysound
         const BYTE fno = data->fno;
         const IopPtr<ST_COMMAND_LIST> pCL = mCommandList.at(fno);
         ST_COMMAND_ONE &request = pCL->list[pCL->PutPos];
-        request.command = 0x2200;
+        request.command = driver_command::kCopyJointSpu;
         request.process = 0;
         request.id = data->id;
         request.jno = data->jno;
@@ -1445,7 +1446,7 @@ namespace iop::yysound
         const BYTE fno = data->fno;
         const IopPtr<ST_COMMAND_LIST> pCL = mCommandList.at(fno);
         ST_COMMAND_ONE &request = pCL->list[pCL->PutPos];
-        request.command = 0x2201;
+        request.command = driver_command::kClearJointSpu;
         request.process = 0;
         request.id = data->id;
         request.jno = data->jno;
@@ -1475,7 +1476,7 @@ namespace iop::yysound
         const BYTE fno = data->fno;
         ST_COMMAND_LIST &commands = mCommandList[fno + 8];
         ST_COMMAND_ONE &request = commands.list[commands.PutPos];
-        request.command = 0x1001;
+        request.command = driver_command::kMidiOpen;
         request.process = 0;
         request.fileNo = mFileList->PutPos;
         request.id = data->id;
@@ -1501,7 +1502,7 @@ namespace iop::yysound
                 const BYTE fno = data->fno;
                 ST_COMMAND_LIST &commands = mCommandList[fno + 8];
                 ST_COMMAND_ONE &request = commands.list[commands.PutPos];
-                request.command = 0x1010;
+                request.command = driver_command::kMidiPlay;
                 request.process = 0;
                 request.track = data->track;
                 request.loop = data->loop;
@@ -1553,7 +1554,7 @@ namespace iop::yysound
                 const BYTE fno = data->fno;
                 ST_COMMAND_LIST &commands = mCommandList[fno];
                 ST_COMMAND_ONE &request = commands.list[commands.PutPos];
-                request.command = 0x2010;
+                request.command = driver_command::kWavePlay;
                 request.process = 0;
                 request.track = data->track;
                 request.program = data->program;
@@ -1621,7 +1622,7 @@ namespace iop::yysound
         const uint32_t file = mVoiceFile[0];
         ST_COMMAND_LIST &commands = mCommandList[file];
         ST_COMMAND_ONE &request = commands.list[commands.PutPos];
-        request.command = 0x2101;
+        request.command = driver_command::kVoicePlay;
         request.process = 0;
         request.program = static_cast<BYTE>(vno);
         request.note = data->note;
@@ -1823,26 +1824,26 @@ namespace iop::yysound
         int32_t ret = -0xFF;
         switch (command)
         {
-        case 0x1001: ret = CmdMidiOpen(IopPtr<ST_MIDI_OPEN>{data.address}); break;
-        case 0x1003: ret = CmdMidiClose(IopPtr<ST_MIDI_CLOSE>{data.address}); break;
-        case 0x1010: ret = CmdMidiPlay(IopPtr<ST_MIDI_PLAY>{data.address}); break;
-        case 0x1011: ret = CmdMidiStop(IopPtr<ST_MIDI_STOP>{data.address}); break;
-        case 0x1020: ret = CmdMidiSetVolume(IopPtr<ST_MIDI_VOL>{data.address}, -1); break;
-        case 0x1021: ret = CmdMidiFade(IopPtr<ST_MIDI_FADE>{data.address}); break;
-        case 0x1025: ret = CmdMidiSetTrackVolume(IopPtr<ST_TRACK_VOL>{data.address}); break;
-        case 0x1026: ret = CmdMidiSetTempo(IopPtr<ST_MIDI_TEMPO>{data.address}, -1); break;
-        case 0x2001: ret = CmdWaveOpen(IopPtr<ST_WAVE_OPEN>{data.address}); break;
-        case 0x2002: ret = CmdSqOpen(IopPtr<ST_SQ_OPEN>{data.address}); break;
-        case 0x2003: ret = CmdWaveClose(IopPtr<ST_WAVE_CLOSE>{data.address}); break;
-        case 0x2010: ret = CmdWavePlay(IopPtr<ST_WAVE_PLAY>{data.address}); break;
-        case 0x2011: ret = CmdWaveStop(IopPtr<ST_WAVE_STOP>{data.address}); break;
-        case 0x2020: ret = CmdWaveSetVolume(IopPtr<ST_WAVE_VOL>{data.address}, -1); break;
-        case 0x2021: ret = CmdWaveFade(IopPtr<ST_WAVE_FADE>{data.address}); break;
-        case 0x2022: ret = CmdWaveSetPitch(IopPtr<ST_WAVE_PITCH>{data.address}, -1); break;
-        case 0x2025: ret = CmdWaveSetTrackVolume(IopPtr<ST_TRACK_VOL>{data.address}); break;
-        case 0x2101: ret = CmdVoicePlay(IopPtr<ST_VOICE_PLAY>{data.address}); break;
-        case 0x2200: ret = CmdCopyJointSPU(IopPtr<ST_JOINT_SPU>{data.address}); break;
-        case 0x2201: ret = CmdClearJointSPU(IopPtr<ST_JOINT_SPU>{data.address}); break;
+        case driver_command::kMidiOpen: ret = CmdMidiOpen(IopPtr<ST_MIDI_OPEN>{data.address}); break;
+        case driver_command::kMidiClose: ret = CmdMidiClose(IopPtr<ST_MIDI_CLOSE>{data.address}); break;
+        case driver_command::kMidiPlay: ret = CmdMidiPlay(IopPtr<ST_MIDI_PLAY>{data.address}); break;
+        case driver_command::kMidiStop: ret = CmdMidiStop(IopPtr<ST_MIDI_STOP>{data.address}); break;
+        case driver_command::kMidiSetVolume: ret = CmdMidiSetVolume(IopPtr<ST_MIDI_VOL>{data.address}, -1); break;
+        case driver_command::kMidiFade: ret = CmdMidiFade(IopPtr<ST_MIDI_FADE>{data.address}); break;
+        case driver_command::kMidiSetTrackVolume: ret = CmdMidiSetTrackVolume(IopPtr<ST_TRACK_VOL>{data.address}); break;
+        case driver_command::kMidiSetTempo: ret = CmdMidiSetTempo(IopPtr<ST_MIDI_TEMPO>{data.address}, -1); break;
+        case driver_command::kWaveOpen: ret = CmdWaveOpen(IopPtr<ST_WAVE_OPEN>{data.address}); break;
+        case driver_command::kSqOpen: ret = CmdSqOpen(IopPtr<ST_SQ_OPEN>{data.address}); break;
+        case driver_command::kWaveClose: ret = CmdWaveClose(IopPtr<ST_WAVE_CLOSE>{data.address}); break;
+        case driver_command::kWavePlay: ret = CmdWavePlay(IopPtr<ST_WAVE_PLAY>{data.address}); break;
+        case driver_command::kWaveStop: ret = CmdWaveStop(IopPtr<ST_WAVE_STOP>{data.address}); break;
+        case driver_command::kWaveSetVolume: ret = CmdWaveSetVolume(IopPtr<ST_WAVE_VOL>{data.address}, -1); break;
+        case driver_command::kWaveFade: ret = CmdWaveFade(IopPtr<ST_WAVE_FADE>{data.address}); break;
+        case driver_command::kWaveSetPitch: ret = CmdWaveSetPitch(IopPtr<ST_WAVE_PITCH>{data.address}, -1); break;
+        case driver_command::kWaveSetTrackVolume: ret = CmdWaveSetTrackVolume(IopPtr<ST_TRACK_VOL>{data.address}); break;
+        case driver_command::kVoicePlay: ret = CmdVoicePlay(IopPtr<ST_VOICE_PLAY>{data.address}); break;
+        case driver_command::kCopyJointSpu: ret = CmdCopyJointSPU(IopPtr<ST_JOINT_SPU>{data.address}); break;
+        case driver_command::kClearJointSpu: ret = CmdClearJointSPU(IopPtr<ST_JOINT_SPU>{data.address}); break;
         default: break;
         }
         if (ret == -3)
@@ -2825,10 +2826,10 @@ namespace iop::yysound
         case 1: ret = CmdInit(IopPtr<UINT>{data.address}); break;
         case 0: ret = CmdTerm(); break;
         case 2: mSoundEnable = load<BYTE>(data.address); break;
-        case 0x2100: ret = CmdVoiceFile(IopPtr<BYTE>{data.address}); break;
+        case driver_command::kVoiceFile: ret = CmdVoiceFile(IopPtr<BYTE>{data.address}); break;
         case 0x2024: ret = CmdWaveGetVolume(load<BYTE>(data.address)); break;
-        case 0x3000: ret = CmdSetCheckID(load<WORD>(data.address)); break;
-        case 0x3001: mLoadPause = load<BYTE>(data.address); break;
+        case driver_command::kSetCheckId: ret = CmdSetCheckID(load<WORD>(data.address)); break;
+        case driver_command::kSetLoadPause: mLoadPause = load<BYTE>(data.address); break;
         default: ret = AddRequest(command, data); break;
         }
         ee_put[0] = ret;
@@ -3197,22 +3198,22 @@ namespace iop::yysound
             {
                 switch (pCO->command)
                 {
-                case 0x2010: ret = RunWavePlay(i, pCO); break;
-                case 0x1020: ret = RunMidiSetVolume(pCO); break;
-                case 0x1011: ret = RunMidiStop(pCO, 1); break;
-                case 0x1010: ret = RunMidiPlay(i - 8, pCO); break;
+                case driver_command::kWavePlay: ret = RunWavePlay(i, pCO); break;
+                case driver_command::kMidiSetVolume: ret = RunMidiSetVolume(pCO); break;
+                case driver_command::kMidiStop: ret = RunMidiStop(pCO, 1); break;
+                case driver_command::kMidiPlay: ret = RunMidiPlay(i - 8, pCO); break;
                 case 0x1012: ret = RunMidiFStop(i - 8, pCO); break;
-                case 0x1025: ret = RunMidiSetTVolume(pCO); break;
-                case 0x1021: ret = RunMidiFade(pCO); break;
-                case 0x1026: ret = RunMidiSetTempo(pCO); break;
-                case 0x2021: ret = RunWaveFade(pCO); break;
+                case driver_command::kMidiSetTrackVolume: ret = RunMidiSetTVolume(pCO); break;
+                case driver_command::kMidiFade: ret = RunMidiFade(pCO); break;
+                case driver_command::kMidiSetTempo: ret = RunMidiSetTempo(pCO); break;
+                case driver_command::kWaveFade: ret = RunWaveFade(pCO); break;
                 case 0x2012: ret = RunWaveFStop(i, pCO); break;
-                case 0x2011: ret = RunWaveStop(pCO, 1); break;
-                case 0x2020: ret = RunWaveSetVolume(pCO); break;
+                case driver_command::kWaveStop: ret = RunWaveStop(pCO, 1); break;
+                case driver_command::kWaveSetVolume: ret = RunWaveSetVolume(pCO); break;
                 case 0x2024: ret = RunWavePitchFade(pCO); break;
-                case 0x2022: ret = RunWaveSetPitch(pCO); break;
-                case 0x2025: ret = RunWaveSetTVolume(pCO); break;
-                case 0x2101: ret = RunVoicePlay(pCO); break;
+                case driver_command::kWaveSetPitch: ret = RunWaveSetPitch(pCO); break;
+                case driver_command::kWaveSetTrackVolume: ret = RunWaveSetTVolume(pCO); break;
+                case driver_command::kVoicePlay: ret = RunVoicePlay(pCO); break;
                 default: break;
                 }
             }
@@ -3220,13 +3221,13 @@ namespace iop::yysound
             {
                 switch (pCO->command)
                 {
-                case 0x2002: ret = RunSqOpen(i - 8, pCO); break;
-                case 0x1003: ret = RunMidiClose(i - 8, pCO); break;
-                case 0x1001: ret = RunMidiOpen(i - 8, pCO); break;
-                case 0x2001: ret = RunWaveOpen(i, pCO); break;
-                case 0x2200: ret = RunCopyJointSPU(i, pCO); break;
-                case 0x2003: ret = RunWaveClose(i, pCO); break;
-                case 0x2201: ret = RunClearJointSPU(i, pCO); break;
+                case driver_command::kSqOpen: ret = RunSqOpen(i - 8, pCO); break;
+                case driver_command::kMidiClose: ret = RunMidiClose(i - 8, pCO); break;
+                case driver_command::kMidiOpen: ret = RunMidiOpen(i - 8, pCO); break;
+                case driver_command::kWaveOpen: ret = RunWaveOpen(i, pCO); break;
+                case driver_command::kCopyJointSpu: ret = RunCopyJointSPU(i, pCO); break;
+                case driver_command::kWaveClose: ret = RunWaveClose(i, pCO); break;
+                case driver_command::kClearJointSpu: ret = RunClearJointSPU(i, pCO); break;
                 default: break;
                 }
             }

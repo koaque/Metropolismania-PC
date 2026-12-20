@@ -30,7 +30,7 @@ namespace mm
     // Friendship meter of a member (bits 0-6 of the member byte), capped at 120.
     uint8_t Family_GetFriendship(int family, int member)
     {
-        const uint8_t meter = globals::memberBytes[family * kFamilyMembers + member] & 0x7F;
+        const uint8_t meter = globals::memberBytes[family * kFamilyMembers + member] & member_byte::kMeter;
         return meter > 120 ? 120 : meter;
     }
 
@@ -147,7 +147,7 @@ namespace mm
     void Family_ClearMemberFlag(int family, int member)
     {
         const GuestPtr<uint8_t> byte = memberByte(family, member);
-        *byte &= 0x7F;
+        *byte &= member_byte::kMeter;
     }
 
     namespace
@@ -163,15 +163,15 @@ namespace mm
         }
     }
 
-    int Family_MeterAgrees(int family, int member, int approval) { return meterAgrees(*memberByte(family, member) & 0x7F, approval); }
+    int Family_MeterAgrees(int family, int member, int approval) { return meterAgrees(*memberByte(family, member) & member_byte::kMeter, approval); }
 
     // The same for friends only (bit 7 of the member byte).
     int Family_FriendAgrees(int family, int member, int approval)
     {
         const uint8_t byte = *memberByte(family, member);
-        if ((byte & 0x80) == 0)
+        if ((byte & member_byte::kFriend) == 0)
             return 0;
-        return meterAgrees(byte & 0x7F, approval);
+        return meterAgrees(byte & member_byte::kMeter, approval);
     }
 
     // A family may apply when its home type's call level (callFlags, low 7 bits) is reached by the stage, it is not in
@@ -272,7 +272,7 @@ namespace mm
         const GuestPtr<uint8_t> meter = globals::memberBytes + (member + family * 6);
         const uint8_t byte = *meter;
         const int sum = (byte & 7) + points;
-        uint8_t isFriend = byte & 0x80u;
+        uint8_t isFriend = byte & member_byte::kFriend;
         int level = byte & 0x78;
         const int steps = sum < 0 ? sum / 8 - 1 : sum / 8;
         const int fraction = sum & 7;
@@ -281,7 +281,7 @@ namespace mm
             const int chance = level < *approval ? (*approval) : level;
             result = Random_Next();
             if (static_cast<int32_t>(result) % 120 < chance)
-                isFriend = 0x80;
+                isFriend = member_byte::kFriend;
         }
         level += steps * 8;
         if (level < 0)
@@ -293,7 +293,7 @@ namespace mm
         if (value <= 0)
             value = 1;
         else if (value >= 128)
-            value = 0x7F;
+            value = member_byte::kMeter;
         *meter = isFriend | value;
         const int after = Family_GetFriendshipBand(family, member);
         int change = after - before;
@@ -310,7 +310,7 @@ namespace mm
         {
             uint32_t &word = globals::familiesKnown[family / 32];
             word |= 1u << (family & 31);
-            globals::memberBytes[6u * static_cast<uint32_t>(family)] = 0xC0;
+            globals::memberBytes[6u * static_cast<uint32_t>(family)] = member_byte::kFriend | 64;
         }
     }
 
@@ -523,7 +523,7 @@ namespace mm
             }
             person->flags |= person_flag::kOffTile;
             const uint32_t traits = globals::charClass(person->charType)->traits;
-            CityScene_RecordPlacementScore(city, (traits & 0x7000) >> 12, (traits & 0xE00) >> 9);
+            CityScene_RecordPlacementScore(city, (traits & char_traits::kPlacementB) >> 12, (traits & char_traits::kPlacementA) >> 9);
             ++map->population;
             ++map->peopleInUse;
         }

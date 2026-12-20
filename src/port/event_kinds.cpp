@@ -436,7 +436,7 @@ namespace mm
             if (entry->wish != 0)
                 continue;
             const uint16_t id = entry->id;
-            if (id < 0x8000)
+            if (id < kClaimGroup)
             {
                 if (supplies(suppliesB, id))
                     return 1;

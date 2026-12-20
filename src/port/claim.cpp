@@ -194,7 +194,7 @@ namespace mm
         int32_t total = wish ? -claim->value : claim->value;
         const uint16_t claimed = claim->id;
         GuestPtr<uint16_t> id = ptrTo(claim->id);
-        if (claimed >= 0x8000)
+        if (claimed >= kClaimGroup)
             id = Claim_GetGroup(claimed);
         port::GuestLocal<uint32_t> count;
         do
@@ -223,7 +223,7 @@ namespace mm
                         return 0xFF;
                 }
             }
-            if (claimed < 0x8000)
+            if (claimed < kClaimGroup)
                 break;
             ++id;
         } while (*id != 0);
@@ -437,11 +437,11 @@ namespace mm
         const GuestPtr<TileRect> rect = frame.local<TileRect>(0x50);
         const GuestPtr<uint16_t> seen = frame.local<uint16_t>(0x60);
         const GuestPtr<ClaimThresholds> limits = globals::claimThresholds();
-        // The tally of a claim: two per item (need, wish), the groups from 0x40.
+        // The tally of a claim: two per item (need, wish), the groups from 64 on.
         const auto slotOf = [](GuestPtr<ClaimEntry> entry) {
             uint32_t id = entry->id;
-            if (id >= 0x8000)
-                id -= 0x7FC0;
+            if (id >= kClaimGroup)
+                id -= kClaimGroup - 64;
             return (globals::claimTallies.as<uint32_t>() + (entry->wish + 2 * id)).as<ClaimTally>();
         };
         sdk::memset(globals::claimTallies, 0, 0x300);

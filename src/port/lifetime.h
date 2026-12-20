@@ -33,6 +33,13 @@ namespace mm::lifetime
         return sdk::construct_new_array(block, constructor, 0, sizeof(T), count).template as<T>();
     }
 
+    // delete[] array, for an array from newArray.
+    template <typename T>
+    inline void deleteArray(GuestPtr<T> array)
+    {
+        sdk::mw_DeleteArray(array.template as<uint8_t>() - 16);
+    }
+
     // A text box of `columns` by `rows` with the style given.
     inline GuestPtr<TextBox> newTextBox(int columns, int rows, int style) { return create(TextBox_Init, columns, rows, style); }
 

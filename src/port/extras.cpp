@@ -171,12 +171,12 @@ namespace mm
                     if (!(ps2f(camera->y) <= ps2f(-10.0f)))
                     {
                         if (dist < ps2f(9.0f))
-                            draw = (clip & 0x3B) == 0 || dist <= ps2f(2.0f);
+                            draw = (clip & clip_test::kWiderView) == 0 || dist <= ps2f(2.0f);
                         else
-                            draw = dist <= farDistance && (clip & 0xFC0) == 0;
+                            draw = dist <= farDistance && (clip & clip_test::kView) == 0;
                     }
                     else
-                        draw = (clip & 0xFC0) == 0;
+                        draw = (clip & clip_test::kView) == 0;
                     if (draw)
                         out.push_back(ExtraTile{col, row, object, static_cast<float>(dist), static_cast<float>(ps2f(here->x)),
                                                 static_cast<float>(ps2f(here->z))});

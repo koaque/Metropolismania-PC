@@ -52,6 +52,31 @@ namespace mm
 
     inline constexpr int kMaxApplicants = 32;
 
+    // A claim id from here on is a group of CLAIM.BIN's items (mm_Claim_GetGroup), below it one item.
+    inline constexpr uint32_t kClaimGroup = 0x8000;
+
+    // A family member's friendship (memberBytes).
+    namespace member_byte
+    {
+        inline constexpr uint8_t kMeter = 0x7F, kFriend = 0x80;
+    }
+
+    // CharClass.traits: two scores of three bits for a family that moves in (mm_CityScene_RecordPlacementScore), and what is added to a
+    // step of the friendship.
+    namespace char_traits
+    {
+        inline constexpr uint32_t kPlacementA = 0xE00, kPlacementB = 0x7000, kFriendship = 0xE00000;
+    }
+
+    // MapObject.roadShape: the sides a road is open to, a bit each (1, 2, 4, 8); three or four of them are a junction, two next to each
+    // other a bend.
+    namespace road_shape
+    {
+        inline constexpr int kStraightZ = 5, kStraightX = 10;
+        constexpr bool isBend(int shape) { return shape == 3 || shape == 6 || shape == 9 || shape == 12; }
+        constexpr bool isJunction(int shape) { return shape == 7 || shape == 11 || shape == 13 || shape == 14 || shape == 15; }
+    }
+
     // Two of the font's own characters, the marks of a text cut short.
     namespace glyph
     {
@@ -403,7 +428,7 @@ namespace mm
                                   kStaffAccom = 0xB0, kCavemansHome = 0xB1, kBossHome = 0xB2, kStudentAccom = 0xB3,
                                   kStudioAppartmentB8 = 0xB8, kStudioAppartmentB9 = 0xB9, kAahn = 0xC3, kTailor = 0xE5, kSupermarket = 0xE7,
                                   kNoodleShop = 0x100, kPoliceStation104 = 0x104, kPoliceStation105 = 0x105,
-                                  kPrimarySchool = 0x10A, kUniversity = 0x10D, kPlayground = 0x113, kSmallGoods = 0x118;
+                                  kPrimarySchool = 0x10A, kUniversity = 0x10D, kPlayground = 0x113, kFirstSmallGoods = 0x115, kSmallGoods = 0x118;
     }
 
     // The tile lists by claim item (mm_Map_GetTileList; what supplies the item in CLAIM.BIN) that people look for a place in.

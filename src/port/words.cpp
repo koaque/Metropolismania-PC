@@ -348,7 +348,7 @@ namespace mm
         const int type = Family_GetTypeIndex(ctx->familyA);
         if (ctx->arg != 0)
             return 0;
-        return static_cast<uint32_t>(type - 0x104) < 2 ? 1 : 0;
+        return type == types::kPoliceStation104 || type == types::kPoliceStation105 ? 1 : 0;
     }
 
     // Whether the building's claim is a wish (else a need).
@@ -784,7 +784,7 @@ namespace mm
         if ((active & (1u << (category & 31))) != 0)
             return 1;
         if (category >= 6 && category < 8)
-            return (Laptop_CountActive() & 0x180) != 0 ? 1 : 0;
+            return (Laptop_CountActive() & (1u << laptop_entry::kBigBag | 1u << laptop_entry::kPrettyBag)) != 0 ? 1 : 0;
         const uint8_t which = record->value;
         if (category == goods::kMusic)
         {
@@ -1619,7 +1619,7 @@ namespace mm
         {
             const GuestPtr<Family> family = Family_Get(ctx->familyA, 0);
             const uint32_t charType = memberAt(family, ctx->memberA)->charType;
-            const int bits = (globals::charClass(charType)->traits & 0xE00000u) >> 0x15;
+            const int bits = (globals::charClass(charType)->traits & char_traits::kFriendship) >> 21;
             const int points = bits + base;
             port::setGuestV0(bits);  // the friendship call returns v0 as it found it on some paths: the shifted bits here
             const int result = Family_AddFriendshipScaled(ctx->familyA, ctx->memberA, ctx->city.field(&CityScene::approval), points, sign);
@@ -1940,7 +1940,7 @@ namespace mm
         {
             block = (**cache)->number;
             if (block == 0)
-                block = 0x16;
+                block = 22;
         }
         GuestPtr<GuestPtr<GuestPtr<WordsBlock>>> slot = cache;
         while (slot < cacheEnd && block != (**slot)->number)
@@ -2112,11 +2112,11 @@ namespace mm
         case 3:
             return state >= 6 && state < 13 ? state - 6 : 7;
         case 4:
-            return state != 0xD ? 1 : 0;
+            return state != schedule::kSenior ? 1 : 0;
         case 5:
         {
             const int32_t line = state < 15 ? state - 1 : state - 2;
-            return line < 0 ? 0xF : static_cast<uint32_t>(line);
+            return line < 0 ? 15 : static_cast<uint32_t>(line);
         }
         default:
             return 0;
@@ -2151,7 +2151,7 @@ namespace mm
         const int32_t money = static_cast<uint32_t>(globals::stageState->money) - static_cast<uint32_t>(price);
         globals::stageState->money = money;
         if (money < 0)
-            globals::stageState->money = static_cast<int32_t>(0u - static_cast<uint32_t>(price)) > 0 ? 0x7FFFFFFF : 0;
+            globals::stageState->money = static_cast<int32_t>(0u - static_cast<uint32_t>(price)) > 0 ? INT32_MAX : 0;
         int points;
         if (price < 11)
             points = 2;
@@ -2164,7 +2164,7 @@ namespace mm
         else if (price < 10001)
             points = 5;
         else
-            points = price < 50001 ? 0x14 : 0x1E;
+            points = price < 50001 ? 20 : 30;
         Family_AddFriendship(ctx->familyA, ctx->memberA, city.field(&CityScene::approval), points);
         const GuestPtr<Laptop> laptop = city->laptop;
         const GuestPtr<Bag> bag = city->bag;
@@ -2250,7 +2250,7 @@ namespace mm
         GuestPtr<uint16_t> claims = frame.at(&Locals::oneClaim);
         *claims.as<uint32_t>() = globals::acquaintanceSupplyStart;
         frame->oneClaim[0] = entry->id;
-        if (entry->id >= 0x8000)
+        if (entry->id >= kClaimGroup)
             claims = Claim_GetGroup(frame->oneClaim[0]);
         const GuestPtr<uint16_t> list = memberAt(Family_Get(ctx->familyA, 0), ctx->memberA).field(&FamilyMember::acquaintances), end = list + 16;
         for (GuestPtr<uint16_t> at = list; *at != 0 && at < end; ++at)
@@ -2582,7 +2582,7 @@ namespace mm
         sdk::strcpy(globals::wordsGoodsText, globals::goodsTexts.get() + goods->name);
         const uint32_t length = sdk::strlen(globals::wordsGoodsText);
         const int price = Goods_GetPrice(goods);
-        Text_FormatMoney(globals::wordsGoodsText + length, price, 0x1C - static_cast<int>(length), 0);
+        Text_FormatMoney(globals::wordsGoodsText + length, price, 28 - static_cast<int>(length), 0);
         return globals::wordsGoodsText;
     }
 
@@ -2649,7 +2649,7 @@ namespace mm
             const uint32_t object = frame->object;
             const GuestPtr<ClaimEntry> list = Claim_GetList(globals::buildingType(Map_GetRecord(map, object)->type)->claimB);
             const uint32_t value = list[frame->claimSlot].id;
-            if (static_cast<int32_t>(value) < 0x8000)
+            if (value < kClaimGroup)
                 frame->oneClaim[0] = static_cast<uint16_t>(value);
             else
                 claims = Claim_GetGroup(value);
@@ -2726,7 +2726,7 @@ namespace mm
             const GuestPtr<ClaimEntry> list = Claim_GetList(
                 globals::buildingType(Map_GetRecord(ctx->city->map, want->object)->type)->claimB);
             const uint32_t value = list[want->claimSlot].id;
-            if (value < 0x8000)
+            if (value < kClaimGroup)
                 frame->oneClaim[0] = value;
             else
                 claims = Claim_GetGroup(value);
@@ -2766,7 +2766,7 @@ namespace mm
         }
         if (result == 0)
         {
-            ctx->arg = -0x3E8;
+            ctx->arg = -1000;
             if (Words_PickResidentByType(ctx) != 0)
                 result = 2;
         }
@@ -2817,21 +2817,21 @@ namespace mm
             const auto skip = [&](int count) {
                 words->scriptPos += count & 0xFFFF;
             };
-            if (token < -0x2332)
-                Words_SetArg(words, token + 0x2710);
-            else if (token < -0x1F40)
+            if (token < -9010)
+                Words_SetArg(words, token + 10000);
+            else if (token < -8000)
             {
-                if (token >= -0x22C4)
-                    skip(cond(token + 0x22DF));
-                else if (token >= -0x2300)
+                if (token >= -8900)
+                    skip(cond(token + 8927));
+                else if (token >= -8960)
                 {
-                    const int32_t relative = token + 0x2300;
+                    const int32_t relative = token + 8960;
                     Words_SetArg(words, relative / 26);
                     skip(cond(relative % 26 + 1));
                 }
                 else
                 {
-                    Words_SetArg(words, token + 0x2328);
+                    Words_SetArg(words, token + 9000);
                     skip(cond(0));
                 }
             }
@@ -2844,7 +2844,7 @@ namespace mm
                     sdk::strcat(buffer, globals::kWordsTextNewline);
                     separated = true;
                 }
-                result = Words_ExpandLine(script, token - 0x1388, buffer);
+                result = Words_ExpandLine(script, token - 5000, buffer);
                 if (separated && length + 1 == sdk::strlen(buffer))
                     buffer[length] = 0;
                 if (words->column != 0)
@@ -2852,15 +2852,15 @@ namespace mm
             }
             else if (token >= 0)
                 words->scriptPos = static_cast<uint16_t>(token - 1);
-            else if (token >= -0x177A)
+            else if (token >= -6010)
                 result = token;
-            else if (token != -0x177B)
-                port::callGuest<int>(addr::Words_CallAct, words, token + 0x1B58);
+            else if (token != -6011)
+                port::callGuest<int>(addr::Words_CallAct, words, token + 7000);
             else
             {
                 const GuestPtr<WordsBlockData> block = entry->data.as<WordsBlockData>();
                 words->scriptWords = GuestPtr<int16_t>{block.address + block->words};
-                words->scriptPos = 0xFFFF;
+                words->scriptPos = 0xFFFF; // the step below makes it 0
             }
             ++words->scriptPos;
             if (result != talk_code::kNothing)
