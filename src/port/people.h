@@ -19,7 +19,7 @@ namespace mm
     // The person of a family and member number on the map. The numbers come from halfwords, which the original hands on zero-extended.
     inline GuestPtr<MapPerson> findPerson(GuestPtr<CityMap> map, uint16_t family, uint16_t member)
     {
-        return port::callGuest<GuestPtr<MapPerson>>(addr::Map_FindPersonEntry, map, static_cast<int>(family), static_cast<int>(member));
+        return port::callGuest<GuestPtr<MapPerson>>(addr::Map_FindPersonEntry, map, family, member);
     }
 
     // The person leaves the building they are in: one that is neither their home nor their target and counts its people (type flag

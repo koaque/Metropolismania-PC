@@ -73,8 +73,9 @@ namespace mm::globals
     // sound: the city music: 13 tracks of (bank, enabled), the bank file names (SQ, HD, BD, 0x10 bytes each,
     // 0x30 per bank) and each bank's tempo word.
     inline constexpr GuestPtr<BgmTrack> bgmTracks{0x001F8120u};
-    inline constexpr GuestPtr<char> kBgmBanks{0x001B2A10u};
-    inline constexpr GuestPtr<int32_t> bgmTempos{0x001B2DD0u};
+    inline constexpr GuestPtr<SongFiles> kBgmBanks{0x001B2A10u};
+    inline constexpr GuestPtr<int32_t> kBgmVolumes{0x001B2DD0u}; // a volume for each bank
+    inline constexpr GuestPtr<SoundFiles> kSoundBanks{0x001B2970u}; // the sets of sounds (mm_Sound_ResetVoices)
     inline constexpr GuestPtr<SeSound> kSoundTable{0x001B2EE0u};                // 0x10 bytes per sound id; flag 0x10 = owned
     inline constexpr GuestPtr<SoundStatus> soundStatus{0x0020B7C0u};               // driver status block (0x40 bytes) as received
     inline constexpr GuestPtr<SoundStatus> soundStatusView{0x0020B840u};           // the same with the queued commands merged in
@@ -952,7 +953,7 @@ namespace mm::globals
     inline constexpr GuestVar<uint64_t> clearRgbaq1{0x001F5A80u};
 
     // sound: the RPC client, send and reply buffers (YYSOUND), and the bound client's server word.
-    inline constexpr GuestPtr<void> soundRpcClient{0x001FE690u};
+    inline constexpr GuestPtr<RpcClient> soundRpcClient{0x001FE690u};
     inline constexpr GuestPtr<uint8_t> soundRpcSend{0x0020B6C0u};
     inline constexpr GuestPtr<uint32_t> soundRpcReply{0x0020B800u};
 
@@ -988,7 +989,7 @@ namespace mm::globals
     inline constexpr GuestVar<int16_t> movieFadeStep{0x001BDD7Cu};    // the fade overlay's alpha in 1/16 (0x7F0: faded out)
     inline constexpr GuestVar<int16_t> movieFadeSpeed{0x001BDD80u};   // added to the step each picture; 0 no fade, 0x4000 to the end at once
     inline constexpr GuestPtr<uint8_t> movieFadeColour{0x001BDD84u};          // the overlay's red, green and blue bytes
-    inline constexpr GuestVar<uint32_t> movieSubtitleCells{0x001BDD90u}; // the subtitle packet's first glyph cell (0x100 bytes each)
+    inline constexpr GuestVar<GuestPtr<MovieSubtitleCell>> movieSubtitleCells{0x001BDD90u}; // the subtitle packet's first glyph cell (0x100 bytes each)
     inline constexpr GuestVar<int32_t> movieDecodeThread{0x001BDD94u};
     inline constexpr GuestVar<int32_t> movieIdleThread{0x001BDD98u};
     inline constexpr GuestVar<int32_t> movieMisses{0x001BDD9Cu};      // vblanks that found no picture to show

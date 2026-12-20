@@ -908,6 +908,19 @@ struct SoundCmdMidiOpen {
     char *bdName;              /* +0x08 */
     uint32_t id;               /* +0x0C its low half is sent */
 };
+/* The files of a song's bank (mm_SoundCmd_MidiOpen): the sequence, the bank's header and its body. */
+struct SongFiles {
+    char sq[16];
+    char hd[16];
+    char bd[16];
+};
+typedef struct SongFiles SongFiles;
+/* The files of a set of sounds (mm_SoundCmd_WaveOpen). */
+struct SoundFiles {
+    char hd[16];
+    char bd[16];
+};
+typedef struct SoundFiles SoundFiles;
 /* A sound command in the ring at 0x1FE6C0 (0xD0 bytes, 256 of them): queued by mm_SoundCmd_*, sent one a call by
    mm_SoundCmd_Flush as RPC functions 0x1001 to 0x3001. */
 struct SoundCmd {

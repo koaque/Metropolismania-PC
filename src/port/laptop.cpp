@@ -1426,8 +1426,8 @@ namespace mm
         {
             scene->bankLoading = 0;
             SoundCmd_MidiClose(music::kSlot, 0);
-            const GuestPtr<char> bank = globals::kBgmBanks + 0x30 * static_cast<uint8_t>(scene->playingSong);
-            SoundCmd_MidiOpen(music::kSlot, bank, bank + 0x10, bank + 0x20, 0);
+            SongFiles &files = globals::kBgmBanks[static_cast<uint8_t>(scene->playingSong)];
+            SoundCmd_MidiOpen(music::kSlot, ptrTo(files.sq), ptrTo(files.hd), ptrTo(files.bd), 0);
             SoundCmd_MidiSetVolume(music::kVoice, scene->volume, 0);
             SoundCmd_MidiSetTempo(music::kVoice, scene->tempo, 0);
             SoundCmd_MidiPlay(music::kVoice, music::kSlot, 0, 0, 0);

@@ -2330,9 +2330,10 @@ address,name,kind,source
 0x001B2870,kFadePacketB,label,manual
 0x001B28A0,fadeColourB,label,manual
 0x001B28E0,kClearScreenPacket,label,manual
+0x001B2970,kSoundBanks,label,manual
 0x001B2A10,kBgmBanks,label,manual
-0x001B2DD0,bgmTempos,label,manual
-0x001B2E20,kPlaylandBankSq,label,manual
+0x001B2DD0,kBgmVolumes,label,manual
+0x001B2E20,kPlaylandBanks,label,manual
 0x001B2EE0,kSoundTable,label,manual
 0x001B3410,kSeScripts,label,manual
 0x001B35F0,kAmbienceCounts,label,manual

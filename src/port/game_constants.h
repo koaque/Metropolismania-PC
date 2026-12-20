@@ -356,6 +356,8 @@ namespace mm
     {
         inline constexpr uint8_t kNormal = 0, kPopular = 1, kDisliked = 2, kFarewellParty = 3, kFadingOut = 4;
         inline constexpr int kVoice = 15, kSlot = 7;
+        inline constexpr uint32_t kPopularBank = 3, kDislikedBank = 4, kFarewellPartyBank = 5; // N_POP, N_SAD and N_PARADE among the songs
+        inline constexpr uint8_t kNoBank = 0xFF;
     }
 
     // What the WORDS script returns for a piece of a talk (mm_Words_Step, TalkConv.code). From -6000 up to kQuestions: a menu of a text

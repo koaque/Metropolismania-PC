@@ -490,9 +490,9 @@ struct LightSet {
 };
 /* List menu item (0xC bytes). */
 struct ListMenuItem {
-    int32_t textHeight;        /* +0x00 centres the text in the item (mm_ListMenu_Draw) */
-    GuestPtr<TextBox> text;             /* +0x04 */
-    int32_t unk_08;
+    int32_t unk_00;
+    int32_t textHeight;        /* +0x04 centres the text in the item (mm_ListMenu_Draw) */
+    GuestPtr<TextBox> text;             /* +0x08 */
 };
 /* A list menu's clipping mask (0xE0 bytes, mm_ListMenu_ctor): a CNT tag of 12 quadwords with FLUSH and DIRECT 12, a
    GIF tag of 11 loops of one A+D register (EOP), then the writes. Four plain sprites cover the screen around the
@@ -512,9 +512,7 @@ struct ListMenuMask {
 struct ListMenu {
     ListMenuMask mask;         /* +0x000 drawn first (mm_ListMenu_Draw) */
     GuestPtr<Frame> cursorFrame;        /* +0x0E0 */
-    uint8_t unk_0E4[4];
-    ListMenuItem items[31];    /* +0x0E8 (the code accepts item numbers up to 31) */
-    uint8_t unk_25C[8];
+    ListMenuItem items[32];    /* +0x0E4 */
     int32_t visibleItems;      /* +0x264 */
     int32_t itemHeight;        /* +0x268 */
     int32_t width;             /* +0x26C the box reaches this far right of x (and 0x20 left of it, for the cursor frame) */
@@ -892,6 +890,12 @@ struct EventHandler {
     uint32_t text;             /* +0x10 a text for the talk script (mm_Event_CallText) */
     uint32_t answer;           /* +0x14 the talk script's questions and actions (mm_Event_CallAnswer) */
 };
+/* The class table of an event's data. */
+struct EventDataVtable {
+    uint8_t unk_00[8];
+    uint32_t dataSize;         /* +0x08 mm_EventData_DataSize, mm_TalkEventData_DataSize */
+};
+struct EventDataVtable;
 /* An active event (0x1C bytes; some types keep more state, up to 0x7C, mm_TalkEventData_DataSize): the first argument of
    every mm_Ev*_ handler slot, and the three the talk works with (EventMgr talks). */
 struct EventData {
@@ -2471,6 +2475,19 @@ struct SoundCmdMidiOpen {
     GuestPtr<char> bdName;              /* +0x08 */
     uint32_t id;               /* +0x0C its low half is sent */
 };
+/* The files of a song's bank (mm_SoundCmd_MidiOpen): the sequence, the bank's header and its body. */
+struct SongFiles {
+    char sq[16];
+    char hd[16];
+    char bd[16];
+};
+struct SongFiles;
+/* The files of a set of sounds (mm_SoundCmd_WaveOpen). */
+struct SoundFiles {
+    char hd[16];
+    char bd[16];
+};
+struct SoundFiles;
 /* A sound command in the ring at 0x1FE6C0 (0xD0 bytes, 256 of them): queued by mm_SoundCmd_*, sent one a call by
    mm_SoundCmd_Flush as RPC functions 0x1001 to 0x3001. */
 struct SoundCmd {
@@ -2717,6 +2734,13 @@ struct TalkConv {
 
 struct GifPacket;
 struct GsDrawEnv;
+struct RpcClient;
+
+/* The client of an RPC server on the IOP (libsif, 0x28 bytes). */
+struct RpcClient {
+    uint8_t unk_00[0x24];
+    uint32_t server;           /* +0x24 0 until the server has registered and the bind has found it */
+};
 
 /* The state of a GIF packet being built (libpkt, 0x10 bytes): words are written at the cursor, a DMA tag and a GIF tag can be open. */
 struct GifPacket {
@@ -2780,6 +2804,15 @@ struct MovieStreamData;
 struct MovieStampRequest;
 struct MovieErrorData;
 struct MovieSubtitle;
+
+/* A character of the subtitle in its packet (0x100 bytes, mm_Movie_BuildSubtitlePacket): its glyph sent as a text box sends one, a
+   texture flush, then the sprite. */
+struct MovieSubtitleCell {
+    TextBoxCell upload;        /* +0x00 */
+    uint32_t flush[12];        /* +0x60 */
+    uint32_t sprite[28];       /* +0x90 */
+};
+struct MovieSubtitleCell;
 
 /* The file's bytes as read, before the demux (0x5000C bytes, at 0x634C00): 64 KB are read at a time while there is room. */
 struct MovieReadRing {
@@ -3148,8 +3181,8 @@ static_assert(offsetof(LightSet, groupB) == 0xD0, "LightSet.groupB");
 static_assert(offsetof(LightSet, outputOffsets) == 0x190, "LightSet.outputOffsets");
 static_assert(offsetof(LightSet, instanceColour) == 0x1A0, "LightSet.instanceColour");
 static_assert(sizeof(ListMenuItem) == 0xC, "ListMenuItem size");
-static_assert(offsetof(ListMenuItem, textHeight) == 0x00, "ListMenuItem.textHeight");
-static_assert(offsetof(ListMenuItem, text) == 0x04, "ListMenuItem.text");
+static_assert(offsetof(ListMenuItem, textHeight) == 0x04, "ListMenuItem.textHeight");
+static_assert(offsetof(ListMenuItem, text) == 0x08, "ListMenuItem.text");
 static_assert(sizeof(ListMenuMask) == 0xE0, "ListMenuMask size");
 static_assert(offsetof(ListMenuMask, dmaTag) == 0x00, "ListMenuMask.dmaTag");
 static_assert(offsetof(ListMenuMask, vifCodes) == 0x08, "ListMenuMask.vifCodes");
@@ -3162,7 +3195,7 @@ static_assert(offsetof(ListMenuMask, ret) == 0xD0, "ListMenuMask.ret");
 static_assert(sizeof(ListMenu) == 0x2A0, "ListMenu size");
 static_assert(offsetof(ListMenu, mask) == 0x000, "ListMenu.mask");
 static_assert(offsetof(ListMenu, cursorFrame) == 0x0E0, "ListMenu.cursorFrame");
-static_assert(offsetof(ListMenu, items) == 0x0E8, "ListMenu.items");
+static_assert(offsetof(ListMenu, items) == 0x0E4, "ListMenu.items");
 static_assert(offsetof(ListMenu, visibleItems) == 0x264, "ListMenu.visibleItems");
 static_assert(offsetof(ListMenu, itemHeight) == 0x268, "ListMenu.itemHeight");
 static_assert(offsetof(ListMenu, width) == 0x26C, "ListMenu.width");
@@ -3437,6 +3470,7 @@ static_assert(offsetof(EventHandler, update) == 0x08, "EventHandler.update");
 static_assert(offsetof(EventHandler, end) == 0x0C, "EventHandler.end");
 static_assert(offsetof(EventHandler, text) == 0x10, "EventHandler.text");
 static_assert(offsetof(EventHandler, answer) == 0x14, "EventHandler.answer");
+static_assert(offsetof(EventDataVtable, dataSize) == 0x08, "EventDataVtable.dataSize");
 static_assert(sizeof(EventData) == 0x1C, "EventData size");
 static_assert(offsetof(EventData, vtable) == 0x00, "EventData.vtable");
 static_assert(offsetof(EventData, update) == 0x04, "EventData.update");
@@ -4508,6 +4542,7 @@ static_assert(offsetof(TalkConv, peopleInside) == 0x4F8, "TalkConv.peopleInside"
 static_assert(offsetof(TalkConv, origin) == 0x4FC, "TalkConv.origin");
 static_assert(offsetof(TalkConv, ended) == 0x500, "TalkConv.ended");
 static_assert(offsetof(TalkConv, offeredGoods) == 0x504, "TalkConv.offeredGoods");
+static_assert(offsetof(RpcClient, server) == 0x24, "RpcClient.server");
 static_assert(offsetof(GifPacket, cursor) == 0x00, "GifPacket.cursor");
 static_assert(offsetof(GifPacket, base) == 0x04, "GifPacket.base");
 static_assert(offsetof(GifPacket, dmaTag) == 0x08, "GifPacket.dmaTag");
@@ -4526,6 +4561,10 @@ static_assert(offsetof(Game, city) == 0x08, "Game.city");
 static_assert(offsetof(Game, title) == 0x0C, "Game.title");
 static_assert(offsetof(Game, unk_10) == 0x10, "Game.unk_10");
 static_assert(offsetof(Game, briefing) == 0x14, "Game.briefing");
+static_assert(sizeof(MovieSubtitleCell) == 0x100, "MovieSubtitleCell size");
+static_assert(offsetof(MovieSubtitleCell, upload) == 0x00, "MovieSubtitleCell.upload");
+static_assert(offsetof(MovieSubtitleCell, flush) == 0x60, "MovieSubtitleCell.flush");
+static_assert(offsetof(MovieSubtitleCell, sprite) == 0x90, "MovieSubtitleCell.sprite");
 static_assert(sizeof(MovieReadRing) == 0x5000C, "MovieReadRing size");
 static_assert(offsetof(MovieReadRing, data) == 0x00000, "MovieReadRing.data");
 static_assert(offsetof(MovieReadRing, write) == 0x50000, "MovieReadRing.write");

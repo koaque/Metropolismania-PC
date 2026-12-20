@@ -18,6 +18,15 @@ typedef struct MovieStampRequest MovieStampRequest;
 typedef struct MovieErrorData MovieErrorData;
 typedef struct MovieSubtitle MovieSubtitle;
 
+/* A character of the subtitle in its packet (0x100 bytes, mm_Movie_BuildSubtitlePacket): its glyph sent as a text box sends one, a
+   texture flush, then the sprite. */
+struct MovieSubtitleCell {
+    TextBoxCell upload;        /* +0x00 */
+    uint32_t flush[12];        /* +0x60 */
+    uint32_t sprite[28];       /* +0x90 */
+};
+typedef struct MovieSubtitleCell MovieSubtitleCell;
+
 /* The file's bytes as read, before the demux (0x5000C bytes, at 0x634C00): 64 KB are read at a time while there is room. */
 struct MovieReadRing {
     uint8_t data[0x50000];     /* +0x00000 */

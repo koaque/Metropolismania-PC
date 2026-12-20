@@ -456,9 +456,9 @@ struct LightSet {
 };
 /* List menu item (0xC bytes). */
 struct ListMenuItem {
-    int32_t textHeight;        /* +0x00 centres the text in the item (mm_ListMenu_Draw) */
-    TextBox *text;             /* +0x04 */
-    int32_t unk_08;
+    int32_t unk_00;
+    int32_t textHeight;        /* +0x04 centres the text in the item (mm_ListMenu_Draw) */
+    TextBox *text;             /* +0x08 */
 };
 /* A list menu's clipping mask (0xE0 bytes, mm_ListMenu_ctor): a CNT tag of 12 quadwords with FLUSH and DIRECT 12, a
    GIF tag of 11 loops of one A+D register (EOP), then the writes. Four plain sprites cover the screen around the
@@ -478,9 +478,7 @@ struct ListMenuMask {
 struct ListMenu {
     ListMenuMask mask;         /* +0x000 drawn first (mm_ListMenu_Draw) */
     Frame *cursorFrame;        /* +0x0E0 */
-    uint8_t unk_0E4[4];
-    ListMenuItem items[31];    /* +0x0E8 (the code accepts item numbers up to 31) */
-    uint8_t unk_25C[8];
+    ListMenuItem items[32];    /* +0x0E4 */
     int32_t visibleItems;      /* +0x264 */
     int32_t itemHeight;        /* +0x268 */
     int32_t width;             /* +0x26C the box reaches this far right of x (and 0x20 left of it, for the cursor frame) */
@@ -858,6 +856,12 @@ struct EventHandler {
     uint32_t text;             /* +0x10 a text for the talk script (mm_Event_CallText) */
     uint32_t answer;           /* +0x14 the talk script's questions and actions (mm_Event_CallAnswer) */
 };
+/* The class table of an event's data. */
+struct EventDataVtable {
+    uint8_t unk_00[8];
+    uint32_t dataSize;         /* +0x08 mm_EventData_DataSize, mm_TalkEventData_DataSize */
+};
+typedef struct EventDataVtable EventDataVtable;
 /* An active event (0x1C bytes; some types keep more state, up to 0x7C, mm_TalkEventData_DataSize): the first argument of
    every mm_Ev*_ handler slot, and the three the talk works with (EventMgr talks). */
 struct EventData {

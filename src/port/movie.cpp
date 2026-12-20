@@ -438,10 +438,9 @@ namespace mm
 
     namespace
     {
-        // The subtitle packet: a glyph cell per character (0x100 bytes each), 52 to a line, three lines. Each cell's REF tag at
-        // +0x50 points (+0x54) at the glyph's own packet.
-        constexpr int kSubtitleColumns = 0x34, kSubtitleRows = 3;
-        constexpr uint32_t kCellBytes = 0x100u, kCellGlyph = 0x54u;
+        // The subtitle: 52 characters to a line, three lines, a cell of the packet for each.
+        constexpr int kSubtitleColumns = 52, kSubtitleRows = 3;
+        constexpr uint32_t kSubtitleBlock = 0x2580; // where its palette and then the glyph of the moment lie in the GS's memory
     }
 
     // Lays the subtitle `text` (a newline pads its line out with spaces to the next multiple of 52 columns) into the 3 x 52
@@ -469,16 +468,13 @@ namespace mm
         }
         line[length] = 0;
         GuestPtr<char> read = line;
-        uint32_t cell = globals::movieSubtitleCells;
-        for (int row = 0; row < kSubtitleRows; ++row)
-            for (int column = 0; column < kSubtitleColumns; ++column)
-            {
-                const uint8_t c = static_cast<uint8_t>(*read);
-                if (c != 0)
-                    ++read;
-                port::store<int32_t>(cell + kCellGlyph, Font_GetGlyph(c));
-                cell += kCellBytes;
-            }
+        for (int cell = 0; cell < kSubtitleRows * kSubtitleColumns; ++cell)
+        {
+            const uint8_t c = *read;
+            if (c != 0)
+                ++read;
+            globals::movieSubtitleCells.get()[cell].upload.glyph = Font_GetGlyph(c);
+        }
     }
 
     namespace
@@ -587,13 +583,14 @@ namespace mm
         }
 
         // A sprite corner at (x, y) in the GS's 12.4 fixed point (XYZ2: x in bits 0 to 15, y in 16 to 31).
-        uint64_t corner(int32_t x, int32_t y) { return static_cast<uint64_t>(static_cast<int64_t>(x)) | (static_cast<uint64_t>(static_cast<int64_t>(y)) << 16); }
+        // A corner's UV or XYZ2 word.
+        uint64_t corner(int64_t x, int64_t y) { return x | y << 16; }
 
         // The screen's centre is at 0x800 in the GS's drawing space: the picture area's top left, in 1/16 pixels.
         int32_t screenLeft() { return (0x800 - globals::movieScreenWidth / 2) * 16; }
         int32_t screenTop() { return (0x800 - (globals::movieScreenHeight / 2) / 2) * 16; }
 
-        port::Quad quadAt(uint32_t at) { return port::Quad{port::load<uint64_t>(at), port::load<uint64_t>(at + 8)}; }
+        port::Quad quadOf(const uint64_t (&tag)[2]) { return port::Quad{tag[0], tag[1]}; }
     }
 
     // Builds at `packet` the GIF packet that shows one decoded picture (`image`, in 16 x 16 macroblocks of 1 KB, a column of them
@@ -621,12 +618,11 @@ namespace mm
         const int columns = width >> 4, rows = height >> 4;
         sdk::sceGifPkInit(pk, GuestPtr<uint32_t>{uncached(packet)});
         sdk::sceGifPkReset(pk);
-        const uint32_t uploadTag = frame.at(&Locals::uploadTag).address, drawTag = frame.at(&Locals::drawTag).address;
         if (drawOnly == 0)
         {
             const MovieTexture texture = movieTexture();
             sdk::sceGifPkCnt(pk);
-            sdk::sceGifPkOpenGifTag(pk, quadAt(uploadTag));
+            sdk::sceGifPkOpenGifTag(pk, quadOf(frame->uploadTag));
             sdk::sceGifPkAddGsAD(pk, kGsBitbltbuf, (static_cast<uint64_t>(static_cast<uint32_t>(texture.base)) << 32) |
                                                       (static_cast<uint64_t>(static_cast<uint32_t>(texture.width)) << 48));
             sdk::sceGifPkAddGsAD(pk, kGsTrxreg, 0x1000000010ull); // 16 x 16
@@ -636,16 +632,16 @@ namespace mm
                 for (int row = 0; row < rows; ++row)
                 {
                     sdk::sceGifPkCnt(pk);
-                    sdk::sceGifPkOpenGifTag(pk, quadAt(uploadTag));
+                    sdk::sceGifPkOpenGifTag(pk, quadOf(frame->uploadTag));
                     sdk::sceGifPkAddGsAD(pk, kGsTrxpos, (static_cast<uint64_t>(static_cast<uint32_t>(column * 16)) << 32) |
                                                            (static_cast<uint64_t>(static_cast<uint32_t>(row * 16)) << 48));
                     sdk::sceGifPkAddGsAD(pk, kGsTrxdir, 0);
                     sdk::sceGifPkCloseGifTag(pk);
                     const GuestPtr<uint64_t> tag = sdk::sceGifPkReserve(pk, 4).as<uint64_t>();
-                    tag[0] = 0x0800000000000040ull; // an IMAGE GIF tag of 0x40 quadwords
+                    tag[0] = 0x0800000000000040ull; // an IMAGE GIF tag of 64 quadwords
                     tag[1] = 0;
                     sdk::sceGifPkRef(pk, source & 0x0FFFFFFFu, 64);
-                    source += 0x400;
+                    source += 1024;
                 }
         }
         const int32_t left = screenLeft();
@@ -653,16 +649,15 @@ namespace mm
         const int32_t top = screenTop();
         const int32_t screenWidth = globals::movieScreenWidth;
         sdk::sceGifPkEnd(pk);
-        sdk::sceGifPkOpenGifTag(pk, quadAt(drawTag));
+        sdk::sceGifPkOpenGifTag(pk, quadOf(frame->drawTag));
         sdk::sceGifPkAddGsAD(pk, kGsTexflush, 0);
         sdk::sceGifPkAddGsAD(pk, kGsTex1_1, 0x60);
         const MovieTexture texture = movieTexture();
-        sdk::sceGifPkAddGsAD(pk, kGsTex0_1, (static_cast<uint64_t>(texture.width) << 14) | static_cast<uint64_t>(static_cast<int64_t>(texture.base)) | 0xAA8000000ull);
+        sdk::sceGifPkAddGsAD(pk, kGsTex0_1, packTex0({.tbp0 = static_cast<uint32_t>(texture.base), .tbw = static_cast<uint32_t>(texture.width), .tw = 10, .th = 10, .tfx = 1}));
         sdk::sceGifPkAddGsAD(pk, kGsPrim, prim::kSprite | prim::kTextured | prim::kPixelCoordinates);
-        sdk::sceGifPkAddGsAD(pk, kGsUv, 0x80008);
+        sdk::sceGifPkAddGsAD(pk, kGsUv, corner(8, 8));
         sdk::sceGifPkAddGsAD(pk, kGsXyz2, corner(left, top));
-        sdk::sceGifPkAddGsAD(pk, kGsUv, static_cast<uint64_t>(static_cast<int64_t>(width * 16 + 8)) |
-                                            (static_cast<uint64_t>(static_cast<int64_t>(height * 16 + 8)) << 16));
+        sdk::sceGifPkAddGsAD(pk, kGsUv, corner(width * 16 + 8, height * 16 + 8));
         sdk::sceGifPkAddGsAD(pk, kGsXyz2, corner(left + screenWidth * 16, top + halfHeight * 16 + 1));
         sdk::sceGifPkCloseGifTag(pk);
         sdk::sceGifPkTerminate(pk);
@@ -670,79 +665,57 @@ namespace mm
 
     // Builds the subtitle's DMA packet once, at kMovieSubtitlePacket: a header (the glyph sheet's upload from kMovieGlyphSheet,
     // then the colour and texture state), the 3 x 52 glyph cells (an empty glyph each; its texture and the two corner vertices,
-    // 0xC0 apart across from x 0x6CA0 and 0xB0 per line from y 0x8440), and a closing part. The first cell's address is kept in
-    // movieSubtitleCells for mm_Movie_LayoutSubtitle, which fills the glyphs. The cell's TEX0 word is what the original's
-    // field-by-field edits come to: 0x4004B005'55406581.
+    // 12 pixels by 11 a character from (10, 180) on), and a closing part. The first cell's address is kept in
+    // movieSubtitleCells for mm_Movie_LayoutSubtitle, which fills the glyphs.
     void Movie_BuildSubtitlePacket()
     {
-        constexpr uint32_t kHeader = globals::kMovieSubtitlePacket;
-        const auto words = [](uint32_t at, std::initializer_list<uint32_t> list) {
-            for (const uint32_t word : list)
-            {
-                port::store<uint32_t>(at, word);
-                at += 4;
-            }
-        };
-        words(kHeader, {
+        GuestPtr<uint32_t> p = emitWords(GuestPtr<uint32_t>{globals::kMovieSubtitlePacket}, {
             cnt(8), 0, vif::kFlush, vif::direct(8),
             6, gif::kOneRegister, gif::kAd, 0,
             blend::kOver, 0x10000020u, kGsAlpha1, 0,
             0xF, 0x10000000u, kGsTest1, 0,
             0, 0, kGsTrxpos, 0,
-            0x8, 0x2, kGsTrxreg, 0,
-            0, destination(0x2580, 1, kPsmCt32), kGsBitbltbuf, 0,
+            8, 2, kGsTrxreg, 0,
+            0, destination(kSubtitleBlock, 1, kPsmCt32), kGsBitbltbuf, 0,
             0, 0, kGsTrxdir, 0,
             gif::last(4), gif::kImage, 0, 0,
             ref(4), dmaAddress(globals::kMovieGlyphSheet), 0, vif::direct(4),
             cnt(2), 0, vif::kFlush, vif::direct(2),
             gif::last(1), gif::kOneRegister, gif::kAd, 0,
-            0xC, 0x16, kGsTrxreg, 0,
+            12, 22, kGsTrxreg, 0,
             cnt(3), 0, vif::kFlush, vif::direct(3),
             gif::last(2), gif::kOneRegister, gif::kAd, 0,
             0x4C00Au, 0x54, kGsClamp1, 0,
             kGrey, bitsOf(1.0f), kGsRgbaq, 0,
         });
-        uint32_t cell = kHeader + 0x110;
-        globals::movieSubtitleCells = cell;
-        const int32_t depth = sdk::fptosi(16000000.0f);
-        int32_t top = 0x8440, bottom = 0x84F0;
+        globals::movieSubtitleCells = p.as<MovieSubtitleCell>();
+        const uint64_t tex0 = packTex0({.tbp0 = kSubtitleBlock + 1, .tbw = 1, .psm = kPsmT4, .tw = 5, .th = 5, .tcc = 1, .cbp = kSubtitleBlock, .cld = 2});
+        constexpr int kWidth = screen::size(12), kHeight = screen::size(11);
+        const uint32_t depth = sdk::fptosi(16000000.0f);
         for (int row = 0; row < kSubtitleRows; ++row)
-        {
-            int32_t left = 0x6CA0;
             for (int column = 0; column < kSubtitleColumns; ++column)
             {
-                words(cell, {
+                const uint32_t left = screen::x(10) + column * kWidth, top = screen::y(180) + row * kHeight;
+                p = emitWords(p, {
                     cnt(4), 0, vif::kFlush, vif::direct(4),
                     2, gif::kOneRegister, gif::kAd, 0,
-                    0, destination(0x2581, 1, kPsmT4), kGsBitbltbuf, 0,
+                    0, destination(kSubtitleBlock + 1, 1, kPsmT4), kGsBitbltbuf, 0,
                     0, 0, kGsTrxdir, 0,
                     gif::last(9), gif::kImage, 0, 0,
-                    ref(9), 0, 0, vif::direct(9),
-                });
-                port::store<int32_t>(cell + kCellGlyph, Font_GetGlyph(0));
-                words(cell + 0x60, {
+                    ref(9), static_cast<uint32_t>(Font_GetGlyph(0)), 0, vif::direct(9),
                     cnt(2), 0, vif::kFlush, vif::direct(2),
                     gif::last(1), gif::kOneRegister, gif::kAd, 0,
                     0, 0, kGsTexflush, 0,
                     cnt(6), 0, vif::kFlush, vif::direct(6),
                     0x8001, 0x502B4000u, 0x52526u, 0,
-                });
-                if (left < 0 || left + 0xC0 >= 0x10000)
-                    left = 0;
-                words(cell + 0xB0, {
-                    0x55406581u, 0x4004B005u, kGsTex0_1, 0,
+                    low(tex0), high(tex0), kGsTex0_1, 0,
                     0, 0, kGsPrim, 0,
-                    static_cast<uint32_t>(left), static_cast<uint32_t>(top), static_cast<uint32_t>(depth), 0xFF,
-                    0x3EC00000u, 0x3F300000u, 0, 0,
-                    static_cast<uint32_t>(left + 0xC0), static_cast<uint32_t>(bottom), static_cast<uint32_t>(depth), 0xFF,
+                    left, top, depth, 0xFF,
+                    bitsOf(0.375f), bitsOf(0.6875f), 0, 0,
+                    left + kWidth, top + kHeight, depth, 0xFF,
                 });
-                cell += kCellBytes;
-                left += 0xC0;
             }
-            top += 0xB0;
-            bottom += 0xB0;
-        }
-        words(cell, {
+        emitWords(p, {
             cnt(2), 0, vif::kFlush, vif::direct(2),
             gif::last(1), gif::kOneRegister, gif::kAd, 0,
             0, 0, kGsClamp1, 0,

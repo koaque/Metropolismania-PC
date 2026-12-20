@@ -88,7 +88,7 @@ namespace mm::globals
     inline constexpr GuestPtr<char> kSoundTextUrgentCut{0x001B9DD0u};
     inline constexpr GuestPtr<char> kSoundTextNumber{0x001B9DF0u}; // %d and a newline
     inline constexpr GuestPtr<char> kSoundTextManyRequests{0x001B9E00u};
-    inline constexpr GuestPtr<char> kPlaylandBankSq{0x001B2E20u}; // PLAYLAND.SQ (then .HD, .BD 0x10 apart)
+    inline constexpr GuestPtr<SongFiles> kPlaylandBanks{0x001B2E20u}; // PLAYLAND, XMAS and the two chimes
     inline constexpr GuestPtr<char> kTitleBankSq{0x001B8728u}; // TITLE.SQ
     inline constexpr GuestPtr<char> kTitleBankHd{0x001B8738u}; // TITLE.HD
     inline constexpr GuestPtr<char> kTitleBankBd{0x001B8748u}; // TITLE.BD

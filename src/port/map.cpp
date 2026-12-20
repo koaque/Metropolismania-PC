@@ -963,9 +963,10 @@ namespace mm
         record()->firstPerson = kNoPerson;
         record()->nextOnTile = kNoObject;
         record()->flags = 0;
-        port::store<uint32_t>(record().address + 0x10, 0);
-        port::store<uint32_t>(record().address + 0x14, 0);
-        port::store<uint32_t>(record().address + 0x18, 0);
+        for (uint16_t &own : record()->roadLinks) // what each class keeps in its own way, as a road has it
+            own = 0;
+        record()->roadShape = 0;
+        record()->roadMesh = 0;
         record()->family = owner;
         const GuestPtr<BuildingType> btype = globals::buildingType(type);
         port::callGuest<void>(btype->vtable->initRecord, btype, record());

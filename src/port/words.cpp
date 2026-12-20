@@ -147,28 +147,26 @@ namespace mm
 
     int WordsFn_TalkEventText(GuestPtr<WordsCtx> ctx)
     {
-        return port::callGuest<int>(addr::Event_CallText, eventsOf(ctx), ctx->city, 0, static_cast<int>(ctx->arg));
+        return port::callGuest<int>(addr::Event_CallText, eventsOf(ctx), ctx->city, 0, ctx->arg);
     }
 
     int WordsFn_SystemEventText(GuestPtr<WordsCtx> ctx)
     {
-        return port::callGuest<int>(addr::Event_CallText, eventsOf(ctx), ctx->city, 1, static_cast<int>(ctx->arg));
+        return port::callGuest<int>(addr::Event_CallText, eventsOf(ctx), ctx->city, 1, ctx->arg);
     }
 
     // Talk_SetPose leaves v0 alone, so the result is the city pointer the original holds in v0 when it hands on.
     int WordsFn_SetPose(GuestPtr<WordsCtx> ctx)
     {
         port::setGuestV0(ctx->city.address);
-        return port::callGuest<int>(addr::Talk_SetPose, ctx->city->talk, static_cast<int>(ctx->familyA), static_cast<int>(ctx->memberA),
-                                    static_cast<int>(ctx->arg));
+        return port::callGuest<int>(addr::Talk_SetPose, ctx->city->talk, ctx->familyA, ctx->memberA, ctx->arg);
     }
 
     // Selects actor `arg` of the talk's first event as the person talked to.
     int WordsFn_TalkSelectActor(GuestPtr<WordsCtx> ctx)
     {
         const GuestPtr<ActorRef> actor = talkActor(ctx, ctx->arg);
-        return port::callGuest<int>(addr::CityScene_TalkSelectPerson, ctx->city, static_cast<int>(actor->family),
-                                    static_cast<int>(actor->member));
+        return port::callGuest<int>(addr::CityScene_TalkSelectPerson, ctx->city, actor->family, actor->member);
     }
 
     // ---- second group: conditions and values
@@ -369,7 +367,7 @@ namespace mm
             const Who who = whoByArg(ctx);
             const GuestPtr<MapPerson> person = ctx->arg != 0 ? ctx->personB : ctx->personA;
             if (!person)
-                return port::callGuest<int>(fromFamily, static_cast<int>(who.family), static_cast<int>(who.member));
+                return port::callGuest<int>(fromFamily, who.family, who.member);
             return port::callGuest<int>(fromByte, person.field(&MapPerson::status));
         }
     }
@@ -519,12 +517,12 @@ namespace mm
 
     int WordsFn_EventRemoveWant(GuestPtr<WordsCtx> ctx)
     {
-        return port::callGuest<int>(addr::Wants_RemoveEventHold, ctx->city->wants, eventId(ctx), static_cast<int>(ctx->arg));
+        return port::callGuest<int>(addr::Wants_RemoveEventHold, ctx->city->wants, eventId(ctx), ctx->arg);
     }
 
     int WordsFn_EventAddWant(GuestPtr<WordsCtx> ctx)
     {
-        return port::callGuest<int>(addr::Wants_AddEventHold, ctx->city->wants, eventId(ctx), static_cast<int>(ctx->arg));
+        return port::callGuest<int>(addr::Wants_AddEventHold, ctx->city->wants, eventId(ctx), ctx->arg);
     }
 
     // Person B becomes family A's member `memberIndex`.
@@ -580,7 +578,7 @@ namespace mm
             port::GuestFrame<0x20> frame;
             const GuestPtr<ActorRef> actor = actorA(ctx, frame.local<ActorRef>(0x18));
             port::setGuestV0(ctx->memberA);
-            return port::callGuest<int>(addr::Event_CallAnswer, eventsOf(ctx), ctx->city, actor, static_cast<int>(ctx->arg), index);
+            return port::callGuest<int>(addr::Event_CallAnswer, eventsOf(ctx), ctx->city, actor, ctx->arg, index);
         }
     }
 

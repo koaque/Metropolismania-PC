@@ -167,22 +167,22 @@ namespace mm
             }
     }
 
-    // The four sound banks of the PLAYLAND set: each an SQ, HD and BD file name of 0x10 bytes at 0x1B2E20.
+    // The four sound banks of the PLAYLAND set.
     void Sound_LoadPlaylandBanks()
     {
         for (uint32_t slot = 0; slot < 4; ++slot)
         {
-            const GuestPtr<char> names = globals::kPlaylandBankSq + static_cast<int32_t>(48 * slot);
-            SoundCmd_MidiOpen(slot & 0xFF, names, names + 0x10, names + 0x20, 0);
+            SongFiles &files = globals::kPlaylandBanks[slot];
+            SoundCmd_MidiOpen(slot, ptrTo(files.sq), ptrTo(files.hd), ptrTo(files.bd), 0);
         }
     }
 
-    // Starts sound bank set `bankSet` (two file names of 0x10 bytes at 0x1B2970 + 0x20 per set) and resets every
+    // Starts sound bank set `bankSet` and resets every
     // voice: group A volumes 0xFFF, group B 0x100 except the music voice 15 at 0xC0, all effect voices free.
     void Sound_ResetVoices(int bankSet)
     {
-        const GuestPtr<char> names = GuestPtr<char>{0x1B2970u} + bankSet * 32;
-        SoundCmd_WaveOpen(0, 0, names, names + 0x10, 0);
+        SoundFiles &files = globals::kSoundBanks[bankSet];
+        SoundCmd_WaveOpen(0, 0, ptrTo(files.hd), ptrTo(files.bd), 0);
         for (uint32_t voice = 0; voice < 16; ++voice)
             SoundCmd_WaveSetTrackVolume(voice, 0xFFF, 0);
         for (uint32_t voice = 0; voice < 15; ++voice)
@@ -226,7 +226,7 @@ namespace mm
                 found = i;
             }
         for (int i = 3; i < 13 && found == -1; ++i)
-            if (tracks[i].bank == 0xFF)
+            if (tracks[i].bank == music::kNoBank)
             {
                 tracks[i].bank = id;
                 tracks[i].enabled = enabled;
@@ -316,10 +316,10 @@ namespace mm
         if (sequenceOver)
             return;
         const auto trackBank = [](uint8_t track) { return globals::bgmTracks[track].bank; };
-        const auto tempo = [](uint32_t bank) { return globals::bgmTempos[bank]; };
+        const auto volumeOf = [](uint32_t bank) { return globals::kBgmVolumes[bank]; };
         if (CityScene_GetMode(globals::soundCity) == city_mode::kTownPages && globals::bgmState == music::kNormal && globals::bgmPlayedState == music::kNormal)
         {
-            SoundCmd_MidiSetVolume(music::kVoice, tempo(trackBank(globals::bgmTrack)), 0);
+            SoundCmd_MidiSetVolume(music::kVoice, volumeOf(trackBank(globals::bgmTrack)), 0);
             SoundCmd_MidiPlay(music::kVoice, music::kSlot, 1, 0, 1);
             globals::bgmStarted = 1;
             return;
@@ -329,13 +329,13 @@ namespace mm
             globals::bgmBankLoaded = 0;
             SoundCmd_MidiClose(music::kSlot, 0);
         }
-        uint32_t bank = 0xFF;
+        uint32_t bank = music::kNoBank;
         uint8_t loop = 1;
         switch (globals::bgmState)
         {
-        case music::kFarewellParty: bank = 5; loop = 0; break;
-        case music::kDisliked: bank = 4; loop = 0; break;
-        case music::kPopular: bank = 3; loop = 0; break;
+        case music::kFarewellParty: bank = music::kFarewellPartyBank; loop = 0; break;
+        case music::kDisliked: bank = music::kDislikedBank; loop = 0; break;
+        case music::kPopular: bank = music::kPopularBank; loop = 0; break;
         case music::kNormal:
         {
             globals::bgmTrack &= 0x7F;
@@ -346,17 +346,17 @@ namespace mm
                 if (globals::bgmTrack >= 13)
                     globals::bgmTrack = 0;
                 track = globals::bgmTrack;
-            } while (trackBank(track) == 0xFF || globals::bgmTracks[track].enabled == 0);
+            } while (trackBank(track) == music::kNoBank || globals::bgmTracks[track].enabled == 0);
             bank = trackBank(track);
             break;
         }
         default: break;
         }
-        if (bank == 0xFF)
+        if (bank == music::kNoBank)
             return;
-        const GuestPtr<char> names = globals::kBgmBanks + (48 * bank);
-        SoundCmd_MidiOpen(music::kSlot, names, names + 0x10, names + 0x20, 0);
-        SoundCmd_MidiSetVolume(music::kVoice, tempo(bank), 0);
+        SongFiles &files = globals::kBgmBanks[bank];
+        SoundCmd_MidiOpen(music::kSlot, ptrTo(files.sq), ptrTo(files.hd), ptrTo(files.bd), 0);
+        SoundCmd_MidiSetVolume(music::kVoice, volumeOf(bank), 0);
         SoundCmd_MidiPlay(music::kVoice, music::kSlot, loop, 0, 1);
         globals::bgmStarted = 1;
         globals::bgmBankLoaded = 1;
@@ -1040,7 +1040,7 @@ namespace mm
             globals::bgmState = music::kNormal;
             for (uint32_t track = 0; track < 13; ++track)
             {
-                globals::bgmTracks[track].bank = track < 3 ? track : 0xFF;
+                globals::bgmTracks[track].bank = track < 3 ? track : music::kNoBank;
                 globals::bgmTracks[track].enabled = 1;
             }
             const GuestPtr<Bag> bag = city->bag;
@@ -1352,9 +1352,8 @@ namespace mm
         case 4: x0 = -16, x1 = 16, z0 = -16, z1 = 16; break;
         default: // never; the original then reads leftover words of its frame
         {
-            const uint32_t sp = frame.ptr().address;
-            x0 = port::load<int32_t>(sp + 0xC0), x1 = port::load<int32_t>(sp + 0xD0);
-            z0 = port::load<int32_t>(sp + 0xE0), z1 = port::load<int32_t>(sp + 0xF0);
+            x0 = *frame.local<int32_t>(0xC0), x1 = *frame.local<int32_t>(0xD0);
+            z0 = *frame.local<int32_t>(0xE0), z1 = *frame.local<int32_t>(0xF0);
             break;
         }
         }
@@ -1900,7 +1899,7 @@ namespace mm
                     ++spin;
             }
             port::accountCycles(10001 * 32); // the original's 10000 empty turns: the IOP runs meanwhile and registers the server
-        } while (port::load<uint32_t>(globals::soundRpcClient.address + 0x24) == 0);
+        } while (globals::soundRpcClient->server == 0);
         *globals::soundRpcSend.as<uint32_t>() = globals::soundStatus.address;
         sdk::FlushCache(0);
         sdk::sceSifCallRpc(globals::soundRpcClient, 1, 0, globals::soundRpcSend, 0x100, globals::soundRpcReply, 64, 0, 0);

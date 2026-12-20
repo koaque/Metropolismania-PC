@@ -1,6 +1,7 @@
 // City events: the event types (EVENT.BIN), the event manager's talk slots and its waiting queue, the conditions an event
 // starts under, the actors, and the dispatch to the handler slots of each kind (table 0x1AF0D0; event_kinds.cpp).
 
+#include "event_data.h"
 #include "game_functions.h"
 #include "game_globals.h"
 #include "lifetime.h"
@@ -17,11 +18,6 @@ namespace mm
 
     namespace
     {
-        // An event's data begins at its kind: what is cleared when it ends and saved with the city. Its class says how long it is
-        // (vtable +8).
-        GuestPtr<void> eventData(GuestPtr<EventData> event) { return event.field(&EventData::kind); }
-        int eventSize(GuestPtr<EventData> event) { return port::callGuest<int>(virtualSlot(event, 8), event); }
-
         // A new event object of the base class (vtable 0x1BD908), its data cleared. Returns the object (0 when the allocation
         // failed, nothing is done then).
         GuestPtr<EventData> newEventObject(uint32_t size, bool derived)

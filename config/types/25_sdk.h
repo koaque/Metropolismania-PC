@@ -2,6 +2,13 @@
 
 typedef struct GifPacket GifPacket;
 typedef struct GsDrawEnv GsDrawEnv;
+typedef struct RpcClient RpcClient;
+
+/* The client of an RPC server on the IOP (libsif, 0x28 bytes). */
+struct RpcClient {
+    uint8_t unk_00[0x24];
+    uint32_t server;           /* +0x24 0 until the server has registered and the bind has found it */
+};
 
 /* The state of a GIF packet being built (libpkt, 0x10 bytes): words are written at the cursor, a DMA tag and a GIF tag can be open. */
 struct GifPacket {

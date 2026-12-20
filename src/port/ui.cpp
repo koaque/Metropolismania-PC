@@ -726,11 +726,10 @@ namespace mm
     // ---- list menus
 
     // Builds a list menu: `visible` rows of `rowHeight` in a box reaching `width` right of x, a cursor frame, 32 empty
-    // items (3 words each from +0xE4) and the clipping mask the menu draws first (ListMenuMask: its corners all 0 until
+    // items and the clipping mask the menu draws first (ListMenuMask: its corners all 0 until
     // placed), then places the list at x, y with its texts' depth (mm_ListMenu_Place).
     GuestPtr<ListMenu> ListMenu_ctor(GuestPtr<ListMenu> menu, int visible, int rowHeight, int width, int x, int y, int depth)
     {
-        const uint32_t m = menu.address;
         menu->visibleItems = visible;
         menu->itemHeight = rowHeight;
         menu->width = width;
@@ -744,8 +743,8 @@ namespace mm
         menu->scrollStep = 0;
         const GuestPtr<Frame> frame = lifetime::create(Frame_ctor, 30, 0, 0, 24, 12, 0x10000000u);
         menu->cursorFrame = frame;
-        for (uint32_t offset = 0xE4; offset < 228 + 32 * 12; offset += 4)
-            port::store<uint32_t>(m + offset, 0);
+        for (ListMenuItem &item : menu->items)
+            item = {};
         ListMenuMask &mask = menu->mask;
         putWords(mask.dmaTag, {cnt(12), 0});
         putWords(mask.vifCodes, {vif::kFlush, vif::direct(12)});
@@ -1047,7 +1046,7 @@ namespace mm
         if (menu)
         {
             for (uint32_t i = 0; i < 32; ++i)
-                lifetime::destroy((ptrTo(menu->items) + static_cast<int32_t>(i))->text);
+                lifetime::destroy(menu->items[i].text);
             lifetime::destroy(menu->cursorFrame);
             if (0 < deleteFlag)
                 sdk::operator_delete(menu);

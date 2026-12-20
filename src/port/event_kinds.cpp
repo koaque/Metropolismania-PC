@@ -8,6 +8,7 @@
 //   Answer  a value for the talk (0 unless the argument is 0, where nothing else is said)
 
 #include "chance.h"
+#include "event_data.h"
 #include "game_functions.h"
 #include "game_globals.h"
 #include "lifetime.h"
@@ -3337,12 +3338,6 @@ namespace mm
 
     // ---- shopping
 
-    namespace
-    {
-        // The running event's size (vtable +8) of its handler class, for clearing it.
-        int eventSize(uint32_t talk) { return port::callGuest<int>(port::load<uint32_t>(port::load<uint32_t>(talk) + 8), talk); }
-    }
-
     // A resident at home (a building of category 5) asks the player to do the shopping. The list (ShoppingList, 0x28 bytes each in the
     // table at 0x1BDAB4, taken in turn: counter 0x1BDD5C) has up to four goods (its number is stored in shop and the goods counted in
     // goodsCount). The buildings around the home (a square 30 tiles wider on every side) that sell goods, are built and neither flag 0x240
@@ -3432,7 +3427,7 @@ namespace mm
                 }
             }
         }
-        sdk::memset(data.as<uint8_t>() + 8, 0, eventSize(data.address));
+        sdk::memset(eventData(data), 0, eventSize(data));
         return 0;
     }
 
