@@ -6,6 +6,7 @@
 
 #include "game_functions.h"
 #include "game_globals.h"
+#include "lifetime.h"
 #include "sdk.h"
 
 namespace mm
@@ -15,9 +16,9 @@ namespace mm
         constexpr uint32_t kTimer0Mode = 0x10000010u;
 
         // Loads an IOP module from the disc, and again after a message until it has loaded.
-        void loadModule(uint32_t path, uint32_t failureMessage)
+        void loadModule(GuestPtr<char> path, GuestPtr<char> failureMessage)
         {
-            while (sdk::sceSifLoadModule(path, 0, 0) < 0)
+            while (sdk::sceSifLoadModule(path, 0, null) < 0)
             {
                 sdk::printf(failureMessage);
                 port::checkpoint();
@@ -50,7 +51,7 @@ namespace mm
         sdk::sceFsReset();
         sdk::sceSifInitRpc(0);
         sdk::sceSifInitIopHeap();
-        Random_Seed(0x3039);
+        Random_Seed(12345);
         FileQueue_Init();
         loadModule(globals::kPathSio2manIrx, globals::kTextNoSio2man);
         loadModule(globals::kPathMcmanIrx, globals::kTextNoMcman);
@@ -61,15 +62,15 @@ namespace mm
         sdk::sceGsResetPath();
         sdk::sceDmaReset(1);
         sdk::sceGsResetGraph(0, 1, 2, 1);
-        sdk::sceGsSetDefDBuffDc(globals::kDisplayBuffers, 0, 0x280, 0xE0, 3, 0x30, 1);
+        sdk::sceGsSetDefDBuffDc(globals::displayBuffers, 0, 640, 224, 3, 0x30, 1);
         port::store<uint64_t>(globals::kClearQ0, 0x3F80000000000000ull);
         port::store<uint64_t>(globals::kClearQ1, 0x3F80000000000000ull);
         sdk::FlushCache(0);
         port::writeHardware32(kTimer0Mode, 0x82u);
         PadInit();
-        globals::padFocusOwner.set(0);
-        globals::padFocusMask.set(0u);
-        globals::padRepeatTimer.set(0);
+        globals::padFocusOwner = 0;
+        globals::padFocusMask = 0u;
+        globals::padRepeatTimer = 0;
         Font_Load();
         DmaList_Init();
         return app;
@@ -87,7 +88,7 @@ namespace mm
             DmaList_Free();
             Font_Free();
             if (0 < deleteFlag)
-                sdk::operator_delete(app.address);
+                sdk::operator_delete(app);
         }
         return app;
     }
@@ -98,7 +99,7 @@ namespace mm
     int Main()
     {
         port::GuestFrame<0x30> frame;
-        const GuestPtr<App> app{frame.ptr().address + 0x10u};
+        const GuestPtr<App> app = frame.local<App>(0x10);
         Heap_Probe();
         sdk::crt0_InitCpp();
         App_ctor(app);
@@ -145,13 +146,13 @@ namespace mm
     {
         port::GuestFrame<0x30> frame;
         port::callGuest<void>(slotOf(app, kSlotStart), app);
-        Gs_InitDisplay(0x280, 0x1C0);
-        globals::frameParity.set(0u);
+        Gs_InitDisplay(640, 448);
+        globals::frameParity = 0u;
         sdk::sceGsSyncV(0);
         for (;;)
         {
             port::writeHardware32(kTimer0Count, 0u);
-            globals::frameCounter.set(globals::frameCounter.get() + 1);
+            ++globals::frameCounter;
             Pad_Update();
             FileQueue_Pump();
             McQueue_Pump();
@@ -159,21 +160,21 @@ namespace mm
             sdk::sceGsSyncPath(0, 0);
             DmaList_KickFrame();
             DmaList_Flip();
-            const int32_t buffer = globals::instanceBuffer.get();
-            globals::instanceCount.set(0);
-            globals::instanceBuffer.set(buffer ^ 1);
+            const int32_t buffer = globals::instanceBuffer;
+            globals::instanceCount = 0;
+            globals::instanceBuffer = buffer ^ 1;
             port::callGuest<void>(slotOf(app, kSlotFrame), app);
             sdk::FlushCache(0);
-            globals::timerAfterUpdate.set(port::readHardware32(kTimer0Count));
+            globals::timerAfterUpdate = port::readHardware32(kTimer0Count);
             sdk::sceGsSyncPath(0, 0);
-            globals::timerAfterSync.set(port::readHardware32(kTimer0Count));
-            globals::frameLoad.set(static_cast<float>(ps2f(100.0f) * floatOfUnsigned(globals::timerAfterSync.get()) / ps2f(9765.625f)));
+            globals::timerAfterSync = port::readHardware32(kTimer0Count);
+            globals::frameLoad = ps2f(100.0f) * floatOfUnsigned(globals::timerAfterSync) / ps2f(9765.625f);
             const int field = sdk::sceGsSyncV(0) == 0 ? 1 : 0;
             const auto parity = [] { return globals::frameParity.get() & 1u; };
             sdk::sceGsSetHalfOffset(parity() == 0u ? globals::kHalfOffsetA0 : globals::kHalfOffsetA1, 0x800, 0x800, field);
             sdk::sceGsSetHalfOffset2(parity() == 0u ? globals::kHalfOffsetB0 : globals::kHalfOffsetB1, 0x800, 0x800, field);
-            sdk::sceGsSwapDBuffDc(globals::kDisplayBuffers, static_cast<int>(parity()));
-            globals::frameParity.set(globals::frameParity.get() + 1u);
+            sdk::sceGsSwapDBuffDc(globals::displayBuffers, parity());
+            ++globals::frameParity;
             port::checkpoint();
         }
     }
@@ -183,9 +184,9 @@ namespace mm
     {
         Sound_InitState();
         game->state = 0;
-        game->title = GuestPtr<TitleScene>{};
+        game->title = null;
         game->unk_10 = 0;
-        game->city = GuestPtr<CityScene>{};
+        game->city = null;
     }
 
     // The game's frame. The sound is updated, then the state (+4) picks one step: 0 and 1 make the title scene (a 0x104 byte
@@ -204,8 +205,7 @@ namespace mm
         case 0:
         case 1:
         {
-            const uint32_t memory = sdk::operator_new(0x104u);
-            game->title = memory != 0u ? TitleScene_ctor(GuestPtr<TitleScene>{memory}, game->state == 1 ? 1 : 0) : GuestPtr<TitleScene>{};
+            game->title = lifetime::create(TitleScene_ctor, game->state == 1 ? 1 : 0);
             game->state = 2;
             break;
         }
@@ -218,7 +218,7 @@ namespace mm
             if (game->title)
             {
                 TitleScene_dtor(game->title, 1);
-                game->title = GuestPtr<TitleScene>{};
+                game->title = null;
             }
             game->state = result == 1 ? 3 : 7;
             break;
@@ -226,8 +226,7 @@ namespace mm
         case 3:
         case 7:
         {
-            const uint32_t memory = sdk::operator_new(0x104u);
-            game->briefing = memory != 0u ? StageScene_ctor(GuestPtr<StageScene>{memory}, game->state == 3 ? 1 : 0) : GuestPtr<StageScene>{};
+            game->briefing = lifetime::create(StageScene_ctor, game->state == 3 ? 1 : 0);
             game->state = 4;
             break;
         }
@@ -240,7 +239,7 @@ namespace mm
             if (briefing != 0u)
             {
                 port::callGuest<void>(game->briefing->vtable->dtor, briefing, 1); // mm_StageScene_dtor, deleting
-                game->briefing = GuestPtr<StageScene>{};
+                game->briefing = null;
             }
             game->state = 5;
             break;
@@ -248,8 +247,7 @@ namespace mm
         case 5:
         {
             DmaList_BeginScene();
-            const uint32_t memory = sdk::operator_new(0xD8u);
-            game->city = memory != 0u ? CityScene_ctor(GuestPtr<CityScene>{memory}) : GuestPtr<CityScene>{};
+            game->city = lifetime::create(CityScene_ctor);
             game->state = 6;
             break;
         }
@@ -262,7 +260,7 @@ namespace mm
             if (game->city)
             {
                 CityScene_dtor(game->city, 1);
-                game->city = GuestPtr<CityScene>{};
+                game->city = null;
             }
             game->state = result == 2u ? 1 : 3;
             break;
@@ -280,14 +278,14 @@ namespace mm
     GuestPtr<void> BaseObject_dtor(GuestPtr<void> object, int16_t deleteFlag)
     {
         if (object && deleteFlag > 0)
-            sdk::operator_delete(object.address);
+            sdk::operator_delete(object);
         return object;
     }
 
-    int Pair_ctor(int pair)
+    GuestPtr<EventTypeId> Pair_ctor(GuestPtr<EventTypeId> pair)
     {
-        port::store<uint8_t>(static_cast<uint32_t>(pair), 0);
-        port::store<uint8_t>(static_cast<uint32_t>(pair) + 1u, 0);
+        port::store<uint8_t>(pair.address, 0);
+        port::store<uint8_t>(pair.address + 1u, 0);
         return pair;
     }
 

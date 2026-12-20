@@ -43,16 +43,16 @@ namespace mm
 
     // The empty Stage class: the base of the title, stage and city scenes and a member of the applicants window. Its data
     // is the static stage state (0x1C5380), and making one clears its first byte, the city's name (no city yet).
-    int Stage_ctor(int stage)
+    GuestPtr<void> Stage_ctor(GuestPtr<void> stage)
     {
-        *GuestPtr<char>{globals::kStageState} = 0;
+        *globals::stageState.as<char>() = 0;
         return stage;
     }
 
     // No stage loaded, empty names, and the two starting values.
     void Stage_Reset()
     {
-        const GuestPtr<StageState> stage = globals::stageState();
+        const GuestPtr<StageState> stage = globals::stageState;
         stage->stage = -1;
         stage->money = 3000;
         stage->salary = 2500;
@@ -62,27 +62,27 @@ namespace mm
             name.text[0] = '\0';
     }
 
-    void Stage_SaveState(int, GuestPtr<McManager> mc) { SaveFile_Write(mc, GuestPtr<void>{globals::kStageState}, 0x284); }
+    void Stage_SaveState(GuestPtr<void>, GuestPtr<McManager> mc) { SaveFile_Write(mc, globals::stageState, sizeof(StageState)); }
 
     // Moves on to the next stage: resets the families, counts the stage up and reads its 0xB4-byte record from
     // DATA\BIN\STAGE.BIN (25 records, repeating) over the stage state from the quota on. Past the 24th stage the quota
     // grows by half and no families are introduced.
     void Stage_Load()
     {
-        const GuestPtr<StageState> state = globals::stageState();
+        const GuestPtr<StageState> state = globals::stageState;
         const uint32_t kStageRecord = GuestPtr<int32_t>::of(state->quota).address;
         Family_ResetForStage();
         const int32_t stage = state->stage + 1;
         state->stage = stage;
         port::GuestLocal<GameFile> file;
         File_ctor(file, 0);
-        File_Open(file, GuestPtr<char>{globals::kPathStageBin});
-        File_Seek(file, (stage % 0x19) * 0xB4, 0, 0);
-        File_Read(file, GuestPtr<void>{kStageRecord}, 1, 0xB4, 0);
+        File_Open(file, globals::kPathStageBin);
+        File_Seek(file, (stage % 25) * 180, 0, 0);
+        File_Read(file, GuestPtr<void>{kStageRecord}, 1, 180, 0);
         File_Close(file);
-        if (0x18 < stage)
+        if (24 < stage)
         {
-            int32_t target = static_cast<int32_t>(static_cast<uint32_t>(state->quota) * 3u);
+            int32_t target = static_cast<uint32_t>(state->quota) * 3u;
             if (target < 0)
                 target += 1;
             state->quota = target >> 1;
@@ -94,32 +94,32 @@ namespace mm
 
     // The stage's target text: the population goal, and when the stage has a theme (its mission kind, not 0) the theme's
     // target with the theme's name. The strings are in tables at 0x1B5C90 and 0x1B5D30.
-    void Stage_FormatTargetText(int, GuestPtr<char> out)
+    void Stage_FormatTargetText(GuestPtr<void>, GuestPtr<char> out)
     {
-        const GuestPtr<StageState> state = globals::stageState();
-        sdk::sprintf(out.address, globals::kTargetTextPeople,
-                     GuestPtr<uint32_t>{globals::kGoalTowns}[state->missionKind], static_cast<uint32_t>(state->quota));
+        const GuestPtr<StageState> state = globals::stageState;
+        sdk::sprintf(out, globals::kTargetTextPeople,
+                     globals::kGoalTowns.as<uint32_t>()[state->missionKind], static_cast<uint32_t>(state->quota));
         const int32_t theme = state->missionKind;
         if (state->missionKind != 0)
         {
-            const int length = sdk::strlen(out.address);
-            sdk::sprintf(out.address + static_cast<uint32_t>(length), globals::kTargetTextThemeShare, static_cast<uint32_t>(state->missionTarget),
-                         GuestPtr<uint32_t>{globals::kGoalThemes}[theme]);
+            const int length = sdk::strlen(out);
+            sdk::sprintf(out + length, globals::kTargetTextThemeShare, static_cast<uint32_t>(state->missionTarget),
+                         globals::kGoalThemes.as<uint32_t>()[theme]);
         }
     }
 
     // The stage's goal text: the population goal, and for a themed stage the share with its closing words by theme.
-    void Stage_FormatGoalText(int, GuestPtr<char> out)
+    void Stage_FormatGoalText(GuestPtr<void>, GuestPtr<char> out)
     {
-        const GuestPtr<StageState> state = globals::stageState();
-        sdk::sprintf(out.address, globals::kGoalTextPeople, static_cast<uint32_t>(state->quota));
+        const GuestPtr<StageState> state = globals::stageState;
+        sdk::sprintf(out, globals::kGoalTextPeople, static_cast<uint32_t>(state->quota));
         if (state->missionKind != 0)
         {
-            const int length = sdk::strlen(out.address);
-            sdk::sprintf(out.address + static_cast<uint32_t>(length), globals::kGoalTextThemeShare,
+            const int length = sdk::strlen(out);
+            sdk::sprintf(out + length, globals::kGoalTextThemeShare,
                          static_cast<uint32_t>(state->missionTarget));
             const int32_t theme = state->missionKind;
-            uint32_t ending;
+            GuestPtr<char> ending;
             if (theme == 5)
                 ending = globals::kGoalTextRich;
             else if (theme == 4)
@@ -132,18 +132,18 @@ namespace mm
                 ending = globals::kGoalTextBusiness;
             else
                 ending = globals::kGoalTextIndustry;
-            sdk::strcat(out.address, ending);
+            sdk::strcat(out, ending);
         }
-        sdk::strcat(out.address, globals::kGoalTextEnd);
+        sdk::strcat(out, globals::kGoalTextEnd);
     }
 
-    void Stage_LoadState(int, GuestPtr<McManager> mc) { SaveFile_Read(mc, GuestPtr<void>{globals::kStageState}, 0x284); }
+    void Stage_LoadState(GuestPtr<void>, GuestPtr<McManager> mc) { SaveFile_Read(mc, globals::stageState, sizeof(StageState)); }
 
     // An empty Stage has nothing to destroy: the object is deleted when the flag is above 0.
-    int Stage_DeletingDtor(int stage, int16_t deleteFlag)
+    GuestPtr<void> Stage_DeletingDtor(GuestPtr<void> stage, int16_t deleteFlag)
     {
-        if (stage != 0 && 0 < deleteFlag)
-            sdk::operator_delete(static_cast<uint32_t>(stage));
+        if (stage && 0 < deleteFlag)
+            sdk::operator_delete(stage);
         return stage;
     }
 
@@ -163,8 +163,7 @@ namespace mm
         };
         static_assert(offsetof(Locals, target) == 0x30 && offsetof(Locals, eye) == 0x40 && sizeof(Locals) == 0x50);
         port::GuestFrameOf<Locals> frame;
-        const uint32_t s = scene.address;
-        Stage_ctor(static_cast<int>(s));
+        Stage_ctor(scene);
         Widget_ctor(GuestPtr<Widget>::of(scene->widget));
         scene->vtable = globals::kStageSceneVtable;
         scene->widget.vtable = globals::kStageSceneWidgetVtable;
@@ -173,22 +172,18 @@ namespace mm
         scene->phase = 0;
         scene->unk_30 = 0;
         scene->fadeMode = 0;
-        scene->picture = GuestPtr<TexSprite>{0u};
+        scene->picture = null;
         if (loadStage != 0)
         {
             Stage_Load();
-            scene->stage = static_cast<int32_t>(static_cast<uint32_t>(globals::stageState()->stage) + 1u);
+            scene->stage = static_cast<int32_t>(static_cast<uint32_t>(globals::stageState->stage) + 1u);
         }
-        uint32_t lights = sdk::operator_new(0x1B0u);
-        if (lights != 0u)
-            lights = LightSet_ctor(GuestPtr<LightSet>{lights}).address;
-        scene->lights = GuestPtr<LightSet>{lights};
-        uint32_t camera = sdk::operator_new(0x310u);
-        if (camera != 0u)
-            camera = Camera_ctor(GuestPtr<Camera>{camera}).address;
-        scene->camera = GuestPtr<Camera>{camera};
-        frame->eye = *GuestPtr<Vec4>{globals::kStageSceneEye};
-        frame->target = *GuestPtr<Vec4>{globals::kStageSceneTarget};
+        const GuestPtr<LightSet> lights = lifetime::create(LightSet_ctor);
+        scene->lights = lights;
+        const GuestPtr<Camera> camera = lifetime::create(Camera_ctor);
+        scene->camera = camera;
+        frame->eye = *globals::kStageSceneEye;
+        frame->target = *globals::kStageSceneTarget;
         Camera_SetEyeTarget(scene->camera, frame.at(&Locals::eye), frame.at(&Locals::target));
         Camera_UpdateMatrices(scene->camera);
         return scene;
@@ -201,22 +196,21 @@ namespace mm
     int StageScene_BuildBriefingText(GuestPtr<StageScene> scene)
     {
         port::GuestFrame<0x120> frame;
-        const uint32_t s = scene.address;
         if (scene->briefingPhase == 2)
         {
             bool more;
             if (scene->briefingIndex == 1)
             {
-                sdk::strcpy(port::guest(scene->text), globals::kBriefingTextGoodLuck);
+                sdk::strcpy(GuestPtr<char>::of(scene->text), globals::kBriefingTextGoodLuck);
                 more = true;
                 scene->briefingIndex = scene->briefingIndex + 1;
             }
             else if (scene->briefingIndex == 0)
             {
-                const uint32_t goal = frame.ptr().address + 0x20u;
-                sdk::strcpy(port::guest(scene->text), globals::kBriefingTextTarget);
-                Stage_FormatGoalText(static_cast<int>(s), GuestPtr<char>{goal});
-                sdk::strcat(port::guest(scene->text), goal);
+                const GuestPtr<char> goal = frame.local<char>(0x20);
+                sdk::strcpy(GuestPtr<char>::of(scene->text), globals::kBriefingTextTarget);
+                Stage_FormatGoalText(scene, goal);
+                sdk::strcat(GuestPtr<char>::of(scene->text), goal);
                 more = true;
                 scene->briefingIndex = scene->briefingIndex + 1;
             }
@@ -247,7 +241,7 @@ namespace mm
                 if (static_cast<uint16_t>(scene->stage) == stageId)
                 {
                     scene->briefingIndex = at + 1;
-                    sdk::strcpy(port::guest(scene->text),
+                    sdk::strcpy(GuestPtr<char>::of(scene->text),
                                 globals::briefingExtraTexts[at]);
                     found = true;
                     break;
@@ -260,7 +254,7 @@ namespace mm
             scene->briefingIndex = 0;
         }
         const int32_t stage = scene->stage;
-        sdk::sprintf(port::guest(scene->text), globals::kBriefingTextMission, static_cast<uint32_t>(stage),
+        sdk::sprintf(GuestPtr<char>::of(scene->text), globals::kBriefingTextMission, static_cast<uint32_t>(stage),
                      globals::briefingStageTexts[remainder(stage - 1, 0x19)]);
         scene->briefingPhase = scene->briefingPhase + 1;
         scene->briefingIndex = 0;
@@ -271,12 +265,11 @@ namespace mm
     namespace
     {
         // The frame the caption draws every call: the GS defaults, the lights, the camera, the clear of Z and the text.
-        void drawCaptionScene(uint32_t scene)
+        void drawCaptionScene(GuestPtr<StageScene> stage)
         {
             DmaList_QueueGsDefaults();
-            const GuestPtr<StageScene> stage{scene};
             LightSet_SelectProgram(stage->lights, 0);
-            Packet_Draw(GuestPtr<uint32_t>{stage->camera.address});
+            Packet_Draw(stage->camera.field(&Camera::packet));
             DmaList_QueueClearZ();
             TextBox_Draw(stage->caption);
         }
@@ -284,18 +277,16 @@ namespace mm
         // The caption's text box (caption), style -1; none when the allocation fails.
         GuestPtr<TextBox> makeCaptionBox(GuestPtr<StageScene> scene, int columns, int rows)
         {
-            uint32_t box = sdk::operator_new(0x40u);
-            if (box != 0u)
-                box = TextBox_Init(GuestPtr<TextBox>{box}, columns, rows, -1).address;
-            scene->caption = GuestPtr<TextBox>{box};
-            return GuestPtr<TextBox>{box};
+            const GuestPtr<TextBox> box = lifetime::create(TextBox_Init, columns, rows, -1);
+            scene->caption = box;
+            return box;
         }
 
         // The phase counts up by one and the fade is set to black.
-        void nextCaptionPhase(uint32_t scene)
+        void nextCaptionPhase(GuestPtr<StageScene> scene)
         {
-            GuestPtr<StageScene>{scene}->phase = GuestPtr<StageScene>{scene}->phase + 1;
-            GuestPtr<StageScene>{scene}->fade = 0x80;
+            ++scene->phase;
+            scene->fade = 0x80;
         }
     }
 
@@ -303,40 +294,37 @@ namespace mm
     void StageScene_ShowStageTitle(GuestPtr<StageScene> scene)
     {
         port::GuestFrame<0x30> frame;
-        const uint32_t s = scene.address;
         if (scene->phase == 0)
         {
             const uint32_t number = frame.ptr().address + 0x2Cu;
             Text_FormatPadded(GuestPtr<char>{number}, scene->stage, 3);
             makeCaptionBox(scene, 0xD, 1);
-            TextBox_SetCharSize(scene->caption, 0x120, 0xD0, 0x150, 0x140);
-            TextBox_SetPos(scene->caption, 0x7880, 0x7F40, -0x100000);
-            TextBox_SetText(scene->caption, GuestPtr<char>{globals::kStageTextStage}, 0);
+            TextBox_SetCharSize(scene->caption, screen::size(18), screen::size(13), screen::size(21), screen::size(20));
+            TextBox_SetPos(scene->caption, screen::x(200), screen::y(100), -0x100000);
+            TextBox_SetText(scene->caption, globals::kStageTextStage, 0);
             TextBox_AppendText(scene->caption, GuestPtr<char>{number}, 0);
-            nextCaptionPhase(s);
+            nextCaptionPhase(scene);
         }
-        drawCaptionScene(s);
+        drawCaptionScene(scene);
     }
 
     // The city's name (up to its first line break, from 0x1C5680) on two rows.
     void StageScene_ShowCityName(GuestPtr<StageScene> scene)
     {
         port::GuestFrame<0x120> frame;
-        const uint32_t s = scene.address;
         if (scene->phase == 0)
         {
-            const uint32_t name = frame.ptr().address + 0x20u;
+            const GuestPtr<char> name = frame.local<char>(0x20);
             makeCaptionBox(scene, 0xD, 2);
-            TextBox_SetCharSize(scene->caption, 0x120, 0xD0, 0x150, 0x140);
-            TextBox_SetPos(scene->caption, 0x7880, 0x7F40, -0x100000);
-            sdk::strcpy(name, globals::kLoadedSaveInfo);
-            const uint32_t lineBreak = sdk::strchr(name, 0xA);
-            if (lineBreak != 0u)
-                *GuestPtr<char>{lineBreak} = 0;
-            TextBox_SetText(scene->caption, GuestPtr<char>{name}, 0);
-            nextCaptionPhase(s);
+            TextBox_SetCharSize(scene->caption, screen::size(18), screen::size(13), screen::size(21), screen::size(20));
+            TextBox_SetPos(scene->caption, screen::x(200), screen::y(100), -0x100000);
+            sdk::strcpy(name, globals::loadedSaveInfo);
+            if (const GuestPtr<char> lineBreak = sdk::strchr(name, '\n'))
+                *lineBreak = 0;
+            TextBox_SetText(scene->caption, name, 0);
+            nextCaptionPhase(scene);
         }
-        drawCaptionScene(s);
+        drawCaptionScene(scene);
     }
 
     // The approval table: four rows of a name (padded to 16 characters, from the table at 0x1B0790 + 4) and a five-digit value
@@ -346,8 +334,7 @@ namespace mm
     void StageScene_ShowApprovalRate(GuestPtr<StageScene> scene)
     {
         port::GuestFrame<0x80> frame;
-        const uint32_t s = scene.address;
-        const uint32_t line = frame.ptr().address + 0x60u;
+        const GuestPtr<char> line = frame.local<char>(0x60);
         const auto phase = [&] { return scene->phase; };
         const auto fade = [&] { return scene->fade; };
         const auto text = [&] { return scene->caption; };
@@ -355,9 +342,9 @@ namespace mm
         if (current == 0x12C)
         {
             scene->fade = fade() + 1;
-            if (fade() > 0x80)
+            if (fade() > 128)
             {
-                lifetime::deleteTextBox(port::guest(&scene->caption));
+                lifetime::destroy(scene->caption);
                 scene->phase = 0;
                 scene->step = static_cast<uint8_t>(scene->step + 1u);
             }
@@ -371,29 +358,28 @@ namespace mm
         else if (current == 0)
         {
             makeCaptionBox(scene, 0xD, 6);
-            TextBox_SetCharSize(text(), 0, 0xD0, 0, 0x140);
-            TextBox_SetPos(text(), 0x7600, 0x7C20, -0x100000);
-            TextBox_SetText(text(), GuestPtr<char>{globals::kStageTextApproval}, 0);
+            TextBox_SetCharSize(text(), 0, screen::size(13), 0, screen::size(20));
+            TextBox_SetPos(text(), screen::x(160), screen::y(50), -0x100000);
+            TextBox_SetText(text(), globals::kStageTextApproval, 0);
             for (uint32_t i = 0; i < 4u; ++i)
             {
-                TextBox_AppendText(text(), GuestPtr<char>{globals::kStageTextIndent}, 0);
-                sdk::strcpy(line, GuestPtr<uint32_t>{globals::kFriendshipNames}[static_cast<int32_t>(i) + 1]);
-                const GuestPtr<char> name{line};
+                TextBox_AppendText(text(), globals::kStageTextIndent, 0);
+                sdk::strcpy(line, globals::kFriendshipNames[static_cast<int32_t>(i) + 1]);
                 int length = sdk::strlen(line);
                 for (; length < 16; ++length)
-                    name[length] = ' ';
-                name[length] = 0;
-                TextBox_AppendText(text(), GuestPtr<char>{line}, 1);
-                Text_FormatPadded(GuestPtr<char>{line}, globals::friendshipCounts[i], 5);
-                TextBox_AppendText(text(), GuestPtr<char>{line}, 1);
+                    line[length] = ' ';
+                line[length] = 0;
+                TextBox_AppendText(text(), line, 1);
+                Text_FormatPadded(line, globals::friendshipCounts[i], 5);
+                TextBox_AppendText(text(), line, 1);
             }
-            nextCaptionPhase(s);
+            nextCaptionPhase(scene);
         }
         else
             scene->phase = current + 1;
-        if (fade() <= 0x80)
+        if (fade() <= 128)
         {
-            drawCaptionScene(s);
+            drawCaptionScene(scene);
             DmaList_QueueClearZ();
             DmaList_QueueFade(fade(), 0);
         }
@@ -407,42 +393,41 @@ namespace mm
     // the phase restarts with the step counted on (step).
     void StageScene_ShowTelop(GuestPtr<StageScene> scene)
     {
-        const uint32_t s = scene.address;
         const int32_t stage = scene->stage;
         const uint32_t kind = stage == 1 ? 0u : (stage == 5 ? 1u : 2u);
         const auto text = [&] { return scene->caption; };
-        const auto append = [&](uint32_t string) { TextBox_AppendText(text(), GuestPtr<char>{string}, 0); };
+        const auto append = [&](GuestPtr<char> string) { TextBox_AppendText(text(), string, 0); };
         const auto nextPhase = [&] { scene->phase = scene->phase + 1; };
         switch (scene->phase)
         {
         case 0:
         {
-            sdk::sprintf(globals::kTelopBankSqName, globals::kTelopBankName, kind + 1u);
-            sdk::strcpy(globals::kTelopBankHdName, globals::kTelopBankSqName);
-            sdk::strcpy(globals::kTelopBankBdName, globals::kTelopBankSqName);
-            sdk::strcat(globals::kTelopBankSqName, globals::kTelopBankSq);
-            sdk::strcat(globals::kTelopBankHdName, globals::kTelopBankHd);
-            sdk::strcat(globals::kTelopBankBdName, globals::kTelopBankBd);
-            SoundCmd_MidiOpen(7, GuestPtr<char>{globals::kTelopBankSqName},
-                              GuestPtr<char>{globals::kTelopBankHdName}, GuestPtr<char>{globals::kTelopBankBdName},
+            sdk::sprintf(globals::telopBankSqName, globals::kTelopBankName, kind + 1u);
+            sdk::strcpy(globals::telopBankHdName, globals::telopBankSqName);
+            sdk::strcpy(globals::telopBankBdName, globals::telopBankSqName);
+            sdk::strcat(globals::telopBankSqName, globals::kTelopBankSq);
+            sdk::strcat(globals::telopBankHdName, globals::kTelopBankHd);
+            sdk::strcat(globals::telopBankBdName, globals::kTelopBankBd);
+            SoundCmd_MidiOpen(music::kSlot, globals::telopBankSqName,
+                              globals::telopBankHdName, globals::telopBankBdName,
                               0);
             makeCaptionBox(scene, 0x11, 0x14);
-            TextBox_SetCharSize(text(), 0, 0xD0, 0, 0x140);
+            TextBox_SetCharSize(text(), 0, screen::size(13), 0, screen::size(20));
             if (kind != 2)
-                TextBox_SetText(text(), GuestPtr<char>{globals::telopTexts[kind]}, 0);
+                TextBox_SetText(text(), globals::telopTexts[kind], 0);
             else
             {
-                TextBox_SetText(text(), GuestPtr<char>{globals::kTelopTextThanks}, 0);
-                if (*GuestPtr<char>{globals::kMayorGivenName} == 0 && *GuestPtr<char>{globals::kMayorName} == 0)
+                TextBox_SetText(text(), globals::kTelopTextThanks, 0);
+                if (*globals::mayorGivenName == 0 && *globals::mayorName == 0)
                     append(globals::kTelopTextYour);
                 else
                 {
                     append(globals::kTelopTextMister);
-                    append(globals::kMayorGivenName);
-                    append(globals::kMayorName);
+                    append(globals::mayorGivenName);
+                    append(globals::mayorName);
                     append(globals::kTelopTextApostrophe);
-                    const GuestPtr<char> surname{globals::kMayorName};
-                    if (*surname == 0 || surname[sdk::strlen(globals::kMayorName) - 1] != 's')
+                    const GuestPtr<char> surname{globals::mayorName};
+                    if (*surname == 0 || surname[sdk::strlen(globals::mayorName) - 1] != 's')
                         append(globals::kTelopTextS);
                 }
                 append(globals::telopTexts[2]);
@@ -474,14 +459,14 @@ namespace mm
                 if (buttons == 0x800u || buttons == 0x40u || globals::telopScrollEnds[kind] < scene->scroll)
                 {
                     scene->fade = 1;
-                    SoundCmd_MidiFade(0, 0, 0x20, 0);
+                    SoundCmd_MidiFade(0, 0, 32, 0);
                 }
             }
-            if (scene->fade > 0x80)
+            if (scene->fade > 128)
             {
-                SoundCmd_MidiClose(7, 0);
-                lifetime::deleteTextBox(port::guest(&scene->caption));
-                lifetime::deleteVirtual(port::guest(&scene->picture), 0);
+                SoundCmd_MidiClose(music::kSlot, 0);
+                lifetime::destroy(scene->caption);
+                lifetime::destroyVirtual(scene->picture);
                 scene->phase = 0;
                 scene->step = static_cast<uint8_t>(scene->step + 1u);
             }
@@ -490,15 +475,15 @@ namespace mm
         default:
             break;
         }
-        if (scene->fade <= 0x80)
+        if (scene->fade <= 128)
         {
             DmaList_QueueGsDefaults();
             LightSet_SelectProgram(scene->lights, 0);
-            Packet_Draw(GuestPtr<uint32_t>{scene->camera.address});
+            Packet_Draw(scene->camera.field(&Camera::packet));
             DmaList_QueueClearZ();
-            if (scene->picture.address != 0u)
+            if (scene->picture)
                 TexSprite_Draw(scene->picture);
-            TextBox_SetPos(text(), 0x7380, 0x8700 - scene->scroll, 0xFF0000);
+            TextBox_SetPos(text(), screen::x(120), 0x8700 - scene->scroll, 0xFF0000);
             TextBox_Draw(text());
             DmaList_QueueClearZ();
             DmaList_QueueFade(scene->fade, 0);
@@ -528,10 +513,10 @@ namespace mm
         port::GuestFrameOf<Locals> frame;
         if (scene->fadeMode != 0)
             return;
-        const auto window = [scene]() { return scene->window.address; };
+        const auto window = [scene]() { return scene->window; };
         const auto vtable = [scene]() { return scene->window->base.vtable; };
         const auto nextStep = [scene]() { scene->phase = scene->phase + 1; };
-        const uint32_t step = static_cast<uint32_t>(scene->phase);
+        const uint32_t step = scene->phase;
         bool draw = true;
         if (step < 10u)
         {
@@ -539,12 +524,10 @@ namespace mm
             {
             case 0:
             {
-                scene->office = globals::talkSceneModel.get();
-                uint32_t win = sdk::operator_new(0x2CCu);
-                if (win != 0u)
-                    win = MsgWin_ctor(GuestPtr<MsgWin>{win}).address;
-                scene->window = GuestPtr<MsgWin>{win};
-                scene->boss = globals::bossModel.get();
+                scene->office = globals::talkSceneModel;
+                const GuestPtr<MsgWin> win = lifetime::create(MsgWin_ctor);
+                scene->window = win;
+                scene->boss = globals::bossModel;
                 scene->animTime = 0.0f;
                 scene->animation = 7;
                 scene->nextAnimation = -1;
@@ -570,20 +553,20 @@ namespace mm
             case 4:
                 if (StageScene_BuildBriefingText(scene) != 0)
                 {
-                    MsgWin_NextLine(GuestPtr<MsgWin>{window()}, GuestPtr<char>{port::guest(scene->text)});
+                    MsgWin_NextLine(GuestPtr<MsgWin>{window()}, GuestPtr<char>::of(scene->text));
                     nextStep();
                 }
                 else
                     scene->phase = 7;
                 break;
             case 5:
-                if (GuestPtr<Widget>{window()}->state != 6)
+                if (window()->base.state != 6)
                     scene->phase = static_cast<int32_t>(step) + 1;
                 break;
             case 6:
                 if (Pad_Pressed(0) == pad::kCross)
                 {
-                    Sound_PlaySe(se::kDecide, 0, 0x3C, 0.0f, 0.0f);
+                    Sound_PlaySe(se::kDecide, 0, kOwnPitch, 0.0f, 0.0f);
                     scene->phase = scene->phase - 2;
                 }
                 break;
@@ -598,12 +581,11 @@ namespace mm
             case 9:
             {
                 scene->fade = scene->fade + 4;
-                if (scene->fade < 0x80)
+                if (scene->fade < 128)
                     break;
-                const uint32_t win = window();
-                if (win != 0u)
-                    port::callGuest<void>(GuestPtr<MsgWin>{win}->base.vtable->dtor, win, 1);
-                scene->window = GuestPtr<MsgWin>{0u};
+                if (const GuestPtr<MsgWin> win = window())
+                    port::callGuest<void>(win->base.vtable->dtor, win, 1);
+                scene->window = null;
                 scene->phase = 0;
                 scene->step = static_cast<uint8_t>(scene->step + 1);
                 draw = false;
@@ -616,20 +598,20 @@ namespace mm
         port::callGuest<int64_t>(vtable()->update, window());
         DmaList_QueueGsDefaults();
         LightSet_SelectProgram(scene->lights, 0);
-        Packet_Draw(GuestPtr<uint32_t>{scene->camera.address});
+        Packet_Draw(scene->camera.field(&Camera::packet));
         DmaList_QueueClearZ();
-        const GuestPtr<A3DObject> building{scene->office.address};
+        const GuestPtr<A3DObject> building = scene->office;
         const GuestPtr<Vec4> matrix = worldMatrix(modelNode(building, 0x12));
-        Mat4_Copy(matrix, GuestPtr<Vec4>{globals::kIdentityMatrix});
+        Mat4_Copy(matrix, globals::kIdentityMatrix);
         matrix[3].x = 0.0f;
         matrix[3].y = -0.16f;
         matrix[3].z = -3.84f;
-        A3DObject_ChangeLuminosity(building, GuestPtr<Vec4>{globals::kDefaultColour}, 0);
-        A3DObject_DrawNode(building, 0x12);
-        frame->colour = *GuestPtr<Vec4>{globals::kDefaultColour};
-        const GuestPtr<A3DObject> actor{scene->boss.address};
+        A3DObject_ChangeLuminosity(building, globals::kDefaultColour, 0);
+        A3DObject_DrawNode(building, 18);
+        frame->colour = *globals::kDefaultColour;
+        const GuestPtr<A3DObject> actor = scene->boss;
         const ps2f length = A3D_GetAnimLength(actor, scene->animation);
-        Mat4_Copy(frame.at(&Locals::matrix), GuestPtr<Vec4>{globals::kIdentityMatrix});
+        Mat4_Copy(frame.at(&Locals::matrix), globals::kIdentityMatrix);
         frame->matrix[3] = Vec4{0.0f, 0.4f, -3.65f, 1.0f}; // 0.4, -3.65
         for (uint32_t row = 0; row < 4u; ++row)
             actor->matrix[row] = frame->matrix[row];
@@ -661,7 +643,7 @@ namespace mm
     {
         DmaList_QueueClearScreen();
         const int32_t stage = scene->stage;
-        const uint32_t row = static_cast<uint32_t>(stage < 8 ? stage : 7);
+        const uint32_t row = stage < 8 ? stage : 7;
         const uint32_t action = globals::stageSceneActions[(row << 3) + scene->step];
         const auto nextPhase = [scene]() { scene->step = static_cast<uint8_t>(scene->step + 1); };
         // The caption box (caption) is deleted once the scene moves on.
@@ -672,7 +654,7 @@ namespace mm
             if (text != 0u)
             {
                 TextBox_dtor(GuestPtr<TextBox>{text}, 1);
-                scene->caption = GuestPtr<TextBox>{0u};
+                scene->caption = null;
             }
         };
         switch (action)
@@ -720,13 +702,11 @@ namespace mm
                 nextPhase();
                 played = true;
             }
-            if (played && scene->picture.address == 0u)
+            if (played && !scene->picture)
             {
-                uint32_t sprite = sdk::operator_new(0x38u);
-                if (sprite != 0u)
-                    sprite = TexSprite_Load(GuestPtr<TexSprite>{sprite},
-                                                                  GuestPtr<char>{globals::kPathEndRollTex}, 0).address;
-                scene->picture = GuestPtr<TexSprite>{sprite};
+                const GuestPtr<TexSprite> sprite = lifetime::create(TexSprite_Load,
+                                                                  globals::kPathEndRollTex, 0);
+                scene->picture = sprite;
                 TexSprite_SetPosScale(scene->picture, 0, 0, 0x1000, ps2f(1.0f), ps2f(1.0f));
                 TexSprite_Draw(scene->picture);
             }
@@ -795,12 +775,12 @@ namespace mm
         {
             scene->vtable = globals::kStageSceneVtable;
             scene->widget.vtable = globals::kStageSceneWidgetVtable;
-            lifetime::deleteWith(port::guest(&scene->lights), [](uint32_t o) { LightSet_DeletingDtor(GuestPtr<LightSet>{o}, 1); });
-            lifetime::deleteWith(port::guest(&scene->camera), [](uint32_t o) { Camera_DeletingDtor(GuestPtr<Camera>{o}, 1); });
+            lifetime::destroy(scene->lights, LightSet_DeletingDtor);
+            lifetime::destroy(scene->camera, Camera_DeletingDtor);
             Widget_dtor(GuestPtr<Widget>::of(scene->widget), 0);
-            Stage_DeletingDtor(static_cast<int>(scene.address), 0);
+            Stage_DeletingDtor(scene, 0);
             if (0 < deleteFlag)
-                sdk::operator_delete(scene.address);
+                sdk::operator_delete(scene);
         }
         return scene;
     }
@@ -811,17 +791,10 @@ namespace mm
     // scale, a text box of 24 by 4, a fade of 0x80 and the animation `style` of the sprite.
     GuestPtr<LoadingScreen> LoadingScreen_ctor(GuestPtr<LoadingScreen> loading, GuestPtr<char> file, uint8_t style)
     {
-        uint32_t sprite = sdk::operator_new(0x38u);
-        if (sprite != 0u)
-            sprite = TexSprite_Load(GuestPtr<TexSprite>{sprite},
-                                                          GuestPtr<char>{globals::kPathLoadingTTex}, 1).address;
-        loading->background = GuestPtr<TexSprite>{sprite};
-        sprite = sdk::operator_new(0x38u);
-        if (sprite != 0u)
-            sprite = TexSprite_Load(GuestPtr<TexSprite>{sprite}, file, 1).address;
-        loading->sprite = GuestPtr<TexSprite>{sprite};
-        TexSprite_SetPosScale(loading->background, 0x14, 0x14, 1, ps2f(1.0f), ps2f(1.0f));
-        loading->text = GuestPtr<TextBox>{lifetime::newTextBox(0x18, 4, -1)};
+        loading->background = lifetime::create(TexSprite_Load, globals::kPathLoadingTTex, 1);
+        loading->sprite = lifetime::create(TexSprite_Load, file, 1);
+        TexSprite_SetPosScale(loading->background, 20, 20, 1, ps2f(1.0f), ps2f(1.0f));
+        loading->text = lifetime::newTextBox(24, 4, -1);
         loading->frame = 0;
         loading->fade = 0x80;
         loading->spriteX = 0;
@@ -835,7 +808,7 @@ namespace mm
     // Loading screen positions are in pixels; the text box takes GS units (offset 0x6C0, 0x790, 4 fraction bits).
     void LoadingScreen_SetTextPos(GuestPtr<LoadingScreen> loading, int x, int y)
     {
-        TextBox_SetPos(loading->text, (x + 0x6C0) << 4, (y + 0x790) << 4, -0x100000);
+        TextBox_SetPos(loading->text, screen::x(x), screen::y(y), -0x100000);
     }
 
     void LoadingScreen_SetSpritePos(GuestPtr<LoadingScreen> loading, int x, int y, int z)
@@ -863,7 +836,7 @@ namespace mm
         if (style == 1)
         {
             int alpha = (loading->frame % 128) & 0xFF;
-            if (alpha < 0x40)
+            if (alpha < 64)
                 alpha = (0x80 - alpha) & 0xFF;
             TexSprite_SetAlpha(loading->sprite, static_cast<uint8_t>(alpha), 1);
         }
@@ -871,8 +844,8 @@ namespace mm
         {
             const ps2f pi = 3.1415927f;
             const GuestPtr<Vec4> offset{sp + 0x50u}, turn{sp + 0x60u};
-            *offset = *GuestPtr<Vec4>{globals::kLoadingCircle};
-            sdk::sceVu0RotMatrixZ(turn.address, globals::kIdentityMatrix, fromInt(loading->frame % 188) / ps2f(30.0f) - pi);
+            *offset = *globals::kLoadingCircle;
+            sdk::sceVu0RotMatrixZ(turn, globals::kIdentityMatrix, fromInt(loading->frame % 188) / ps2f(30.0f) - pi);
             Math_MulMatVecVu0(offset, turn, offset);
             const int x = sdk::fptosi(ps2f(3.0f) * offset->x);
             const int placeX = loading->spriteX + x;
@@ -923,11 +896,11 @@ namespace mm
     {
         if (loading)
         {
-            lifetime::deleteTextBox(loading.address + 8u);
-            lifetime::deleteVirtual(loading.address + 0u, 0);
-            lifetime::deleteVirtual(loading.address + 4u, 0);
+            lifetime::destroy(loading->text);
+            lifetime::destroyVirtual(loading->background);
+            lifetime::destroyVirtual(loading->sprite);
             if (0 < deleteFlag)
-                sdk::operator_delete(loading.address);
+                sdk::operator_delete(loading);
         }
         return loading;
     }

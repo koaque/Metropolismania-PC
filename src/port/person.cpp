@@ -3,6 +3,7 @@
 
 #include "game_functions.h"
 #include "game_globals.h"
+#include "lifetime.h"
 #include "render.h"
 #include "sdk.h"
 #include "vu0.h"
@@ -18,7 +19,7 @@ namespace mm
     // A character type from its CHARTYPE.BIN record.
     GuestPtr<CharClass> CharType_ctor(GuestPtr<CharClass> cls, GuestPtr<CharTypeRecord> record)
     {
-        const auto part = [](uint8_t index) { return GuestPtr<void>{globals::charParts[index]}; };
+        const auto part = [](uint8_t index) { return GuestPtr<void>{globals::charParts[index].address}; };
         cls->vtable = globals::kCharTypeVtable;
         cls->parts[0] = part(record->parts[0]);
         cls->parts[1] = part(record->parts[1]);
@@ -70,37 +71,26 @@ namespace mm
     {
         Schedule_Load();
         port::GuestLocal<GameFile> file;
-        port::GuestLocal<uint32_t> size;
+        port::GuestLocal<int32_t> size;
         File_ctor(file, 0);
-        const uint32_t data = static_cast<uint32_t>(File_LoadWhole(file, GuestPtr<char>{globals::kPathCharTypeBin},
-                                                                   GuestPtr<int32_t>{size.ptr().address}));
-        const uint32_t count = *size / 0x18u;
-        globals::charClassCount.set(count);
-        const uint32_t table = sdk::mw_NewArray(count << 2);
-        globals::charClassTable.set(table);
-        uint32_t cls = port::guestS2();
-        for (int32_t i = 0; i < static_cast<int32_t>(globals::charClassCount.get()); ++i)
+        const GuestPtr<CharTypeRecord> data = File_LoadWhole(file, globals::kPathCharTypeBin, size).as<CharTypeRecord>();
+        const uint32_t count = static_cast<uint32_t>(*size) / static_cast<uint32_t>(sizeof(CharTypeRecord));
+        globals::charClassCount = count;
+        globals::charClasses = sdk::mw_NewArray(count << 2).as<GuestPtr<CharClass>>();
+        GuestPtr<CharClass> cls{port::guestS2()};
+        for (int32_t i = 0; i < static_cast<int32_t>(globals::charClassCount); ++i)
         {
-            const GuestPtr<CharTypeRecord> record = GuestPtr<CharTypeRecord>{data} + i;
+            const GuestPtr<CharTypeRecord> record = data + i;
             const uint8_t kind = record->kind;
             if (kind == 2)
-            {
-                const uint32_t memory = sdk::operator_new(0x24u);
-                cls = memory != 0u ? Vehicle_ctor(GuestPtr<CharClass>{memory}, record).address : 0u;
-            }
+                cls = lifetime::create(Vehicle_ctor, record);
             else if (kind == 1)
-            {
-                const uint32_t memory = sdk::operator_new(0x28u);
-                cls = memory != 0u ? Person_ctor(GuestPtr<PersonClass>{memory}, record).address : 0u;
-            }
+                cls = lifetime::create(Person_ctor, record).as<CharClass>();
             else if (kind == 0)
-            {
-                const uint32_t memory = sdk::operator_new(0x24u);
-                cls = memory != 0u ? CharType_ctor(GuestPtr<CharClass>{memory}, record).address : 0u;
-            }
-            GuestPtr<uint32_t>{globals::charClassTable.get()}[i] = cls;
+                cls = lifetime::create(CharType_ctor, record);
+            globals::charClasses[i] = cls;
         }
-        if (data != 0u)
+        if (data)
             sdk::free(data);
         CharType_ClearSlots();
         File_dtor(file, -1);
@@ -113,7 +103,7 @@ namespace mm
         {
             cls->vtable = globals::kCharTypeVtable;
             if (0 < deleteFlag)
-                sdk::operator_delete(cls.address);
+                sdk::operator_delete(cls);
         }
         return cls;
     }
@@ -143,13 +133,13 @@ namespace mm
         const GuestPtr<Vec4> direction{sp + 0x40u}, facing{sp + 0x50u}, playerMatrix{sp + 0x60u}, turn{sp + 0xA0u}, dot{sp + 0xE0u};
         const int pose = static_cast<int16_t>(person->flags) & person_flag::kLook;
         const int part = (pose != 0 || (person->family & 1u) != 0) ? pose : 3;
-        const GuestPtr<A3DObject> model{cls->parts[part].address};
+        const GuestPtr<A3DObject> model = cls->parts[part].as<A3DObject>();
         Player_GetMatrix(city->player, playerMatrix);
-        *direction = *GuestPtr<Vec4>{globals::kOriginPoint};
+        *direction = *globals::kOriginPoint;
         direction->x = playerMatrix[3].x - person->x;
         direction->z = playerMatrix[3].z - person->z;
         Vec3_Normalize(direction, direction);
-        *facing = *GuestPtr<Vec4>{globals::kOriginPoint};
+        *facing = *globals::kOriginPoint;
         facing->x = model->matrix[0].z;
         facing->z = -model->matrix[0].x;
         vf(4) = load(direction);
@@ -167,7 +157,7 @@ namespace mm
         }
         const auto slotPerson = [](int i) { return GuestPtr<int32_t>{globals::charTypeSlots.address + 4u * static_cast<uint32_t>(i)}; };
         const auto slotTimer = [](int i) { return GuestPtr<int32_t>{globals::charTypeTimers.address + 4u * static_cast<uint32_t>(i)}; };
-        const auto slotFacing = [](int i) { return GuestPtr<Vec4>{globals::kCharTypeFacings + 0x10u * static_cast<uint32_t>(i)}; };
+        const auto slotFacing = [](int i) { return globals::charTypeFacings + i; };
         int slot = -1;
         for (int i = 0; i < 25; ++i)
             if (*slotPerson(i) == person->index)
@@ -182,7 +172,7 @@ namespace mm
             direction->z = keep * slotFacing(slot)->z + take * direction->z;
             Vec3_Normalize(direction, direction);
         }
-        Mat4_Copy(turn, GuestPtr<Vec4>{globals::kIdentityMatrix});
+        Mat4_Copy(turn, globals::kIdentityMatrix);
         const ps2f dz = -direction->z;
         turn[0].x = dz;
         turn[0].z = direction->x;
@@ -286,7 +276,7 @@ namespace mm
             return person->target;
 
         port::GuestFrame<0xD0> frame;
-        const GuestPtr<ps2f> corners{frame.ptr().address + 0xC0u};
+        const GuestPtr<ps2f> corners = frame.local<ps2f>(0xC0);
         const GuestPtr<MapObject> home = Map_GetRecord(city->map, person->home);
         const GuestPtr<BuildingType> homeType = typeOf(home);
         const int x = xOf(home->tile), z = zOf(home->tile);
@@ -342,32 +332,32 @@ namespace mm
         TalkStatus_Tick(GuestPtr<uint8_t>::of(person->status));
         if (person->cooldown != 0)
             --person->cooldown;
-        if (globals::introCallDue.get() == 0)
+        if (globals::introCallDue == 0)
             return;
-        globals::introCallTick.set(globals::introCallTick.get() + 1);
-        if (globals::introCallTick.get() != globals::introCallDue.get())
+        ++globals::introCallTick;
+        if (globals::introCallTick != globals::introCallDue)
             return;
         if ((city->flags & city_flag::kPopular) == 0)
         {
-            globals::introCallDue.set(0);
+            globals::introCallDue = 0;
             return;
         }
-        if (city->applicants->count < 0x20 && Family_CanApply(person->introduces, city) != 0)
+        if (city->applicants->count < 32 && Family_CanApply(person->introduces, city) != 0)
         {
-            const GuestPtr<BuildingType> type = globals::buildingType(static_cast<uint32_t>(Family_GetTypeIndex(person->introduces)));
+            const GuestPtr<BuildingType> type = globals::buildingType(Family_GetTypeIndex(person->introduces));
             if (type->callFlags < 0 && PhoneCall_Post(city->phoneCalls, kNoPerson, person->introduces, 0, 1) != 0)
             {
-                globals::introCallCount.set(globals::introCallCount.get() + 1);
-                if (globals::introCallCount.get() >= 4)
+                ++globals::introCallCount;
+                if (globals::introCallCount >= 4)
                 {
-                    globals::introCallDue.set(0);
-                    globals::introCallCount.set(0);
+                    globals::introCallDue = 0;
+                    globals::introCallCount = 0;
                 }
                 --city->pendingApproval;
             }
         }
-        if (globals::introCallDue.get() != 0)
-            globals::introCallDue.set(globals::introCallDue.get() + 1);
+        if (globals::introCallDue != 0)
+            ++globals::introCallDue;
     }
 
     // On every 8th frame (by the person's index), turns the person towards the middle of the building on
@@ -377,7 +367,7 @@ namespace mm
     void Person_UpdatePose(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> person, int, int tile)
     {
         using namespace vu0;
-        if ((person->index & 7) != (globals::frameCounter.get() & 7))
+        if ((person->index & 7) != (globals::frameCounter & 7))
             return;
         // Declared in this order, they take the original's slots (entry sp - 0x10 down to - 0x70).
         port::GuestLocal<Vec4> moved;
@@ -393,9 +383,9 @@ namespace mm
         const GuestPtr<BuildingType> type = typeOf(obj);
         const ps2f size = fromInt(type->size);
         facing->w = 1.0f;
-        facing->z = (fromInt(128 - (walkTile >> 7)) - ps2f(64.0f)) - size / ps2f(2.0f);
+        facing->z = worldZ(zOf(walkTile)) - size / ps2f(2.0f);
         facing->y = 0.0f;
-        facing->x = (fromInt(walkTile & 0x7F) - ps2f(64.0f)) + size / ps2f(2.0f);
+        facing->x = worldX(xOf(walkTile)) + size / ps2f(2.0f);
         position->w = 1.0f;
         position->z = person->z;
         position->y = 0.0f;
@@ -411,13 +401,13 @@ namespace mm
         q() = rsqrt(x(vf(2)));
         set(vf(2), mul(vf(1), _mm_set1_ps(q())), XYZ);
         store(facing, vf(2));
-        Mat4_Copy(matrix, GuestPtr<Vec4>{globals::kIdentityMatrix});
+        Mat4_Copy(matrix, globals::kIdentityMatrix);
         const ps2f fz = facing->z, fx = facing->x;
         matrix[0].x = -fz;
         matrix[0].z = fx;
         matrix[2].x = -fx;
         matrix[2].z = -fz;
-        const ps2f walkSpeed = GuestPtr<PersonClass>{cls.address}->walkSpeed;
+        const ps2f walkSpeed = cls.as<PersonClass>()->walkSpeed;
         ps2f step = ps2f(8.0f) * -(walkSpeed + fromInt(person->index & 3) / ps2f(2000.0f));
         if ((person->flags & person_flag::kRuns) != 0)
             step = step * ps2f(2.0f);
@@ -437,7 +427,7 @@ namespace mm
         {
             const int x = sdk::fptosi(ps2f(64.0f) + person->x);
             const int z = sdk::fptosi(ps2f(64.0f) - person->z);
-            if (tile != x + z * 128)
+            if (tile != tileOf(x, z))
                 Map_UnlinkPersonFromTile(city->map, tile, person->index);
         }
         person->heading = sdk::atan2f(-facing->x, -facing->z);
@@ -471,9 +461,9 @@ namespace mm
         const GuestPtr<MapObject> target = Map_GetTileFirstObject(city->map, person->walkTile);
         const ps2f size = fromInt(typeOf(target)->size);
         goal->w = 1.0f;
-        goal->z = (fromInt(128 - person->walkTile / 128) - centre) - size / two;
+        goal->z = worldZ(zOf(person->walkTile)) - size / two;
         goal->y = 0.0f;
-        goal->x = (fromInt(person->walkTile % 128) - centre) + size / two;
+        goal->x = worldX(xOf(person->walkTile)) + size / two;
         if ((person->flags & person_flag::kFollows) != 0)
         {
             ps2f fx, fz;
@@ -594,8 +584,8 @@ namespace mm
             }
         }
 
-        sdk::sceVu0RotMatrixY(turn.address, globals::kIdentityMatrix, person->heading);
-        const ps2f walkSpeed = GuestPtr<PersonClass>{cls.address}->walkSpeed;
+        sdk::sceVu0RotMatrixY(turn, globals::kIdentityMatrix, person->heading);
+        const ps2f walkSpeed = cls.as<PersonClass>()->walkSpeed;
         ps2f stride = -(walkSpeed + fromInt(person->index & 3) / ps2f(2000.0f));
         if ((person->flags & person_flag::kRuns) != 0)
             stride = stride * two;
@@ -638,8 +628,7 @@ namespace mm
     {
         port::GuestLocal<uint16_t> cursor; // declared first: the offset lands on the original's stack slot
         port::GuestLocal<Vec4> offset;
-        const int t = static_cast<int32_t>(tile);
-        *cursor = Map_GetTileObject(city->map, t % 128, t / 128)->firstPerson;
+        *cursor = Map_GetTileObject(city->map, xOf(tile), zOf(tile))->firstPerson;
         while (const GuestPtr<MapPerson> other = People_Next(city->map, cursor))
         {
             if (!(person->index < other->index))
@@ -743,7 +732,7 @@ namespace mm
             if (ClaimMeter_Level(Map_GetRecord(city->map, person->home)->claimMeter) == 0)
                 return person;
         }
-        return GuestPtr<MapPerson>{0};
+        return null;
     }
 
     namespace
@@ -816,8 +805,8 @@ namespace mm
     int Person_IsNearBuilding(GuestPtr<CityScene> city, GuestPtr<MapPerson> person, GuestPtr<MapObject> obj, int range)
     {
         const int size = typeOf(obj)->size;
-        const int x0 = obj->tile % 128 - range, z0 = obj->tile / 128 - range;
-        const int x1 = range + (obj->tile % 128 + size), z1 = range + (obj->tile / 128 + size);
+        const int x0 = xOf(obj->tile) - range, z0 = zOf(obj->tile) - range;
+        const int x1 = range + (xOf(obj->tile) + size), z1 = range + (zOf(obj->tile) + size);
         const int z = sdk::fptosi(ps2f(64.0f) - ps2f(person->z));
         const int x = sdk::fptosi(ps2f(64.0f) + ps2f(person->x));
         if (x < x0 || x >= x1 || z < z0 || z >= z1)
@@ -834,10 +823,10 @@ namespace mm
     {
         port::GuestLocal<uint32_t> count;
         int list = Random_TimerMix() & 0x3F;
-        for (int tries = 0; tries < 0x40; ++tries)
+        for (int tries = 0; tries < 64; ++tries)
         {
             const GuestPtr<uint16_t> items = Map_GetTileList(city->map, list, count);
-            if (++list >= 0x40)
+            if (++list >= 64)
                 list = 0;
             GuestPtr<uint16_t> item = items;
             for (uint32_t i = 0; static_cast<int32_t>(i) < static_cast<int32_t>(*count); ++i, ++item)
@@ -847,10 +836,10 @@ namespace mm
                     Map_TileIndexWalkable(city->map, shop->entranceTile) == 0)
                     continue;
                 const GuestPtr<MapObject> at = Map_GetTileFirstObject(city->map, shop->entranceTile);
-                const int distance = std::abs(at->tile % 128 - x) + std::abs(at->tile / 128 - z);
+                const int distance = std::abs(xOf(at->tile) - x) + std::abs(zOf(at->tile) - z);
                 if (distance >= 10 || distance < 5)
                     continue;
-                if ((Random_TimerMix() & 0xFFFF) < 0x5555)
+                if ((Random_TimerMix() & 0xFFFF) < 21845)
                     return at->id;
             }
         }
@@ -872,7 +861,7 @@ namespace mm
                 if ((cls->flags & class_flag::kVehicle) == 0 && member->family == person->family && member->schedState == 2)
                     return member;
             }
-            return GuestPtr<MapPerson>{0};
+            return null;
         }
     }
 
@@ -919,7 +908,7 @@ namespace mm
         const int x = sdk::fptosi(ps2f(64.0f) + person->x);
         const int z = sdk::fptosi(ps2f(64.0f) - person->z);
         uint32_t destination = kNoObject;
-        const int32_t timer = static_cast<int32_t>(port::readHardware32(0x10000000u));
+        const int32_t timer = port::readHardware32(0x10000000u);
         if ((person->flags & person_flag::kLeads) != 0)
         {
             person->flags = static_cast<uint16_t>(person->flags & ~person_flag::kLeads);
@@ -992,7 +981,7 @@ namespace mm
         {
             // The original reads timer 0 again here (0x15EBE0, in a delay slot, so whatever the flag) and indexes the table
             // with that second count, not the one read at the top.
-            const int32_t again = static_cast<int32_t>(port::readHardware32(0x10000000u));
+            const int32_t again = port::readHardware32(0x10000000u);
             const int list = (person->flags & person_flag::kCultRecruit) != 0
                                  ? tile_list::kCult
                                  : globals::scheduleDestinations[8u * person->schedState + static_cast<uint32_t>(again & 7)];
@@ -1064,7 +1053,7 @@ namespace mm
         bool withinDrawBudget(uint32_t model)
         {
             const int32_t cost = GuestPtr<A3DObject>{model}->model->nodeCount;
-            return cost + globals::instanceCount.get() < 0x708 && cost + globals::instanceLimitedCount.get() < globals::instanceLimit.get();
+            return cost + globals::instanceCount < 1800 && cost + globals::instanceLimitedCount < globals::instanceLimit;
         }
 
         // Whether the claim meter of the person's home has reached the second threshold.
@@ -1117,7 +1106,7 @@ namespace mm
         if (!(ps2f(place->y) <= ps2f(0.5f)))
             return;
         const GuestPtr<A3DObject> drawn{model};
-        sdk::sceVu0RotMatrixY(port::guest(drawn->matrix), globals::kIdentityMatrix, place->w);
+        sdk::sceVu0RotMatrixY(GuestPtr<Vec4>::of(drawn->matrix), globals::kIdentityMatrix, place->w);
         drawn->matrix[3].x = place->x;
         drawn->matrix[3].y = place->y;
         drawn->matrix[3].z = place->z;
@@ -1148,10 +1137,10 @@ namespace mm
         const int cult = (person->flags & person_flag::kCultRecruit) != 0 ? 1 : 0;
         A3D_AnimateCharacter(GuestPtr<A3DObject>{model}, animation, fromInt(animFrame));
         A3DObject_UpdateMatrices(GuestPtr<A3DObject>{model});
-        if (animation != 5 && Family_GetFriendship(person->family, person->member) >= 0x30)
+        if (animation != 5 && Family_GetFriendship(person->family, person->member) >= 48)
             Person_TurnToPlayer(cls, city, person);
         Instance_DrawModelEx(GuestPtr<A3DObject>{model}, colour, mode, claimed,
-                             static_cast<int>(activity & 0x7Fu), shifted, cult, umbrella);
+                             activity & 0x7Fu, shifted, cult, umbrella);
     }
 
     // The same with a pose already chosen: the class's part and the schedule byte are those of the person, or (with none) of the
@@ -1180,10 +1169,10 @@ namespace mm
         }
         else
         {
-            const uint32_t part = Family_Get(static_cast<int>(family), 0)->members[member].look;
+            const uint32_t part = Family_Get(family, 0)->members[member].look;
             const uint32_t index = part != 0 ? part : ((family & 1u) != 0 ? 0u : 3u); // any look, as the original reads it
             model = (GuestPtr<GuestPtr<void>>::of(cls->parts[0]) + static_cast<int32_t>(index))->address;
-            activity = Schedule_BusinessActivity(city, family, static_cast<int>(member));
+            activity = Schedule_BusinessActivity(city, family, member);
             frame->claimed = 0;
             Talk_LookupPose(city->talk, family, member, frame.at(&Locals::claimed));
         }
@@ -1207,8 +1196,8 @@ namespace mm
             return;
         A3D_AnimateCharacter(GuestPtr<A3DObject>{model}, *mesh, *phase);
         A3DObject_UpdateMatrices(GuestPtr<A3DObject>{model});
-        Instance_DrawModelEx(GuestPtr<A3DObject>{model}, colour, 0, static_cast<int>(frame->claimed),
-                             static_cast<int>(activity & 0x7Fu), shifted, cult, 4);
+        Instance_DrawModelEx(GuestPtr<A3DObject>{model}, colour, 0, frame->claimed,
+                             activity & 0x7Fu, shifted, cult, 4);
     }
 
     namespace
@@ -1287,7 +1276,7 @@ namespace mm
 
         const int tileX = sdk::fptosi(centre + person->x);
         const int tileZ = sdk::fptosi(centre - person->z);
-        const int tile = tileX + tileZ * 128;
+        const int tile = tileOf(tileX, tileZ);
 
         // Where the person it follows is: the player (its matrix position kept within 62 of the middle) when it follows no one.
         const auto followedPosition = [&](ps2f &fx, ps2f &fz) {
@@ -1400,7 +1389,7 @@ namespace mm
                 const int targetZ = sdk::fptosi(centre - fz);
                 person->inside = Map_GetTileObject(map, targetX, targetZ)->id;
             }
-            else if ((globals::frameCounter.get() & 0x3F) == (person->index & 0x3F) && person->cooldown == 0)
+            else if ((globals::frameCounter & 0x3F) == (person->index & 0x3F) && person->cooldown == 0)
             {
                 here = Map_FindPersonObjectOnTile(map, person->index, static_cast<uint32_t>(tile) & 0xFFFFu);
                 if (!here)
@@ -1448,7 +1437,7 @@ namespace mm
                             bool drive = true;
                             if (here->tile == homeObject->tile || here->tile == targetObject->tile)
                             {
-                                const ps2f apart = Path_TileDistance(static_cast<int>(cls.address), destination->tile, here->tile);
+                                const ps2f apart = Path_TileDistance(cls.address, destination->tile, here->tile);
                                 if (apart < ps2f(9.0f) || (destinationType->flags & type_flag::kPeopleInside) == 0)
                                     drive = false;
                             }
@@ -1528,7 +1517,7 @@ namespace mm
             cls->vtable = globals::kPersonVtable;
             CharType_dtor(cls, 0);
             if (0 < deleteFlag)
-                sdk::operator_delete(cls.address);
+                sdk::operator_delete(cls);
         }
         return cls;
     }
@@ -1573,9 +1562,8 @@ namespace mm
         {
             using namespace vu0;
             const auto put = [](GuestPtr<Vec4> slot, uint32_t tile) {
-                const int t = static_cast<int>(tile & 0xFFFFu);
-                slot.as<int32_t>()[0] = t % 128;
-                slot.as<int32_t>()[2] = t / 128;
+                slot.as<int32_t>()[0] = xOf(tile);
+                slot.as<int32_t>()[2] = zOf(tile);
             };
             put(from, tileA);
             put(to, tileB);
@@ -1699,7 +1687,7 @@ namespace mm
     uint16_t Path_NextWaypoint(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> person, int tile)
     {
         port::GuestFrame<0xF0> frame;
-        if ((person->index & 7) != (globals::frameCounter.get() & 7))
+        if ((person->index & 7) != (globals::frameCounter & 7))
             return kNoTile;
         const uint32_t sp = frame.ptr().address;
         const GuestPtr<MapObject> dest = Map_GetRecord(city->map, person->inside);
@@ -1718,7 +1706,7 @@ namespace mm
         };
 
         GuestPtr<MapObject> here = Map_GetTileFirstObject(city->map, tile);
-        if (Map_TileIndexWalkable(city->map, static_cast<uint32_t>(tile)) != 0)
+        if (Map_TileIndexWalkable(city->map, tile) != 0)
         {
             if (peopleInside(dest) && Map_TileIndexWalkable(city->map, dest->entranceTile) != 0)
             {
@@ -1739,7 +1727,7 @@ namespace mm
                         }
                     if (shared != kNoTile)
                     {
-                        const bool inLine = here->tile % 128 == entrance->tile % 128 || here->tile / 128 == entrance->tile / 128;
+                        const bool inLine = xOf(here->tile) == xOf(entrance->tile) || zOf(here->tile) == zOf(entrance->tile);
                         waypoint = inLine ? entrance->tile : shared;
                     }
                     else
@@ -1759,13 +1747,13 @@ namespace mm
             const uint16_t back = person->previousTile;
             const uint16_t goal = dest->tile;
             uint16_t waypoint = goal;
-            ps2f nearest = Path_TileDistance(static_cast<int>(cls.address), here->tile, goal);
+            ps2f nearest = Path_TileDistance(cls.address, here->tile, goal);
             for (int dir = 0; dir < 4; ++dir)
             {
                 const uint16_t link = links(here)[dir];
                 if (link == kNoTile || link == back)
                     continue;
-                const ps2f distance = Path_TileDistance(static_cast<int>(cls.address), link, goal);
+                const ps2f distance = Path_TileDistance(cls.address, link, goal);
                 if (distance < nearest)
                 {
                     waypoint = links(here)[dir];
@@ -1781,7 +1769,7 @@ namespace mm
         const GuestPtr<Vec4> from{sp + 0xE0u}, to{sp + 0xD0u}, result{sp + 0xC0u};
         if (tileDistanceIn(from, to, result, here->tile, dest->tile) < ps2f(8.0f))
             return advance(dest->tile);
-        const int x = here->tile % 128, z = here->tile / 128;
+        const int x = xOf(here->tile), z = zOf(here->tile);
         for (int ring = 0; ring < 3; ++ring)
             for (int dir = 0; dir < 4; ++dir)
             {
@@ -1795,7 +1783,7 @@ namespace mm
                 ring = 3; // a road object without a tile: on to the stepping below, as in the original
                 break;
             }
-        const int goalX = dest->tile % 128, goalZ = dest->tile / 128;
+        const int goalX = xOf(dest->tile), goalZ = zOf(dest->tile);
         const int stepX = goalX < x ? -1 : (x < goalX ? 1 : 0);
         const int stepZ = goalZ < z ? -1 : (z < goalZ ? 1 : 0);
         int tx = x, tz = z;
@@ -1816,8 +1804,7 @@ namespace mm
     {
         port::GuestLocal<GameFile> file;
         File_ctor(file, 0);
-        globals::scheduleData.set(static_cast<uint32_t>(File_LoadWhole(file, GuestPtr<char>{globals::kPathScheduleBin},
-                GuestPtr<int32_t>{0u})));
+        globals::scheduleData = File_LoadWhole(file, globals::kPathScheduleBin, null).as<uint8_t>();
         File_dtor(file, -1);
     }
 
@@ -1828,7 +1815,7 @@ namespace mm
     // number. Other adults draw from the same rows; from 60 on it is the seniors'.
     uint8_t Schedule_Evaluate(uint32_t family, int member)
     {
-        const GuestPtr<Family> record = Family_Get(static_cast<int>(family), 0);
+        const GuestPtr<Family> record = Family_Get(family, 0);
         const GuestPtr<FamilyMember> self = GuestPtr<FamilyMember>::of(record->members[0]) + member;
         const uint8_t age = self->age;
         int children = 0; // 1: a child under 2, 2: one under 6 (and none under 2)
@@ -1842,8 +1829,8 @@ namespace mm
                 children = 2;
         }
         const bool female = (self->flags & member_flag::kFemale) != 0;
-        const int type = Family_GetTypeIndex(static_cast<int>(family & 0xFFFFu));
-        const uint32_t typeFlags = globals::buildingType(static_cast<uint32_t>(type))->flags;
+        const int type = Family_GetTypeIndex(family & 0xFFFFu);
+        const uint32_t typeFlags = globals::buildingType(type)->flags;
         const auto spouse = [&]() -> uint8_t {
             if (children == 1)
                 return schedule::kBabyAtHome;
@@ -1901,7 +1888,7 @@ namespace mm
             int variant = (city->flags & city_flag::kHolidayMonth) != 0 ? 2 : 0;
             if (city->weatherToday != 0)
                 variant += 1;
-            return GuestPtr<uint8_t>{globals::scheduleData.get() + 96u * row}[shifted / kSecondsPerHour + 24 * variant];
+            return (globals::scheduleData.get() + 96 * row)[shifted / kSecondsPerHour + 24 * variant];
         }
 
         // The row of a schedule: its own number, or for kHomeType the type's row, counted on from there.
@@ -1915,17 +1902,17 @@ namespace mm
     // building type of the family, else 0.
     uint8_t Schedule_BusinessActivity(GuestPtr<CityScene> city, uint32_t family, int member)
     {
-        const int type = Family_GetTypeIndex(static_cast<int>(family & 0xFFFFu));
-        const uint32_t row = scheduleRow(Schedule_Evaluate(family, member), static_cast<uint32_t>(type));
+        const int type = Family_GetTypeIndex(family & 0xFFFFu);
+        const uint32_t row = scheduleRow(Schedule_Evaluate(family, member), type);
         const uint32_t byte = scheduleByte(city, family, member, row);
-        return ((byte >> 5) & 7u) == 0 ? 0 : globals::buildingType(static_cast<uint32_t>(type))->activity;
+        return ((byte >> 5) & 7u) == 0 ? 0 : globals::buildingType(type)->activity;
     }
 
     // The same lookup's activity: the low five bits of the schedule byte.
     uint8_t Schedule_MemberActivity(GuestPtr<CityScene> city, uint32_t family, int member)
     {
-        const int type = Family_GetTypeIndex(static_cast<int>(family & 0xFFFFu));
-        const uint32_t row = scheduleRow(Schedule_Evaluate(family, member), static_cast<uint32_t>(type));
+        const int type = Family_GetTypeIndex(family & 0xFFFFu);
+        const uint32_t row = scheduleRow(Schedule_Evaluate(family, member), type);
         return scheduleByte(city, family, member, row) & 0x1Fu;
     }
 
@@ -1970,17 +1957,17 @@ namespace mm
     // for schedule state 15 the home type's own (15 + its schedule), else the state's row.
     int Schedule_PickEntry(int, int, int homeType, int state, int party, int ill)
     {
-        const uint32_t base = globals::scheduleData.get();
+        const uint32_t base = globals::scheduleData.get().address;
         if (party != 0)
-            return static_cast<int>(base + 29u * 0x60u);
+            return base + 29u * 96u;
         if (ill != 0)
-            return static_cast<int>(base + 30u * 0x60u);
+            return base + 30u * 96u;
         if (state == 15)
         {
-            const uint32_t own = globals::buildingType(static_cast<uint32_t>(homeType))->schedule;
-            return static_cast<int>(base + (own + 15u) * 0x60u);
+            const uint32_t own = globals::buildingType(homeType)->schedule;
+            return base + (own + 15u) * 96u;
         }
-        return static_cast<int>(base + static_cast<uint32_t>(state) * 0x60u);
+        return base + static_cast<uint32_t>(state) * 96u;
     }
 
     PORT_FN(CharType_ctor);

@@ -114,7 +114,7 @@ typedef struct DmaChainReader DmaChainReader;
 /* Text box (0x40 bytes), mm_TextBox_Init builds one. */
 struct TextBox {
     uint8_t unk_00[8];
-    uint32_t packet;           /* +0x08 GS packet the box draws (mm_TextBox_Draw) */
+    uint32_t *packet;          /* +0x08 GS packet the box draws (mm_TextBox_Draw) */
     int32_t clut;              /* +0x0C palette uploaded before the glyphs (16 entries), 0 = none (mm_TextBox_Build) */
     int32_t charWidth;         /* +0x10 */
     int32_t charHeight;        /* +0x14 */
@@ -193,7 +193,7 @@ struct CharPartModel {
 };
 /* Camera (0x310 bytes). */
 struct Camera {
-    uint32_t packet;           /* +0x000 VU1 packet: uploads +0x010..+0x12F to VU1 address 0 (mm_Camera_BuildPacket) */
+    uint32_t *packet;          /* +0x000 VU1 packet: uploads +0x010..+0x12F to VU1 address 0 (mm_Camera_BuildPacket) */
     uint8_t unk_004[0xC];
     Vec4 worldScreenA[4];      /* +0x010 view x screenA (mm_Camera_UpdateMatrices) */
     Vec4 worldScreenB[4];      /* +0x050 view x screenB */
@@ -279,7 +279,7 @@ struct TexFileHeader {
 struct TexSprite {
     uint32_t vtable;           /* +0x00 0x1BCFD8 (+8: the deleting destructor) */
     TexFileHeader *image;      /* +0x04 the loaded .TEX file */
-    uint32_t packet;           /* +0x08 GS packet (mm_TexSprite_Draw) */
+    uint32_t *packet;          /* +0x08 GS packet (mm_TexSprite_Draw) */
     int32_t x;                 /* +0x0C */
     int32_t y;                 /* +0x10 */
     int32_t z;                 /* +0x14 */
@@ -390,7 +390,7 @@ struct CityCursorView {
 /* Light set (0x1B0 bytes): the colour table of the model programs, two groups of twelve, coloured by the clock
    (mm_LightSet_UpdateByClock). Its two packets upload +0x10..+0x1AF to VU1 0x12..0x2B (docs/RENDER_PIPELINE.md). */
 struct LightSet {
-    uint32_t packets[2];       /* +0x00 the model programs' packets (mm_LightSet_BuildPackets), picked by
+    uint32_t *packets[2];      /* +0x00 the model programs' packets (mm_LightSet_BuildPackets), picked by
                                   mm_LightSet_SelectProgram: 0x1A3C80 for people, the player and the menus' models,
                                   0x1A4780 for buildings and objects (it also clips walls next to the camera) */
     uint8_t unk_08[8];
@@ -465,7 +465,7 @@ struct McManager {
     int32_t dirIndex;          /* +0x10 next directory entry to ask for on the card */
     int32_t request;           /* +0x14 last queued request */
     int32_t result;            /* +0x18 the result of the card calls (mm_SaveFile_PrepareDir) */
-    uint32_t iconBuffer;       /* +0x1C DATA\STATIC.ICO (0x13968 bytes) while it is copied into a new save folder
+    void *iconBuffer;          /* +0x1C DATA\STATIC.ICO (0x13968 bytes) while it is copied into a new save folder
                                   (mm_SaveFile_PrepareDir) */
     GameFile *file;            /* +0x20 */
     int32_t fd;                /* +0x24 open save file descriptor */
@@ -606,8 +606,9 @@ struct GoodsRecord {
     int8_t priceDigits;        /* +0x02 the price is this times ten to the power of the next (mm_Goods_GetPrice) */
     uint8_t priceExponent;     /* +0x03 */
     uint8_t kind;              /* +0x04 what it is (mm_WordsFn_BuyGoods): 4, 5, 10, 11 laptop modules; 6 to 8 bags; 0x10
-                                  presents; 0x11 and 0x13 food to carry, 0x12 and 0x14 food eaten at once; 0x15 clothes;
-                                  0x16 music; 0x17 and 0x1A to 0x1C things to place; 0x19 houses */
+                                  presents; 0x11 food and 0x13 drinks to carry, 0x12 meals and 0x14 bar drinks had at once;
+                                  0x15 clothes; 0x16 music; 0x17 paving, 0x1A ornaments, 0x1B plants and 0x1C the Big
+                                  Pyramid, to place; 0x19 houses (game_constants.h goods) */
     uint8_t value;             /* +0x05 by kind: the bag size (6 to 8), the outfit (0x15, Bag.outfit), the music track
                                   (0x16), the family that applies (0x19), ... */
     int8_t count;              /* +0x06 copied to the bag slot; shown as xN for the kinds to place */
@@ -666,7 +667,7 @@ struct StatusPanel {
     A3DObject *model;          /* +0x90 panel model (from 0x1F3B0C) */
     A3DObject *alertModel;     /* +0x94 drawn with the alert packet (from 0x1F3B00) */
     A3DObject *detailModel;    /* +0x98 */
-    uint32_t panelPacket;      /* +0x9C appended before the panel model (mm_StatusPanel_BuildPacket) */
+    uint32_t *panelPacket;     /* +0x9C appended before the panel model (mm_StatusPanel_BuildPacket) */
     TextBox *text[4];          /* +0xA0 the detail view's text boxes */
     int32_t detail;            /* +0xB0 the detail view is shown */
     int32_t alert;             /* +0xB4 */
@@ -687,7 +688,7 @@ struct PauseMenu {
     int32_t itemsListed;       /* +0x14 items in the slot menu, new-save items included (mm_PauseMenu_StateSlotSelect) */
     int32_t savesListed;       /* +0x18 saves found on the cards */
     int32_t cardPort;          /* +0x1C the memory card port in use, 0 or 1 (message 5 names it, mm_PauseMenu_ShowCardMessage) */
-    int32_t saveSlot;          /* +0x20 the save slot on the card (mm_McManager_PrepareNewSlot, mm_McManager_GetSaveFolder) */
+    char *saveSlot;            /* +0x20 the save slot on the card (mm_McManager_PrepareNewSlot, mm_McManager_GetSaveFolder) */
     int32_t waitFrames;        /* +0x24 frames in the card message state (mm_PauseMenu_StateMain) */
     int32_t blink;             /* +0x28 frames, for the blinking while saving */
     float openTime;            /* +0x2C rises by 10 per frame; the window is fully in at 120 */
@@ -1364,8 +1365,8 @@ struct ClaimMetLayer {
     int32_t outputOffset[4];   /* +0x2410 VU1 0x2A (0x110) */
     Vec4 colour;               /* +0x2420 VU1 0x2B (1, 1, 1, 1) */
     int32_t count;             /* +0x2430 instances this frame */
-    uint32_t startPacket;      /* +0x2434 uploads +0x2410 to VU1 0x2A and the program 0x1A8330 (mm_ClaimMetLayer_BuildPacket) */
-    uint32_t endPacket;        /* +0x2438 ALPHA_1 back to 0x20_00000044 */
+    uint32_t *startPacket;     /* +0x2434 uploads +0x2410 to VU1 0x2A and the program 0x1A8330 (mm_ClaimMetLayer_BuildPacket) */
+    uint32_t *endPacket;       /* +0x2438 ALPHA_1 back to 0x20_00000044 */
     int32_t buffer;            /* +0x243C the buffer being filled (mm_ClaimMetLayer_BeginFrame) */
 };
 /* The water bottom (0x230 bytes; layer B, CityMap.waterBottom): the terrain's quads drawn again at 0.6 of their depth
@@ -1373,11 +1374,11 @@ struct ClaimMetLayer {
 struct WaterBottomLayer {
     TerrainPassParams params;  /* +0x000 to VU1 0x1C by the first packet: mask 0x20 (the sea), GROUND.TEX's sand */
     Vec4 extra;                /* +0x120 VU1 0x2E (0.6, 0.08, 0, 0): each corner's height becomes 0.6 y + 0.08 */
-    uint32_t seaPacket;        /* +0x130 the program 0x1AA340 with these parameters */
+    uint32_t *seaPacket;       /* +0x130 the program 0x1AA340 with these parameters */
     uint8_t unk_134[0xCC];
     uint32_t lakeMask[4];      /* +0x200 to VU1 0x2D by the second packet: mask 0x40 (the lakes) */
     uint32_t lakeTex0[4];      /* +0x210 to VU1 0x1D by the second packet: GROUND.TEX's rock */
-    uint32_t lakePacket;       /* +0x220 the second pass, the lakes */
+    uint32_t *lakePacket;      /* +0x220 the second pass, the lakes */
     uint8_t unk_224[0xC];
 };
 struct PlacementLayer {
@@ -1393,9 +1394,9 @@ struct PlacementLayer {
     Vec4 colours[24];          /* +0x070 to VU1 0x12 for the marker: a light set's colour table, all 1 */
     int32_t outputOffsets[4];  /* +0x1F0 VU1 0x2A (0x110) */
     Vec4 instanceColour;       /* +0x200 VU1 0x2B (1, 1, 1, 1) */
-    uint32_t highlightPacket;  /* +0x210 ALPHA_1 0x30_00000048, the program 0x1A7B30 and +0x000..+0x06F to VU1 0x1C */
-    uint32_t markerPacket;     /* +0x214 ALPHA_1 0x30_00000048, +0x070..+0x20F to VU1 0x12 and the program 0x1A8330 */
-    uint32_t endPacket;        /* +0x218 ALPHA_1 back to 0x20_00000044 */
+    uint32_t *highlightPacket; /* +0x210 ALPHA_1 0x30_00000048, the program 0x1A7B30 and +0x000..+0x06F to VU1 0x1C */
+    uint32_t *markerPacket;    /* +0x214 ALPHA_1 0x30_00000048, +0x070..+0x20F to VU1 0x12 and the program 0x1A8330 */
+    uint32_t *endPacket;       /* +0x218 ALPHA_1 back to 0x20_00000044 */
     int32_t rectActive;        /* +0x21C 1: the highlight (mm_PlacementLayer_InTileRect), 2: the marker */
     TileRect rect;             /* +0x220 the highlighted block (x1 and z1 inside it); the marker uses x0 and z0 */
     A3DObject *marker;         /* +0x230 the marker model (0x1F3B1C) */
@@ -1410,12 +1411,12 @@ struct RainLayer {
     Vec4 drops[16];            /* +0x040 VU1 0x16..0x25 (40, y): y falls 0.4 a frame and wraps at 40; a hash of each quad's
                                   position picks one, added to its streaks' heights (wrapped into -40..0) */
     Vec4 streaks[24];          /* +0x140 VU1 0x26..0x3D: the two ends of twelve streaks per quad (lower, then upper) */
-    uint32_t startPackets[2];  /* +0x2C0 per terrain buffer: +0x000..+0x2BF to VU1 0x12, the program 0x1A8A00, then the chunks */
+    uint32_t *startPackets[2]; /* +0x2C0 per terrain buffer: +0x000..+0x2BF to VU1 0x12, the program 0x1A8A00, then the chunks */
     uint8_t unk_2C8[8];
     TerrainPassParams ground;  /* +0x2D0 the wet ground pass (program 0x1A8E20): mask 1, its TEX0 cycles every twelve frames */
     Vec4 groundExtra;          /* +0x3F0 VU1 0x2E (0, -0.01, 0, 1) */
-    uint32_t groundPackets[2]; /* +0x400 per terrain buffer: ALPHA_1 (FIX at +0x24 from the clock), the program, the parameters */
-    uint32_t endPacket;        /* +0x408 ALPHA_1 back to 0x20_00000044 */
+    uint32_t *groundPackets[2]; /* +0x400 per terrain buffer: ALPHA_1 (FIX at +0x24 from the clock), the program, the parameters */
+    uint32_t *endPacket;       /* +0x408 ALPHA_1 back to 0x20_00000044 */
     uint8_t unk_40C[4];
 };
 struct SnowLayer {
@@ -1430,13 +1431,13 @@ struct SnowLayer {
     int32_t flakesPerQuad;     /* +0x550 VU1 0x67.x: the first n points drawn on each quad, 1 to 13 (by the clock) */
     int32_t mask;              /* +0x554 VU1 0x67.y: the quad flag mask, 8 (every quad) */
     uint8_t unk_558[8];
-    uint32_t startPackets[2];  /* +0x560 per terrain buffer: RGBAQ (its alpha, the top byte of +0x20, from the clock), ALPHA_1 and
+    uint32_t *startPackets[2]; /* +0x560 per terrain buffer: RGBAQ (its alpha, the top byte of +0x20, from the clock), ALPHA_1 and
                                   TEX0_1 (the flake), +0x000..+0x55F to VU1 0x12, the program 0x1A9A90, then the chunks */
     uint8_t unk_568[8];
     TerrainPassParams ground;  /* +0x570 the snowy ground pass (program 0x1A9F10): mask x 8 */
     Vec4 groundExtra;          /* +0x690 VU1 0x2E (0, -0.01, 0, 1) */
-    uint32_t groundPackets[2]; /* +0x6A0 per terrain buffer: ALPHA_1 (FIX at +0x24 from the clock), the program, the parameters */
-    uint32_t endPacket;        /* +0x6A8 ALPHA_1 back to 0x20_00000044 */
+    uint32_t *groundPackets[2]; /* +0x6A0 per terrain buffer: ALPHA_1 (FIX at +0x24 from the clock), the program, the parameters */
+    uint32_t *endPacket;       /* +0x6A8 ALPHA_1 back to 0x20_00000044 */
     uint8_t unk_6AC[0x14];
     float angles[8];           /* +0x6C0 of the turns: +0.03 a frame, kept within -pi..pi */
 };
@@ -1445,7 +1446,7 @@ struct SnowLayer {
 struct LitRoadLayer {
     TerrainPassParams params;  /* +0x000 to VU1 0x1C: mask 0x10, PRIM 0x7C (blended) */
     Vec4 extra;                /* +0x120 VU1 0x2E (not set) */
-    uint32_t packet;           /* +0x130 ALPHA_1 0x30_00000048, the program 0x1A91C0 and the parameters */
+    uint32_t *packet;          /* +0x130 ALPHA_1 0x30_00000048, the program 0x1A91C0 and the parameters */
     uint8_t unk_134[0xC];
 };
 /* The water (0x2E0 bytes; layer G, CityMap.water): the quads with a corner under the water, at the water level with
@@ -1465,7 +1466,7 @@ struct WaterLayer {
                                   |z| mod pi */
     Vec4 waveParamsB;          /* +0x200 VU1 0x3C (0.06 * direction, the water level, phase, 0): each corner's height becomes
                                   the level + 0.06 * direction * sin((|z| mod pi) + phase - pi/2); z is not read */
-    uint32_t packets[2];       /* +0x210 per terrain buffer: GS state, the program 0x1A6440, +0x000..+0x20F to VU1 0x1C, the chunks */
+    uint32_t *packets[2];      /* +0x210 per terrain buffer: GS state, the program 0x1A6440, +0x000..+0x20F to VU1 0x1C, the chunks */
     uint8_t unk_218[8];
     Vec4 texCoordsRest[12];    /* +0x220 the texture coordinates at rest (the quarters of a 2 x 2 texture) */
 };

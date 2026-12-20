@@ -45,19 +45,19 @@ namespace mm
         Random_Stir();
         Random_Stir();
         Random_Stir();
-        globals::randomNext.set(55);
+        globals::randomNext = 55;
     }
 
     // The next value. Callers keep the low 32 bits; the full 64-bit entry is what v0 holds.
     int64_t Random_Next()
     {
-        int32_t next = globals::randomNext.get() + 1;
+        int32_t next = globals::randomNext + 1;
         if (next > 55)
         {
             Random_Stir();
             next = 1;
         }
-        globals::randomNext.set(next);
+        globals::randomNext = next;
         return randomEntry(next);
     }
 
@@ -67,13 +67,13 @@ namespace mm
     {
         constexpr uint32_t kTimer0Count = 0x10000000u;
         const uint32_t timer = port::readHardware32(kTimer0Count);
-        const GuestPtr<uint32_t> mix{globals::kTimerMix};
+        const GuestPtr<uint32_t> mix{globals::timerMix};
         mix[1] += mix[0];
         mix[2] += mix[1];
         mix[3] += mix[2];
         mix[4] += mix[3];
         mix[0] = timer + (mix[4] + mix[0]);
-        return static_cast<int>(mix[0]);
+        return mix[0];
     }
 
     PORT_FN(Random_TimerMix);

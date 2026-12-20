@@ -111,6 +111,8 @@ namespace mm
         // The guest address of an object reached through guest memory (a field, an array element).
         static GuestPtr of(const T *pointer) { return GuestPtr{port::guest(pointer)}; }
         static GuestPtr of(const T &object) { return GuestPtr{port::guest(&object)}; }
+        template <std::size_t N>
+        static GuestPtr of(const T (&array)[N]) { return GuestPtr{port::guest(array)}; } // its first element
         // Any other type would convert to a temporary T, whose address is not in guest memory.
         template <typename U>
         static GuestPtr of(const U &) = delete;
@@ -122,6 +124,11 @@ namespace mm
         uint32_t address;
 
         void *get() const { return port::host(address); }
+        // What the block holds (an allocation's result, a buffer read into).
+        template <typename U>
+        GuestPtr<U> as() const { return GuestPtr<U>{address}; }
+        template <typename U>
+        static GuestPtr of(const U &object) { return GuestPtr{port::guest(&object)}; }
         explicit operator bool() const { return address != 0; }
         bool operator==(const GuestPtr &other) const { return address == other.address; }
         bool operator!=(const GuestPtr &other) const { return address != other.address; }
@@ -129,6 +136,14 @@ namespace mm
 
     template <typename T>
     GuestPtr<T>::operator GuestPtr<void>() const { return GuestPtr<void>{address}; }
+
+    // The null pointer, of any type. (Not nullptr: a constructor taking one would change how the compiler passes pointers.)
+    struct NullPtr
+    {
+        template <typename T>
+        constexpr operator GuestPtr<T>() const { return GuestPtr<T>{0u}; }
+    };
+    inline constexpr NullPtr null{};
 
     template <typename T>
     inline constexpr bool kIsGuestPtr = false;
@@ -138,7 +153,8 @@ namespace mm
     static_assert(sizeof(GuestPtr<int>) == 4 && std::is_standard_layout_v<GuestPtr<int>> &&
                   std::is_trivially_copyable_v<GuestPtr<int>>);
 
-    // A global variable of the game at a fixed guest address (game_globals.h).
+    // A global variable of the game at a fixed guest address (game_globals.h), read and written like a variable of type T:
+    // every use is one load or one store. Take the value with get() where the type is deduced (auto, templates).
     template <typename T>
     struct GuestVar
     {
@@ -147,6 +163,21 @@ namespace mm
         T get() const { return port::load<T>(address); }
         void set(T value) const { port::store<T>(address, value); }
         GuestPtr<T> ptr() const { return GuestPtr<T>{address}; }
+
+        operator T() const { return get(); }
+        const GuestVar &operator=(T value) const { set(value); return *this; }
+        template <typename U> const GuestVar &operator+=(U by) const { set(static_cast<T>(get() + by)); return *this; }
+        template <typename U> const GuestVar &operator-=(U by) const { set(static_cast<T>(get() - by)); return *this; }
+        template <typename U> const GuestVar &operator|=(U bits) const { set(static_cast<T>(get() | bits)); return *this; }
+        template <typename U> const GuestVar &operator&=(U bits) const { set(static_cast<T>(get() & bits)); return *this; }
+        template <typename U> const GuestVar &operator^=(U bits) const { set(static_cast<T>(get() ^ bits)); return *this; }
+        const GuestVar &operator++() const { return *this += 1; }
+        const GuestVar &operator--() const { return *this -= 1; }
+
+        // A variable that holds a pointer is used like one.
+        T operator->() const requires kIsGuestPtr<T> { return get(); }
+        decltype(auto) operator[](int32_t i) const requires kIsGuestPtr<T> { return get()[i]; }
+        explicit operator bool() const requires kIsGuestPtr<T> { return static_cast<bool>(get()); }
     };
 
     // A float with PS2 FPU arithmetic, through the same helpers the recompiled code uses

@@ -39,23 +39,22 @@ namespace mm
     {
         port::GuestFrameOf<BaseCtorFrame> frame;
         btype->vtable = globals::kBldgTypeVtable;
-        if (globals::buildingTypeInstances.get() == 0)
+        if (globals::buildingTypeInstances == 0)
         {
             const uint32_t models[] = {globals::charObjBusiness.address, globals::charObjBlock.address,
                                        globals::charObjWasteland.address, globals::charObjCityParts.address,
                                        globals::charObjProps.address, globals::charObjField.address};
             for (uint32_t i = 0; i < 6u; ++i)
                 port::store<uint32_t>(globals::businessModel.address + 4u * i, port::load<uint32_t>(models[i]));
-            globals::collisionData.set(globals::colliBlock.get());
+            globals::collisionData = globals::colliBlock;
             const GuestPtr<GameFile> file = frame.at(&BaseCtorFrame::file);
             File_ctor(file, 0);
-            globals::buildingTypeShared.set(static_cast<uint32_t>(File_LoadWhole(file,
-                    GuestPtr<char>{globals::kPathPostNameBin}, frame.at(&BaseCtorFrame::size))));
+            globals::buildingTypeShared = File_LoadWhole(file, globals::kPathPostNameBin, frame.at(&BaseCtorFrame::size)).as<uint16_t>();
             File_dtor(file, -1);
         }
-        globals::buildingTypeInstances.set(globals::buildingTypeInstances.get() + 1);
+        ++globals::buildingTypeInstances;
         btype->kind = id;
-        sdk::strcpy(port::guest(btype->name), port::guest(record->name));
+        sdk::strcpy(GuestPtr<char>::of(btype->name), GuestPtr<char>::of(record->name));
         btype->size = record->size;
         btype->groundTexture = record->groundTexture;
         btype->rule = record->rule;
@@ -82,16 +81,16 @@ namespace mm
         btype->builtCollision = record->builtCollision;
         btype->stageCollision = record->stageCollision;
         btype->talkEye = record->talkEye;
-        sdk::memcpy(port::guest(&btype->callFlags), port::guest(&record->callFlags), 4);
-        sdk::memcpy(port::guest(btype->groupSpots), port::guest(record->groupSpots), 4);
+        sdk::memcpy(GuestPtr<void>::of(btype->callFlags), GuestPtr<void>::of(record->callFlags), 4);
+        sdk::memcpy(GuestPtr<void>::of(btype->groupSpots), GuestPtr<void>::of(record->groupSpots), 4);
         const GuestPtr<Vec4> spot = frame.at(&BaseCtorFrame::spot);
         for (int k = 0; k < 4; ++k)
         {
             *spot = record->peopleSpots[k];
             for (int facing = 0; facing < 4; ++facing)
             {
-                const GuestPtr<Vec4> matrix = GuestPtr<Vec4>{globals::kBuildingMatrices} + 4 * facing;
-                matrix[3] = *GuestPtr<Vec4>{globals::kOriginPoint}; // no translation
+                const GuestPtr<Vec4> matrix = globals::buildingMatrices + 4 * facing;
+                matrix[3] = *globals::kOriginPoint; // no translation
                 const GuestPtr<Vec4> out = GuestPtr<Vec4>::of(btype->peopleSpots[4 * k + facing]);
                 Math_MulMatVecVu0(out, matrix, spot);
                 out->w = spot->w; // the heading stays
@@ -113,10 +112,9 @@ namespace mm
             return GuestPtr<BuildingType>{static_cast<uint32_t>(port::guestV0())};
         constexpr uint32_t sizes[building_class::kCount] = {0x160, 0x160, 0x170, 0x170, 0x210, 0x160, 0x160, 0x170,
                                                             0x160, 0x160, 0x160, 0x160, 0x160, 0x160, 0x160, 0x160};
-        const uint32_t memory = sdk::operator_new(sizes[kind]);
-        if (memory == 0u)
-            return GuestPtr<BuildingType>{0u};
-        const GuestPtr<BuildingType> btype{memory};
+        const GuestPtr<BuildingType> btype = sdk::operator_new(sizes[kind]).as<BuildingType>();
+        if (!btype)
+            return null;
         switch (kind)
         {
         case building_class::kWasteland:
@@ -155,15 +153,15 @@ namespace mm
     // Deletes every building type object (its virtual deleting destructor) and the table.
     void BldgType_DeleteAll()
     {
-        for (int32_t i = 0; i < globals::buildingTypeCount.get(); ++i)
+        for (int32_t i = 0; i < globals::buildingTypeCount; ++i)
         {
-            const GuestPtr<BuildingType> object = globals::buildingTypes()[i];
+            const GuestPtr<BuildingType> object = globals::buildingTypes[i];
             if (!object)
                 continue;
             port::callGuest<void>(object->vtable->dtor, object, 1);
-            globals::buildingTypes()[i] = GuestPtr<BuildingType>{0u};
+            globals::buildingTypes[i] = null;
         }
-        sdk::mw_DeleteArray(globals::buildingTypeTable.get());
+        sdk::mw_DeleteArray(globals::buildingTypes.get());
     }
 
     namespace
@@ -225,9 +223,9 @@ namespace mm
     // Every frame: each building type's animate method with the time of day (the ride animations; others do nothing).
     void BldgType_CallAll(int time)
     {
-        for (int i = 0; i < globals::buildingTypeCount.get(); ++i)
+        for (int i = 0; i < globals::buildingTypeCount; ++i)
         {
-            const GuestPtr<BuildingType> btype = globals::buildingTypes()[i];
+            const GuestPtr<BuildingType> btype = globals::buildingTypes[i];
             if (!btype)
                 continue;
             port::callGuest<void>(btype->vtable->animate, btype, time);
@@ -251,14 +249,14 @@ namespace mm
         {
             if ((obj->flags & object_flag::kLit) != 0)
             {
-                BldgType_LightAt(typeOf(obj), colour, GuestPtr<Vec4>{person.address}, obj->tile);
+                BldgType_LightAt(typeOf(obj), colour, person.as<Vec4>(), obj->tile);
                 return;
             }
             if (i == 4)
                 break;
-            obj = Map_GetTileObject(city->map, (tile & 0x7F) + stepX[i], (tile >> 7) + stepZ[i]);
+            obj = Map_GetTileObject(city->map, xOf(tile) + stepX[i], zOf(tile) + stepZ[i]);
         }
-        *colour = *GuestPtr<Vec4>{globals::kDefaultColour};
+        *colour = *globals::kDefaultColour;
         colour->w = 0.0f;
     }
 
@@ -273,7 +271,7 @@ namespace mm
              link = GuestPtr<uint16_t>::of(people[*link].nextHere))
         {
             const GuestPtr<MapPerson> person = people + *link;
-            *colour = *GuestPtr<Vec4>{globals::kDefaultColour};
+            *colour = *globals::kDefaultColour;
             const GuestPtr<CharClass> cls = globals::charClass(person->charType);
             position->x = person->x;
             position->y = person->y;
@@ -286,7 +284,7 @@ namespace mm
                 pose = 1;
             BldgType_PersonLight(btype, colour, person, city);
             const uint32_t draw = cls->vtable->draw;
-            port::callGuest<void>(draw, cls.address, city.address, person.address, colour.ptr().address, mode, position.ptr().address, pose);
+            port::callGuest<void>(draw, cls, city, person, colour.ptr(), mode, position.ptr(), pose);
         }
     }
 
@@ -336,7 +334,7 @@ namespace mm
     // post group (the type's postGroup), each group an offset table by post.
     GuestPtr<char> BldgType_GetPostName(GuestPtr<BuildingType> btype, int post)
     {
-        const GuestPtr<uint16_t> groups{globals::buildingTypeShared.get()};
+        const GuestPtr<uint16_t> groups = globals::buildingTypeShared;
         const GuestPtr<uint16_t> group{groups.address + groups[btype->postGroup]};
         return GuestPtr<char>{groups.address + group[post]};
     }
@@ -351,11 +349,11 @@ namespace mm
     {
         using namespace vu0;
         const ps2f size = fromInt(btype->size);
-        const int tileX = static_cast<int>(tile & 0xFFFFu) % 128, tileZ = static_cast<int>(tile & 0xFFFFu) / 128;
+        const int tileX = xOf(tile), tileZ = zOf(tile);
         port::GuestLocal<Vec4> centre;
-        centre->x = (fromInt(tileX) - ps2f(64.0f)) + size / ps2f(2.0f);
+        centre->x = worldX(tileX) + size / ps2f(2.0f);
         centre->y = 1.5f;
-        centre->z = (fromInt(128 - tileZ) - ps2f(64.0f)) - size / ps2f(2.0f);
+        centre->z = worldZ(tileZ) - size / ps2f(2.0f);
         centre->w = 2.5f;
         vf(4) = load(centre);
         vf(5) = load(position);
@@ -385,7 +383,7 @@ namespace mm
         // with `colour` in the given pose.
         void drawPerson(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> person, uint32_t colour, int mode, uint32_t position, int pose)
         {
-            port::callGuest<void>(cls->vtable->draw, cls.address, city.address, person.address, colour, mode, position, pose);
+            port::callGuest<void>(cls->vtable->draw, cls, city, person, colour, mode, position, pose);
         }
     }
 
@@ -396,7 +394,7 @@ namespace mm
         port::GuestFrame<0x80> frame; // the colour at +0x60 and the position at +0x70
         const uint32_t base = frame.ptr().address;
         const GuestPtr<Vec4> colour{base + 0x60u}, position{base + 0x70u};
-        *colour = *GuestPtr<Vec4>{globals::kDefaultColour};
+        *colour = *globals::kDefaultColour;
         const GuestPtr<CharClass> cls = classOf(person);
         position->x = person->x;
         position->y = person->y;
@@ -416,22 +414,21 @@ namespace mm
     void BldgType_LoadAll()
     {
         port::GuestFrame<0x60> frame;
-        const uint32_t file = frame.ptr().address + 0x50u, size = frame.ptr().address + 0x5Cu;
-        File_ctor(GuestPtr<GameFile>{file}, 0);
-        const uint32_t data = static_cast<uint32_t>(File_LoadWhole(GuestPtr<GameFile>{file},
-                                                                   GuestPtr<char>{globals::kPathStrTypeBin},
-                                                                   GuestPtr<int32_t>{size}));
-        const uint32_t count = *GuestPtr<uint32_t>{size} / sizeof(BuildingRecord);
-        globals::buildingTypeCount.set(static_cast<int32_t>(count));
-        globals::buildingTypeTable.set(sdk::mw_NewArray(static_cast<uint32_t>(globals::buildingTypeCount.get()) << 2));
-        for (int32_t i = 0; i < globals::buildingTypeCount.get(); ++i)
+        const GuestPtr<GameFile> file = frame.local<GameFile>(0x50);
+        const GuestPtr<int32_t> size = frame.local<int32_t>(0x5C);
+        File_ctor(file, 0);
+        const GuestPtr<BuildingRecord> data = File_LoadWhole(file, globals::kPathStrTypeBin, size).as<BuildingRecord>();
+        const uint32_t count = static_cast<uint32_t>(*size) / sizeof(BuildingRecord);
+        globals::buildingTypeCount = count;
+        globals::buildingTypes = sdk::mw_NewArray(static_cast<uint32_t>(globals::buildingTypeCount) << 2).as<GuestPtr<BuildingType>>();
+        for (int32_t i = 0; i < globals::buildingTypeCount; ++i)
         {
-            const GuestPtr<BuildingType> type = BldgType_Create(i, GuestPtr<BuildingRecord>{data} + i);
-            globals::buildingTypes()[i] = type;
+            const GuestPtr<BuildingType> type = BldgType_Create(i, data + i);
+            globals::buildingTypes[i] = type;
         }
-        if (data != 0u)
+        if (data)
             sdk::free(data);
-        File_dtor(GuestPtr<GameFile>{file}, -1);
+        File_dtor(file, -1);
     }
 
     // The building types share one block (allocated by the first), which goes with the last.
@@ -440,14 +437,14 @@ namespace mm
         if (btype)
         {
             btype->vtable = globals::kBldgTypeVtable;
-            globals::buildingTypeInstances.set(globals::buildingTypeInstances.get() - 1);
-            if (globals::buildingTypeInstances.get() == 0 && globals::buildingTypeShared.get() != 0u)
+            --globals::buildingTypeInstances;
+            if (globals::buildingTypeInstances == 0 && globals::buildingTypeShared)
             {
                 sdk::free(globals::buildingTypeShared.get());
-                globals::buildingTypeShared.set(0u);
+                globals::buildingTypeShared = null;
             }
             if (0 < deleteFlag)
-                sdk::operator_delete(btype.address);
+                sdk::operator_delete(btype);
         }
         return btype;
     }
@@ -501,9 +498,8 @@ namespace mm
     int Bldg_Tick(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj, int timeFlags)
     {
         port::GuestFrame<0xB0> frame;
-        const uint32_t sp = frame.ptr().address;
-        const GuestPtr<int32_t> side{sp + 0xACu};
-        const int x = obj->tile % 128, z = obj->tile / 128;
+        const GuestPtr<int32_t> side = frame.local<int32_t>(0xAC);
+        const int x = xOf(obj->tile), z = zOf(obj->tile);
         int result = 0;
         const GuestPtr<MapObject> first = Map_GetTileFirstObject(city->map, obj->tile);
         if (first->id != obj->id)
@@ -525,7 +521,7 @@ namespace mm
                     *side = x4 == 2 ? 1 : (x + size) % 4 == 1 ? 3 : x4 == 1 ? 1 : 3;
                 }
             }
-            Map_SetTileFacing(city->map, obj->tile, static_cast<uint32_t>(*side));
+            Map_SetTileFacing(city->map, obj->tile, *side);
             const ps2f height = Map_GetTileHeightWord(city->map, obj->tile);
             ps2f level = height;
             if (!(height <= ps2f(0.0f)))
@@ -546,7 +542,7 @@ namespace mm
             if (!(level == height))
             {
                 Map_SetAreaHeight(city->map, x, z, btype->size, level);
-                const GuestPtr<TileRect> rect{sp + 0x90u};
+                const GuestPtr<TileRect> rect = frame.local<TileRect>(0x90);
                 rect->x0 = x - 1;
                 rect->z0 = z + btype->size - 1;
                 rect->x1 = rect->x0 + btype->size + 2;
@@ -600,13 +596,13 @@ namespace mm
     int Bldg_FloorBelow(GuestPtr<BuildingType> btype, GuestPtr<MapObject> obj, GuestPtr<Vec4> point, GuestPtr<Vec4> matrix,
                       GuestPtr<Vec4> hit, ps2f lift)
     {
-        return Collide_MeshFloorBelow(static_cast<int>(btype.address), collisionMesh(btype, obj), point, matrix, hit, lift);
+        return Collide_MeshFloorBelow(btype, collisionMesh(btype, obj), point, matrix, hit, lift);
     }
 
     int Bldg_NearestHit(GuestPtr<BuildingType> btype, GuestPtr<MapObject> obj, GuestPtr<Vec4> point, GuestPtr<Vec4> matrix,
                       GuestPtr<Vec4> hit, GuestPtr<ps2f> distance, ps2f range)
     {
-        return Collide_MeshNearestHit(static_cast<int>(btype.address), collisionMesh(btype, obj), point, matrix, hit, distance, range);
+        return Collide_MeshNearestHit(btype, collisionMesh(btype, obj), point, matrix, hit, distance, range);
     }
 
     // Open hours apply to the building as a whole (no object) and to a built object; one being built is never open.
@@ -644,14 +640,14 @@ namespace mm
         const uint32_t base = frame.ptr().address;
         // The groups' counts and lists (0x20 people each), the slots of the group being placed, the position and colour
         // handed to the draw.
-        const GuestPtr<int32_t> counts{base + 0x110u};
+        const GuestPtr<int32_t> counts = frame.local<int32_t>(0x110);
         const GuestPtr<uint16_t> lists{base + 0x120u}, slots{base + 0x248u};
         const GuestPtr<Vec4> position{base + 0x220u}, colour{base + 0x230u};
-        const auto list = [&](uint32_t group) { return lists + static_cast<int32_t>(0x20u * group); };
+        const auto list = [&](uint32_t group) { return lists + (32u * group); };
         const GuestPtr<float> headings{globals::facingHeadings.address}; // by facing
         if ((btype->flags & type_flag::kPeopleSpots) == 0 || (obj->flags & object_flag::kBuilt) == 0)
             return;
-        const int32_t open = static_cast<int32_t>(port::callGuest<int64_t>(btype->vtable->isOpen, btype, city, obj));
+        const int32_t open = port::callGuest<int64_t>(btype->vtable->isOpen, btype, city, obj);
         for (int32_t k = 0; k < 4; ++k)
             counts[k] = 0;
         for (GuestPtr<uint16_t> link = GuestPtr<uint16_t>::of(obj->firstPerson); *link != kNoPerson;)
@@ -662,21 +658,21 @@ namespace mm
                 continue;
             const bool flagged = (classOf(person)->flags & class_flag::kVehicle) != 0;
             const uint32_t group = (flagged ? 2u : 0u) + (person->home == obj->id ? 0u : 1u);
-            const int32_t n = counts[static_cast<int32_t>(group)];
+            const int32_t n = counts[group];
             list(group)[n] = person->index;
-            counts[static_cast<int32_t>(group)] = n + 1;
+            counts[group] = n + 1;
         }
-        uint32_t running = static_cast<uint32_t>(facing); // the spots come in fours, one for each facing
+        uint32_t running = facing; // the spots come in fours, one for each facing
         for (uint32_t group = 0; group < 4; ++group)
         {
             if (open == 0 && group != 2)
                 continue;
             const uint32_t limit = btype->groupSpots[group];
-            if (limit == 0 || counts[static_cast<int32_t>(group)] == 0)
+            if (limit == 0 || counts[group] == 0)
                 continue;
             for (uint32_t i = 0; i < limit; ++i)
                 slots[static_cast<int32_t>(i)] = kNoPerson;
-            for (int32_t c = 0; c < counts[static_cast<int32_t>(group)]; ++c)
+            for (int32_t c = 0; c < counts[group]; ++c)
             {
                 const uint32_t candidate = list(group)[c];
                 for (uint32_t pos = 0; pos < limit; ++pos)
@@ -684,7 +680,7 @@ namespace mm
                     const uint32_t held = slots[static_cast<int32_t>(pos)];
                     if (held != kNoPerson)
                     {
-                        const bool before = group == 0 ? (people[static_cast<int32_t>(candidate)].member < people[static_cast<int32_t>(held)].member)
+                        const bool before = group == 0 ? (people[candidate].member < people[held].member)
                                                        : candidate < held;
                         if (!before)
                             continue;
@@ -718,7 +714,7 @@ namespace mm
                     position->w = static_cast<float>(heading);
                     position->w = static_cast<float>(ps2f(position->w) - ps2f(6.2831855f));
                 }
-                *colour = *GuestPtr<Vec4>{globals::kDefaultColour};
+                *colour = *globals::kDefaultColour;
                 BldgType_PersonLight(btype, colour, person, city);
                 drawPerson(classOf(person), city, person, colour.address, mode, position.address, 4);
             }
@@ -738,7 +734,7 @@ namespace mm
                     btype->vtable = GuestPtr<BuildingTypeVtable>{vtable};
                 BldgType_BaseDtor(btype, 0);
                 if (0 < deleteFlag)
-                    sdk::operator_delete(btype.address);
+                    sdk::operator_delete(btype);
             }
             return btype;
         }
@@ -758,7 +754,7 @@ namespace mm
 
     namespace
     {
-        GuestPtr<Vec4> facingMatrix(uint32_t facing) { return GuestPtr<Vec4>{globals::kBuildingMatrices + 0x40u * facing}; }
+        GuestPtr<Vec4> facingMatrix(uint32_t facing) { return globals::buildingMatrices + (4 * facing); }
 
         // The draw slots' instance colour: the claim icon tint while the city shows claims (flag 1), else untinted.
         void buildingColour(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj, GuestPtr<Vec4> colour)
@@ -766,7 +762,7 @@ namespace mm
             if ((city->flags & city_flag::kTintByClaim) != 0)
                 BldgClaims_DrawIcon(btype, obj, colour);
             else
-                *colour = *GuestPtr<Vec4>{globals::kDefaultColour};
+                *colour = *globals::kDefaultColour;
         }
 
         // A lit instance: colour w word 12.
@@ -775,14 +771,14 @@ namespace mm
         // Business hours lighting: unlit 4:00..16:59 and while closed, by the object's shifted clock.
         bool litAfterDark(int time, int open, int close)
         {
-            const bool daytime = time < 0xEF10 && time >= 0x3840;
+            const bool daytime = time < 61200 && time >= 14400;
             return !(daytime || time < open || time >= close);
         }
 
         // The matrix of the building's facing, placed at its position.
         GuestPtr<Vec4> placeFacing(int facing, ps2f x, ps2f y, ps2f z)
         {
-            const GuestPtr<Vec4> matrix = facingMatrix(static_cast<uint32_t>(facing));
+            const GuestPtr<Vec4> matrix = facingMatrix(facing);
             matrix[3].x = x;
             matrix[3].y = y;
             matrix[3].z = z;
@@ -792,7 +788,7 @@ namespace mm
         // An object being built: its construction stage (variant >> 3) from the city parts model.
         void drawPlainPart(GuestPtr<BuildingType> btype, GuestPtr<MapObject> obj, GuestPtr<Vec4> matrix, GuestPtr<Vec4> colour, int mode)
         {
-            Instance_DrawMesh(globals::cityPartsModel.get(), matrix, colour, btype->stageMesh + (obj->variant >> 3), mode);
+            Instance_DrawMesh(globals::cityPartsModel, matrix, colour, btype->stageMesh + (obj->variant >> 3), mode);
         }
     }
 
@@ -801,7 +797,7 @@ namespace mm
     {
         port::GuestLocal<Vec4> colour;
         buildingColour(btype, city, obj, colour);
-        const int time = Clock_AddWrap(static_cast<int>(btype.address), city->clock, obj->id);
+        const int time = Clock_AddWrap(btype.address, city->clock, obj->id);
         const int open = btype->openMinute * 60, close = btype->closeMinute * 60;
         if (litAfterDark(time, open, close) && (obj->flags & object_flag::kBuilt) != 0)
         {
@@ -819,7 +815,7 @@ namespace mm
         int mesh = btype->builtMesh;
         if ((btype->flags & type_flag::kClosedSign) != 0 && (time < open || close < time))
             ++mesh;
-        Instance_DrawMesh(globals::businessModel.get(), matrix, colour, mesh, mode);
+        Instance_DrawMesh(globals::businessModel, matrix, colour, mesh, mode);
     }
 
     // The business classes derive from the business base class, which derives from the building base class.
@@ -855,8 +851,8 @@ namespace mm
         // Office and housing blocks: windows lit from 17:00 to 23:00 while someone is inside.
         void litWhileOccupied(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj, GuestPtr<Vec4> colour)
         {
-            const int time = Clock_AddWrap(static_cast<int>(btype.address), city->clock, obj->id);
-            if (time >= 0xEF10 && time < 82801 && obj->firstPerson != kNoPerson)
+            const int time = Clock_AddWrap(btype.address, city->clock, obj->id);
+            if (time >= 61200 && time < 82801 && obj->firstPerson != kNoPerson)
                 setLit(colour);
         }
 
@@ -864,7 +860,7 @@ namespace mm
         void drawBlockHighlight(GuestPtr<BuildingType> btype, GuestPtr<MapObject> obj, GuestPtr<Vec4> matrix, GuestPtr<Vec4> colour, int mode)
         {
             if ((obj->flags & object_flag::kHighlight) != 0)
-                Instance_DrawMesh(globals::cityPartsModel.get(), matrix, colour, btype->size + 0x19, mode);
+                Instance_DrawMesh(globals::cityPartsModel, matrix, colour, btype->size + 0x19, mode);
         }
     }
 
@@ -877,28 +873,28 @@ namespace mm
         const int base = btype->builtMesh + obj->style * 26;
         const auto partMesh = [&](int index) { return base + globals::housingPartMesh[4u * shape + index]; };
         int first = -1, second = -1;
-        switch (*part & 7u)
+        switch (*part & stack_part::kMask)
         {
-        case 0: first = partMesh(0); break;
-        case 1: first = partMesh(1); break;
-        case 2: first = partMesh(2); break;
-        case 3:
-        case 4: first = partMesh(2); second = partMesh(3); break;
+        case stack_part::kAlone: first = partMesh(0); break;
+        case stack_part::kBottom: first = partMesh(1); break;
+        case stack_part::kMiddle: first = partMesh(2); break;
+        case stack_part::kTopOfFull:
+        case stack_part::kTop: first = partMesh(2); second = partMesh(3); break;
         default: break;
         }
         port::GuestLocal<Vec4> colour;
         buildingColour(btype, city, obj, colour);
         litWhileOccupied(btype, city, obj, colour);
         const GuestPtr<Vec4> matrix = placeFacing(facing, x, y, z);
-        if ((*part & 7u) == 0 && (obj->flags & object_flag::kBuilt) == 0)
+        if ((*part & stack_part::kMask) == stack_part::kAlone && (obj->flags & object_flag::kBuilt) == 0)
         {
-            drawPlainPart(btype, obj, matrix, GuestPtr<Vec4>{globals::kDefaultColour}, mode);
+            drawPlainPart(btype, obj, matrix, globals::kDefaultColour, mode);
             return;
         }
         if (first != -1)
-            Instance_DrawMesh(globals::blockModel.get(), matrix, colour, first, mode);
+            Instance_DrawMesh(globals::blockModel, matrix, colour, first, mode);
         if (second != -1)
-            Instance_DrawMesh(globals::blockModel.get(), matrix, colour, second, mode);
+            Instance_DrawMesh(globals::blockModel, matrix, colour, second, mode);
         drawBlockHighlight(btype, obj, matrix, colour, mode);
     }
 
@@ -1012,28 +1008,28 @@ namespace mm
         // 0x1B1520 by the unit shape).
         int housingMesh(GuestPtr<BuildingType> btype, GuestPtr<MapObject> obj, uint32_t part)
         {
-            const uint32_t which = part & 7u;
-            const GuestPtr<int8_t> shape = GuestPtr<int8_t>{globals::kFieldGroundByShape} + 2 * obj->unitShape;
-            if (which == 0)
+            const uint32_t which = part & stack_part::kMask;
+            const GuestPtr<int8_t> shape = globals::kFieldGroundByShape + 2 * obj->unitShape;
+            if (which == stack_part::kAlone)
             {
                 if ((obj->flags & object_flag::kBuilt) == 0)
-                    return static_cast<int>(variantMesh(btype, obj) * 2u);
+                    return variantMesh(btype, obj) * 2u;
                 return (btype->builtCollision + shape[0]) * 2;
             }
-            return (btype->builtCollision + shape[which == 1 ? 0 : 1]) * 2;
+            return (btype->builtCollision + shape[which == stack_part::kBottom ? 0 : 1]) * 2;
         }
     }
 
     int BldgHousing_FloorBelow(GuestPtr<BuildingType> btype, GuestPtr<MapObject> obj, GuestPtr<Vec4> point, GuestPtr<Vec4> matrix,
                              GuestPtr<Vec4> hit, GuestPtr<uint32_t> part, ps2f lift)
     {
-        return Collide_MeshFloorBelow(static_cast<int>(btype.address), housingMesh(btype, obj, *part), point, matrix, hit, lift);
+        return Collide_MeshFloorBelow(btype, housingMesh(btype, obj, *part), point, matrix, hit, lift);
     }
 
     int BldgHousing_NearestHit(GuestPtr<BuildingType> btype, GuestPtr<MapObject> obj, GuestPtr<Vec4> point, GuestPtr<Vec4> matrix,
                              GuestPtr<Vec4> hit, GuestPtr<ps2f> distance, GuestPtr<uint32_t> part, ps2f range)
     {
-        return Collide_MeshNearestHit(static_cast<int>(btype.address), housingMesh(btype, obj, *part), point, matrix, hit, distance, range);
+        return Collide_MeshNearestHit(btype, housingMesh(btype, obj, *part), point, matrix, hit, distance, range);
     }
 
     GuestPtr<BuildingType> BldgHousing_dtor(GuestPtr<BuildingType> btype, int16_t deleteFlag)
@@ -1072,41 +1068,41 @@ namespace mm
     void BldgOffice_Draw(GuestPtr<BuildingType> btype, int facing, GuestPtr<CityScene> city, GuestPtr<MapObject> obj,
                          GuestPtr<uint32_t> part, int mode, ps2f x, ps2f y, ps2f z)
     {
-        if (btype->kind == 0xC3)
-            *part |= 8u;
+        if (btype->kind == types::kAahn)
+            *part |= stack_part::kRoofSign;
         int first = 0, second = 0;
         const int base = btype->builtMesh;
-        switch (*part & 7u)
+        switch (*part & stack_part::kMask)
         {
-        case 0: first = base; second = base + 3; break;
-        case 1: first = base; break;
-        case 2: first = base + 1; break;
-        case 3: first = base + 1; second = base + 2; break;
-        case 4: first = base + 1; second = base + 3; break;
+        case stack_part::kAlone: first = base; second = base + 3; break;
+        case stack_part::kBottom: first = base; break;
+        case stack_part::kMiddle: first = base + 1; break;
+        case stack_part::kTopOfFull: first = base + 1; second = base + 2; break;
+        case stack_part::kTop: first = base + 1; second = base + 3; break;
         default: break;
         }
         port::GuestLocal<Vec4> colour;
         buildingColour(btype, city, obj, colour);
         litWhileOccupied(btype, city, obj, colour);
         const GuestPtr<Vec4> matrix = placeFacing(facing, x, y, z);
-        if ((*part & 7u) == 0 && (obj->flags & object_flag::kBuilt) == 0)
+        if ((*part & stack_part::kMask) == stack_part::kAlone && (obj->flags & object_flag::kBuilt) == 0)
         {
-            drawPlainPart(btype, obj, matrix, GuestPtr<Vec4>{globals::kDefaultColour}, mode);
+            drawPlainPart(btype, obj, matrix, globals::kDefaultColour, mode);
             return;
         }
         const int shift = divide(obj->tile, btype->size) % 3 * 4;
         if (first != 0)
         {
-            Instance_DrawMesh(globals::blockModel.get(), matrix, colour, first + shift, mode);
+            Instance_DrawMesh(globals::blockModel, matrix, colour, first + shift, mode);
             const int extra = btype.as<OfficeType>()->extraMesh;
             if (extra != 0)
-                Instance_DrawMesh(globals::blockModel.get(), matrix, colour, extra, mode);
+                Instance_DrawMesh(globals::blockModel, matrix, colour, extra, mode);
         }
         if (second != 0)
         {
-            Instance_DrawMesh(globals::blockModel.get(), matrix, colour, second + shift, mode);
-            if ((*part & 8u) != 0)
-                Instance_DrawMesh(globals::blockModel.get(), matrix, colour, 0x67, mode);
+            Instance_DrawMesh(globals::blockModel, matrix, colour, second + shift, mode);
+            if ((*part & stack_part::kRoofSign) != 0)
+                Instance_DrawMesh(globals::blockModel, matrix, colour, 103, mode);
         }
         drawBlockHighlight(btype, obj, matrix, colour, mode);
     }
@@ -1122,28 +1118,28 @@ namespace mm
             const int column = remainder(divide(obj->tile, size), 3);
             const uint32_t set = GuestPtr<uint32_t>{table}[3 * size + column];
             uint32_t mesh = btype->builtCollision + 3u * set;
-            switch (part & 7u)
+            switch (part & stack_part::kMask)
             {
-            case 0:
+            case stack_part::kAlone:
                 mesh = (obj->flags & object_flag::kBuilt) != 0 ? mesh + 1u : variantMesh(btype, obj);
                 break;
-            case 3:
+            case stack_part::kTopOfFull:
                 mesh += 2u;
                 break;
-            case 4:
+            case stack_part::kTop:
                 mesh += 1u;
                 break;
             default:
                 break;
             }
-            return static_cast<int>(mesh * 2u);
+            return mesh * 2u;
         }
     }
 
     int BldgOffice_FloorBelow(GuestPtr<BuildingType> btype, GuestPtr<MapObject> obj, GuestPtr<Vec4> point, GuestPtr<Vec4> matrix,
                             GuestPtr<Vec4> hit, GuestPtr<uint32_t> part, ps2f lift)
     {
-        return Collide_MeshFloorBelow(static_cast<int>(btype.address),
+        return Collide_MeshFloorBelow(btype,
                                       officeMesh(btype, obj, *part, globals::kOfficeFloorMeshes), point, matrix, hit,
                                       lift);
     }
@@ -1151,7 +1147,7 @@ namespace mm
     int BldgOffice_NearestHit(GuestPtr<BuildingType> btype, GuestPtr<MapObject> obj, GuestPtr<Vec4> point, GuestPtr<Vec4> matrix,
                             GuestPtr<Vec4> hit, GuestPtr<ps2f> distance, GuestPtr<uint32_t> part, ps2f range)
     {
-        return Collide_MeshNearestHit(static_cast<int>(btype.address),
+        return Collide_MeshNearestHit(btype,
                                       officeMesh(btype, obj, *part, globals::kOfficeHitMeshes), point, matrix, hit,
                                       distance, range);
     }
@@ -1177,10 +1173,10 @@ namespace mm
         const int facing = Map_GetTileFacing(city->map, obj->tile);
         if (result != 0)
             return result;
-        const int tileX = obj->tile % 128, tileZ = obj->tile / 128, size = btype->size;
+        const int tileX = xOf(obj->tile), tileZ = zOf(obj->tile), size = btype->size;
         for (int i = -1; i < size + 1; ++i)
         {
-            GuestPtr<MapObject> beside{0};
+            GuestPtr<MapObject> beside = null;
             if (facing == 3)
                 beside = Map_GetTileObject(city->map, tileX - 1, tileZ + i);
             else if (facing == 2)
@@ -1213,18 +1209,18 @@ namespace mm
                                 GuestPtr<Vec4> hit, ps2f lift)
     {
         const uint8_t count = obj->goodsMesh;
-        if (count < 0x27)
+        if (count < 39)
             return 0;
-        return Collide_MeshFloorBelow(static_cast<int>(btype.address), (btype->builtCollision + count - 0x27) * 2, point, matrix, hit, lift);
+        return Collide_MeshFloorBelow(btype, (btype->builtCollision + count - 0x27) * 2, point, matrix, hit, lift);
     }
 
     int BldgSmallGoods_NearestHit(GuestPtr<BuildingType> btype, GuestPtr<MapObject> obj, GuestPtr<Vec4> point, GuestPtr<Vec4> matrix,
                                 GuestPtr<Vec4> hit, GuestPtr<ps2f> distance, ps2f range)
     {
         const uint8_t count = obj->goodsMesh;
-        if (count < 0x27)
+        if (count < 39)
             return 0;
-        return Collide_MeshNearestHit(static_cast<int>(btype.address), (btype->builtCollision + count - 0x27) * 2, point, matrix, hit, distance, range);
+        return Collide_MeshNearestHit(btype, (btype->builtCollision + count - 0x27) * 2, point, matrix, hit, distance, range);
     }
 
     // Small goods: their props mesh, on lowered ground at the drawn bottom's height (Map_BottomHeight) unless the type
@@ -1236,11 +1232,11 @@ namespace mm
             y = Map_BottomHeight(y);
         const GuestPtr<Vec4> matrix = placeFacing(facing, x, y, z);
         port::GuestLocal<Vec4> colour;
-        *colour = *GuestPtr<Vec4>{globals::kDefaultColour};
-        const int time = Clock_AddWrap(static_cast<int>(btype.address), city->clock, obj->id);
-        if (time >= 0xEF10 || time < 0x3840)
+        *colour = *globals::kDefaultColour;
+        const int time = Clock_AddWrap(btype.address, city->clock, obj->id);
+        if (time >= 61200 || time < 14400)
             port::store<int32_t>(colour.ptr().field(&Vec4::w).address, 12); // colour table entry 12: lit
-        Instance_DrawMesh(globals::propsModel.get(), matrix, colour, obj->goodsMesh, mode);
+        Instance_DrawMesh(globals::propsModel, matrix, colour, obj->goodsMesh, mode);
     }
 
     namespace
@@ -1268,11 +1264,10 @@ namespace mm
     int BldgSmallGoods_Tick(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj)
     {
         port::GuestFrame<0x90> frame;
-        const uint32_t sp = frame.ptr().address;
         const int x = xOf(obj->tile), z = zOf(obj->tile);
-        const GuestPtr<int32_t> side{sp + 0x8Cu};
+        const GuestPtr<int32_t> side = frame.local<int32_t>(0x8C);
         BldgType_FindEntrance(btype, city, x, z, side);
-        Map_SetTileFacing(city->map, obj->tile, static_cast<uint32_t>(*side));
+        Map_SetTileFacing(city->map, obj->tile, *side);
         if ((btype->flags & type_flag::kLeveled) != 0)
         {
             const ps2f ground = Map_GetTileHeightWord(city->map, obj->tile);
@@ -1280,7 +1275,7 @@ namespace mm
             if (height != ground)
             {
                 Map_SetAreaHeight(city->map, x, z, btype->size, height);
-                const GuestPtr<TileRect> rect{sp + 0x70u};
+                const GuestPtr<TileRect> rect = frame.local<TileRect>(0x70);
                 rect->x0 = x - 1;
                 rect->z0 = z + btype->size - 1;
                 rect->x1 = rect->x0 + btype->size + 2;
@@ -1328,7 +1323,7 @@ namespace mm
         const GuestPtr<BuildingType> type = typeOf(obj);
         port::GuestLocal<Vec4> colour;
         buildingColour(btype, city, obj, colour);
-        const int time = Clock_AddWrap(static_cast<int>(btype.address), city->clock, obj->id);
+        const int time = Clock_AddWrap(btype.address, city->clock, obj->id);
         if (litAfterDark(time, type->openMinute * 60, type->closeMinute * 60))
         {
             setLit(colour);
@@ -1338,7 +1333,7 @@ namespace mm
             obj->flags &= ~object_flag::kLit;
         const GuestPtr<Vec4> matrix = placeFacing(facing, x, y - ps2f(2.5f), z);
         if ((obj->flags & object_flag::kBuilt) != 0)
-            Instance_DrawMesh(globals::businessModel.get(), matrix, colour, btype->builtMesh, mode);
+            Instance_DrawMesh(globals::businessModel, matrix, colour, btype->builtMesh, mode);
         else
             drawPlainPart(btype, obj, matrix, colour, mode);
     }
@@ -1350,7 +1345,7 @@ namespace mm
     {
         const int mesh = (obj->flags & object_flag::kBuilt) != 0 ? btype->builtCollision * 2 : static_cast<int>(variantMesh(btype, obj) * 2u);
         matrix[3].y = ps2f(matrix[3].y) - ps2f(2.5f);
-        return Collide_MeshFloorBelow(static_cast<int>(btype.address), mesh, point, matrix, hit, lift);
+        return Collide_MeshFloorBelow(btype, mesh, point, matrix, hit, lift);
     }
 
     int BldgPort_NearestHit(GuestPtr<BuildingType> btype, GuestPtr<MapObject> obj, GuestPtr<Vec4> point, GuestPtr<Vec4> matrix,
@@ -1358,7 +1353,7 @@ namespace mm
     {
         const int mesh = (obj->flags & object_flag::kBuilt) != 0 ? btype->builtCollision * 2 : static_cast<int>(variantMesh(btype, obj) * 2u);
         matrix[3].y = ps2f(matrix[3].y) - ps2f(2.5f);
-        return Collide_MeshNearestHit(static_cast<int>(btype.address), mesh, point, matrix, hit, distance, range);
+        return Collide_MeshNearestHit(btype, mesh, point, matrix, hit, distance, range);
     }
 
     GuestPtr<BuildingType> BldgPort_dtor(GuestPtr<BuildingType> btype, int16_t deleteFlag)
@@ -1373,7 +1368,7 @@ namespace mm
     GuestPtr<BuildingType> BldgAmusementPark_ctor(GuestPtr<BuildingType> btype, GuestPtr<BuildingRecord> record, int id)
     {
         constructBuildingType(btype, record, id, kBusiness, globals::kBldgAmusementParkVtable);
-        globals::parkRideModel.set(globals::charObjParkRide.get());
+        globals::parkRideModel = globals::charObjParkRide;
         return btype;
     }
 
@@ -1384,7 +1379,7 @@ namespace mm
         const GuestPtr<BuildingType> type = typeOf(obj);
         port::GuestLocal<Vec4> colour;
         buildingColour(btype, city, obj, colour);
-        const int time = Clock_AddWrap(static_cast<int>(btype.address), city->clock, obj->id);
+        const int time = Clock_AddWrap(btype.address, city->clock, obj->id);
         if (litAfterDark(time, type->openMinute * 60, type->closeMinute * 60))
         {
             setLit(colour);
@@ -1398,7 +1393,7 @@ namespace mm
             drawPlainPart(btype, obj, matrix, colour, mode);
             return;
         }
-        const GuestPtr<A3DObject> ride = globals::parkRideModel.get();
+        const GuestPtr<A3DObject> ride = globals::parkRideModel;
         for (int row = 0; row < 4; ++row)
             ride->matrix[row] = matrix[row];
         Instance_DrawModel(ride, colour, 0, mode);
@@ -1408,23 +1403,23 @@ namespace mm
     {
         // Theme park and ranch rides: the animation runs while open (stopping 1000 seconds before closing),
         // finishes its cycle after hours and wraps at the length the model keeps in mesh 0 (+0xC).
-        void drawRide(GuestPtr<BuildingType> btype, int time, GuestVar<GuestPtr<A3DObject>> model, GuestVar<float> frame)
+        void drawRide(GuestPtr<BuildingType> btype, int time, GuestVar<GuestPtr<A3DObject>> model, GuestVar<ps2f> frame)
         {
             const int open = btype->openMinute * 60, close = btype->closeMinute * 60;
             if (open < time && time < close)
             {
                 if (time < close - 1000)
-                    frame.set(static_cast<float>(ps2f(frame.get()) + ps2f(1.0f)));
+                    frame += ps2f(1.0f);
             }
-            else if (ps2f(frame.get()) != ps2f(0.0f))
-                frame.set(static_cast<float>(ps2f(frame.get()) + ps2f(1.0f)));
-            if (!model.get())
+            else if (frame != ps2f(0.0f))
+                frame += ps2f(1.0f);
+            if (!model)
                 return;
-            const ps2f length = A3D_GetAnimLength(model.get(), 0);
-            if (!(ps2f(frame.get()) < length))
-                frame.set(0.0f);
-            A3D_AnimateIfRoom(model.get(), 0, frame.get());
-            A3DObject_UpdateMatrices(model.get());
+            const ps2f length = A3D_GetAnimLength(model, 0);
+            if (!(frame < length))
+                frame = 0.0f;
+            A3D_AnimateIfRoom(model, 0, frame);
+            A3DObject_UpdateMatrices(model);
         }
     }
 
@@ -1445,9 +1440,9 @@ namespace mm
     GuestPtr<BuildingType> BldgRanch_ctor(GuestPtr<BuildingType> btype, GuestPtr<BuildingRecord> record, int id)
     {
         constructBuildingType(btype, record, id, kBusiness, globals::kBldgRanchVtable);
-        globals::ranchModelA.set(globals::charObjRanchA.get());
-        globals::ranchModelB.set(globals::charObjRanchB.get());
-        globals::ranchModelC.set(globals::charObjRanchC.get());
+        globals::ranchModelA = globals::charObjRanchA;
+        globals::ranchModelB = globals::charObjRanchB;
+        globals::ranchModelC = globals::charObjRanchC;
         return btype;
     }
 
@@ -1462,9 +1457,9 @@ namespace mm
                         GuestPtr<uint32_t>, int mode, ps2f x, ps2f y, ps2f z)
     {
         port::GuestFrame<0x80> frame; // the colour at +0x70
-        const GuestPtr<Vec4> colour{frame.ptr().address + 0x70u};
+        const GuestPtr<Vec4> colour = frame.local<Vec4>(0x70);
         buildingColour(btype, city, obj, colour);
-        Clock_AddWrap(static_cast<int>(btype.address), city->clock, obj->id);
+        Clock_AddWrap(btype.address, city->clock, obj->id);
         const GuestPtr<Vec4> matrix = placeFacing(facing, x, y, z);
         if ((obj->flags & object_flag::kBuilt) == 0)
         {
@@ -1476,9 +1471,9 @@ namespace mm
                 model->matrix[row] = matrix[row];
             Instance_DrawModel(model, colour, 0, mode);
         };
-        drawAt(globals::ranchModelA.get());
+        drawAt(globals::ranchModelA);
         const int64_t open = port::callGuest<int64_t>(btype->vtable->isOpen, btype, city, obj);
-        drawAt(open == 0 ? globals::ranchModelC.get() : globals::ranchModelB.get());
+        drawAt(open == 0 ? globals::ranchModelC : globals::ranchModelB);
     }
 
     GuestPtr<BuildingType> BldgRanch_dtor(GuestPtr<BuildingType> btype, int16_t deleteFlag)
@@ -1493,7 +1488,7 @@ namespace mm
     GuestPtr<BuildingType> BldgPigFarm_ctor(GuestPtr<BuildingType> btype, GuestPtr<BuildingRecord> record, int id)
     {
         constructBuildingType(btype, record, id, kBusiness, globals::kBldgPigFarmVtable);
-        globals::pigFarmModel.set(globals::charObjPigFarm.get());
+        globals::pigFarmModel = globals::charObjPigFarm;
         return btype;
     }
 
@@ -1505,7 +1500,7 @@ namespace mm
         const GuestPtr<BuildingType> type = typeOf(obj);
         port::GuestLocal<Vec4> colour;
         buildingColour(btype, city, obj, colour);
-        const int time = Clock_AddWrap(static_cast<int>(btype.address), city->clock, obj->id);
+        const int time = Clock_AddWrap(btype.address, city->clock, obj->id);
         if (litAfterDark(time, type->openMinute * 60, type->closeMinute * 60))
         {
             setLit(colour);
@@ -1519,7 +1514,7 @@ namespace mm
             drawPlainPart(btype, obj, matrix, colour, mode);
             return;
         }
-        const GuestPtr<A3DObject> model = globals::pigFarmModel.get();
+        const GuestPtr<A3DObject> model = globals::pigFarmModel;
         for (int row = 0; row < 4; ++row)
             model->matrix[row] = matrix[row];
         Instance_DrawModel(model, colour, 0, mode);
@@ -1634,7 +1629,7 @@ namespace mm
                 link = GuestPtr<uint16_t>::of(person->nextHere);
                 continue;
             }
-            *colour = *GuestPtr<Vec4>{globals::kDefaultColour};
+            *colour = *globals::kDefaultColour;
             const GuestPtr<Vec4> spot = spots + (person->member < 2 ? static_cast<int32_t>(person->member) : 1);
             const ps2f px = x + ps2f(spot->x);
             person->x = px;
@@ -1667,26 +1662,25 @@ namespace mm
     {
         using namespace vu0;
         port::GuestFrame<0xD0> frame; // the scale matrix at +0x90, then the product with the facing matrix
-        const uint32_t base = frame.ptr().address;
         if (obj->claimSlot == 0)
             return;
         int step = remainder(city->monthCount, 12) + 1;
         if (step == 12)
             step = 0;
         const GuestPtr<FieldType> field = btype.as<FieldType>();
-        const GuestPtr<Vec4> matrix = facingMatrix(static_cast<uint32_t>(facing));
+        const GuestPtr<Vec4> matrix = facingMatrix(facing);
         matrix[3].x = x;
         matrix[3].y = y + field->cropLift;
         matrix[3].z = z;
         const int stage = step >> 1;
         const uint8_t mesh = field->cropMesh[stage];
         if (mesh != 0)
-            Instance_DrawMesh(globals::fieldModel.get(), matrix, GuestPtr<Vec4>{globals::kDefaultColour}, mesh, mode);
+            Instance_DrawMesh(globals::fieldModel, matrix, globals::kDefaultColour, mesh, mode);
         if (field->growingMesh[stage] == 0)
             return;
         const ps2f progress = fromInt(static_cast<int32_t>(static_cast<uint32_t>((step & 1) + 1) * static_cast<uint32_t>(city->clock))) / ps2f(172800.0f);
-        const GuestPtr<Vec4> scale{base + 0x90u};
-        Mat4_Copy(scale, GuestPtr<Vec4>{globals::kIdentityMatrix});
+        const GuestPtr<Vec4> scale = frame.local<Vec4>(0x90);
+        Mat4_Copy(scale, globals::kIdentityMatrix);
         const int next = stage + 1 < 6 ? stage + 1 : 0;
         const ps2f following = field->growingHeight[next];
         const ps2f current = field->growingHeight[stage];
@@ -1705,7 +1699,7 @@ namespace mm
         for (int row = 0; row < 4; ++row)
             store(scale + row, vf(9 + row));
         scale[3] = matrix[3];
-        Instance_DrawMesh(globals::fieldModel.get(), scale, GuestPtr<Vec4>{globals::kDefaultColour}, field->growingMesh[stage], mode);
+        Instance_DrawMesh(globals::fieldModel, scale, globals::kDefaultColour, field->growingMesh[stage], mode);
     }
 
     GuestPtr<BuildingType> BldgField_dtor(GuestPtr<BuildingType> btype, int16_t deleteFlag)
@@ -1745,10 +1739,10 @@ namespace mm
             {
                 tz += blockStepZ(dir);
                 tx += blockStepX(dir);
-                const uint32_t tile = static_cast<uint32_t>(tx + tz * 0x80);
+                const uint32_t tile = tileOf(tx, tz);
                 if (Map_TileIndexWalkable(city->map, tile) == 0)
                     break;
-                const GuestPtr<MapObject> next = Map_GetTileFirstObject(city->map, static_cast<int>(tile));
+                const GuestPtr<MapObject> next = Map_GetTileFirstObject(city->map, tile);
                 if (next->roadShape == 0)
                     break;
                 if (!isStraightRoad(next->roadShape))
@@ -1767,7 +1761,7 @@ namespace mm
         bool streetLampLit(int time)
         {
             return (time > 0xFD20 && time < 0xFD3E) || (time > 0xFD70 && time < 0xFD84) || (time > 0xFD98 && time < 0xFDAC) ||
-                   time > 0xFDC0 || time < 18000;
+                   time > 64960 || time < 18000;
         }
     }
 
@@ -1785,7 +1779,7 @@ namespace mm
         if (obj->roadMesh == 0)
             return;
         port::GuestLocal<Vec4> colour;
-        *colour = *GuestPtr<Vec4>{globals::kDefaultColour};
+        *colour = *globals::kDefaultColour;
         const auto drawLit = [&] { port::store<int32_t>(colour.ptr().field(&Vec4::w).address, 12); }; // colour table entry 12
         obj->flags &= ~object_flag::kLit;
         const int mesh = obj->roadMesh;
@@ -1793,7 +1787,7 @@ namespace mm
         if (mesh >= lamps && mesh <= lamps + 3)
         {
             const int tile = obj->tile;
-            int time = city->clock + ((tile % 128 + tile / 128) / 2) * 60;
+            int time = city->clock + ((xOf(tile) + zOf(tile)) / 2) * 60;
             if (time >= 86400)
                 time -= 86400;
             if (streetLampLit(time))
@@ -1801,23 +1795,23 @@ namespace mm
                 drawLit();
                 obj->flags |= object_flag::kLit;
             }
-            Instance_DrawMesh(globals::cityPartsModel.get(), matrix, colour, obj->roadMesh, mode);
+            Instance_DrawMesh(globals::cityPartsModel, matrix, colour, obj->roadMesh, mode);
             return;
         }
         const auto lights = [&] { return btype.as<RoadType>()->lightMesh; };
         if (mesh < lights() || mesh > lights() + 4)
         {
-            Instance_DrawMesh(globals::cityPartsModel.get(), matrix, colour, mesh, mode);
+            Instance_DrawMesh(globals::cityPartsModel, matrix, colour, mesh, mode);
             return;
         }
         drawLit();
-        const GuestPtr<int32_t> signals = GuestPtr<int32_t>{globals::kRoadSignalMeshes} + (city->trafficPhase * 2 + (obj->roadMesh - lights()) * 8);
-        Instance_DrawMesh(globals::cityPartsModel.get(), matrix, colour, lights() + signals[0], mode);
+        const GuestPtr<int32_t> signals = globals::kRoadSignalMeshes + (city->trafficPhase * 2 + (obj->roadMesh - lights()) * 8);
+        Instance_DrawMesh(globals::cityPartsModel, matrix, colour, lights() + signals[0], mode);
         const GuestPtr<Vec4> second = facingMatrix(3);
         second[3].x = x;
         second[3].y = y;
         second[3].z = z;
-        Instance_DrawMesh(globals::cityPartsModel.get(), second, colour, lights() + signals[1], mode);
+        Instance_DrawMesh(globals::cityPartsModel, second, colour, lights() + signals[1], mode);
     }
 
     // A road block each tick. Its shape (variant) gets bit d for each direction d whose next block is road
@@ -1928,7 +1922,7 @@ namespace mm
     {
         port::GuestFrame<0x120> frame;
         const uint32_t base = frame.ptr().address;
-        const GuestPtr<uint16_t> list{base + 0xC0u}; // the people gathered, by person index
+        const GuestPtr<uint16_t> list = frame.local<uint16_t>(0xC0); // the people gathered, by person index
         const GuestPtr<Vec4> position{base + 0x100u}, colour{base + 0x110u};
         if (CityScene_InFarewellParty(city) == 0)
         {
@@ -1970,7 +1964,7 @@ namespace mm
         {
             const GuestPtr<MapPerson> person = people + list[i];
             const uint32_t corner = shapeCorners[4 * static_cast<int32_t>(obj->roadShape) + i];
-            const ps2f px = x + ps2f(cornerX[static_cast<int32_t>(corner)]);
+            const ps2f px = x + ps2f(cornerX[corner]);
             person->x = px;
             position->x = static_cast<float>(px);
             const ps2f pz = z + ps2f(cornerZ[static_cast<int32_t>(corner)]);
@@ -1982,7 +1976,7 @@ namespace mm
             const float heading = headings[static_cast<int32_t>(cornerHeading[static_cast<int32_t>(corner)])];
             person->heading = heading;
             position->w = heading;
-            *colour = *GuestPtr<Vec4>{globals::kDefaultColour};
+            *colour = *globals::kDefaultColour;
             BldgType_PersonLight(btype, colour, person, city);
             drawPerson(classOf(person), city, person, colour.address, mode, position.address, 8);
         }
@@ -2008,11 +2002,11 @@ namespace mm
     {
         if ((obj->flags & object_flag::kHighlight) == 0)
             return;
-        const GuestPtr<Vec4> matrix = facingMatrix(static_cast<uint32_t>(facing));
+        const GuestPtr<Vec4> matrix = facingMatrix(facing);
         matrix[3].x = x;
         matrix[3].y = y;
         matrix[3].z = z;
-        Instance_DrawMesh(globals::cityPartsModel.get(), matrix, GuestPtr<Vec4>{globals::kDefaultColour},
+        Instance_DrawMesh(globals::cityPartsModel, matrix, globals::kDefaultColour,
                           btype.as<LeveledType>()->mesh, mode);
     }
 
@@ -2087,19 +2081,19 @@ namespace mm
         const ps2f height = settledHeight(ground, ps2f(0.05f));
         if (height != ground)
             Map_SetTileHeight(city->map, obj->tile, height);
-        const GuestPtr<uint32_t> cursor{frame.ptr().address + 0xBCu};
+        const GuestPtr<uint32_t> cursor = frame.local<uint32_t>(0xBC);
         *cursor = 0;
-        for (uint32_t applicant = static_cast<uint32_t>(Applicants_FindFrom(city->applicants, cursor, 2)); applicant != 0;
+        for (uint32_t applicant = Applicants_FindFrom(city->applicants, cursor, 2); applicant != 0;
              applicant = static_cast<uint32_t>(Applicants_FindFrom(city->applicants, cursor, 2)))
         {
             const uint32_t family = GuestPtr<ApplicantEntry>{applicant}->family;
-            const GuestPtr<BuildingType> home{globals::buildingTypeAddress(static_cast<uint16_t>(Family_GetTypeIndex(static_cast<int>(family))))};
-            const uint32_t claim = static_cast<uint32_t>(obj->openSize);
+            const GuestPtr<BuildingType> home = globals::buildingType(static_cast<uint16_t>(Family_GetTypeIndex(family)));
+            const uint32_t claim = obj->openSize;
             if (!(home->size <= claim))
                 continue;
             if (BldgLeveled_CheckArea(btype, city, x, z, home->size, home->flags & type_flag::kEntrance) == 0)
                 continue;
-            if (Map_CanPlace(city->map, static_cast<int>(family), GuestPtr<ApplicantEntry>{applicant}->type, x, z) == 0)
+            if (Map_CanPlace(city->map, family, GuestPtr<ApplicantEntry>{applicant}->type, x, z) == 0)
                 continue;
             Map_HighlightArea(city->map, x, z, home->size);
             GuestPtr<ApplicantEntry>{applicant}->state = 3;
@@ -2145,7 +2139,7 @@ namespace mm
         facingMatrix(obj->look[2])[3].x = x + fromInt(obj->look[0]) / ps2f(400.0f);
         facingMatrix(obj->look[2])[3].y = y;
         facingMatrix(obj->look[2])[3].z = z + fromInt(obj->look[1]) / ps2f(400.0f);
-        Instance_DrawMesh(globals::wastelandModel.get(), facingMatrix(obj->look[2]), GuestPtr<Vec4>{globals::kDefaultColour},
+        Instance_DrawMesh(globals::wastelandModel, facingMatrix(obj->look[2]), globals::kDefaultColour,
                           obj->look[5] + (obj->look[4] - 1) * 3, mode);
     }
 
@@ -2154,7 +2148,7 @@ namespace mm
     // given up. Returns 1 with the direction in `spot`.
     int BldgWasteland_FindSpot(GuestPtr<BuildingType>, GuestPtr<CityScene> city, int, uint32_t x, uint32_t z, GuestPtr<uint32_t> spot)
     {
-        const int bx = static_cast<int>(x & 0xFFFEu), bz = static_cast<int>(z & 0xFFFEu);
+        const int bx = x & 0xFFFEu, bz = z & 0xFFFEu;
         uint32_t open = 0xF;
         for (int ring = 0; ring < 4; ++ring)
             for (int dir = 0; dir < 4; ++dir)
@@ -2184,9 +2178,8 @@ namespace mm
     int BldgWasteland_Tick(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj)
     {
         port::GuestFrame<0x120> frame;
-        const uint32_t sp = frame.ptr().address;
-        const GuestPtr<ps2f> corners{sp + 0x70u};
-        const GuestPtr<uint32_t> spot{sp + 0x11Cu};
+        const GuestPtr<ps2f> corners = frame.local<ps2f>(0x70);
+        const GuestPtr<uint32_t> spot = frame.local<uint32_t>(0x11C);
         const int x = xOf(obj->tile), z = zOf(obj->tile);
         Map_GetTileVertex(city->map, obj->tile, corners);
         if (obj->look[4] != 0)
@@ -2194,8 +2187,8 @@ namespace mm
             using namespace vu0;
             Map_GetTileVertex(city->map, obj->tile, corners);
             const ps2f half = 0.5f, centre = 64.0f;
-            const ps2f cx = half + (fromInt(x) - centre);
-            const ps2f cz = (fromInt(128 - z) - centre) - half;
+            const ps2f cx = half + worldX(x);
+            const ps2f cz = worldZ(z) - half;
             const ps2f left = cx - half, right = half + cx, near = half + cz, far = cz - half;
             const auto corner = [&](ps2f px, int i, ps2f pz) {
                 return _mm_setr_ps(static_cast<float>(px), static_cast<float>(corners[i]), static_cast<float>(pz), 1.0f);
@@ -2245,8 +2238,8 @@ namespace mm
             if (wet == 0)
             {
                 const int roll = static_cast<int32_t>(Random_Next()) & 0x1F;
-                if (roll >= 6 && roll < 11 && BldgWasteland_FindSpot(btype, city, static_cast<int>(obj.address), static_cast<uint32_t>(x),
-                                                                     static_cast<uint32_t>(z), spot) != 0)
+                if (roll >= 6 && roll < 11 && BldgWasteland_FindSpot(btype, city, obj.address, x,
+                                                                     z, spot) != 0)
                 {
                     const int sx = x + globals::wastelandStepX[*spot];
                     const int sz = z + globals::wastelandStepZ[*spot];
@@ -2278,7 +2271,7 @@ namespace mm
     void BldgKeepOut_Draw(GuestPtr<BuildingType> btype, int, GuestPtr<CityScene> city, GuestPtr<MapObject> obj,
                           GuestPtr<uint32_t>, int mode, ps2f x, ps2f y, ps2f z)
     {
-        const int tileX = obj->tile % 128, tileZ = obj->tile / 128;
+        const int tileX = xOf(obj->tile), tileZ = zOf(obj->tile);
         const uint32_t facing = tileX == 2 ? 1u : tileZ == 2 ? 2u : tileX == 125 ? 3u : 0u;
         const GuestPtr<Vec4> matrix = facingMatrix(facing);
         matrix[3].x = x;
@@ -2286,11 +2279,11 @@ namespace mm
         matrix[3].z = z;
         if (Map_GetTileHeightWord(city->map, obj->tile) <= ps2f(0.8f))
         {
-            Instance_DrawMesh(globals::propsModel.get(), matrix, GuestPtr<Vec4>{globals::kDefaultColour}, btype->builtMesh, mode);
+            Instance_DrawMesh(globals::propsModel, matrix, globals::kDefaultColour, btype->builtMesh, mode);
             return;
         }
         matrix[3].y = city->waterLevel;
-        Instance_DrawMesh(globals::propsModel.get(), matrix, GuestPtr<Vec4>{globals::kDefaultColour}, btype->stageMesh, mode);
+        Instance_DrawMesh(globals::propsModel, matrix, globals::kDefaultColour, btype->stageMesh, mode);
     }
 
     GuestPtr<BuildingType> BldgKeepOut_dtor(GuestPtr<BuildingType> btype, int16_t deleteFlag)

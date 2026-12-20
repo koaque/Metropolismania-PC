@@ -58,9 +58,9 @@ namespace mm
     // The pause menu starts cleared, with the default save name from 0x1B73D0 (Shift-JIS).
     GuestPtr<PauseMenu> PauseMenu_ctor(GuestPtr<PauseMenu> pause)
     {
-        sdk::memset(pause.address, 0, 0x14); // up to openTime
+        sdk::memset(pause, 0, 20); // up to openTime
         pause->openTime = 0.0f;
-        sdk::strcpy(pause.field(&PauseMenu::saveTitle).address, globals::kPauseSaveTitle);
+        sdk::strcpy(pause.field(&PauseMenu::saveTitle).as<char>(), globals::kPauseSaveTitle);
         return pause;
     }
 
@@ -69,7 +69,7 @@ namespace mm
     // or else the main menu, then the message box.
     void PauseMenu_Draw(GuestPtr<PauseMenu> pause)
     {
-        const GuestPtr<A3DObject> window = globals::menuWindowModel.get();
+        const GuestPtr<A3DObject> window = globals::menuWindowModel;
         const ps2f t = pause->openTime / ps2f(120.0f);
         const ps2f rest = ps2f(1.0f) - t;
         const GuestPtr<Vec4> open{globals::kPauseWindowOpen}, closed{globals::kPauseWindowClosed};
@@ -101,11 +101,11 @@ namespace mm
         McManager_ClearSlots(pause->mc);
         pause->waitFrames = 0;
         ListMenu_ClearItem(pause->mainMenu, -1);
-        TextBox_SetPos(pause->message, 0x74C0, 0x7E00, -0x100000);
-        TextBox_SetCharSize(pause->message, 0, 0xD0, 0, 0xE0);
+        TextBox_SetPos(pause->message, screen::x(140), screen::y(80), -0x100000);
+        TextBox_SetCharSize(pause->message, 0, screen::size(13), 0, screen::size(14));
         pause->cardMessage = message;
-        const auto set = [&](uint32_t text) { TextBox_SetText(pause->message, GuestPtr<char>{text}, 0); };
-        const auto append = [&](uint32_t text) { TextBox_AppendText(pause->message, GuestPtr<char>{text}, 0); };
+        const auto set = [&](GuestPtr<char> text) { TextBox_SetText(pause->message, text, 0); };
+        const auto append = [&](GuestPtr<char> text) { TextBox_AppendText(pause->message, text, 0); };
         switch (message)
         {
         case kNoCards:
@@ -128,7 +128,7 @@ namespace mm
         case kSlot1Full:
         case kSlot2Full:
         case kBothFull:
-            TextBox_SetPos(pause->message, 0x7240, 0x7E00, -0x100000);
+            TextBox_SetPos(pause->message, screen::x(100), screen::y(80), -0x100000);
             set(globals::kPauseTextCardInSlot);
             append(message == kSlot1Full ? globals::kPauseTextSlot1 : message == kSlot2Full ? globals::kPauseTextSlot2 : globals::kPauseTextPlural);
             append(globals::kPauseTextNoSpace); // "does not have enough space to save"
@@ -169,12 +169,12 @@ namespace mm
         }
         if (!done)
             return;
-        TextBox_SetText(pause->message, GuestPtr<char>{globals::kPauseEmptyText}, 0);
+        TextBox_SetText(pause->message, globals::kPauseEmptyText, 0);
         ListMenu_ClearItem(pause->mainMenu, -1);
-        ListMenu_Place(pause->mainMenu, 0x104, 0x3C, 0xFF0000);
-        ListMenu_SetItemText(pause->mainMenu, GuestPtr<char>{globals::kPauseTextResume}, -1);
-        ListMenu_SetItemText(pause->mainMenu, GuestPtr<char>{globals::kPauseTextSave}, -1);
-        ListMenu_SetItemText(pause->mainMenu, GuestPtr<char>{globals::kPauseTextQuit}, -1);
+        ListMenu_Place(pause->mainMenu, 260, 60, 0xFF0000);
+        ListMenu_SetItemText(pause->mainMenu, globals::kPauseTextResume, -1);
+        ListMenu_SetItemText(pause->mainMenu, globals::kPauseTextSave, -1);
+        ListMenu_SetItemText(pause->mainMenu, globals::kPauseTextQuit, -1);
         ListMenu_ScrollTo(pause->mainMenu, 1);
         McManager_ResetState(pause->mc);
         McManager_ClearSlots(pause->mc);
@@ -189,15 +189,15 @@ namespace mm
     {
         const auto list = [&] { return pause->slotMenu; };
         ListMenu_ClearItem(list(), -1);
-        ListMenu_Place(list(), 0x58, 0x31, 0xFF0000);
+        ListMenu_Place(list(), 88, 49, 0xFF0000);
         pause->itemsListed = 0;
-        TextBox_SetText(pause->message, GuestPtr<char>{globals::kPauseEmptyText}, 0);
+        TextBox_SetText(pause->message, globals::kPauseEmptyText, 0);
         Pad_SwallowCross();
         const int newest = PauseMenu_StateSlotSelect(pause);
         const int32_t waiting = pause->pendingChoice;
         pause->pendingChoice = -1;
         ListMenu_ScrollTo(list(), waiting != -1 ? waiting : newest);
-        for (uint32_t i = 0; i < 0x10u; ++i)
+        for (uint32_t i = 0; i < 16u; ++i)
             pause->slotTexts[i].text[0] = 0;
     }
 
@@ -207,8 +207,8 @@ namespace mm
     void PauseMenu_StateWait(GuestPtr<PauseMenu> pause)
     {
         port::GuestFrame<0x30> frame;
-        const GuestPtr<int32_t> choiceAt{frame.ptr().address + 0x2Cu};
-        const GuestPtr<McManager> mc{pause->mc.address};
+        const GuestPtr<int32_t> choiceAt = frame.local<int32_t>(0x2C);
+        const GuestPtr<McManager> mc = pause->mc;
         McManagerUpdate(mc);
         if (McManager_GetCardStatus(pause->mc, pause->cardPort) == card_status::kNoCard)
         {
@@ -218,14 +218,14 @@ namespace mm
         if (ListMenu_HandleInput(pause->mainMenu, choiceAt) == 0)
             return;
         const int32_t choice = *choiceAt;
-        const GuestPtr<TextBox> message{pause->message.address};
+        const GuestPtr<TextBox> message = pause->message;
         if (choice == kNo || choice == kCancelled)
         {
             Pad_TakeFocus(1, 0x10);
             PauseMenu_Reset(pause);
             Pad_ReleaseFocus(1);
-            TextBox_SetText(message, GuestPtr<char>{globals::kPauseEmptyText}, 0);
-            TextBox_SetPos(message, 0x7600, 0x7E00, -0x100000);
+            TextBox_SetText(message, globals::kPauseEmptyText, 0);
+            TextBox_SetPos(message, screen::x(160), screen::y(80), -0x100000);
             pause->state = kPicksSlot;
             return;
         }
@@ -233,10 +233,10 @@ namespace mm
         pause->waitFrames = 0;
         pause->blink = 0;
         ListMenu_ClearItem(pause->mainMenu, -1);
-        TextBox_SetPos(message, 0x7600, 0x7CC0, -0x100000);
-        TextBox_SetCharSize(message, 0, 0xD0, 0, 0xE0);
-        TextBox_SetText(message, GuestPtr<char>{globals::kPauseEmptyText}, 0);
-        TextBox_SetPos(message, 0x7600, 0x7E00, -0x100000);
+        TextBox_SetPos(message, screen::x(160), screen::y(60), -0x100000);
+        TextBox_SetCharSize(message, 0, screen::size(13), 0, screen::size(14));
+        TextBox_SetText(message, globals::kPauseEmptyText, 0);
+        TextBox_SetPos(message, screen::x(160), screen::y(80), -0x100000);
         pause->state = kSaves;
     }
 
@@ -251,8 +251,8 @@ namespace mm
         const auto mc = [pause]() { return pause->mc; };
         const auto nextStep = [pause]() { pause->waitFrames = pause->waitFrames + 1; };
         // Steps 1 and 7: the folder is ready (1, on to the next step) or the attempt failed (2, start over and answer 1).
-        const auto folderStep = [&](uint32_t name, int create) {
-            const int result = SaveFile_PrepareDir(mc(), pause->cardPort, GuestPtr<char>{name}, create);
+        const auto folderStep = [&](GuestPtr<char> name, int create) {
+            const int result = SaveFile_PrepareDir(mc(), pause->cardPort, name, create);
             if (result == 2)
             {
                 pause->waitFrames = 0;
@@ -269,7 +269,7 @@ namespace mm
                 nextStep();
             break;
         case 1:
-            if (folderStep(static_cast<uint32_t>(pause->saveSlot), 1))
+            if (folderStep(pause->saveSlot, 1))
                 return 1;
             break;
         case 2:
@@ -294,7 +294,7 @@ namespace mm
             break;
         }
         case 5:
-            SaveFile_WriteIconSys(mc(), pause->cardPort, GuestPtr<SaveTitle>::of(pause->saveTitle), GuestPtr<int32_t>{0u});
+            SaveFile_WriteIconSys(mc(), pause->cardPort, GuestPtr<SaveTitle>::of(pause->saveTitle), null);
             nextStep();
             break;
         case 7:
@@ -303,13 +303,13 @@ namespace mm
             break;
         case 8:
         {
-            const GuestPtr<ListMenu> menu{pause->mainMenu.address};
-            TextBox_SetText(pause->message, GuestPtr<char>{globals::kPauseEmptyText}, 0);
+            const GuestPtr<ListMenu> menu = pause->mainMenu;
+            TextBox_SetText(pause->message, globals::kPauseEmptyText, 0);
             ListMenu_ClearItem(menu, -1);
-            ListMenu_Place(menu, 0x104, 0x3C, 0xFF0000);
-            ListMenu_SetItemText(menu, GuestPtr<char>{globals::kPauseTextResume}, -1);
-            ListMenu_SetItemText(menu, GuestPtr<char>{globals::kPauseTextSave}, -1);
-            ListMenu_SetItemText(menu, GuestPtr<char>{globals::kPauseTextQuit}, -1);
+            ListMenu_Place(menu, 260, 60, 0xFF0000);
+            ListMenu_SetItemText(menu, globals::kPauseTextResume, -1);
+            ListMenu_SetItemText(menu, globals::kPauseTextSave, -1);
+            ListMenu_SetItemText(menu, globals::kPauseTextQuit, -1);
             McManager_ClearSlots(mc());
             pause->state = kMainList;
             break;
@@ -334,7 +334,7 @@ namespace mm
     void PauseMenu_StateFormat(GuestPtr<PauseMenu> pause)
     {
         port::GuestFrame<0x30> frame;
-        const GuestPtr<int32_t> choiceAt{frame.ptr().address + 0x2Cu};
+        const GuestPtr<int32_t> choiceAt = frame.local<int32_t>(0x2C);
         const auto mc = [pause]() { return pause->mc; };
         const auto menu = [pause]() { return pause->mainMenu; };
         const auto message = [pause]() { return pause->message; };
@@ -369,9 +369,9 @@ namespace mm
             {
             case card_status::kChecking:
                 ListMenu_ClearItem(menu(), -1);
-                TextBox_SetPos(message(), 0x7600, 0x7E00, -0x100000);
-                TextBox_SetCharSize(message(), 0, 0xD0, 0, 0xE0);
-                TextBox_SetText(message(), GuestPtr<char>{globals::kPauseTextChecking}, 0);
+                TextBox_SetPos(message(), screen::x(160), screen::y(80), -0x100000);
+                TextBox_SetCharSize(message(), 0, screen::size(13), 0, screen::size(14));
+                TextBox_SetText(message(), globals::kPauseTextChecking, 0);
                 return;
             case card_status::kUnformatted:
                 SaveFile_ResetState(mc());
@@ -403,8 +403,8 @@ namespace mm
                 pause->waitFrames = 0;
                 pause->blink = 0;
                 ListMenu_ClearItem(menu(), -1);
-                TextBox_SetPos(message(), 0x7600, 0x7CC0, -0x100000);
-                TextBox_SetCharSize(message(), 0, 0xD0, 0, 0xE0);
+                TextBox_SetPos(message(), screen::x(160), screen::y(60), -0x100000);
+                TextBox_SetCharSize(message(), 0, screen::size(13), 0, screen::size(14));
                 pause->state = kSaves;
                 return;
             }
@@ -414,7 +414,7 @@ namespace mm
             pause->blink = blink;
             if ((blink & 0xF) != 0)
                 return;
-            TextBox_SetPos(message(), 0x7600, 0x7CC0, -0x100000);
+            TextBox_SetPos(message(), screen::x(160), screen::y(60), -0x100000);
             TextBox_SetText(message(),
                             GuestPtr<char>{(blink & 0x10) != 0 ? globals::kPauseTextFormatting : globals::kPauseTextDoNotRemove},
                             0);
@@ -435,11 +435,9 @@ namespace mm
     int PauseMenu_StateSlotSelect(GuestPtr<PauseMenu> pause)
     {
         port::GuestFrame<0x110> frame;
-        const uint32_t sp = frame.ptr().address;
-        const GuestPtr<int32_t> cursorAt{sp + 0x108u};
-        const GuestPtr<uint32_t> newestAt{sp + 0x10Cu};
-        const GuestPtr<char> textAt{sp + 0x70u};
-        const uint32_t p = pause.address;
+        const GuestPtr<int32_t> cursorAt = frame.local<int32_t>(0x108);
+        const GuestPtr<uint32_t> newestAt = frame.local<uint32_t>(0x10C);
+        const GuestPtr<char> textAt = frame.local<char>(0x70);
         const auto mc = [pause]() { return pause->mc; };
         const auto slots = [pause]() { return pause->slotMenu; };
         const auto main = [pause]() { return pause->mainMenu; };
@@ -450,26 +448,26 @@ namespace mm
         const int second = McManager_GetCardStatus(mc(), 1);
         if (first == card_status::kChecking || second == card_status::kChecking)
         {
-            TextBox_SetPos(message(), 0x7600, 0x7E00, -0x100000);
-            TextBox_SetCharSize(message(), 0, 0xD0, 0, 0xE0);
-            TextBox_SetText(message(), GuestPtr<char>{globals::kPauseTextChecking}, 0);
+            TextBox_SetPos(message(), screen::x(160), screen::y(80), -0x100000);
+            TextBox_SetCharSize(message(), 0, screen::size(13), 0, screen::size(14));
+            TextBox_SetText(message(), globals::kPauseTextChecking, 0);
             ListMenu_ClearItem(slots(), -1);
             return 0;
         }
-        TextBox_SetText(message(), GuestPtr<char>{globals::kPauseEmptyText}, 0);
-        for (uint32_t name = p; McManager_FormatSlotText(mc(), cursorAt, textAt, newestAt) != 0;
-             name += 0x92u, ++count)
+        TextBox_SetText(message(), globals::kPauseEmptyText, 0);
+        for (GuestPtr<PauseSlotText> slotText = pause.field(&PauseMenu::slotTexts);
+             McManager_FormatSlotText(mc(), cursorAt, textAt, newestAt) != 0; ++slotText, ++count)
         {
             if (*newestAt != 0)
                 newest = count;
             ListMenu_SetItemText(slots(), textAt, count);
-            sdk::strcpy(name + 0x78u, textAt.address);
+            sdk::strcpy(slotText.as<char>(), textAt);
         }
         pause->savesListed = count;
-        if ((first == card_status::kReady || first == card_status::kUnformatted) && McManager_PrepareNewSlot(mc(), 0) != 0)
-            ListMenu_SetItemText(slots(), GuestPtr<char>{globals::kPauseTextNewSave}, count++);
-        if ((second == card_status::kReady || second == card_status::kUnformatted) && McManager_PrepareNewSlot(mc(), 1) != 0)
-            ListMenu_SetItemText(slots(), GuestPtr<char>{globals::kPauseTextNewSaveAgain}, count++);
+        if ((first == card_status::kReady || first == card_status::kUnformatted) && McManager_PrepareNewSlot(mc(), 0))
+            ListMenu_SetItemText(slots(), globals::kPauseTextNewSave, count++);
+        if ((second == card_status::kReady || second == card_status::kUnformatted) && McManager_PrepareNewSlot(mc(), 1))
+            ListMenu_SetItemText(slots(), globals::kPauseTextNewSaveAgain, count++);
         if (pause->itemsListed != 0)
             for (int stale = pause->itemsListed - 1; !(stale < count); --stale)
                 ListMenu_ClearItem(slots(), stale);
@@ -494,10 +492,10 @@ namespace mm
         if (choice == kCancelled)
         {
             ListMenu_ClearItem(main(), -1);
-            ListMenu_Place(main(), 0x104, 0x3C, 0xFF0000);
-            ListMenu_SetItemText(main(), GuestPtr<char>{globals::kPauseTextResume}, -1);
-            ListMenu_SetItemText(main(), GuestPtr<char>{globals::kPauseTextSave}, -1);
-            ListMenu_SetItemText(main(), GuestPtr<char>{globals::kPauseTextQuit}, -1);
+            ListMenu_Place(main(), 260, 60, 0xFF0000);
+            ListMenu_SetItemText(main(), globals::kPauseTextResume, -1);
+            ListMenu_SetItemText(main(), globals::kPauseTextSave, -1);
+            ListMenu_SetItemText(main(), globals::kPauseTextQuit, -1);
             pause->state = kMainList;
             return newest;
         }
@@ -511,16 +509,16 @@ namespace mm
             if (McManager_IsCardUsable(mc(), pause->cardPort) != 0)
             {
                 ListMenu_ClearItem(main(), -1);
-                ListMenu_Place(main(), 0x118, 0x8C, 0xFF0000);
-                ListMenu_SetItemText(main(), GuestPtr<char>{globals::kPauseTextYes}, -1);
-                ListMenu_SetItemText(main(), GuestPtr<char>{globals::kPauseTextNo}, -1);
+                ListMenu_Place(main(), 280, 140, 0xFF0000);
+                ListMenu_SetItemText(main(), globals::kPauseTextYes, -1);
+                ListMenu_SetItemText(main(), globals::kPauseTextNo, -1);
                 pause->waitFrames = 0;
-                TextBox_SetText(message(), GuestPtr<char>{globals::kPauseTextSlotNeeds}, 0);
+                TextBox_SetText(message(), globals::kPauseTextSlotNeeds, 0);
                 TextBox_AppendText(message(),
                                    GuestPtr<char>{pause->cardPort != 0 ? globals::kPauseTextDigit2 : globals::kPauseTextDigit1}, 0);
-                TextBox_AppendText(message(), GuestPtr<char>{globals::kPauseTextNeedsFormat}, 0);
-                TextBox_SetPos(message(), 0x72E0, 0x7CC0, -0x100000);
-                TextBox_SetCharSize(message(), 0, 0xD0, 0, 0xE0);
+                TextBox_AppendText(message(), globals::kPauseTextNeedsFormat, 0);
+                TextBox_SetPos(message(), screen::x(110), screen::y(60), -0x100000);
+                TextBox_SetCharSize(message(), 0, screen::size(13), 0, screen::size(14));
                 pause->blink = 0;
                 pause->state = kFormats;
             }
@@ -530,22 +528,22 @@ namespace mm
                 pause->waitFrames = 0;
                 pause->blink = 0;
                 ListMenu_ClearItem(main(), -1);
-                TextBox_SetPos(message(), 0x7600, 0x7CC0, -0x100000);
-                TextBox_SetCharSize(message(), 0, 0xD0, 0, 0xE0);
+                TextBox_SetPos(message(), screen::x(160), screen::y(60), -0x100000);
+                TextBox_SetCharSize(message(), 0, screen::size(13), 0, screen::size(14));
                 pause->state = kSaves;
             }
         }
         else
         {
             pause->saveSlot = McManager_GetSaveFolder(mc(), choice, pause.field(&PauseMenu::cardPort));
-            TextBox_SetPos(message(), 0x71C0, 0x7C20, -0x100000);
+            TextBox_SetPos(message(), screen::x(92), screen::y(50), -0x100000);
             TextBox_SetText(message(), GuestPtr<char>{(GuestPtr<PauseSlotText>::of(pause->slotTexts[0]) + choice).address}, 0);
-            TextBox_AppendText(message(), GuestPtr<char>{globals::kPauseTextOverwrite}, 0);
+            TextBox_AppendText(message(), globals::kPauseTextOverwrite, 0);
             ListMenu_ClearItem(main(), -1);
             ListMenu_ScrollTo(main(), 0);
-            ListMenu_Place(main(), 0x118, 0x8C, 0xFF0000);
-            ListMenu_SetItemText(main(), GuestPtr<char>{globals::kPauseTextYes}, -1);
-            ListMenu_SetItemText(main(), GuestPtr<char>{globals::kPauseTextNo}, -1);
+            ListMenu_Place(main(), 280, 140, 0xFF0000);
+            ListMenu_SetItemText(main(), globals::kPauseTextYes, -1);
+            ListMenu_SetItemText(main(), globals::kPauseTextNo, -1);
             pause->pendingChoice = choice;
             pause->state = kAsksOverwrite;
         }
@@ -575,10 +573,10 @@ namespace mm
         const auto applicantsEnabled = [city](uint8_t value) { city->applicants->enabled = value; };
         const auto mainItems = [&]() {
             ListMenu_ClearItem(main(), -1);
-            ListMenu_Place(main(), 0x104, 0x3C, 0xFF0000);
-            ListMenu_SetItemText(main(), GuestPtr<char>{globals::kPauseTextResume}, -1);
-            ListMenu_SetItemText(main(), GuestPtr<char>{globals::kPauseTextSave}, -1);
-            ListMenu_SetItemText(main(), GuestPtr<char>{globals::kPauseTextQuit}, -1);
+            ListMenu_Place(main(), 260, 60, 0xFF0000);
+            ListMenu_SetItemText(main(), globals::kPauseTextResume, -1);
+            ListMenu_SetItemText(main(), globals::kPauseTextSave, -1);
+            ListMenu_SetItemText(main(), globals::kPauseTextQuit, -1);
         };
         // Frees the four parts, shows the HUD again and pops the city's mode (sliding out also puts the state back to the start;
         // quitting leaves it).
@@ -586,22 +584,22 @@ namespace mm
             if (main())
             {
                 ListMenu_dtor(main(), 1);
-                pause->mainMenu = GuestPtr<ListMenu>{0u};
+                pause->mainMenu = null;
             }
             if (slots())
             {
                 ListMenu_dtor(slots(), 1);
-                pause->slotMenu = GuestPtr<ListMenu>{0u};
+                pause->slotMenu = null;
             }
             if (mc())
             {
                 McManager_dtor(mc(), 1);
-                pause->mc = GuestPtr<McManager>{0u};
+                pause->mc = null;
             }
             if (message())
             {
                 TextBox_dtor(message(), 1);
-                pause->message = GuestPtr<TextBox>{0u};
+                pause->message = null;
             }
             city->hudVisible[1] = 1;
             city->hudVisible[2] = 1;
@@ -614,31 +612,22 @@ namespace mm
         {
         case kStarts:
         {
-            uint32_t list = sdk::operator_new(0x2A0u);
-            if (list != 0u)
-                list = ListMenu_ctor(GuestPtr<ListMenu>{list}, 3, 0x10, 0xFA, 0xF0, 0x3C, 0xFF0000).address;
-            pause->mainMenu = GuestPtr<ListMenu>{list};
+            pause->mainMenu = lifetime::create(ListMenu_ctor, 3, 16, 250, 240, 60, 0xFF0000);
             for (int i = 0; i < 3; ++i)
-                ListMenu_AddItems(main(), 0xA, 1, 1, -1, 0, -1);
-            list = sdk::operator_new(0x2A0u);
-            if (list != 0u)
-                list = ListMenu_ctor(GuestPtr<ListMenu>{list}, 3, 0x2C, 0x21C, 0x1A4, 0x3C, 0xFF0000).address;
-            pause->slotMenu = GuestPtr<ListMenu>{list};
-            for (int i = 0; i < 0x10; ++i)
-                ListMenu_AddItems(slots(), 0x13, 3, 0, -1, 0, -1);
-            uint32_t manager = sdk::operator_new(0x28u);
-            if (manager != 0u)
-                manager = McManager_ctor(GuestPtr<McManager>{manager}).address;
-            pause->mc = GuestPtr<McManager>{manager};
+                ListMenu_AddItems(main(), 10, 1, 1, -1, 0, -1);
+            pause->slotMenu = lifetime::create(ListMenu_ctor, 3, 44, 540, 420, 60, 0xFF0000);
+            for (int i = 0; i < 16; ++i)
+                ListMenu_AddItems(slots(), 19, 3, 0, -1, 0, -1);
+            pause->mc = lifetime::create(McManager_ctor);
             McManager_ClearSlots(mc());
-            pause->message = GuestPtr<TextBox>{lifetime::newTextBox(0x14, 5, -1)};
+            pause->message = lifetime::newTextBox(20, 5, -1);
             city->hudVisible[1] = 0;
             city->hudVisible[2] = 0;
             applicantsEnabled(0);
             McManager_BuildSaveTitle(mc(), city, GuestPtr<SaveTitle>::of(pause->saveTitle));
             pause->state = kSlidesIn;
             pause->openTime = 0.0f;
-            Sound_PlaySe(se::kOpen, 0, 0x3C, 0.0f, 0.0f);
+            Sound_PlaySe(se::kOpen, 0, kOwnPitch, 0.0f, 0.0f);
             return 0;
         }
         case kSlidesIn:
@@ -661,13 +650,13 @@ namespace mm
             const int32_t choice = frame->mainChoice;
             if (choice == kQuit)
             {
-                TextBox_SetPos(message(), 0x7240, 0x7CC0, -0x100000);
-                TextBox_SetCharSize(message(), 0, 0xD0, 0, 0xE0);
-                TextBox_SetText(message(), GuestPtr<char>{globals::kPauseTextQuitSure}, 0);
+                TextBox_SetPos(message(), screen::x(100), screen::y(60), -0x100000);
+                TextBox_SetCharSize(message(), 0, screen::size(13), 0, screen::size(14));
+                TextBox_SetText(message(), globals::kPauseTextQuitSure, 0);
                 ListMenu_ClearItem(main(), -1);
-                ListMenu_Place(main(), 0x118, 0x50, 0xFF0000);
-                ListMenu_SetItemText(main(), GuestPtr<char>{globals::kPauseTextYes}, -1);
-                ListMenu_SetItemText(main(), GuestPtr<char>{globals::kPauseTextNo}, -1);
+                ListMenu_Place(main(), 280, 80, 0xFF0000);
+                ListMenu_SetItemText(main(), globals::kPauseTextYes, -1);
+                ListMenu_SetItemText(main(), globals::kPauseTextNo, -1);
                 ListMenu_ScrollTo(main(), 1);
                 pause->state = kAsksQuit;
             }
@@ -678,15 +667,15 @@ namespace mm
                 ListMenu_ClearItem(main(), -1);
                 pause->state = kSlidesOut;
                 pause->openTime = 120.0f;
-                Sound_PlaySe(se::kClose, 0, 0x3C, 0.0f, 0.0f);
+                Sound_PlaySe(se::kClose, 0, kOwnPitch, 0.0f, 0.0f);
             }
             return 0;
         }
         case kChecksCards:
             ListMenu_ClearItem(main(), -1);
-            TextBox_SetText(message(), GuestPtr<char>{globals::kPauseTextChecking}, 0);
-            TextBox_SetPos(message(), 0x7600, 0x7E00, -0x100000);
-            TextBox_SetCharSize(message(), 0, 0xD0, 0, 0xE0);
+            TextBox_SetText(message(), globals::kPauseTextChecking, 0);
+            TextBox_SetPos(message(), screen::x(160), screen::y(80), -0x100000);
+            TextBox_SetCharSize(message(), 0, screen::size(13), 0, screen::size(14));
             if (McManagerUpdate(mc()) == 0)
             {
                 pause->state = kPicksSlot;
@@ -716,14 +705,14 @@ namespace mm
                 {
                     city->fadeOverAll = 1;
                     pause->state = kFadesOut;
-                    Bgm_FadeOut(0x20);
-                    TextBox_SetText(message(), GuestPtr<char>{globals::kPauseEmptyText}, 0);
+                    Bgm_FadeOut(32);
+                    TextBox_SetText(message(), globals::kPauseEmptyText, 0);
                     ListMenu_ClearItem(main(), -1);
                 }
                 else
                 {
                     ListMenu_ScrollTo(main(), 0);
-                    TextBox_SetText(message(), GuestPtr<char>{globals::kPauseEmptyText}, 0);
+                    TextBox_SetText(message(), globals::kPauseEmptyText, 0);
                     mainItems();
                     pause->state = kMainList;
                 }
@@ -754,7 +743,7 @@ namespace mm
             const int busy = McManagerUpdate(mc());
             city->fadeLevel = city->fadeLevel + 2;
             bool done = false;
-            if (!(city->fadeLevel < 0x81))
+            if (!(city->fadeLevel < 129))
             {
                 city->fadeLevel = 0x80;
                 done = busy < 2;
@@ -776,12 +765,12 @@ namespace mm
     {
         if (pause)
         {
-            lifetime::deleteWith(pause.address + 4u, [](uint32_t o) { ListMenu_dtor(GuestPtr<ListMenu>{o}, 1); });
-            lifetime::deleteWith(pause.address + 8u, [](uint32_t o) { ListMenu_dtor(GuestPtr<ListMenu>{o}, 1); });
-            lifetime::deleteWith(pause.field(&PauseMenu::mc).address, [](uint32_t o) { McManager_dtor(GuestPtr<McManager>{o}, 1); });
-            lifetime::deleteTextBox(pause.field(&PauseMenu::message).address);
+            lifetime::destroy(pause->mainMenu, ListMenu_dtor);
+            lifetime::destroy(pause->slotMenu, ListMenu_dtor);
+            lifetime::destroy(pause->mc, McManager_dtor);
+            lifetime::destroy(pause->message);
             if (0 < deleteFlag)
-                sdk::operator_delete(pause.address);
+                sdk::operator_delete(pause);
         }
         return pause;
     }

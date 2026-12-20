@@ -66,30 +66,20 @@ namespace mm
         };
         static_assert(offsetof(Locals, eye) == 0x30 && offsetof(Locals, target) == 0x40 && sizeof(Locals) == 0x50);
         port::GuestFrameOf<Locals> frame;
-        const uint32_t s = scene.address;
-        Stage_ctor(static_cast<int>(s));
+        Stage_ctor(scene);
         scene->afterGame = afterGame;
         Stage_Reset();
-        uint32_t list = sdk::operator_new(0x2A0u);
-        if (list != 0u)
-            list = ListMenu_ctor(GuestPtr<ListMenu>{list}, 3, 0x30, 0x1C2, 0x1A4, 0x3C, 0xFF0000).address;
-        scene->loadMenu = GuestPtr<ListMenu>{list};
-        for (int i = 0; i < 0x10; ++i)
-            ListMenu_AddItems(scene->loadMenu, 0x13, 3, 0, -1, 0, -1);
-        uint32_t mc = sdk::operator_new(0x28u);
-        if (mc != 0u)
-            mc = McManager_ctor(GuestPtr<McManager>{mc}).address;
-        scene->mc = GuestPtr<McManager>{mc};
-        uint32_t lights = sdk::operator_new(0x1B0u);
-        if (lights != 0u)
-            lights = static_cast<uint32_t>(LightSet_Init(GuestPtr<LightSet>{lights}));
-        scene->lights = GuestPtr<LightSet>{lights};
-        uint32_t camera = sdk::operator_new(0x310u);
-        if (camera != 0u)
-            camera = Camera_ctor(GuestPtr<Camera>{camera}).address;
-        scene->camera = GuestPtr<Camera>{camera};
-        frame->eye = *GuestPtr<Vec4>{globals::kTitleEye};
-        frame->target = *GuestPtr<Vec4>{globals::kTitleTarget};
+        const GuestPtr<ListMenu> list = lifetime::create(ListMenu_ctor, 3, 48, 450, 420, 60, 0xFF0000);
+        scene->loadMenu = list;
+        for (int i = 0; i < 16; ++i)
+            ListMenu_AddItems(scene->loadMenu, 19, 3, 0, -1, 0, -1);
+        const GuestPtr<McManager> mc = lifetime::create(McManager_ctor);
+        scene->mc = mc;
+        scene->lights = lifetime::create(LightSet_Init);
+        const GuestPtr<Camera> camera = lifetime::create(Camera_ctor);
+        scene->camera = camera;
+        frame->eye = *globals::kTitleEye;
+        frame->target = *globals::kTitleTarget;
         Camera_SetEyeTarget(scene->camera, frame.at(&Locals::eye), frame.at(&Locals::target));
         Camera_UpdateMatrices(scene->camera);
         scene->mode = 0;
@@ -100,11 +90,11 @@ namespace mm
         scene->choice = 0;
         scene->choicePulsing = 0;
         scene->loadProgress = 0;
-        globals::loadGameFromTitle.set(0);
+        globals::loadGameFromTitle = 0;
         scene->layers = -1;
         scene->loadStep = 1;
-        scene->messageBox = GuestPtr<TextBox>{lifetime::newTextBox(0x15, 0xC, -1)};
-        TextBox_SetPos(scene->messageBox, 0x72E0, 0x7C20, -0x100000);
+        scene->messageBox = lifetime::newTextBox(21, 12, -1);
+        TextBox_SetPos(scene->messageBox, screen::x(110), screen::y(50), -0x100000);
         scene->logoSound = 0;
         scene->showHint = 0;
         scene->effect = 0;
@@ -113,10 +103,10 @@ namespace mm
         scene->note = 0x3C;
         scene->tempo = static_cast<int16_t>(0);
         scene->codeStep = 0;
-        scene->hintText = GuestPtr<TextBox>{lifetime::newTextBox(0x1E, 0xF, -1)};
-        TextBox_SetPos(scene->hintText, 0x74C0, 0x7AE0, -0x100000);
+        scene->hintText = lifetime::newTextBox(30, 15, -1);
+        TextBox_SetPos(scene->hintText, screen::x(140), screen::y(30), -0x100000);
         scene->unk_AE = 0x3C;
-        scene->previewModel = GuestPtr<A3DObject>{0u};
+        scene->previewModel = null;
         return scene;
     }
 
@@ -129,7 +119,6 @@ namespace mm
     int TitleScene_MemoryCardCheck(GuestPtr<TitleScene> scene, int noPolling)
     {
         const auto fine = [](int status) { return status == 0 || status == 3; };
-        const auto text = [](uint32_t address) { return GuestPtr<char>{address}; };
         switch (scene->pressStep)
         {
         case 0:
@@ -137,34 +126,34 @@ namespace mm
                 return 0;
             if (McManager_HasAnySave() != 0)
                 return 1;
-            globals::cardStatus0.set(McManager_GetCardStatus(scene->mc, 0));
-            if (fine(globals::cardStatus0.get()))
+            globals::cardStatus0 = McManager_GetCardStatus(scene->mc, 0);
+            if (fine(globals::cardStatus0))
                 return 1;
-            globals::cardStatus1.set(McManager_GetCardStatus(scene->mc, 1));
-            if (fine(globals::cardStatus1.get()))
+            globals::cardStatus1 = McManager_GetCardStatus(scene->mc, 1);
+            if (fine(globals::cardStatus1))
                 return 1;
-            if (globals::cardStatus0.get() == card_status::kChecking || globals::cardStatus1.get() == card_status::kChecking)
+            if (globals::cardStatus0 == card_status::kChecking || globals::cardStatus1 == card_status::kChecking)
                 return 0;
-            TextBox_SetPos(scene->hintText, 0x6FC0, 0x7C20, static_cast<int>(0xFFF00000u));
+            TextBox_SetPos(scene->hintText, screen::x(60), screen::y(50), 0xFFF00000u);
             scene->pressStep = scene->pressStep + 1;
             return 0;
         case 1:
-            TextBox_SetText(scene->hintText, text(globals::kCardTextHeading), 0);
-            if (globals::cardStatus0.get() == 2 && globals::cardStatus1.get() == 2)
-                TextBox_AppendText(scene->hintText, text(globals::kCardTextNoCard), 0);
+            TextBox_SetText(scene->hintText, globals::kCardTextHeading, 0);
+            if (globals::cardStatus0 == 2 && globals::cardStatus1 == 2)
+                TextBox_AppendText(scene->hintText, globals::kCardTextNoCard, 0);
             else
             {
-                TextBox_AppendText(scene->hintText, text(globals::kCardTextSlot), 0);
-                const int first = globals::cardStatus0.get();
-                if (first == card_status::kFull && globals::cardStatus1.get() == card_status::kFull)
-                    TextBox_AppendText(scene->hintText, text(globals::kCardTextBoth), 0);
+                TextBox_AppendText(scene->hintText, globals::kCardTextSlot, 0);
+                const int first = globals::cardStatus0;
+                if (first == card_status::kFull && globals::cardStatus1 == card_status::kFull)
+                    TextBox_AppendText(scene->hintText, globals::kCardTextBoth, 0);
                 else if (first == card_status::kFull)
-                    TextBox_AppendText(scene->hintText, text(globals::kCardTextSlot1), 0);
+                    TextBox_AppendText(scene->hintText, globals::kCardTextSlot1, 0);
                 else
-                    TextBox_AppendText(scene->hintText, text(globals::kCardTextSlot2), 0);
-                TextBox_AppendText(scene->hintText, text(globals::kCardTextNoSpace), 0);
+                    TextBox_AppendText(scene->hintText, globals::kCardTextSlot2, 0);
+                TextBox_AppendText(scene->hintText, globals::kCardTextNoSpace, 0);
             }
-            TextBox_AppendText(scene->hintText, text(globals::kCardTextEnd), 0);
+            TextBox_AppendText(scene->hintText, globals::kCardTextEnd, 0);
             TextBox_Draw(scene->hintText);
             scene->pressStep = scene->pressStep + 1;
             return 0;
@@ -175,17 +164,17 @@ namespace mm
                 const int second = McManager_GetCardStatus(scene->mc, 1);
                 if (McManager_HasAnySave() != 0 || fine(first) || fine(second))
                     scene->pressStep = scene->pressStep + 1;
-                else if ((globals::cardStatus0.get() != first || globals::cardStatus1.get() != second) &&
+                else if ((globals::cardStatus0 != first || globals::cardStatus1 != second) &&
                          first != card_status::kChecking && second != card_status::kChecking)
                 {
-                    globals::cardStatus0.set(first);
-                    globals::cardStatus1.set(second);
+                    globals::cardStatus0 = first;
+                    globals::cardStatus1 = second;
                     scene->pressStep = scene->pressStep - 1;
                 }
             }
             if (Pad_Pressed(0) == pad::kCross) // cross
             {
-                Sound_PlaySe(se::kDecide, 0, 0x3C, 0.0f, 0.0f);
+                Sound_PlaySe(se::kDecide, 0, kOwnPitch, 0.0f, 0.0f);
                 scene->pressStep = scene->pressStep + 1;
                 scene->waitFrames = 0;
             }
@@ -195,7 +184,7 @@ namespace mm
             scene->waitFrames = scene->waitFrames + 1;
             if (scene->waitFrames < 41)
                 return 0;
-            TextBox_SetText(scene->hintText, text(globals::kEmptyText), 0);
+            TextBox_SetText(scene->hintText, globals::kEmptyText, 0);
             TextBox_Draw(scene->hintText);
             scene->pressStep = scene->pressStep + 1;
             return 0;
@@ -219,7 +208,7 @@ namespace mm
             if (sprite != 0u)
             {
                 port::callGuest<void>(port::load<uint32_t>(port::load<uint32_t>(sprite) + 8u), sprite, 1);
-                scene->logoSprite = GuestPtr<TexSprite>{0u};
+                scene->logoSprite = null;
             }
             return 1;
         }
@@ -245,12 +234,8 @@ namespace mm
         }
         else if (step == 0)
         {
-            const uint32_t path = logo == 1 ? globals::kPathMfUsTex : (logo == 0 ? globals::kPathNatsumeTex : globals::kPathLogoTex);
-            const uint32_t memory = sdk::operator_new(0x38u);
-            uint32_t sprite = 0u;
-            if (memory != 0u)
-                sprite = TexSprite_Load(GuestPtr<TexSprite>{memory}, GuestPtr<char>{path}, 0).address;
-            scene->logoSprite = GuestPtr<TexSprite>{sprite};
+            const GuestPtr<char> path = logo == 1 ? globals::kPathMfUsTex : (logo == 0 ? globals::kPathNatsumeTex : globals::kPathLogoTex);
+            scene->logoSprite = lifetime::create(TexSprite_Load, path, 0);
             TexSprite_SetPosScale(scene->logoSprite, 0, 0, 0x3E00, 1.0f, 1.0f);
             scene->pressStep = scene->pressStep + 1;
         }
@@ -277,15 +262,14 @@ namespace mm
         };
         static_assert(offsetof(Locals, eye) == 0x30 && offsetof(Locals, target) == 0x40 && sizeof(Locals) == 0x50);
         port::GuestFrameOf<Locals> frame;
-        const uint32_t s = scene.address;
-        scene->loadProgress = globals::assetLoadCount.get();
+        scene->loadProgress = globals::assetLoadCount;
         scene->loadStep = CityAssets_LoadStep();
         const auto next = [&]() { scene->pressStep = scene->pressStep + 1; };
         const auto draw = [&]() { return Title_DrawCommon(scene, (loaded != 0 ? kLayersLoadMenu : kLayersMenu) | 1); };
         switch (static_cast<uint32_t>(scene->pressStep))
         {
         case 0:
-            SoundCmd_MidiFade(0xF, 0, 0x10, 0);
+            SoundCmd_MidiFade(music::kVoice, 0, 16, 0);
             draw();
             next();
             return 0;
@@ -294,9 +278,9 @@ namespace mm
             if (draw() != 1)
                 return 0;
             next();
-            frame->eye = *GuestPtr<Vec4>{globals::kNewGameEye};
-            frame->target = *GuestPtr<Vec4>{globals::kNewGameTarget};
-            const GuestPtr<Camera> camera{scene->camera.address};
+            frame->eye = *globals::kNewGameEye;
+            frame->target = *globals::kNewGameTarget;
+            const GuestPtr<Camera> camera = scene->camera;
             Camera_SetEyeTarget(camera, frame.at(&Locals::eye), frame.at(&Locals::target));
             Camera_UpdateMatrices(camera);
             return 0;
@@ -310,9 +294,9 @@ namespace mm
                 TexSprite_Draw(scene->loadingFrame);
                 if (bars != 0)
                 {
-                    const GuestPtr<TexSprite> bar{scene->loadingBar.address};
+                    const GuestPtr<TexSprite> bar = scene->loadingBar;
                     TexSprite_SetFrame(bar, 0, 0);
-                    TexSprite_SetClip(bar, static_cast<uint32_t>(bars), 1);
+                    TexSprite_SetClip(bar, bars, 1);
                     TexSprite_Draw(bar);
                 }
                 Title_NewGameIntro(scene);
@@ -325,7 +309,7 @@ namespace mm
                 next();
             return 0;
         case 4:
-            SoundCmd_MidiClose(7, 0);
+            SoundCmd_MidiClose(music::kSlot, 0);
             SoundCmd_WaveCloseBankSet();
             next();
             return 0;
@@ -350,16 +334,16 @@ namespace mm
             {
                 Stage_Reset();
                 Family_ResetState();
-                Stamina_Init(GuestPtr<Stamina>{globals::staminaObject.get()});
-                Bag_Clear(GuestPtr<Bag>{globals::bagObject.get()});
+                Stamina_Init(globals::staminaObject);
+                Bag_Clear(globals::bagObject);
             }
             Laptop_InitEntries();
             if (loaded == 0)
             {
-                globals::loadGameFromTitle.set(0);
+                globals::loadGameFromTitle = 0;
                 return 1;
             }
-            globals::loadGameFromTitle.set(1);
+            globals::loadGameFromTitle = 1;
             return 2;
         default:
             return 0;
@@ -376,17 +360,16 @@ namespace mm
         // The original's frame: TitleScene_Load's image loaders live on the stack below it and their address goes into the DMA
         // kick chain (0x1F8100), so it must be where the original has it.
         port::GuestFrame<0x30> frame;
-        const uint32_t s = scene.address;
         DmaList_QueueClearScreen();
         DmaList_QueueClearZ();
         LightSet_SelectProgram(scene->lights, 0);
-        Packet_Draw(GuestPtr<uint32_t>{scene->camera.address});
+        Packet_Draw(scene->camera.field(&Camera::packet));
         const int card = McManagerUpdate(scene->mc);
-        const uint32_t mode = static_cast<uint32_t>(scene->mode);
+        const uint32_t mode = scene->mode;
         const auto setMode = [&](uint32_t value) { scene->mode = static_cast<int32_t>(value); };
         const auto next = [&]() { setMode(static_cast<uint32_t>(scene->mode) + 1u); };
         const auto stepLoader = [&]() {
-            scene->loadProgress = globals::assetLoadCount.get();
+            scene->loadProgress = globals::assetLoadCount;
             scene->loadStep = CityAssets_LoadStep();
         };
         switch (mode)
@@ -449,7 +432,7 @@ namespace mm
             else if (result == kIdle)
             {
                 SoundCmd_WaveCloseBankSet();
-                SoundCmd_MidiFade(0xF, 0, 0x10, 0);
+                SoundCmd_MidiFade(music::kVoice, 0, 16, 0);
                 setMode(kOpeningMovie);
                 scene->pressStep = 0;
             }
@@ -534,39 +517,32 @@ namespace mm
         const GuestPtr<TexImage> images = frame.at(&Locals::images);
         const auto nextStep = [scene]() { scene->waitFrames = scene->waitFrames + 1; };
         // A sprite from the file `name` kept in the scene's field `field`.
-        const auto loadSprite = [](GuestPtr<TexSprite> &field, uint32_t name) {
-            uint32_t sprite = sdk::operator_new(0x38u);
-            if (sprite != 0u)
-                sprite = TexSprite_Load(GuestPtr<TexSprite>{sprite}, GuestPtr<char>{name}, 1).address;
-            field = GuestPtr<TexSprite>{sprite};
+        const auto loadSprite = [](GuestPtr<TexSprite> &field, GuestPtr<char> name) {
+            const GuestPtr<TexSprite> sprite = lifetime::create(TexSprite_Load, name, 1);
+            field = sprite;
             return sprite;
         };
-        const auto loadModel = [](uint32_t name) {
-            uint32_t model = sdk::operator_new(0x60u);
-            if (model != 0u)
-                model = A3DObject_Load(GuestPtr<A3DObject>{model}, GuestPtr<char>{name}, 1).address;
-            return model;
-        };
+        const auto loadModel = [](GuestPtr<char> name) { return lifetime::create(A3DObject_Load, name, 1); };
         // A texture image read, uploaded and freed again through the loader at `buffer`.
-        const auto loadImage = [&](GuestPtr<TexImage> buffer, uint32_t name, int textureBlock, int clutBlock) {
-            TexImage_Load(buffer, GuestPtr<char>{name}, textureBlock, clutBlock);
+        const auto loadImage = [&](GuestPtr<TexImage> buffer, GuestPtr<char> name, int textureBlock, int clutBlock) {
+            TexImage_Load(buffer, name, textureBlock, clutBlock);
             TexImage_Upload(buffer);
             nextStep();
             TexImage_dtor(buffer, -1);
         };
-        const auto place = [](uint32_t sprite, int x, int y, int z) {
-            TexSprite_SetPosScale(GuestPtr<TexSprite>{sprite}, x, y, z, ps2f(1.0f), ps2f(1.0f));
+        const auto place = [](GuestPtr<TexSprite> sprite, int x, int y, int z) {
+            TexSprite_SetPosScale(sprite, x, y, z, ps2f(1.0f), ps2f(1.0f));
         };
         const auto message = [scene]() { return scene->messageBox; };
         const int32_t step = scene->waitFrames;
         switch (step)
         {
         case 0:
-            TextBox_SetText(message(), GuestPtr<char>{globals::kTitleTextLoading}, 0);
+            TextBox_SetText(message(), globals::kTitleTextLoading, 0);
             nextStep();
             break;
         case 1:
-            A3DObject_dtor(GuestPtr<A3DObject>{loadModel(globals::kPathJunkA3d)}, 1);
+            A3DObject_dtor(loadModel(globals::kPathJunkA3d), 1);
             nextStep();
             break;
         case 2:
@@ -583,8 +559,7 @@ namespace mm
             break;
         case 6:
         {
-            const uint32_t model = loadModel(globals::kPathLoadA3d);
-            scene->menuModel = GuestPtr<A3DObject>{model};
+            scene->menuModel = loadModel(globals::kPathLoadA3d);
             A3DObject_UpdateMatrices(scene->menuModel);
             scene->menuModel->matrix[3].x = 2.3f;
             scene->menuModel->matrix[3].y = 0.3f;
@@ -593,7 +568,7 @@ namespace mm
             break;
         }
         case 7:
-            scene->logoModel = GuestPtr<A3DObject>{loadModel(globals::kPathTitleA3d)};
+            scene->logoModel = loadModel(globals::kPathTitleA3d);
             A3DObject_UpdateMatrices(scene->logoModel);
             nextStep();
             break;
@@ -614,23 +589,19 @@ namespace mm
             nextStep();
             break;
         case 12:
-            TexSprite_GreenToAlpha(GuestPtr<TexSprite>{loadSprite(scene->choices[0], globals::kPathHajimeTex)});
+            TexSprite_GreenToAlpha(loadSprite(scene->choices[0], globals::kPathHajimeTex));
             nextStep();
             break;
         case 13:
-            TexSprite_GreenToAlpha(GuestPtr<TexSprite>{loadSprite(scene->choices[1], globals::kPathTuzukiTex)});
+            TexSprite_GreenToAlpha(loadSprite(scene->choices[1], globals::kPathTuzukiTex));
             nextStep();
             break;
         case 14:
         {
-            uint32_t loading = sdk::operator_new(0x28u);
-            if (loading != 0u)
-                loading = LoadingScreen_ctor(GuestPtr<LoadingScreen>{loading},
-                                             GuestPtr<char>{globals::kPathLoadingTex}, 1).address;
-            scene->loading = GuestPtr<LoadingScreen>{loading};
-            const GuestPtr<LoadingScreen> screen{scene->loading.address};
-            LoadingScreen_SetSpritePos(screen, 0x154, 0x168, 0x3F00);
-            LoadingScreen_SetTextPos(screen, 0x108, 0x32);
+            scene->loading = lifetime::create(LoadingScreen_ctor, globals::kPathLoadingTex, 1);
+            const GuestPtr<LoadingScreen> screen = scene->loading;
+            LoadingScreen_SetSpritePos(screen, 340, 360, 0x3F00);
+            LoadingScreen_SetTextPos(screen, 264, 50);
             scene->loading->showText = 1;
             nextStep();
             break;
@@ -672,8 +643,8 @@ namespace mm
         case 106:
             if (sdk::sceCdDiskReady(0) == 2)
             {
-                SoundCmd_MidiOpen(7, GuestPtr<char>{globals::kTitleBankSq}, GuestPtr<char>{globals::kTitleBankHd},
-                                  GuestPtr<char>{globals::kTitleBankBd}, 0);
+                SoundCmd_MidiOpen(music::kSlot, globals::kTitleBankSq, globals::kTitleBankHd,
+                                  globals::kTitleBankBd, 0);
                 nextStep();
             }
             break;
@@ -695,26 +666,29 @@ namespace mm
     {
         if (!scene)
             return scene;
-        const uint32_t at = scene.address;
-        lifetime::deleteTextBox(at + 0xB8u);
-        for (uint32_t i = 0; i < 3u; ++i)
-            lifetime::deleteVirtual(at + 0x10u + 4u * i, 0);
-        lifetime::deleteVirtual(at + 0xCu, 0);
-        lifetime::deleteWith(at + 0x24u, [](uint32_t o) { A3DObject_dtor(GuestPtr<A3DObject>{o}, 1); });
-        lifetime::deleteWith(at + 0x28u, [](uint32_t o) { A3DObject_dtor(GuestPtr<A3DObject>{o}, 1); });
-        lifetime::deleteWith(at + 0xB0u, [](uint32_t o) { ListMenu_dtor(GuestPtr<ListMenu>{o}, 1); });
-        lifetime::deleteWith(at + 0xB4u, [](uint32_t o) { McManager_dtor(GuestPtr<McManager>{o}, 1); });
-        lifetime::deleteWith(at + 4u, [](uint32_t o) { A3DObjectBase_DeletingDtor(GuestPtr<A3DObject>{o}, 1); });
-        lifetime::deleteWith(at, [](uint32_t o) { Camera_DeletingDtor(GuestPtr<Camera>{o}, 1); });
-        lifetime::deleteVirtual(at + 0x34u, 0);
-        lifetime::deleteVirtual(at + 0x30u, 0);
-        lifetime::deleteWith(at + 0x2Cu, [](uint32_t o) { LoadingScreen_dtor(GuestPtr<LoadingScreen>{o}, 1); });
-        lifetime::deleteVirtual(at + 0x1Cu, 0);
-        lifetime::deleteVirtual(at + 0x20u, 0);
-        lifetime::deleteTextBox(at + 0xBCu);
-        Stage_DeletingDtor(static_cast<int>(at), 0);
+        lifetime::destroy(scene->hintText);
+        for (GuestPtr<TexSprite> &letter : scene->logoLetters)
+            lifetime::destroyVirtual(letter);
+        lifetime::destroyVirtual(scene->titleSprite);
+        lifetime::destroy(scene->menuModel, A3DObject_dtor);
+        lifetime::destroy(scene->logoModel, A3DObject_dtor);
+        lifetime::destroy(scene->loadMenu, ListMenu_dtor);
+        lifetime::destroy(scene->mc, McManager_dtor);
+        if (const GuestPtr<LightSet> lights = scene->lights) // made as a plain model object's base, deleted as one
+        {
+            A3DObjectBase_DeletingDtor(lights.as<A3DObject>(), 1);
+            scene->lights = null;
+        }
+        lifetime::destroy(scene->camera, Camera_DeletingDtor);
+        lifetime::destroyVirtual(scene->loadingBar);
+        lifetime::destroyVirtual(scene->loadingFrame);
+        lifetime::destroy(scene->loading, LoadingScreen_dtor);
+        lifetime::destroyVirtual(scene->choices[0]);
+        lifetime::destroyVirtual(scene->choices[1]);
+        lifetime::destroy(scene->messageBox);
+        Stage_DeletingDtor(scene, 0);
         if (0 < deleteFlag)
-            sdk::operator_delete(at);
+            sdk::operator_delete(scene);
         return scene;
     }
 
@@ -773,12 +747,12 @@ namespace mm
             scene->fade = -1;
             return 1;
         }
-        if (fade >= 0x80)
+        if (fade >= 128)
         {
             scene->fade = 0x7F;
             return 1;
         }
-        if (fade < 0x40)
+        if (fade < 64)
             return 0;
         return fade < step + 0x40 ? 2 : 0;
     }
@@ -819,7 +793,7 @@ namespace mm
             scene->idleTimer = 1800;
             scene->choiceCount = 1;
             ++scene->pressStep;
-            TextBox_SetText(scene->hintText, GuestPtr<char>{globals::kSoundTestHint}, 0);
+            TextBox_SetText(scene->hintText, globals::kSoundTestHint, 0);
         }
         return -1;
     }
@@ -836,13 +810,13 @@ namespace mm
             if (scene->logoTime < ps2f(globals::introSoundFrames[next]))
                 return;
             scene->logoSound = next + 1;
-            Sound_PlaySe(globals::introSounds[next], 0, 0x3C, 0.0f, 0.0f);
+            Sound_PlaySe(globals::introSounds[next], 0, kOwnPitch, 0.0f, 0.0f);
         };
         switch (scene->pressStep)
         {
         case 0:
-            SoundCmd_MidiSetVolume(0xF, 0x1800, 0);
-            SoundCmd_MidiPlay(0xF, 7, 0, 0, 0);
+            SoundCmd_MidiSetVolume(music::kVoice, 0x1800, 0);
+            SoundCmd_MidiPlay(music::kVoice, music::kSlot, 0, 0, 0);
             scene->logoTime = 0.0f;
             scene->logoSound = 0;
             scene->pressStep = scene->pressStep + 1;
@@ -875,11 +849,11 @@ namespace mm
             scene->introFrame = alpha + 1;
             TexSprite_SetAlpha(scene->titleSprite, static_cast<uint8_t>(alpha), 0);
             TexSprite_Draw(scene->titleSprite);
-            if (scene->introFrame < 0x80)
+            if (scene->introFrame < 128)
                 return 0;
             scene->pressStep = scene->pressStep + 1;
             scene->introFrame = 5;
-            Sound_PlaySe(se::kTitleLogo, 0, 0x3C, 0.0f, 0.0f);
+            Sound_PlaySe(se::kTitleLogo, 0, kOwnPitch, 0.0f, 0.0f);
             return 0;
         }
         case 4:
@@ -948,14 +922,14 @@ namespace mm
         const uint32_t sp = frame.ptr().address;
         const GuestPtr<Vec4> small{sp + 0x50u}, large{sp + 0x60u}, turnSmall{sp + 0x70u}, turnLarge{sp + 0xB0u};
         scene->pulseFrame = scene->pulseFrame + 1;
-        *small = *GuestPtr<Vec4>{globals::kChoiceWobbleSmall};
-        *large = *GuestPtr<Vec4>{globals::kChoiceWobbleLarge};
+        *small = *globals::kChoiceWobbleSmall;
+        *large = *globals::kChoiceWobbleLarge;
         const int count = scene->pulseFrame;
         const ps2f pi = 3.14159265f;
         const ps2f angleSmall = fromInt(count % 62) / ps2f(10.0f) - pi;
         const ps2f angleLarge = fromInt(count % 188) / ps2f(30.0f) - pi;
-        sdk::sceVu0RotMatrixZ(turnSmall.address, globals::kIdentityMatrix, angleSmall);
-        sdk::sceVu0RotMatrixZ(turnLarge.address, globals::kIdentityMatrix, angleLarge);
+        sdk::sceVu0RotMatrixZ(turnSmall, globals::kIdentityMatrix, angleSmall);
+        sdk::sceVu0RotMatrixZ(turnLarge, globals::kIdentityMatrix, angleLarge);
         Math_MulMatVecVu0(small, turnSmall, small);
         Math_MulMatVecVu0(large, turnLarge, large);
         const int dx = sdk::fptosi(fromInt(sdk::fptosi(small->x)) + large->x);
@@ -968,13 +942,13 @@ namespace mm
         else if (scene->choice == 0)
         {
             TexSprite_SetPosScale(scene->choices[0], dx + 0xBE, dy + 0x13C, 0x3F00, 1.0f, 1.0f);
-            TexSprite_SetPosScale(scene->choices[1], 0xF0, 0x178, 0x3F00, 0.6f, 0.6f);
+            TexSprite_SetPosScale(scene->choices[1], 240, 376, 0x3F00, 0.6f, 0.6f);
             TexSprite_Draw(scene->choices[0]);
             TexSprite_Draw(scene->choices[1]);
         }
         else
         {
-            TexSprite_SetPosScale(scene->choices[0], 0xF0, 0x146, 0x3F00, 0.6f, 0.6f);
+            TexSprite_SetPosScale(scene->choices[0], 240, 326, 0x3F00, 0.6f, 0.6f);
             TexSprite_SetPosScale(scene->choices[1], dx + 0xBE, dy + 0x168, 0x3F00, 1.0f, 1.0f);
             TexSprite_Draw(scene->choices[0]);
             TexSprite_Draw(scene->choices[1]);
@@ -1002,7 +976,7 @@ namespace mm
                 if (codeButton(scene->codeStep) == 0)
                 {
                     scene->showHint = 1;
-                    Sound_PlaySe(se::kCodeEntered, 0, 0x3C, 0.0f, 0.0f);
+                    Sound_PlaySe(se::kCodeEntered, 0, kOwnPitch, 0.0f, 0.0f);
                 }
             }
         }
@@ -1016,7 +990,7 @@ namespace mm
                 if (scene->choice > 0)
                 {
                     scene->choice = scene->choice - 1;
-                    Sound_PlaySe(se::kMove, 0, 0x3C, 0.0f, 0.0f);
+                    Sound_PlaySe(se::kMove, 0, kOwnPitch, 0.0f, 0.0f);
                 }
             }
             else if (pressed == pad::kDown) // down
@@ -1024,7 +998,7 @@ namespace mm
                 if (scene->choice + 1 < count)
                 {
                     scene->choice = scene->choice + 1;
-                    Sound_PlaySe(se::kMove, 0, 0x3C, 0.0f, 0.0f);
+                    Sound_PlaySe(se::kMove, 0, kOwnPitch, 0.0f, 0.0f);
                 }
             }
         }
@@ -1035,7 +1009,7 @@ namespace mm
         Title_DrawChoicesIdle(scene);
         if (pressed == pad::kCross || pressed == pad::kStart) // cross, start
         {
-            Sound_PlaySe(se::kDecide, 0, 0x3C, 0.0f, 0.0f);
+            Sound_PlaySe(se::kDecide, 0, kOwnPitch, 0.0f, 0.0f);
             scene->choicePulsing = 1;
             scene->pulseFrame = 0;
             result = -2;
@@ -1072,13 +1046,13 @@ namespace mm
         else if (scene->choice == 0)
         {
             TexSprite_SetPosScale(scene->choices[0], dx + 0xBE, dy + 0x13C, 0x3F00, scale, scale);
-            TexSprite_SetPosScale(scene->choices[1], 0xF0, 0x178, 0x3F00, 0.6f, 0.6f);
+            TexSprite_SetPosScale(scene->choices[1], 240, 376, 0x3F00, 0.6f, 0.6f);
             TexSprite_Draw(scene->choices[0]);
             TexSprite_Draw(scene->choices[1]);
         }
         else
         {
-            TexSprite_SetPosScale(scene->choices[0], 0xF0, 0x146, 0x3F00, 0.6f, 0.6f);
+            TexSprite_SetPosScale(scene->choices[0], 240, 326, 0x3F00, 0.6f, 0.6f);
             TexSprite_SetPosScale(scene->choices[1], dx + 0xBE, dy + 0x168, 0x3F00, scale, scale);
             TexSprite_Draw(scene->choices[0]);
             TexSprite_Draw(scene->choices[1]);
@@ -1097,16 +1071,16 @@ namespace mm
     // part is loaded.
     int Title_RandomCharParts(GuestPtr<TitleScene> scene)
     {
-        if (scene->previewModel.address != 0)
+        if (scene->previewModel)
             return 1;
         int last = -1;
-        for (int i = 0; i < 0x30; ++i)
-            if (globals::charParts[i] != 0)
+        for (int i = 0; i < 48; ++i)
+            if (globals::charParts[i])
                 last = i;
         if (last < 0)
             return 0;
         const uint32_t pick = static_cast<uint32_t>(Random_TimerMix()) % static_cast<uint32_t>(last + 1);
-        scene->previewModel = GuestPtr<A3DObject>{globals::charParts[pick]};
+        scene->previewModel = globals::charParts[pick];
         scene->previewState = 0;
         scene->previewTurn = -1.4f;
         scene->previewTime = 0.0f;
@@ -1133,8 +1107,8 @@ namespace mm
         const uint32_t sp = frame.ptr().address;
         const GuestPtr<Vec4> colour{sp + 0x20u}, matrix{sp + 0x30u}, turnMatrix{sp + 0x70u};
         const auto rowOf = [](GuestPtr<Vec4> base, int i) { return base + i; };
-        *colour = *GuestPtr<Vec4>{globals::kDefaultColour};
-        Mat4_Copy(matrix, GuestPtr<Vec4>{globals::kIdentityMatrix});
+        *colour = *globals::kDefaultColour;
+        Mat4_Copy(matrix, globals::kIdentityMatrix);
         const int state = scene->previewState;
         if (state != 0 && state != 1 && state != 8)
             return;
@@ -1148,7 +1122,7 @@ namespace mm
             }
             else if (!(scene->previewTurn < ps2f(-0.1f)))
                 angle = angle * (ps2f(-10.0f) * ps2f(scene->previewTurn));
-            sdk::sceVu0RotMatrixY(turnMatrix.address, globals::kIdentityMatrix, angle);
+            sdk::sceVu0RotMatrixY(turnMatrix, globals::kIdentityMatrix, angle);
             for (int i = 0; i < 4; ++i)
                 vf(1 + i) = load(rowOf(matrix, i));
             for (int i = 0; i < 4; ++i)
@@ -1182,7 +1156,7 @@ namespace mm
             scene->previewState = 1;
             scene->previewTime = ps2f(scene->previewEnd) / ps2f(5.0f);
             scene->previewEnd = A3D_GetAnimLength(model, scene->previewState);
-            LoadingScreen_SetText(scene->loading, GuestPtr<char>{globals::kEmptyText});
+            LoadingScreen_SetText(scene->loading, globals::kEmptyText);
             return;
         }
         if (!(ps2f(scene->previewTime) <= ps2f(scene->previewEnd)))
@@ -1191,7 +1165,7 @@ namespace mm
         {
             scene->previewTurn = ps2f(scene->previewTurn) + ps2f(2.0f) * ps2f(scene->previewTurnStep);
             if (!(scene->previewTurn < ps2f(1.4f)))
-                scene->previewModel = GuestPtr<A3DObject>{0};
+                scene->previewModel = null;
             return;
         }
         scene->previewTurn = ps2f(scene->previewTurn) + ps2f(scene->previewTurnStep);
@@ -1200,7 +1174,7 @@ namespace mm
         scene->previewState = 8;
         scene->previewTime = ps2f(0.0f);
         scene->previewEnd = A3D_GetAnimLength(model, scene->previewState);
-        LoadingScreen_SetText(scene->loading, GuestPtr<char>{scene->previewText.address});
+        LoadingScreen_SetText(scene->loading, scene->previewText);
     }
 
     // The title scene's steps around the opening movie (the step, pressStep; the title is drawn with all five layers first on every
@@ -1214,13 +1188,13 @@ namespace mm
         switch (static_cast<uint32_t>(scene->pressStep))
         {
         case 0:
-            SoundCmd_MidiFade(0xF, 0, 0x10, 0);
+            SoundCmd_MidiFade(music::kVoice, 0, 16, 0);
             next();
             return 0;
         case 1:
             if (drawn != 1)
                 return 0;
-            SoundCmd_MidiClose(7, 0);
+            SoundCmd_MidiClose(music::kSlot, 0);
             next();
             return 0;
         case 2:
@@ -1248,8 +1222,8 @@ namespace mm
         case 7:
             if (sdk::sceCdDiskReady(0) != 2)
                 return 0;
-            SoundCmd_MidiOpen(7, GuestPtr<char>{globals::kTitleBankSq}, GuestPtr<char>{globals::kTitleBankHd},
-                              GuestPtr<char>{globals::kTitleBankBd}, 0);
+            SoundCmd_MidiOpen(music::kSlot, globals::kTitleBankSq, globals::kTitleBankHd,
+                              globals::kTitleBankBd, 0);
             next();
             return 0;
         case 8:
@@ -1271,11 +1245,9 @@ namespace mm
     int Title_LoadMenu(GuestPtr<TitleScene> scene)
     {
         port::GuestFrame<0x100> frame;
-        const uint32_t sp = frame.ptr().address;
-        const GuestPtr<int32_t> cursorAt{sp + 0xF8u};
-        const GuestPtr<uint32_t> newestAt{sp + 0xFCu};
-        const GuestPtr<char> textAt{sp + 0x60u};
-        const uint32_t s = scene.address;
+        const GuestPtr<int32_t> cursorAt = frame.local<int32_t>(0xF8);
+        const GuestPtr<uint32_t> newestAt = frame.local<uint32_t>(0xFC);
+        const GuestPtr<char> textAt = frame.local<char>(0x60);
         const auto menu = [scene]() { return scene->loadMenu; };
         const auto mc = [scene]() { return scene->mc; };
         const auto message = [scene]() { return scene->messageBox; };
@@ -1286,7 +1258,7 @@ namespace mm
         {
             scene->savesListed = 0;
             ListMenu_ClearItem(menu(), -1);
-            ListMenu_Place(menu(), 0x62, 0x2C, 0xFF0000);
+            ListMenu_Place(menu(), 98, 44, 0xFF0000);
             scene->pressStep = scene->pressStep + 1;
         }
         else if (step != 1 && step != 2)
@@ -1297,9 +1269,9 @@ namespace mm
         const int second = McManager_GetCardStatus(mc(), 1);
         if (first == card_status::kChecking || second == card_status::kChecking)
         {
-            TextBox_SetPos(message(), 0x7600, 0x7F40, -0x100000);
-            TextBox_SetCharSize(message(), 0, 0xD0, 0, 0xE0);
-            TextBox_SetText(message(), GuestPtr<char>{globals::kLoadMenuTextChecking}, 0);
+            TextBox_SetPos(message(), screen::x(160), screen::y(100), -0x100000);
+            TextBox_SetCharSize(message(), 0, screen::size(13), 0, screen::size(14));
+            TextBox_SetText(message(), globals::kLoadMenuTextChecking, 0);
             TextBox_Draw(message());
             ListMenu_ClearItem(menu(), -1);
             return -1;
@@ -1325,15 +1297,15 @@ namespace mm
         {
             if (scene->introFrame == 0)
                 ListMenu_ClearItem(menu(), -1);
-            TextBox_SetPos(message(), 0x7560, 0x7F40, -0x100000);
-            TextBox_SetCharSize(message(), 0, 0xD0, 0, 0xE0);
-            TextBox_SetText(message(), GuestPtr<char>{globals::kLoadMenuTextNoSave}, 0);
+            TextBox_SetPos(message(), screen::x(150), screen::y(100), -0x100000);
+            TextBox_SetCharSize(message(), 0, screen::size(13), 0, screen::size(14));
+            TextBox_SetText(message(), globals::kLoadMenuTextNoSave, 0);
             TextBox_Draw(message());
             const int32_t frames = scene->introFrame + 1;
             scene->introFrame = frames;
-            return frames < 0x12D ? -1 : 0;
+            return frames < 301 ? -1 : 0;
         }
-        TextBox_SetText(message(), GuestPtr<char>{globals::kEmptyText}, 0);
+        TextBox_SetText(message(), globals::kEmptyText, 0);
         ListMenu_Draw(menu());
         scene->introFrame = 0;
         if (ListMenu_HandleInput(menu(), cursorAt) == 0)
@@ -1341,11 +1313,11 @@ namespace mm
         const int32_t choice = *cursorAt;
         if (choice == -1)
             return 0;
-        const GuestPtr<CardDirEntry> entry = McManager_GetSaveEntry(mc(), choice, GuestPtr<int32_t>{globals::loadGameCard.address});
-        if (entry.address == 0u)
+        const GuestPtr<CardDirEntry> entry = McManager_GetSaveEntry(mc(), choice, globals::loadGameCard.ptr());
+        if (!entry)
             return -1;
         *globals::loadedSaveEntry() = *entry;
-        McManager_FormatSaveInfo(mc(), choice, GuestPtr<char>{globals::kLoadedSaveInfo});
+        McManager_FormatSaveInfo(mc(), choice, globals::loadedSaveInfo);
         return 1;
     }
 

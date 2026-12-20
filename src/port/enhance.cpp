@@ -319,7 +319,7 @@ namespace port::enhance
         if (!extrasOn() && !highRefresh())
             return;
         auto &list = marks();
-        const uint32_t address = mm::globals::dmaListPtr.get() & 0x7FFFFFF0u;
+        const uint32_t address = mm::globals::dmaListPtr & 0x7FFFFFF0u;
         for (auto &mark : list)
             if (mark.first == address)
             {

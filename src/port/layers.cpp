@@ -30,15 +30,15 @@ namespace mm
     {
         BaseObject_ctor(layer);
         WaterBottomLayer_InitParams(layer);
-        PacketBuf_Seek(static_cast<int>(WaterBottomLayer_BuildPacket(layer, GuestPtr<uint32_t>{static_cast<uint32_t>(PacketBuf_Tell())}).address));
+        PacketBuf_Seek(WaterBottomLayer_BuildPacket(layer, PacketBuf_Tell()));
         return layer;
     }
 
-    void WaterBottomLayer_Draw(GuestPtr<WaterBottomLayer> layer, int packet)
+    void WaterBottomLayer_Draw(GuestPtr<WaterBottomLayer> layer, GuestPtr<uint32_t> packet)
     {
-        Dma_AppendCall(static_cast<int>(layer->seaPacket));
+        Dma_AppendCall(layer->seaPacket);
         Dma_AppendCall(packet);
-        Dma_AppendCall(static_cast<int>(layer->lakePacket));
+        Dma_AppendCall(layer->lakePacket);
         Dma_AppendCall(packet);
     }
 
@@ -47,7 +47,7 @@ namespace mm
     // and mask to 0x1D and 0x2D and starts the program again.
     GuestPtr<uint32_t> WaterBottomLayer_BuildPacket(GuestPtr<WaterBottomLayer> layer, GuestPtr<uint32_t> packet)
     {
-        layer->seaPacket = packet.address;
+        layer->seaPacket = packet;
         putWords(packet.address, {
             0x10000000u, 0, 0, 0x11000000u,                                  // cnt 0; VIF flush
             0x50000000u, globals::kVu1WaterBottomProgram, 0, 0,                                  // call
@@ -56,7 +56,7 @@ namespace mm
             0x10000000u, 0, 0x14000000u, 0x11000000u,                        // mscal; flush
             0x60000000u, 0, 0, 0,                                            // ret
         });
-        layer->lakePacket = packet.address + 0x60u;
+        layer->lakePacket = packet + 0x60 / 4;
         putWords(packet.address + 0x60u, {
             0x10000000u, 0, 0, 0x11000000u,                                  // cnt 0; flush
             0x30000001u, tagAddress(layer->lakeTex0), 0x01000101u, 0x6C01001Du, // ref 1 quadword; unpack to 0x1D
@@ -84,11 +84,12 @@ namespace mm
     namespace
     {
         // The deleting destructor shared by the render layers: the base destructor, then the delete when the flag is positive.
-        uint32_t layerDeletingDtor(uint32_t layer, int16_t deleteFlag)
+        template <typename Layer>
+        GuestPtr<Layer> layerDeletingDtor(GuestPtr<Layer> layer, int16_t deleteFlag)
         {
-            if (layer != 0u)
+            if (layer)
             {
-                BaseObject_dtor(GuestPtr<void>{layer}, 0);
+                BaseObject_dtor(layer, 0);
                 if (0 < deleteFlag)
                     sdk::operator_delete(layer);
             }
@@ -98,7 +99,7 @@ namespace mm
 
     GuestPtr<WaterBottomLayer> WaterBottomLayer_DeletingDtor(GuestPtr<WaterBottomLayer> layer, int16_t deleteFlag)
     {
-        return GuestPtr<WaterBottomLayer>{layerDeletingDtor(layer.address, deleteFlag)};
+        return layerDeletingDtor(layer, deleteFlag);
     }
 
     // ---- the water
@@ -107,8 +108,8 @@ namespace mm
     {
         BaseObject_ctor(layer);
         WaterLayer_InitParams(layer);
-        const GuestPtr<uint32_t> packet{static_cast<uint32_t>(PacketBuf_Tell())};
-        PacketBuf_Seek(static_cast<int>(WaterLayer_BuildPacket(layer, packet, buffers).address));
+        const GuestPtr<uint32_t> packet = PacketBuf_Tell();
+        PacketBuf_Seek(WaterLayer_BuildPacket(layer, packet, buffers));
         return layer;
     }
 
@@ -121,22 +122,24 @@ namespace mm
     // scrolls wrap at 1.
     void WaterLayer_AnimateWaves(GuestPtr<WaterLayer> layer, ps2f waterLevel)
     {
-        const auto initOnce = [](uint32_t address, uint32_t bits) {
-            if (port::load<int8_t>(address + 4u) == 0)
+        const ps2f halfPi = 1.57079637050628662109375f, pi = 3.1415927410125732421875f;
+        // Function statics: each is followed by the flag that it has been set.
+        const auto initOnce = [](GuestPtr<ps2f> variable, ps2f value) {
+            const GuestPtr<int8_t> set = (variable + 1).as<int8_t>();
+            if (*set == 0)
             {
-                port::store<uint32_t>(address, bits);
-                port::store<int8_t>(address + 4u, 1);
+                *variable = value;
+                *set = 1;
             }
         };
-        initOnce(globals::kWavePhase, 0xBFC90FDBu); // -pi/2
-        initOnce(globals::kWaveDirection, 0x3F800000u); // 1
-        initOnce(globals::kWaveScrollA, 0);
-        initOnce(globals::kWaveScrollB, 0);
-        ps2f &phase = *GuestPtr<ps2f>{globals::kWavePhase};
-        ps2f &direction = *GuestPtr<ps2f>{globals::kWaveDirection};
-        ps2f &scrollA = *GuestPtr<ps2f>{globals::kWaveScrollA};
-        ps2f &scrollB = *GuestPtr<ps2f>{globals::kWaveScrollB};
-        const ps2f halfPi = 1.57079637050628662109375f, pi = 3.1415927410125732421875f;
+        initOnce(globals::wavePhase, -halfPi);
+        initOnce(globals::waveDirection, 1.0f);
+        initOnce(globals::waveScrollA, 0.0f);
+        initOnce(globals::waveScrollB, 0.0f);
+        ps2f &phase = *globals::wavePhase;
+        ps2f &direction = *globals::waveDirection;
+        ps2f &scrollA = *globals::waveScrollA;
+        ps2f &scrollB = *globals::waveScrollB;
         phase = phase + ps2f(0.05f);
         if (!(phase < halfPi))
         {
@@ -189,7 +192,7 @@ namespace mm
         // game's own water instead of running a step ahead each batch (the pass is undone either way).
         if (!port::enhance::inSidePass())
             WaterLayer_AnimateWaves(layer, waterLevel);
-        Dma_AppendCall(static_cast<int>(layer->packets[pass]));
+        Dma_AppendCall(layer->packets[pass]);
     }
 
     // The water keeps its texture coordinates at rest (texCoordsRest) and copies them to both textures' sets.
@@ -232,21 +235,21 @@ namespace mm
             putWords(at + 0x10u, {0x10000000u, 0x0u, 0x0u, 0x17000000u});
         };
         uint32_t at = packet.address;
-        layer->packets[0] = at;
+        layer->packets[0] = packet;
         header(at);
         at += 0xA0u;
         for (int section = 0; section < 2; ++section)
         {
-            uint32_t source = static_cast<uint32_t>(buffers[section]);
+            uint32_t source = buffers[section];
             uint32_t chunks = 0;
-            for (; chunks < 0x1F; chunks += 8)
+            for (; chunks < 31; chunks += 8)
             {
                 for (uint32_t k = 0; k < 8; ++k)
                     chunk(at + 0x20u * k, source + 0x400u * k);
                 at += 0x100u;
                 source += 0x2000u;
             }
-            for (; chunks < 0x27; ++chunks)
+            for (; chunks < 39; ++chunks)
             {
                 chunk(at, source);
                 at += 0x20u;
@@ -255,7 +258,7 @@ namespace mm
             putWords(at + 0x0u, {0x60000000u, 0x0u, 0x0u, 0x0u});
             if (section == 1)
                 return GuestPtr<uint32_t>{at + 0x10u};
-            layer->packets[1] = at + 0x10u;
+            layer->packets[1] = GuestPtr<uint32_t>{at + 0x10u};
             header(at + 0x10u);
             at += 0xB0u;
         }
@@ -264,7 +267,7 @@ namespace mm
 
     GuestPtr<WaterLayer> WaterLayer_DeletingDtor(GuestPtr<WaterLayer> layer, int16_t deleteFlag)
     {
-        return GuestPtr<WaterLayer>{layerDeletingDtor(layer.address, deleteFlag)};
+        return layerDeletingDtor(layer, deleteFlag);
     }
 
     // ---- the lit roads
@@ -273,13 +276,13 @@ namespace mm
     {
         BaseObject_ctor(layer);
         LitRoadLayer_InitParams(layer);
-        PacketBuf_Seek(static_cast<int>(LitRoadLayer_BuildPacket(layer, GuestPtr<uint32_t>{static_cast<uint32_t>(PacketBuf_Tell())}).address));
+        PacketBuf_Seek(LitRoadLayer_BuildPacket(layer, PacketBuf_Tell()));
         return layer;
     }
 
-    void LitRoadLayer_Draw(GuestPtr<LitRoadLayer> layer, int packet)
+    void LitRoadLayer_Draw(GuestPtr<LitRoadLayer> layer, GuestPtr<uint32_t> packet)
     {
-        Dma_AppendCall(static_cast<int>(layer->packet));
+        Dma_AppendCall(layer->packet);
         Dma_AppendCall(packet);
     }
 
@@ -287,7 +290,7 @@ namespace mm
     // the chain at 0x1A91C0.
     GuestPtr<uint32_t> LitRoadLayer_BuildPacket(GuestPtr<LitRoadLayer> layer, GuestPtr<uint32_t> packet)
     {
-        layer->packet = packet.address;
+        layer->packet = packet;
         putWords(packet.address, {
             0x10000002u, 0, 0x11000000u, 0x50000002u,                        // cnt 2 quadwords; flush, direct 2
             0x8001u, 0x10000000u, 0xEu, 0,                                   // GIF tag: one A+D register
@@ -310,7 +313,7 @@ namespace mm
 
     GuestPtr<LitRoadLayer> LitRoadLayer_DeletingDtor(GuestPtr<LitRoadLayer> layer, int16_t deleteFlag)
     {
-        return GuestPtr<LitRoadLayer>{layerDeletingDtor(layer.address, deleteFlag)};
+        return layerDeletingDtor(layer, deleteFlag);
     }
 
     // ---- the placement marks
@@ -319,8 +322,8 @@ namespace mm
     {
         BaseObject_ctor(layer);
         PlacementLayer_InitParams(layer);
-        PacketBuf_Seek(static_cast<int>(PlacementLayer_BuildPacket(layer, GuestPtr<uint32_t>{static_cast<uint32_t>(PacketBuf_Tell())}).address));
-        layer->marker = globals::placementMarkerModel.get();
+        PacketBuf_Seek(PlacementLayer_BuildPacket(layer, PacketBuf_Tell()));
+        layer->marker = globals::placementMarkerModel;
         return layer;
     }
 
@@ -357,9 +360,9 @@ namespace mm
     GuestPtr<uint32_t> PlacementLayer_BuildPacket(GuestPtr<PlacementLayer> layer, GuestPtr<uint32_t> packet)
     {
         const uint32_t p = packet.address;
-        layer->highlightPacket = p;
-        layer->markerPacket = p + 0xc0u;
-        layer->endPacket = p + 0x80u;
+        layer->highlightPacket = packet;
+        layer->markerPacket = packet + 0xC0 / 4;
+        layer->endPacket = packet + 0x80 / 4;
         putWords(p + 0x0u, {0x10000000u, 0x0u, 0x0u, 0x11000000u});
         putWords(p + 0x10u, {0x10000002u, 0x0u, 0x11000000u, 0x50000002u});
         putWords(p + 0x20u, {0x8001u, 0x10000000u, 0xeu, 0x0u});
@@ -386,13 +389,13 @@ namespace mm
     // for this frame; in mode 2 (pass 1) the placement marker, node 0 of the marker model (node 1 for a size 3
     // building) put at the middle of the footprint at (rect.x0, rect.z0), 0.8 above the tile for the ground and for
     // each object stacked on it (heights grow downwards).
-    void PlacementLayer_Draw(GuestPtr<PlacementLayer> layer, int packet, GuestPtr<CityMap> map, int pass)
+    void PlacementLayer_Draw(GuestPtr<PlacementLayer> layer, GuestPtr<uint32_t> packet, GuestPtr<CityMap> map, int pass)
     {
         if (layer->rectActive == 1 && pass == 0)
         {
-            Dma_AppendCall(static_cast<int>(layer->highlightPacket));
+            Dma_AppendCall(layer->highlightPacket);
             Dma_AppendCall(packet);
-            Dma_AppendCall(static_cast<int>(layer->endPacket));
+            Dma_AppendCall(layer->endPacket);
         }
         else if (layer->rectActive == 2 && pass == 1)
         {
@@ -404,14 +407,14 @@ namespace mm
                 height = height - ps2f(0.8f);
             const GuestPtr<A3DObject> model = layer->marker;
             const GuestPtr<A3DNode> markerNode = model->model->nodes + node;
-            Mat4_Copy(worldMatrix(markerNode), GuestPtr<Vec4>{globals::kIdentityMatrix});
+            Mat4_Copy(worldMatrix(markerNode), globals::kIdentityMatrix);
             Vec4 &position = markerNode->slot.matrix[3];
-            position.x = fromInt(layer->rect.x0) - ps2f(64.0f) + fromInt(type->size) / ps2f(2.0f);
+            position.x = worldX(layer->rect.x0) + fromInt(type->size) / ps2f(2.0f);
             position.y = height;
-            position.z = fromInt(0x80 - layer->rect.z0) - ps2f(64.0f) - fromInt(type->size) / ps2f(2.0f);
-            Dma_AppendCall(static_cast<int>(layer->markerPacket));
+            position.z = worldZ(layer->rect.z0) - fromInt(type->size) / ps2f(2.0f);
+            Dma_AppendCall(layer->markerPacket);
             A3DObject_DrawNode(model, node);
-            Dma_AppendCall(static_cast<int>(layer->endPacket));
+            Dma_AppendCall(layer->endPacket);
         }
     }
 
@@ -426,7 +429,7 @@ namespace mm
 
     GuestPtr<PlacementLayer> PlacementLayer_DeletingDtor(GuestPtr<PlacementLayer> layer, int16_t deleteFlag)
     {
-        return GuestPtr<PlacementLayer>{layerDeletingDtor(layer.address, deleteFlag)};
+        return layerDeletingDtor(layer, deleteFlag);
     }
 
     // ---- the claims met (layer A: instances over built objects whose claim was met)
@@ -437,9 +440,8 @@ namespace mm
     GuestPtr<ClaimMetLayer> ClaimMetLayer_ctor(GuestPtr<ClaimMetLayer> layer)
     {
         BaseObject_ctor(layer);
-        const int packet = PacketBuf_Tell();
-        PacketBuf_Seek(static_cast<int>(ClaimMetLayer_BuildPacket(layer, GuestPtr<uint32_t>{static_cast<uint32_t>(packet)}).address));
-        layer->model = globals::claimMetModel.get();
+        PacketBuf_Seek(ClaimMetLayer_BuildPacket(layer, PacketBuf_Tell()));
+        layer->model = globals::claimMetModel;
         for (ClaimMetInstance &instance : layer->instances)
         {
             putWords(instance.packet, {0x10000002u, 0, 0x11000000u, 0x50000002u, 0x8001u, 0x10000000u, 0xEu, 0});
@@ -464,14 +466,14 @@ namespace mm
     // the chain at 0x1A8330 and sets the VIF base and offset; the end sets ALPHA_1 (0x20_00000044) through the GIF.
     GuestPtr<uint32_t> ClaimMetLayer_BuildPacket(GuestPtr<ClaimMetLayer> layer, GuestPtr<uint32_t> packet)
     {
-        layer->startPacket = packet.address;
+        layer->startPacket = packet;
         putWords(packet.address, {
             0x30000002u, tagAddress(layer->outputOffset), 0x01000101u, 0x6C02002Au, // ref 2 quadwords; stcycl, unpack v4-32 to 0x2A
             0x10000000u, 0, 0, 0x11000000u,                                         // cnt 0; VIF flush
             0x50000000u, globals::kVu1UnlitProgram, 0, 0,                           // call
             0x60000000u, 0, 0x03000042u, 0x020001DFu,                               // ret; VIF base 0x42, offset 0x1DF
         });
-        layer->endPacket = packet.address + 0x40u;
+        layer->endPacket = packet + 0x40 / 4;
         putWords(packet.address + 0x40u, {
             0x10000002u, 0, 0x11000000u, 0x50000002u, // cnt 2 quadwords; flush, direct 2
             0x8001u, 0x10000000u, 0xEu, 0,            // GIF tag: one A+D register
@@ -487,18 +489,18 @@ namespace mm
     {
         if (layer->count == 0)
             return;
-        Dma_AppendCall(static_cast<int>(layer->startPacket));
+        Dma_AppendCall(layer->startPacket);
         for (int i = 0; i < layer->count; ++i)
         {
             // The buffer and the model are read again for every use, as in the original.
             const auto instance = [&] { return claimMetInstance(layer, i); };
-            Dma_AppendCall(static_cast<int>(addressOf(instance()->packet)));
+            Dma_AppendCall(GuestPtr<void>::of(instance()->packet));
             const GuestPtr<Vec4> matrix = GuestPtr<Vec4>::of(instance()->matrix[0]);
-            Instance_DrawMesh(layer->model, matrix, GuestPtr<Vec4>{globals::kDefaultColour}, instance()->meshPair * 2, 0);
-            Instance_DrawMesh(layer->model, GuestPtr<Vec4>::of(instance()->matrix[0]), GuestPtr<Vec4>{globals::kDefaultColour},
+            Instance_DrawMesh(layer->model, matrix, globals::kDefaultColour, instance()->meshPair * 2, 0);
+            Instance_DrawMesh(layer->model, GuestPtr<Vec4>::of(instance()->matrix[0]), globals::kDefaultColour,
                               instance()->meshPair * 2 + 1, 0);
         }
-        Dma_AppendCall(static_cast<int>(layer->endPacket));
+        Dma_AppendCall(layer->endPacket);
     }
 
     // One more instance in this frame's buffer (at most 32) for a building of `size`, `age` frames into its effect (1 to
@@ -509,18 +511,18 @@ namespace mm
     {
         using namespace vu0;
         port::GuestFrame<0x90> frame; // the scale matrix at +0x50
-        const GuestPtr<Vec4> scale{frame.ptr().address + 0x50u};
-        if (!(layer->count < 0x20))
+        const GuestPtr<Vec4> scale = frame.local<Vec4>(0x50);
+        if (!(layer->count < 32))
             return;
         // The instance is looked up again for every use, as in the original.
         const auto instance = [&] { return claimMetInstance(layer, layer->count); };
         const ps2f step = fromInt(age - 1);
         instance()->meshPair = size - 1;
-        sdk::sceVu0RotMatrixY(addressOf(instance()->matrix), globals::kIdentityMatrix, ps2f(0.01f) * step);
+        sdk::sceVu0RotMatrixY(GuestPtr<Vec4>::of(instance()->matrix), globals::kIdentityMatrix, ps2f(0.01f) * step);
         ps2f capped = ps2f(24.0f);
         if (step <= capped)
             capped = step;
-        Mat4_Copy(scale, GuestPtr<Vec4>{globals::kIdentityMatrix});
+        Mat4_Copy(scale, globals::kIdentityMatrix);
         scale[1].y = ps2f(0.08f) * capped;
         const GuestPtr<Vec4> turn = GuestPtr<Vec4>::of(instance()->matrix[0]);
         for (int row = 0; row < 4; ++row)
@@ -545,14 +547,14 @@ namespace mm
         if (fade < 0)
             fade = 0;
         instance()->fade = fade;
-        if (!(age - 1 < 0x19))
+        if (!(age - 1 < 25))
             instance()->matrix[3].y = instance()->matrix[3].y - ps2f(0.12f) * (step - ps2f(24.0f));
         layer->count = layer->count + 1;
     }
 
     GuestPtr<ClaimMetLayer> ClaimMetLayer_DeletingDtor(GuestPtr<ClaimMetLayer> layer, int16_t deleteFlag)
     {
-        return GuestPtr<ClaimMetLayer>{layerDeletingDtor(layer.address, deleteFlag)};
+        return layerDeletingDtor(layer, deleteFlag);
     }
 
     // ---- rain
@@ -561,8 +563,8 @@ namespace mm
     {
         BaseObject_ctor(layer);
         RainLayer_InitParams(layer);
-        const GuestPtr<uint32_t> packet{static_cast<uint32_t>(PacketBuf_Tell())};
-        PacketBuf_Seek(static_cast<int>(RainLayer_BuildPacket(layer, packet, buffers).address));
+        const GuestPtr<uint32_t> packet = PacketBuf_Tell();
+        PacketBuf_Seek(RainLayer_BuildPacket(layer, packet, buffers));
         return layer;
     }
 
@@ -617,30 +619,30 @@ namespace mm
         uint32_t at = packet.address;
         for (int buffer = 0; buffer < 2; ++buffer)
         {
-            layer->startPackets[buffer] = at;
+            layer->startPackets[buffer] = GuestPtr<uint32_t>{at};
             putWords(at + 0x0u, {0x10000000u, 0x0u, 0x0u, 0x11000000u});
             putWords(at + 0x10u, {0x50000000u, 0x1A8A00u, 0x0u, 0x0u});
             putWords(at + 0x20u, {0x3000002Cu, layerTag, 0x1000101u, 0x6C2C0012u});
             putWords(at + 0x30u, {0x10000000u, 0x0u, 0x30000BEu, 0x20001A1u});
             putWords(at + 0x40u, {0x10000000u, 0x0u, 0x14000000u, 0x11000000u});
-            uint32_t source = static_cast<uint32_t>(buffers[buffer]);
+            uint32_t source = buffers[buffer];
             at += 0x50u;
             uint32_t chunks = 0;
-            for (; chunks < 0x46; chunks += 8)
+            for (; chunks < 70; chunks += 8)
             {
                 for (uint32_t k = 0; k < 8; ++k)
                     chunk(at + 0x20u * k, source + 0x200u * k);
                 at += 0x100u;
                 source += 0x1000u;
             }
-            for (; chunks < 0x4E; ++chunks)
+            for (; chunks < 78; ++chunks)
             {
                 chunk(at, source);
                 at += 0x20u;
                 source += 0x200u;
             }
             putWords(at + 0x0u, {0x60000000u, 0x0u, 0x0u, 0x0u});
-            layer->groundPackets[buffer] = at + 0x10u;
+            layer->groundPackets[buffer] = GuestPtr<uint32_t>{at + 0x10u};
             putWords(at + 0x10u, {0x10000002u, 0x0u, 0x11000000u, 0x50000002u});
             putWords(at + 0x20u, {0x8001u, 0x10000000u, 0xEu, 0x0u});
             putWords(at + 0x30u, {0x64u, 0xFFu, 0x42u, 0x0u});
@@ -652,7 +654,7 @@ namespace mm
             putWords(at + 0x90u, {0x60000000u, 0x0u, 0x0u, 0x0u});
             at += 0xA0u;
         }
-        layer->endPacket = at;
+        layer->endPacket = GuestPtr<uint32_t>{at};
         putWords(at + 0x0u, {0x10000002u, 0x0u, 0x11000000u, 0x50000002u});
         putWords(at + 0x10u, {0x8001u, 0x10000000u, 0xEu, 0x0u});
         putWords(at + 0x20u, {0x44u, 0x20u, 0x42u, 0x0u});
@@ -666,7 +668,7 @@ namespace mm
     // fall 0.4 a frame within 40; the ground pass's TEX0 steps through six texture pages, one every two frames (the
     // splashes); then the pass's ground packet, the frame's chunk packet, the end packet and the pass's streak packet
     // are queued.
-    void RainLayer_Draw(GuestPtr<RainLayer> layer, int pass, int packet, int clock)
+    void RainLayer_Draw(GuestPtr<RainLayer> layer, int pass, GuestPtr<uint32_t> packet, int clock)
     {
         if (clock < clockTime(19))
         {
@@ -679,7 +681,7 @@ namespace mm
         port::store<uint32_t>(addressOf(layer->lowerColour.z), 0x443F4000u); // 765.0
         port::store<uint32_t>(addressOf(layer->lowerColour.y), 0x443F4000u);
         port::store<uint32_t>(addressOf(layer->lowerColour.x), 0x443F4000u);
-        port::store<int32_t>(layer->groundPackets[pass] + 0x24u, clock / 600); // ALPHA_1's FIX in the packet
+        layer->groundPackets[pass][9] = static_cast<uint32_t>(clock / 600); // ALPHA_1's FIX in the packet
         // Enhancement (extras.cpp): the extras pass's batches take the frame's drops and splash page as they are, so they
         // match the game's own rain instead of running a step ahead each batch (the pass is undone either way).
         if (!port::enhance::inSidePass())
@@ -691,14 +693,14 @@ namespace mm
                 if (ps2f(40.0f) <= y)
                     drop.y = y - ps2f(40.0f);
             }
-            if (globals::rainStarted.get() == 0)
+            if (globals::rainStarted == 0)
             {
-                globals::rainFrames.set(0);
-                globals::rainStarted.set(1);
+                globals::rainFrames = 0;
+                globals::rainStarted = 1;
             }
-            globals::rainFrames.set(globals::rainFrames.get() + 1);
+            ++globals::rainFrames;
         }
-        int32_t cycle = ((globals::rainFrames.get() >> 1) % 6) * 0x40;
+        int32_t cycle = ((globals::rainFrames >> 1) % 6) * 64;
         if (cycle < 0)
             cycle += 3;
         uint32_t (&tex0)[4] = layer->ground.tex0;
@@ -706,15 +708,15 @@ namespace mm
         tex0[2] = 0;
         tex0[1] = 0x4004F685u;
         tex0[0] = static_cast<uint32_t>((cycle >> 2) + 0x27B8) | 0x99308000u; // TBP0 0x27B8 + 0x10 per step
-        Dma_AppendCall(static_cast<int>(layer->groundPackets[pass]));
+        Dma_AppendCall(layer->groundPackets[pass]);
         Dma_AppendCall(packet);
-        Dma_AppendCall(static_cast<int>(layer->endPacket));
-        Dma_AppendCall(static_cast<int>(layer->startPackets[pass]));
+        Dma_AppendCall(layer->endPacket);
+        Dma_AppendCall(layer->startPackets[pass]);
     }
 
     GuestPtr<RainLayer> RainLayer_DeletingDtor(GuestPtr<RainLayer> layer, int16_t deleteFlag)
     {
-        return GuestPtr<RainLayer>{layerDeletingDtor(layer.address, deleteFlag)};
+        return layerDeletingDtor(layer, deleteFlag);
     }
 
     // ---- snow
@@ -723,8 +725,8 @@ namespace mm
     {
         BaseObject_ctor(layer);
         SnowLayer_InitParams(layer);
-        const GuestPtr<uint32_t> packet{static_cast<uint32_t>(PacketBuf_Tell())};
-        PacketBuf_Seek(static_cast<int>(SnowLayer_BuildPacket(layer, packet, buffers).address));
+        const GuestPtr<uint32_t> packet = PacketBuf_Tell();
+        PacketBuf_Seek(SnowLayer_BuildPacket(layer, packet, buffers));
         return layer;
     }
 
@@ -744,13 +746,13 @@ namespace mm
         uint32_t at = packet.address;
         for (int buffer = 0; buffer < 2; ++buffer)
         {
-            layer->startPackets[buffer] = at;
+            layer->startPackets[buffer] = GuestPtr<uint32_t>{at};
             putWords(at + 0x0u, {0x10000004u, 0x0u, 0x11000000u, 0x50000004u});
             putWords(at + 0x10u, {0x8003u, 0x10000000u, 0xEu, 0x0u});
             putWords(at + 0x20u, {0x80808080u, 0x3F800000u, 0x1u, 0x0u});
             putWords(at + 0x30u, {0x48u, 0x30u, 0x42u, 0x0u});
             // TEX0_1 of the flake: 32 by 32, 4-bit with a 32-bit palette.
-            const uint32_t width = static_cast<uint32_t>(Math_Log2(0x20)), height = static_cast<uint32_t>(Math_Log2(0x20));
+            const uint32_t width = Math_Log2(32), height = Math_Log2(32);
             const uint64_t tex0 = packTex0({.tbp0 = 0x3F70u, .tbw = 1u, .psm = kPsmT4, .tw = width, .th = height, .tcc = 1u, .tfx = 0u,
                                             .cbp = 0x3F72u, .cpsm = kPsmCt32, .csm = 0u, .csa = 0u, .cld = 1u});
             putWords(at + 0x40u, {static_cast<uint32_t>(tex0), static_cast<uint32_t>(tex0 >> 32), kGsTex0_1, 0x0u});
@@ -758,23 +760,23 @@ namespace mm
             putWords(at + 0x60u, {0x30000056u, layerTag, 0x1000101u, 0x6C560012u});
             putWords(at + 0x70u, {0x10000000u, 0x0u, 0x300007Cu, 0x20001C2u});
             putWords(at + 0x80u, {0x10000000u, 0x0u, 0x14000000u, 0x11000000u});
-            uint32_t source = static_cast<uint32_t>(buffers[buffer]);
+            uint32_t source = buffers[buffer];
             at += 0x90u;
             uint32_t chunks = 0;
-            for (; chunks < 0x46; chunks += 8)
+            for (; chunks < 70; chunks += 8)
             {
                 for (uint32_t k = 0; k < 8; ++k)
                     chunk(at + 0x20u * k, source + 0x200u * k);
                 at += 0x100u;
                 source += 0x1000u;
             }
-            for (; chunks < 0x4E; ++chunks)
+            for (; chunks < 78; ++chunks)
             {
                 chunk(at, source);
                 at += 0x20u;
                 source += 0x200u;
             }
-            layer->groundPackets[buffer] = at + 0x10u;
+            layer->groundPackets[buffer] = GuestPtr<uint32_t>{at + 0x10u};
             putWords(at + 0x0u, {0x60000000u, 0x0u, 0x0u, 0x0u});
             putWords(at + 0x10u, {0x10000002u, 0x0u, 0x11000000u, 0x50000002u});
             putWords(at + 0x20u, {0x8001u, 0x10000000u, 0xEu, 0x0u});
@@ -787,7 +789,7 @@ namespace mm
             putWords(at + 0x90u, {0x60000000u, 0x0u, 0x0u, 0x0u});
             at += 0xA0u;
         }
-        layer->endPacket = at;
+        layer->endPacket = GuestPtr<uint32_t>{at};
         putWords(at + 0x0u, {0x10000002u, 0x0u, 0x11000000u, 0x50000002u});
         putWords(at + 0x10u, {0x8001u, 0x10000000u, 0xEu, 0x0u});
         putWords(at + 0x20u, {0x44u, 0x20u, 0x42u, 0x0u});
@@ -803,7 +805,7 @@ namespace mm
     void SnowLayer_InitParams(GuestPtr<SnowLayer> layer)
     {
         port::GuestFrame<0x50> frame; // spills only: the callees' frames start where they did
-        const auto randomScale = [] { return fromInt(sdk::abs(static_cast<int32_t>(Random_Next()))) / ps2f(10000.0f); };
+        const auto randomScale = [] { return fromInt(sdk::abs(Random_Next())) / ps2f(10000.0f); };
         putWords(addressOf(layer->spriteST[0]), {0x0u, 0x0u, 0x3F800000u, 0x0u});
         putWords(addressOf(layer->spriteST[1]), {0x3F800000u, 0x3F800000u, 0x3F800000u, 0x0u});
         putWords(addressOf(layer->spriteSize), {0x41200000u, 0x40A00000u, 0x0u, 0x0u});
@@ -823,7 +825,7 @@ namespace mm
         {
             const ps2f angle = sdk::fmodf(randomScale(), ps2f(6.2831855f)) - ps2f(3.1415927f);
             layer->angles[i] = angle;
-            sdk::sceVu0RotMatrixY(addressOf(layer->turns[4 * i]), globals::kIdentityMatrix, angle);
+            sdk::sceVu0RotMatrixY(GuestPtr<Vec4>::of(layer->turns[4 * i]), globals::kIdentityMatrix, angle);
         }
         for (Vec4 &flake : layer->flakes)
         {
@@ -843,7 +845,7 @@ namespace mm
     // matrices rebuilt, the 32 flakes move 0.03 in y (back to -40 once they reach 0); the projection (800 by 800, 768
     // away, 1 to 50) is multiplied by the view matrix; then the pass's ground packet, the frame's chunk packet, the
     // pass's flake packet and the end packet are queued.
-    void SnowLayer_Draw(GuestPtr<SnowLayer> layer, int pass, int packet, int clock, GuestPtr<Vec4> view)
+    void SnowLayer_Draw(GuestPtr<SnowLayer> layer, int pass, GuestPtr<uint32_t> packet, int clock, GuestPtr<Vec4> view)
     {
         using namespace vu0;
         struct Locals
@@ -859,9 +861,9 @@ namespace mm
         else
             t = sdk::abs(clock - kSecondsPerDay);
         layer->flakesPerQuad = t / 1500 + 1;
-        const uint32_t start = layer->startPackets[pass];
-        port::store<uint32_t>(start + 0x20u, (port::load<uint32_t>(start + 0x20u) & 0x00FFFFFFu) | (static_cast<uint32_t>(t / 144) << 24)); // RGBAQ's A
-        port::store<int32_t>(layer->groundPackets[pass] + 0x24u, t / 180); // ALPHA_1's FIX
+        uint32_t &rgba = layer->startPackets[pass][8];
+        rgba = (rgba & 0x00FFFFFFu) | (static_cast<uint32_t>(t / 144) << 24); // RGBAQ's A
+        layer->groundPackets[pass][9] = static_cast<uint32_t>(t / 180); // ALPHA_1's FIX
         layer->gifTag[3] = 0;
         layer->gifTag[2] = 0x4242;
         layer->gifTag[1] = 0x403B4000u;
@@ -876,7 +878,7 @@ namespace mm
                 layer->angles[i] = angle;
                 if (!(angle <= ps2f(3.1415927f)))
                     layer->angles[i] = angle - ps2f(6.2831855f);
-                sdk::sceVu0RotMatrixY(addressOf(layer->turns[4 * i]), globals::kIdentityMatrix, layer->angles[i]);
+                sdk::sceVu0RotMatrixY(GuestPtr<Vec4>::of(layer->turns[4 * i]), globals::kIdentityMatrix, layer->angles[i]);
             }
             for (Vec4 &flake : layer->flakes)
             {
@@ -890,7 +892,7 @@ namespace mm
         // own pass stays the original's)
         frame->screen = Vec4{800.0f * (port::enhance::inSidePass() ? port::enhance::widescreen() : 1.0f), 800.0f, 1.0f, 10.0f};
         const GuestPtr<Vec4> projection = GuestPtr<Vec4>::of(layer->projection[0]);
-        Math_ProjectionMatrix(GuestPtr<ps2f>{projection.address}, frame.at(&Locals::screen).as<ps2f>(), ps2f(768.0f),
+        Math_ProjectionMatrix(projection.as<ps2f>(), frame.at(&Locals::screen).as<ps2f>(), ps2f(768.0f),
                               ps2f(1.0f), ps2f(50.0f));
         for (int row = 0; row < 4; ++row)
             vf(1 + row) = load(view + row);
@@ -905,15 +907,15 @@ namespace mm
         }
         for (int row = 0; row < 4; ++row)
             store(projection + row, vf(9 + row));
-        Dma_AppendCall(static_cast<int>(layer->groundPackets[pass]));
+        Dma_AppendCall(layer->groundPackets[pass]);
         Dma_AppendCall(packet);
-        Dma_AppendCall(static_cast<int>(layer->startPackets[pass]));
-        Dma_AppendCall(static_cast<int>(layer->endPacket));
+        Dma_AppendCall(layer->startPackets[pass]);
+        Dma_AppendCall(layer->endPacket);
     }
 
     GuestPtr<SnowLayer> SnowLayer_DeletingDtor(GuestPtr<SnowLayer> layer, int16_t deleteFlag)
     {
-        return GuestPtr<SnowLayer>{layerDeletingDtor(layer.address, deleteFlag)};
+        return layerDeletingDtor(layer, deleteFlag);
     }
 
     PORT_FN(WaterBottomLayer_ctor);

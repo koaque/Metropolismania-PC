@@ -72,7 +72,7 @@ namespace mm::bot
 
         bool laptopHas(int32_t entry)
         {
-            const int32_t count = static_cast<int32_t>(globals::laptopEntryCount.get());
+            const int32_t count = static_cast<int32_t>(globals::laptopEntryCount);
             for (int32_t i = 0; i < count && i < 14; ++i)
                 if (globals::laptopEntries[i] == entry)
                     return true;
@@ -188,7 +188,7 @@ namespace mm::bot
         // MMPC_BOT_RESERVE in force: set, and the stage reached MMPC_BOT_RESERVE_STAGE.
         int32_t reserveNow()
         {
-            return config().reserve > 0 && globals::stageState()->stage >= config().reserveStage ? config().reserve : 0;
+            return config().reserve > 0 && globals::stageState->stage >= config().reserveStage ? config().reserve : 0;
         }
 
         bool debug()
@@ -324,7 +324,7 @@ namespace mm::bot
         {
             std::ostringstream o;
             const int32_t clock = city->clock;
-            o << "stage " << globals::stageState()->stage << " month " << city->monthCount << " " << (clock / 3600) % 24 << ":"
+            o << "stage " << globals::stageState->stage << " month " << city->monthCount << " " << (clock / 3600) % 24 << ":"
               << ((clock / 60) % 60 < 10 ? "0" : "") << (clock / 60) % 60;
             return o.str();
         }
@@ -502,7 +502,7 @@ namespace mm::bot
         void watchCity(GuestPtr<CityScene> city)
         {
             State &s = state();
-            const GuestPtr<StageState> stage = globals::stageState();
+            const GuestPtr<StageState> stage = globals::stageState;
             s.population = city->map->population;
             s.approval = city->approval;
             s.money = stage->money;
@@ -835,7 +835,7 @@ namespace mm::bot
                 // A wish claim counts up with what the neighbours supply (a home's claim on factories within 4 tiles is a
                 // complaint about them): no building placed meets it, so only needs are open claims here.
                 const GuestPtr<ClaimEntry> entry = Claim_GetList(btype->claimB) + obj.claimSlot;
-                if (entry->id == 0 || entry->id == 0x32 || entry->wish != 0)
+                if (entry->id == 0 || entry->id == kRoadClaim || entry->wish != 0)
                     continue;
                 out.push_back({entry->id, obj.tile & 0x7F, obj.tile >> 7, btype->size, entry->reach, btype->category,
                                static_cast<uint8_t>(ClaimMeter_Level(obj.claimMeter))});
@@ -855,7 +855,7 @@ namespace mm::bot
             // The mission's theme (CityScene_MissionProgress: offices 1, lessons and leisure 7, fishing ports 3, fields 4,
             // homes 5 of size 3 and up), weighed above the claims while its share is short of the target.
             static const int32_t kMissionCategory[] = {-1, 1, 7, 3, 4, 5};
-            const GuestPtr<StageState> stage = globals::stageState();
+            const GuestPtr<StageState> stage = globals::stageState;
             const int32_t mission = stage->missionKind;
             const int32_t wanted = mission >= 1 && mission < 6 ? kMissionCategory[mission] : -1;
             const bool missionShort = wanted >= 0 && CityScene_MissionProgress(city) < stage->missionTarget;
@@ -979,7 +979,7 @@ namespace mm::bot
                 meetsOther = meetsOther || c.category != 5;
             }
             static const int32_t kMissionCategory[] = {-1, 1, 7, 3, 4, 5};
-            const GuestPtr<StageState> stage = globals::stageState();
+            const GuestPtr<StageState> stage = globals::stageState;
             const int32_t mission = stage->missionKind;
             const int32_t wanted = mission >= 1 && mission < 6 ? kMissionCategory[mission] : -1;
             const GuestPtr<BuildingType> btype = globals::buildingType(type);
@@ -1274,16 +1274,16 @@ namespace mm::bot
             uint32_t offset = i + group->perVariant * (static_cast<uint32_t>(obj.family) % group->variants) * 4u;
             if (group->perVariant >= 2)
                 offset += static_cast<uint32_t>((city->monthCount % 12) / 4) * 4u;
-            return GuestPtr<GoodsRecord>{globals::goodsSectionB.get() + 0x88u * (offset + group->first)};
+            return globals::goodsRecords.get() + static_cast<int32_t>(offset + group->first);
         }
 
         std::string goodsName(GuestPtr<GoodsRecord> record)
         {
             std::string out;
-            const uint32_t at = globals::goodsSectionC.get() + record->name;
-            for (uint32_t i = 0; i < 0x20; ++i)
+            const GuestPtr<char> text = globals::goodsTexts.get() + record->name;
+            for (int32_t i = 0; i < 0x20; ++i)
             {
-                const char ch = static_cast<char>(port::load<uint8_t>(at + i));
+                const char ch = text[i];
                 if (ch == '\0')
                     break;
                 out.push_back(ch);
@@ -1400,7 +1400,7 @@ namespace mm::bot
             // The town plan: the centre is where the player stands when the stage starts; a batch of 24 road blocks now, then
             // another every 3000 frames of the city view while the plan has blocks left.
             // The tour (MMPC_BOT_TOUR, or a stage before MMPC_BOT_PLAY_FROM): no town, the stage ends after tourFrames.
-            const bool touring = config().tour || globals::stageState()->stage < config().playFrom;
+            const bool touring = config().tour || globals::stageState->stage < config().playFrom;
             if (config().roads && !touring)
             {
                 if (s.centreX < 0)
@@ -1432,11 +1432,11 @@ namespace mm::bot
                 {
                     s.skipping = true;
                     ++s.stagesSkipped;
-                    milestone("stage " + std::to_string(globals::stageState()->stage) + " not cleared after " +
+                    milestone("stage " + std::to_string(globals::stageState->stage) + " not cleared after " +
                               std::to_string(config().stageMonths) + " months: ended with the developer combination at " + when(city) +
                               ", population " + std::to_string(city->map->population));
                 }
-                globals::stageState()->flags = static_cast<uint16_t>(globals::stageState()->flags | 2u);
+                globals::stageState->flags = static_cast<uint16_t>(globals::stageState->flags | 2u);
                 return press(static_cast<uint16_t>(kCircle | kStart | kSelect), 30, 30);
             }
             if (touring)
@@ -1444,7 +1444,7 @@ namespace mm::bot
                 s.skipping = !config().tour; // its stage flag 2 goes again when play starts (watchCity)
                 if (++s.tourFramesInStage >= config().tourFrames)
                 {
-                    globals::stageState()->flags = static_cast<uint16_t>(globals::stageState()->flags | 2u);
+                    globals::stageState->flags = static_cast<uint16_t>(globals::stageState->flags | 2u);
                     return press(static_cast<uint16_t>(kCircle | kStart | kSelect), 30, 30);
                 }
                 return 0;
@@ -1649,20 +1649,20 @@ namespace mm::bot
         // Words_MatchTypedAnswer compares them (the lookups of currentCode, answerRecord and bankString in words.cpp).
         std::string expectedAnswer()
         {
-            const GuestPtr<Words> words = globals::words();
+            const GuestPtr<Words> words = globals::words;
             const int lineCode = words->scriptWords[words->scriptPos] - 5000;
             const int lineBank = lineCode / 1000, lineIndex = lineCode % 1000;
             const auto typeBase = [] {
-                return globals::wordsTables()->typeBases + static_cast<int32_t>(Words_GetBuildingTypeB(globals::words()));
+                return globals::wordsTables->typeBases + static_cast<int32_t>(Words_GetBuildingTypeB(globals::words));
             };
-            const uint32_t line = lineBank == 2 ? globals::wordsTables()->lineRemap[lineIndex + typeBase()->line]
+            const uint32_t line = lineBank == 2 ? globals::wordsTables->lineRemap[lineIndex + typeBase()->line]
                                                 : globals::wordsBank(lineBank)->lineOffsets[lineIndex];
             const int code = globals::wordsBank(lineBank)->lineCodes[static_cast<int32_t>(words->column + line)];
             if (code < 5000)
                 return {};
             const int bank = (code - 5000) / 1000, index = (code - 5000) % 1000;
             const GuestPtr<WordsAnswer> record =
-                bank == 2 ? globals::wordsBank(2)->answers + static_cast<int32_t>(globals::wordsTables()->answerRemap[index + typeBase()->answer])
+                bank == 2 ? globals::wordsBank(2)->answers + static_cast<int32_t>(globals::wordsTables->answerRemap[index + typeBase()->answer])
                           : globals::wordsBank(bank)->answers + index;
             if ((record + 1)->first - record->first < 2)
                 return {};
@@ -1726,7 +1726,7 @@ namespace mm::bot
                 return press(kTriangle, 3, 20);
             }
             const GuestPtr<TownPagesIndex> index = pages->index;
-            const int32_t types = globals::familyTypeCount.get();
+            const int32_t types = globals::familyTypeCount;
             const int32_t type = Family_GetTypeIndex(static_cast<int>(s.inviteFamily));
             if (type < 0 || type >= types || index[type].count == 0)
             {
@@ -1779,7 +1779,7 @@ namespace mm::bot
             std::string out;
             if (!box)
                 return out;
-            const uint32_t font = globals::fontData.get();
+            const uint32_t font = globals::fontData.get().address;
             for (int32_t row = 0; row < box->rows && row < 8; ++row)
             {
                 std::string line;
@@ -1807,7 +1807,7 @@ namespace mm::bot
                 return press(kTriangle, 3, 10);
             if (debug() && s.modeFrames % 300u == 0u)
             {
-                const GuestPtr<Words> words = globals::words();
+                const GuestPtr<Words> words = globals::words;
                 std::cerr << "[bot] talk " << s.modeFrames << " frames: script position " << words->scriptPos << " column "
                           << words->column << ", city mode depth " << s.modeDepth << ", pad focus " << globals::padFocusOwner.get()
                           << " mask 0x" << std::hex << globals::padFocusMask.get() << std::dec;
@@ -1941,7 +1941,7 @@ namespace mm::bot
                         int32_t target = -1;
                         if (const int32_t yes = find("Please introduce me!"); yes >= 0 && count == 2)
                         {
-                            const uint32_t family = globals::words()->ctx->result;
+                            const uint32_t family = globals::words->ctx->result;
                             // An offer without a family in the script's result is a story event's own (the Crazy Cult's
                             // "I want you to meet someone called Asuka": the script asks again until it is taken): taken.
                             const bool spare = reserveNow() == 0 || city->applicants->count < 32 - kStoryPlaces;
@@ -2113,10 +2113,10 @@ namespace mm::bot
             s.modeDepth = city->modeDepth;
             watchCity(city);
             watchEvents(city);
-            if (config().money && globals::stageState()->money < 50000)
-                globals::stageState()->money = 100000;
+            if (config().money && globals::stageState->money < 50000)
+                globals::stageState->money = 100000;
             if (config().devmode)
-                globals::stageState()->flags = static_cast<uint16_t>(globals::stageState()->flags | 2u);
+                globals::stageState->flags = static_cast<uint16_t>(globals::stageState->flags | 2u);
             if (config().maxFrames != 0 && s.cityFrames >= config().maxFrames)
                 finish("frame limit");
             if (s.cityFrames % 3600u == 0u)

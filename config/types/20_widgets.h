@@ -50,7 +50,7 @@ struct MsgWin {
     Widget base;
     A3DObject *model;          /* +0x0C window model */
     TextBox *text;             /* +0x10 */
-    uint32_t arrowPacket;      /* +0x14 blinking "more" arrow */
+    Frame *arrowPacket;        /* +0x14 blinking "more" arrow */
     char source[0x200];        /* +0x018 the message being typed */
     char lines[0x94];          /* +0x218 four lines of 36 columns, as shown */
     char *readAt;              /* +0x2AC the next character of the message (mm_MsgWin_TypeNext) */
@@ -108,7 +108,7 @@ struct TalkConv {
     NameEntry *nameEntry;      /* +0x2DC while entering a name (state 8) */
     TalkCard *card;            /* +0x2E0 */
     int32_t code;              /* +0x2E4 what the script returned for the last piece: -0x1777 the end, -0x7D5 a menu with no
-                                  choice, -0x7D1 a typed answer, below -0x7A8 a name to enter (mm_TalkConv_NextLine) */
+                                  choice, -0x7D1 goods offered, below -0x7A8 a name to enter (mm_TalkConv_NextLine; talk_code in game_constants.h) */
     char text[0x200];          /* +0x2E8 the piece of text being shown */
     int32_t byFamily;          /* +0x4E8 the talk's target, as mm_TalkConv_Start was given it */
     int32_t person;            /* +0x4EC */
@@ -117,5 +117,5 @@ struct TalkConv {
     int32_t peopleInside;      /* +0x4F8 the building has people inside (type flag 0x40) */
     int32_t origin;            /* +0x4FC how the talk began (TalkSession.origin) */
     int32_t ended;             /* +0x500 the conversation reached its end (the friendship went up) */
-    int32_t typedAnswer;       /* +0x504 the script asked for a typed answer */
+    int32_t offeredGoods;      /* +0x504 the script offered goods: the friendship does not rise at the end of such a talk */
 };

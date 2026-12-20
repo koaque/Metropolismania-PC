@@ -21,9 +21,9 @@ namespace mm
     {
         Widget_ctor(GuestPtr<Widget>::of(talk->base));
         talk->base.vtable = globals::kTalkVtable;
-        talk->city = GuestPtr<CityScene>{0};
-        talk->view = GuestPtr<TalkView>{0};
-        talk->conversation = GuestPtr<Widget>{0};
+        talk->city = null;
+        talk->view = null;
+        talk->conversation = null;
         talk->endChoosing = 0;
         return talk;
     }
@@ -92,7 +92,7 @@ namespace mm
             talk->base.state = widget_state::kChoosing;
             return;
         }
-        const GuestPtr<TalkConv> conv{talk->conversation.address};
+        const GuestPtr<TalkConv> conv = talk->conversation.as<TalkConv>();
         if (talk->person == kNoPerson)
             TalkConv_Start(conv, 1, talk->family, talk->member, talk->slot, talk->origin);
         else
@@ -126,12 +126,12 @@ namespace mm
         if (const uint32_t conversation = talk->conversation.address)
         {
             port::callGuest<void>(vtableOf(conversation)->dtor, conversation, 1);
-            talk->conversation = GuestPtr<Widget>{0};
+            talk->conversation = null;
         }
         if (const uint32_t remaining = talk->view.address)
         {
             port::callGuest<void>(vtableOf(remaining)->dtor, remaining, 1);
-            talk->view = GuestPtr<TalkView>{0};
+            talk->view = null;
         }
         talk->city->hudVisible[1] = 1;
         talk->city->hudVisible[2] = 1;
@@ -189,11 +189,10 @@ namespace mm
     // returned.
     int Talk_Update(GuestPtr<TalkSession> talk)
     {
-        const uint32_t t = talk.address;
         const auto callSlot = [](uint32_t object, uint32_t WidgetVtable::*slot) {
             return port::callGuest<int64_t>(widgetMethod(object, slot), object);
         };
-        if (talk->view.address != 0u)
+        if (talk->view)
             callSlot(talk->view.address, &WidgetVtable::update);
         const uint32_t conv = talk->conversation.address;
         if (conv != 0u)
@@ -202,10 +201,10 @@ namespace mm
             if (talk->view->scrollMode == 3 && callSlot(talk->conversation.address, &WidgetVtable::getState) == widget_state::kIdle)
                 talk->view->scrollMode = 0;
         }
-        const int state = Widget_Update(GuestPtr<Widget>{t});
+        const int state = Widget_Update(talk.as<Widget>());
         if (state == widget_state::kChoosing)
             Talk_ChooseInput(talk);
-        if (talk->view.address != 0u)
+        if (talk->view)
             talk->view->choosing = state == widget_state::kChoosing ? 0 : 1;
         return state;
     }
@@ -217,7 +216,7 @@ namespace mm
     void Talk_ChooseInput(GuestPtr<TalkSession> talk)
     {
         port::GuestFrame<0x30> frame;
-        const GuestPtr<uint32_t> choiceAt{frame.ptr().address + 0x2Cu};
+        const GuestPtr<uint32_t> choiceAt = frame.local<uint32_t>(0x2C);
         const auto closeSlot = [](uint32_t object) {
             port::callGuest<int64_t>(widgetMethod(object, &WidgetVtable::close), object);
         };
@@ -236,7 +235,7 @@ namespace mm
         if (talk->building == kNoObject)
         {
             talk->member = *choiceAt.as<int32_t>();
-            TalkConv_Start(GuestPtr<TalkConv>{talk->conversation.address}, 1, talk->family, talk->member, talk->slot, talk->origin);
+            TalkConv_Start(talk->conversation.as<TalkConv>(), 1, talk->family, talk->member, talk->slot, talk->origin);
         }
         else
         {
@@ -244,7 +243,7 @@ namespace mm
             const GuestPtr<MapPerson> person = talk->city->map->people + talk->person;
             talk->family = person->family;
             talk->member = person->member;
-            TalkConv_Start(GuestPtr<TalkConv>{talk->conversation.address}, 0, talk->person, talk->building, talk->slot,
+            TalkConv_Start(talk->conversation.as<TalkConv>(), 0, talk->person, talk->building, talk->slot,
                            talk->origin);
         }
         talk->view->scrollMode = 3;
@@ -253,7 +252,7 @@ namespace mm
 
     namespace
     {
-        GuestPtr<Camera> cityCamera(GuestPtr<TalkView> view) { return GuestPtr<Camera>{view->city->cityCamera.address}; }
+        GuestPtr<Camera> cityCamera(GuestPtr<TalkView> view) { return view->city->cityCamera.as<Camera>(); }
     }
 
     // Starts a talk (once: a session already running answers 0) and makes the view for it. `byFamily` 0 talks to a building
@@ -290,7 +289,7 @@ namespace mm
         {
             talk->building = target;
             talk->person = member;
-            if (talk->person == 0x1770)
+            if (talk->person == kNoPerson)
             {
                 talk->family = 0;
                 talk->member = 6;
@@ -309,11 +308,11 @@ namespace mm
         else
         {
             talk->building = kNoObject;
-            talk->person = 0x1770;
+            talk->person = kNoPerson;
             talk->family = target;
             talk->member = member;
             talk->peopleInside = 1;
-            if (Family_InCity(static_cast<uint32_t>(talk->family)) != 0)
+            if (Family_InCity(talk->family) != 0)
             {
                 const GuestPtr<CityMap> map = talk->city->map;
                 talk->building = Map_FindFamilyHome(map, static_cast<uint16_t>(static_cast<uint32_t>(talk->family)))->id;
@@ -329,13 +328,13 @@ namespace mm
         bool isNear = true;
         if (talk->building != kNoObject)
         {
-            const GuestPtr<CityScene> inside{talk->city.address};
+            const GuestPtr<CityScene> inside = talk->city;
             const Vec4 &camera = inside->cityCamera->base.eye;
             const GuestPtr<MapObject> object = Map_GetRecord(inside->map, talk->building);
             const ps2f size = fromInt(typeOf(object)->size);
             const uint32_t tile = object->tile;
-            const ps2f centreX = ((fromInt(static_cast<int32_t>(tile & 0x7Fu)) - ps2f(64.0f)) + size / ps2f(2.0f));
-            const ps2f centreZ = ((fromInt(0x80 - static_cast<int32_t>(tile >> 7)) - ps2f(64.0f)) - size / ps2f(2.0f));
+            const ps2f centreX = worldX(xOf(tile)) + size / ps2f(2.0f);
+            const ps2f centreZ = worldZ(zOf(tile)) - size / ps2f(2.0f);
             frame->eye.x = camera.x;
             frame->middle.x = centreX;
             frame->eye.z = camera.z;
@@ -350,67 +349,57 @@ namespace mm
             store(frame.at(&Locals::distance), vf(9));
             isNear = frame->distance.x <= ps2f(20.0f);
         }
-        // The view: made, built by the constructor from the session's fields, and kept in view.
-        const auto makeView = [&](uint32_t size, auto construct) {
-            uint32_t view = sdk::operator_new(size);
-            if (view != 0u)
-                view = construct(view);
-            talk->view = GuestPtr<TalkView>{view};
-        };
         const auto cityNow = [&]() { return talk->city; };
         if (byFamily == 0)
         {
             if (talk->peopleInside != 0)
             {
-                if (talk->person == 0x1770)
+                if (talk->person == kNoPerson)
                 {
                     if (isMyHome != 0)
-                        makeView(0x2A0u, [&](uint32_t view) { return MyHome_ctor(GuestPtr<TalkView>{view}, cityNow(), talk->building).address; });
+                        talk->view = lifetime::createSized(0x2A0u, MyHome_ctor, cityNow(), talk->building);
                     else if (isNear)
-                        makeView(0x290u, [&](uint32_t view) { return TalkBldgNear_ctor(GuestPtr<TalkView>{view}, cityNow(), talk->building).address; });
+                        talk->view = lifetime::createSized(0x290u, TalkBldgNear_ctor, cityNow(), talk->building);
                     else
-                        makeView(0x290u, [&](uint32_t view) { return TalkBldgFar_ctor(GuestPtr<TalkView>{view}, cityNow(), talk->building).address; });
+                        talk->view = lifetime::createSized(0x290u, TalkBldgFar_ctor, cityNow(), talk->building);
                     talk->singleTarget = 0;
                 }
                 else
                 {
                     if (isNear)
-                        makeView(0x2A0u, [&](uint32_t view) { return TalkOccupantNear_ctor(GuestPtr<TalkView>{view}, cityNow(), talk->building, talk->person).address; });
+                        talk->view = lifetime::createSized(0x2A0u, TalkOccupantNear_ctor, cityNow(), talk->building, talk->person);
                     else
-                        makeView(0x2A0u, [&](uint32_t view) { return TalkOccupantFar_ctor(GuestPtr<TalkView>{view}, cityNow(), talk->building, talk->person).address; });
+                        talk->view = lifetime::createSized(0x2A0u, TalkOccupantFar_ctor, cityNow(), talk->building, talk->person);
                     talk->singleTarget = 1;
                 }
             }
             else
             {
                 if (isNear)
-                    makeView(0x2A0u, [&](uint32_t view) { return TalkPersonNear_ctor(GuestPtr<TalkView>{view}, cityNow(), talk->person).address; });
+                    talk->view = lifetime::createSized(0x2A0u, TalkPersonNear_ctor, cityNow(), talk->person);
                 else
-                    makeView(0x2A0u, [&](uint32_t view) { return TalkPersonFar_ctor(GuestPtr<TalkView>{view}, cityNow(), talk->person).address; });
+                    talk->view = lifetime::createSized(0x2A0u, TalkPersonFar_ctor, cityNow(), talk->person);
                 talk->singleTarget = 1;
             }
         }
         else if (talk->member == 6)
         {
-            makeView(0x270u, [&](uint32_t view) { return TalkPhoneFamily_ctor(GuestPtr<TalkView>{view}, cityNow(), talk->family).address; });
+            talk->view = lifetime::createSized(0x270u, TalkPhoneFamily_ctor, cityNow(), talk->family);
             talk->singleTarget = 0;
         }
         else
         {
-            makeView(0x2A0u, [&](uint32_t view) { return TalkPhoneMember_ctor(GuestPtr<TalkView>{view}, cityNow(), talk->family, talk->member).address; });
+            talk->view = lifetime::createSized(0x2A0u, TalkPhoneMember_ctor, cityNow(), talk->family, talk->member);
             talk->singleTarget = 1;
         }
         const uint32_t view = talk->view.address;
         port::callGuest<void>(widgetMethod(view, &WidgetVtable::open), view);
-        uint32_t conversation = sdk::operator_new(0x508u);
-        if (conversation != 0u)
-            conversation = TalkConv_ctor(GuestPtr<TalkConv>{conversation}, cityNow()).address;
-        talk->conversation = GuestPtr<Widget>{conversation};
+        talk->conversation = lifetime::create(TalkConv_ctor, cityNow()).as<Widget>();
         Widget_Open(talk.as<Widget>());
         city->hudVisible[1] = 0;
         city->hudVisible[2] = 0;
         city->hudVisible[3] = 0;
-        for (uint32_t pose = 0; pose < 0x20; ++pose)
+        for (uint32_t pose = 0; pose < 32; ++pose)
             talk->poses[pose].family = 0;
         return 1;
     }
@@ -421,11 +410,11 @@ namespace mm
         if (talk)
         {
             talk->base.vtable = globals::kTalkVtable;
-            lifetime::deleteVirtual(talk.field(&TalkSession::conversation).address, 8);
-            lifetime::deleteVirtual(talk.field(&TalkSession::view).address, 8);
-            Widget_dtor(GuestPtr<Widget>{talk.address}, 0);
+            lifetime::destroyVirtual(talk->conversation);
+            lifetime::destroyVirtual(talk->view);
+            Widget_dtor(talk.as<Widget>(), 0);
             if (0 < deleteFlag)
-                sdk::operator_delete(talk.address);
+                sdk::operator_delete(talk);
         }
         return talk;
     }
@@ -436,20 +425,13 @@ namespace mm
     // window (card), with no money panel (panel) or name entry (nameEntry) yet.
     GuestPtr<TalkConv> TalkConv_ctor(GuestPtr<TalkConv> conv, GuestPtr<CityScene> city)
     {
-        const uint32_t c = conv.address;
-        MsgWin_ctor(GuestPtr<MsgWin>{c});
+        MsgWin_ctor(conv.as<MsgWin>());
         conv->base.base.vtable = globals::kTalkConvVtable;
         conv->city = city;
-        uint32_t memory = sdk::operator_new(0x20u);
-        if (memory != 0u)
-            memory = MenuWin_ctor(GuestPtr<MenuWin>{memory}).address;
-        conv->menu = GuestPtr<MenuWin>{memory};
-        memory = sdk::operator_new(0x38u);
-        if (memory != 0u)
-            memory = TalkCard_ctor(GuestPtr<TalkCard>{memory}, city).address;
-        conv->card = GuestPtr<TalkCard>{memory};
-        conv->panel = GuestPtr<Widget>{0u};
-        conv->nameEntry = GuestPtr<NameEntry>{0u};
+        conv->menu = lifetime::create(MenuWin_ctor);
+        conv->card = lifetime::create(TalkCard_ctor, city);
+        conv->panel = null;
+        conv->nameEntry = null;
         return conv;
     }
 
@@ -488,12 +470,11 @@ namespace mm
     // at a person, 3 a phone call).
     void TalkConv_Start(GuestPtr<TalkConv> conv, int byFamily, int target, int buildingOrMember, int slot, int origin)
     {
-        const uint32_t c = conv.address;
         conv->ended = 0;
-        conv->typedAnswer = 0;
+        conv->offeredGoods = 0;
         conv->byFamily = byFamily;
         conv->origin = origin;
-        const GuestPtr<CityScene> city{conv->city.address};
+        const GuestPtr<CityScene> city = conv->city;
         uint32_t charType;
         if (byFamily == 0)
         {
@@ -514,7 +495,7 @@ namespace mm
             conv->member = buildingOrMember;
             conv->peopleInside = 1;
         }
-        MsgWin_SetMessage(GuestPtr<MsgWin>{c}, slot, globals::charClass(charType)->voice);
+        MsgWin_SetMessage(conv.as<MsgWin>(), slot, globals::charClass(charType)->voice);
     }
 
     // Updates the conversation: the money panel (panel), the name entry (nameEntry; in state 8 a finished entry, result 2, is stored at the
@@ -526,17 +507,17 @@ namespace mm
     {
         const uint32_t c = conv.address;
         const auto callSlot = [](uint32_t object) { return port::callGuest<int64_t>(widgetMethod(object, &WidgetVtable::update), object); };
-        if (conv->panel.address != 0u)
+        if (conv->panel)
             callSlot(conv->panel.address);
-        if (conv->nameEntry.address != 0u && conv->base.base.state == widget_state::kNameEntry)
+        if (conv->nameEntry && conv->base.base.state == widget_state::kNameEntry)
         {
             if (NameEntry_Update(conv->nameEntry) == 2)
             {
                 const int32_t code = conv->code;
-                // Codes below -0x7A8 take the typed name into the stage state's names[code + 0x7D0].
-                if (code < -0x7A8)
-                    sdk::strcpy(globals::kStageState + (static_cast<uint32_t>(code + 0x7D0) << 4),
-                                conv->nameEntry.field(&NameEntry::name).address);
+                // Codes below -0x7A8 take the typed name into the stage state's names[code - talk_code::kNames].
+                if (code < talk_code::kAnswers)
+                    sdk::strcpy(globals::stageName(code - talk_code::kNames),
+                                conv->nameEntry.field(&NameEntry::name));
                 else
                     Words_MatchTypedAnswer(conv->script, conv->nameEntry.field(&NameEntry::name));
                 NameEntry_Close(conv->nameEntry);
@@ -548,7 +529,7 @@ namespace mm
         // MsgWin_Update in its typing state hands back the s0 it was called with, which in the original is this conversation.
         const int32_t callerS0 = port::guestS0();
         port::setGuestS0(static_cast<int32_t>(c));
-        const int result = MsgWin_Update(GuestPtr<MsgWin>{c});
+        const int result = MsgWin_Update(conv.as<MsgWin>());
         port::setGuestS0(callerS0);
         if (result != 7)
             return result;
@@ -562,29 +543,28 @@ namespace mm
         conv->code = 0;
         conv->base.base.state = widget_state::kActive;
         TalkConv_NextLine(conv);
-        if (conv->panel.address != 0u)
-            conv->panel.as<TalkMoney>()->amount = globals::stageState()->money;
+        if (conv->panel)
+            conv->panel.as<TalkMoney>()->amount = globals::stageState->money;
         return result;
     }
 
     // Reads the next piece of the script into the message window's buffer (text) and acts on what the script returned
-    // (code): at the end of a conversation (-0x1777) the speaker's friendship goes up once (by the speaker's class bits
+    // (code): at the end of a conversation (kEnd) the speaker's friendship goes up once (by the speaker's class bits
     // 21 to 23 plus 4; not for a person asleep, activity 5, in a building with people inside unless the talk came from
     // an event actor or a call, origin 2 or 3, nor for a family member whose schedule says asleep unless phoned, origin
-    // 3) and the end flag (ended) is set; a menu with no choice (-0x7D5) sets the end flag too and -0x7D1 sets the
-    // typed answer flag (typedAnswer). The text is then shown (mm_MsgWin_NextLine).
+    // 3) and the end flag (ended) is set; the main menu (kQuestions) sets the end flag too and the goods menu (kGoods) the flag that
+    // goods were offered (offeredGoods), which keeps the friendship as it is. The text is then shown (mm_MsgWin_NextLine).
     void TalkConv_NextLine(GuestPtr<TalkConv> conv)
     {
-        const uint32_t c = conv.address;
         if (conv->base.base.state != widget_state::kActive)
             return;
-        const int code = Words_Step(GuestPtr<int32_t>{static_cast<uint32_t>(conv->script)}, GuestPtr<char>{c + 0x2E8u});
+        const int code = Words_Step(GuestPtr<int32_t>{static_cast<uint32_t>(conv->script)}, conv.field(&TalkConv::text));
         conv->code = code;
-        if (code == -0x1777)
+        if (code == talk_code::kEnd)
         {
-            if (conv->typedAnswer == 0)
+            if (conv->offeredGoods == 0)
             {
-                const GuestPtr<CityScene> city{conv->city.address};
+                const GuestPtr<CityScene> city = conv->city;
                 const int32_t origin = conv->origin;
                 const auto points = [](uint32_t charType) {
                     const GuestPtr<CharClass> cls = globals::charClass(charType);
@@ -596,27 +576,27 @@ namespace mm
                     const bool asleep = origin != 2 && origin != 3 && conv->peopleInside != 0 && person->activity == 5;
                     if (!asleep)
                         TalkStatus_AddFriendshipAfterBreak(person->family, person->member, GuestPtr<uint8_t>::of(person->status), points(person->charType),
-                                             GuestPtr<uint32_t>{port::guest(&city->approval)});
+                                             GuestPtr<int32_t>::of(city->approval));
                 }
                 else
                 {
                     const int family = conv->family, member = conv->member;
-                    if (origin == 3 || Schedule_MemberActivity(city, static_cast<uint32_t>(family), member) != 5)
+                    if (origin == 3 || Schedule_MemberActivity(city, family, member) != 5)
                     {
                         const GuestPtr<Family> record = Family_Get(family, 0);
                         const GuestPtr<FamilyMember> who = GuestPtr<FamilyMember>::of(record->members[0]) + member;
                         MemberStatus_AddFriendshipAfterBreak(family, member, points(who->charType),
-                                               GuestPtr<int32_t>{port::guest(&city->approval)});
+                                               GuestPtr<int32_t>::of(city->approval));
                     }
                 }
                 conv->ended = 1;
             }
         }
-        else if (code == -0x7D5)
+        else if (code == talk_code::kQuestions)
             conv->ended = 1;
-        else if (code == -0x7D1)
-            conv->typedAnswer = 1;
-        MsgWin_NextLine(GuestPtr<MsgWin>{c}, GuestPtr<char>{c + 0x2E8u});
+        else if (code == talk_code::kGoods)
+            conv->offeredGoods = 1;
+        MsgWin_NextLine(conv.as<MsgWin>(), conv.field(&TalkConv::text));
     }
 
     // The conversation window closing: once its close call (the step slot, by 0.1) is done the money panel (panel) is
@@ -627,17 +607,16 @@ namespace mm
     // otherwise a status level of 14 or more drops back to 13.
     void TalkConv_Closing(GuestPtr<TalkConv> conv)
     {
-        const uint32_t c = conv.address;
         if (port::callGuest<int64_t>(conv->base.base.vtable->step, conv, ps2f(0.1f)) == 0)
             return;
-        lifetime::deleteVirtual(c + 0x2D8u, 8);
+        lifetime::destroyVirtual(conv->panel);
         conv->base.base.state = widget_state::kIdle;
         const int32_t origin = conv->origin;
         const auto lowerLevel = [](GuestPtr<uint8_t> status) {
-            if (((*status >> 4) & 0xFu) >= 0xE)
+            if (((*status >> 4) & 0xFu) >= 14)
                 *status = static_cast<uint8_t>((*status & 0x0Fu) | 0xD0u);
         };
-        const GuestPtr<CityScene> city{conv->city.address};
+        const GuestPtr<CityScene> city = conv->city;
         if (conv->byFamily == 0)
         {
             const GuestPtr<MapPerson> person = city->map->people + conv->person;
@@ -649,7 +628,7 @@ namespace mm
                 lowerLevel(GuestPtr<uint8_t>::of(person->status));
             return;
         }
-        if (origin != 3 && Schedule_MemberActivity(city, static_cast<uint32_t>(conv->family), conv->member) == 5)
+        if (origin != 3 && Schedule_MemberActivity(city, conv->family, conv->member) == 5)
             return;
         if (conv->ended != 0 || Words_FriendshipChanged() != 0)
             MemberStatus_RecordTalk(conv->family, conv->member);
@@ -662,21 +641,20 @@ namespace mm
     // missing). A code from -2000 up is a name entry (state 8): the entry window (nameEntry, made when missing) is set up with a slot of
     // the answer table at 0x1C5380 for codes below -1960, else with the script's default answer copied to 0x1F4E90 without its
     // trailing blanks (the longest answer being that of the default). Below -6000 the line is shown and waits for a button: Triangle
-    // (when the script allows cancelling) or, at the end of the conversation (-0x1777 in state 3), Cross closes the panel, the card
+    // (when the script allows cancelling) or, at the end of the conversation (kEnd in state 3), Cross closes the panel, the card
     // and the conversation; any other Cross goes on to the next line.
     void TalkConv_Active(GuestPtr<TalkConv> conv)
     {
-        const uint32_t c = conv.address;
         const auto callSlot = [](uint32_t object, uint32_t WidgetVtable::*slot) { port::callGuest<int64_t>(widgetMethod(object, slot), object); };
         const auto closeAll = [&]() {
-            if (conv->panel.address != 0u)
+            if (conv->panel)
                 callSlot(conv->panel.address, &WidgetVtable::close);
             callSlot(conv->card.address, &WidgetVtable::close);
-            callSlot(c, &WidgetVtable::close);
+            callSlot(conv.address, &WidgetVtable::close);
         };
         const int32_t code = conv->code;
         const int32_t script = conv->script;
-        const GuestPtr<CityScene> city{conv->city.address};
+        const GuestPtr<CityScene> city = conv->city;
         if (code < -6000)
         {
             if (Words_CancelAllowed() != 0 && (Pad_Pressed(0) & pad::kTriangle) != 0)
@@ -686,7 +664,7 @@ namespace mm
             }
             if ((Pad_Pressed(0) & pad::kCross) == 0)
                 return;
-            if (conv->base.base.state == widget_state::kActive && conv->code == -0x1777)
+            if (conv->base.base.state == widget_state::kActive && conv->code == talk_code::kEnd)
                 closeAll();
             else
                 TalkConv_NextLine(conv);
@@ -694,50 +672,39 @@ namespace mm
         }
         if (code >= -2000)
         {
-            if (conv->nameEntry.address == 0u)
-            {
-                uint32_t entry = sdk::operator_new(0x124u);
-                if (entry != 0u)
-                    entry = NameEntry_ctor(GuestPtr<NameEntry>{entry}).address;
-                conv->nameEntry = GuestPtr<NameEntry>{entry};
-            }
-            const GuestPtr<NameEntry> entry{conv->nameEntry.address};
-            if (conv->code < -0x7A8)
-                NameEntry_Setup(entry, 0, 0xF, 0, 0,
-                                GuestPtr<char>{globals::kStageState + (static_cast<uint32_t>(conv->code + 0x7D0) << 4)});
+            if (!conv->nameEntry)
+            conv->nameEntry = lifetime::create(NameEntry_ctor);
+            const GuestPtr<NameEntry> entry = conv->nameEntry;
+            if (conv->code < talk_code::kAnswers)
+                NameEntry_Setup(entry, 0, 15, 0, GuestPtr<char>{0u}, globals::stageName(conv->code - talk_code::kNames));
             else
             {
                 const GuestPtr<char> text = Words_GetEntryDefault();
-                sdk::strcpy(globals::kTalkNameBuffer, text.address);
-                for (uint32_t last = globals::kTalkNameBuffer + static_cast<uint32_t>(sdk::strlen(globals::kTalkNameBuffer)) - 1u;
-                     last >= globals::kTalkNameBuffer; --last)
+                sdk::strcpy(globals::talkNameBuffer, text);
+                for (GuestPtr<char> last = globals::talkNameBuffer + (sdk::strlen(globals::talkNameBuffer) - 1);
+                     !(last < globals::talkNameBuffer); last = last - 1)
                 {
                     if (sdk::strncmp(last, globals::kTalkTextBlank, 1) != 0)
                         break;
-                    *GuestPtr<char>{last} = 0;
+                    *last = 0;
                 }
                 const uint32_t mode = static_cast<uint32_t>(Words_GetEntryMode()) & 0xFFu;
-                NameEntry_Setup(entry, mode, static_cast<uint8_t>(sdk::strlen(text.address)), 0, 0,
-                                GuestPtr<char>{globals::kTalkNameBuffer});
+                NameEntry_Setup(entry, mode, static_cast<uint8_t>(sdk::strlen(text)), 0, GuestPtr<char>{0u},
+                                globals::talkNameBuffer);
             }
             conv->base.base.state = widget_state::kNameEntry;
             return;
         }
         const int count = Words_CountChoices(script, city, code);
         conv->base.base.state = widget_state::kMenu;
-        const GuestPtr<MenuWin> menu{conv->menu.address};
+        const GuestPtr<MenuWin> menu = conv->menu;
         MenuWin_Open(menu, conv->code, count);
         for (int index = 0; index < count; ++index)
             MenuWin_FillItems(menu, Words_GetChoiceText(script, city, conv->code, index));
-        if (conv->code != -0x7D1)
+        if (conv->code != talk_code::kGoods)
             return;
-        if (conv->panel.address == 0u)
-        {
-            uint32_t panel = sdk::operator_new(0x1Cu);
-            if (panel != 0u)
-                panel = TalkMoney_ctor(GuestPtr<TalkMoney>{panel}, globals::stageState()->money).address;
-            conv->panel = GuestPtr<Widget>{panel};
-        }
+        if (!conv->panel)
+            conv->panel = lifetime::create(TalkMoney_ctor, globals::stageState->money).as<Widget>();
         callSlot(conv->panel.address, &WidgetVtable::open);
     }
 
@@ -748,13 +715,13 @@ namespace mm
         if (conv)
         {
             conv->base.base.vtable = globals::kTalkConvVtable;
-            lifetime::deleteVirtual(conv.field(&TalkConv::card).address, 8);
-            lifetime::deleteVirtual(conv.field(&TalkConv::menu).address, 8);
-            lifetime::deleteVirtual(conv.field(&TalkConv::panel).address, 8);
-            lifetime::deleteVirtual(conv.field(&TalkConv::nameEntry).address, 0x120);
-            MsgWin_dtor(GuestPtr<MsgWin>{conv.address}, 0);
+            lifetime::destroyVirtual(conv->card);
+            lifetime::destroyVirtual(conv->menu);
+            lifetime::destroyVirtual(conv->panel);
+            lifetime::destroyVirtual(conv->nameEntry);
+            MsgWin_dtor(conv.as<MsgWin>(), 0);
             if (0 < deleteFlag)
-                sdk::operator_delete(conv.address);
+                sdk::operator_delete(conv);
         }
         return conv;
     }
@@ -765,22 +732,17 @@ namespace mm
     // one of 14 by 2 (upperText) and a frame.
     GuestPtr<TalkCard> TalkCard_ctor(GuestPtr<TalkCard> card, GuestPtr<CityScene> city)
     {
-        const uint32_t c = card.address;
         const auto newBox = [](int columns, int rows) {
-            const uint32_t memory = sdk::operator_new(0x40u);
-            return memory != 0u ? TextBox_Init(GuestPtr<TextBox>{memory}, columns, rows, -1).address : 0u;
+            return lifetime::create(TextBox_Init, columns, rows, -1);
         };
-        Widget_ctor(GuestPtr<Widget>{c});
+        Widget_ctor(card.as<Widget>());
         card->base.vtable = globals::kTalkCardVtable;
         card->city = city;
-        card->model = globals::talkSceneModel.get();
+        card->model = globals::talkSceneModel;
         card->lowerText = GuestPtr<TextBox>{newBox(9, 6)};
         card->upperText = GuestPtr<TextBox>{newBox(0xE, 2)};
-        const uint32_t memory = sdk::operator_new(0xC0u);
-        uint32_t frame = 0u;
-        if (memory != 0u)
-            frame = Frame_ctor(GuestPtr<Frame>{memory}, 0, 0, 0, 0x18, 0xC, 0x10000000u).address;
-        card->frame = GuestPtr<Frame>{frame};
+        const GuestPtr<Frame> frame = lifetime::create(Frame_ctor, 0, 0, 0, 24, 12, 0x10000000u);
+        card->frame = frame;
         return card;
     }
 
@@ -796,10 +758,10 @@ namespace mm
         card->family = family;
         card->member = member;
         card->slot = slot;
-        const int column = GuestPtr<int32_t>{globals::kTalkCardColumns}[card->slot]; // the card's screen column by slot
-        TextBox_SetPos(card->upperText, (column + 0x6C0) * 0x10, 0x7C00, -0x100000);
-        TextBox_SetPos(card->lowerText, (column + 0x6C0) * 0x10, 0x7D60, -0x100000);
-        Frame_SetRect(card->frame, column + 0xB0, 0x45, 0x18, 0xC);
+        const int column = globals::kTalkCardColumns[card->slot]; // the card's screen column by slot
+        TextBox_SetPos(card->upperText, screen::x(column), screen::y(48), -0x100000);
+        TextBox_SetPos(card->lowerText, screen::x(column), screen::y(70), -0x100000);
+        Frame_SetRect(card->frame, column + 0xB0, 69, 24, 12);
         if (card->person == kNoPerson)
         {
             card->friendship = fromInt(static_cast<int8_t>(Family_GetFriendship(card->family, card->member)));
@@ -826,7 +788,7 @@ namespace mm
     namespace
     {
         // The business card's x by its slot (the table at 0x1B1B38).
-        float cardX(int32_t slot) { return GuestPtr<float>{globals::kTalkCardX}[slot]; }
+        float cardX(int32_t slot) { return globals::kTalkCardX[slot]; }
     }
 
     // The card's friendship meter follows the real friendship of the person (or the family member by phone when
@@ -887,8 +849,8 @@ namespace mm
         }
         if (along < ps2f(0.01f))
             along = 0.0001f;
-        const GuestPtr<Vec4> matrix = worldMatrix(modelNode(GuestPtr<A3DObject>{card->model.address}, 9)); // the gauge
-        Mat4_Copy(matrix, GuestPtr<Vec4>{globals::kIdentityMatrix});
+        const GuestPtr<Vec4> matrix = worldMatrix(modelNode(card->model, 9)); // the gauge
+        Mat4_Copy(matrix, globals::kIdentityMatrix);
         const ps2f length = along / span;
         matrix[3].x = cardX(card->slot);
         port::store<uint32_t>(addressOf(matrix[3].y), 0xBD79DB23u);
@@ -896,7 +858,7 @@ namespace mm
         matrix[0].x = length; // the gauge's length as its x scale
         matrix[0].x = matrix[0].x * ps2f(1.5f);
         matrix[1].y = matrix[1].y * ps2f(1.3f);
-        A3DObject_DrawNode(GuestPtr<A3DObject>{card->model.address}, 9);
+        A3DObject_DrawNode(card->model, 9);
     }
 
     // The texts of the business card: the upper box gets the member's names and the two-digit number of the member record; the
@@ -906,7 +868,7 @@ namespace mm
     void TalkCard_FillText(GuestPtr<TalkCard> card)
     {
         port::GuestFrame<0xD0> frame;
-        const uint32_t line = frame.ptr().address + 0x60u, number = frame.ptr().address + 0xC8u;
+        const GuestPtr<char> line = frame.local<char>(0x60), number = frame.local<char>(0xC8);
         uint32_t charType, variant;
         GuestPtr<FamilyMember> member;
         if (card->person == kNoPerson)
@@ -926,26 +888,25 @@ namespace mm
             variant = person->flags & person_flag::kLook;
         }
         const int friendship = sdk::fptosi(card->friendship);
-        const uint32_t tier = friendship <= 0 ? 0u : (friendship < 0x18 ? 1u : (friendship < 0x30 ? 2u : (friendship < 100 ? 3u : 4u)));
-        Text_FormatPadded(GuestPtr<char>{number}, member->age, 2);
-        sdk::sprintf(line, globals::kTalkCardName, GuestPtr<char>::of(member->givenName[0]).address,
-                     GuestPtr<char>::of(member->surname[0]).address, number);
-        TextBox_SetText(card->upperText, GuestPtr<char>{line}, 0);
+        const uint32_t tier = friendship <= 0 ? 0u : (friendship < 24 ? 1u : (friendship < 48 ? 2u : (friendship < 100 ? 3u : 4u)));
+        Text_FormatPadded(number, member->age, 2);
+        sdk::sprintf(line, globals::kTalkCardName, GuestPtr<char>::of(member->givenName), GuestPtr<char>::of(member->surname), number);
+        TextBox_SetText(card->upperText, line, 0);
         sdk::sprintf(line, globals::kTalkCardLine, globals::talkTierTexts[tier]);
-        const GuestPtr<uint16_t> profiles{globals::profileBlock.get()};
-        sdk::sprintf(line + static_cast<uint32_t>(sdk::strlen(line)), globals::kTalkCardLine,
-                     profiles.address + profiles[static_cast<int32_t>(variant + charType * 3u)]);
+        const GuestPtr<uint16_t> profiles = globals::profileBlock;
+        sdk::sprintf(line + sdk::strlen(line), globals::kTalkCardLine,
+                     profiles.address + profiles[variant + charType * 3u]);
         if (card->person == kNoPerson)
             sdk::strcat(line, globals::kTalkCardNextTown);
         else
         {
-            constexpr uint32_t kMoodText[] = {globals::kTalkCardJustIntroduced, globals::kTalkCardMetMomentAgo,
+            constexpr GuestPtr<char> kMoodText[] = {globals::kTalkCardJustIntroduced, globals::kTalkCardMetMomentAgo,
                                               globals::kTalkCardMetToday, globals::kTalkCardFirstToday,
                                               globals::kTalkCardBeenAwhile};
             if (card->mood >= 0 && card->mood <= 4)
                 sdk::strcat(line, kMoodText[card->mood]);
         }
-        TextBox_SetText(card->lowerText, GuestPtr<char>{line}, 0);
+        TextBox_SetText(card->lowerText, line, 0);
     }
 
     // The business card, drawn in pass 2 while it is showing (state 3): its model's matrix (the node at +0x670 of the model's
@@ -956,7 +917,7 @@ namespace mm
         if (pass != 2 || card->base.state != widget_state::kActive)
             return;
         const uint32_t node = worldMatrix(modelNode(card->model, 8)).address;
-        Mat4_Copy(GuestPtr<Vec4>{node}, GuestPtr<Vec4>{globals::kIdentityMatrix});
+        Mat4_Copy(GuestPtr<Vec4>{node}, globals::kIdentityMatrix);
         const GuestPtr<Vec4> place = GuestPtr<Vec4>{node} + 3;
         place->x = cardX(card->slot);
         place->y = -0.061f; // -0.0608
@@ -967,7 +928,7 @@ namespace mm
         };
         scale(0, ps2f(1.5f));
         scale(0x14, ps2f(1.3f));
-        A3DObject_DrawNode(GuestPtr<A3DObject>{card->model.address}, 8);
+        A3DObject_DrawNode(card->model, 8);
         TalkCard_FillText(card);
         TextBox_Draw(card->upperText);
         TextBox_Draw(card->lowerText);
@@ -981,12 +942,12 @@ namespace mm
         if (card)
         {
             card->base.vtable = globals::kTalkCardVtable;
-            lifetime::deleteTextBox(card.field(&TalkCard::lowerText).address);
-            lifetime::deleteTextBox(card.field(&TalkCard::upperText).address);
-            lifetime::deleteFrame(card.field(&TalkCard::frame).address);
-            Widget_dtor(GuestPtr<Widget>{card.address}, 0);
+            lifetime::destroy(card->lowerText);
+            lifetime::destroy(card->upperText);
+            lifetime::destroy(card->frame);
+            Widget_dtor(card.as<Widget>(), 0);
             if (0 < deleteFlag)
-                sdk::operator_delete(card.address);
+                sdk::operator_delete(card);
         }
         return card;
     }
@@ -998,15 +959,14 @@ namespace mm
     // character size 0, 0, 0xB0, 0.
     GuestPtr<TalkMoney> TalkMoney_ctor(GuestPtr<TalkMoney> money, int amount)
     {
-        Widget_ctor(GuestPtr<Widget>{money.address});
+        Widget_ctor(money.as<Widget>());
         money->base.vtable = globals::kTalkMoneyVtable;
         money->amount = amount;
         money->shown = amount;
-        money->model = globals::talkSceneModel.get();
-        const uint32_t box = sdk::operator_new(0x40u);
-        money->text = box != 0u ? TextBox_Init(GuestPtr<TextBox>{box}, 8, 1, -2) : GuestPtr<TextBox>{0u};
-        TextBox_SetPos(money->text, 0x8040, 0x85A0, -0x100000);
-        TextBox_SetCharSize(money->text, 0, 0, 0xB0, 0);
+        money->model = globals::talkSceneModel;
+        money->text = lifetime::create(TextBox_Init, 8, 1, -2);
+        TextBox_SetPos(money->text, screen::x(324), screen::y(202), -0x100000);
+        TextBox_SetCharSize(money->text, 0, 0, screen::size(11), 0);
         return money;
     }
 
@@ -1034,10 +994,10 @@ namespace mm
         if (pass != 2)
             return;
         port::GuestFrame<0x40> frame;
-        const GuestPtr<char> text{frame.ptr().address + 0x30u};
+        const GuestPtr<char> text = frame.local<char>(0x30);
         DmaList_QueueClearZ();
         const GuestPtr<Vec4> matrix = worldMatrix(modelNode(money->model, 7));
-        Mat4_Copy(matrix, GuestPtr<Vec4>{globals::kIdentityMatrix});
+        Mat4_Copy(matrix, globals::kIdentityMatrix);
         matrix[3].z = -4.4f;
         A3DObject_DrawNode(money->model, 7);
         Text_FormatMoney(text, money->shown, 15, 0);
@@ -1068,10 +1028,10 @@ namespace mm
         if (money)
         {
             money->base.vtable = globals::kTalkMoneyVtable;
-            lifetime::deleteTextBox(money.field(&TalkMoney::text).address);
-            Widget_dtor(GuestPtr<Widget>{money.address}, 0);
+            lifetime::destroy(money->text);
+            Widget_dtor(money.as<Widget>(), 0);
             if (0 < deleteFlag)
-                sdk::operator_delete(money.address);
+                sdk::operator_delete(money);
         }
         return money;
     }
@@ -1089,11 +1049,11 @@ namespace mm
         view->forcedChoice = -1;
         view->forceLit = 0;
         view->city = city;
-        const GuestPtr<Camera> camera{view->city->cityCamera.address};
+        const GuestPtr<Camera> camera = view->city->cityCamera.as<Camera>();
         view->eye = camera->eye;
         view->target = camera->target;
-        view->buildingModel = globals::talkSceneModel.get();
-        view->personModel = globals::talkPersonModel.get();
+        view->buildingModel = globals::talkSceneModel;
+        view->personModel = globals::talkPersonModel;
         view->color[0] = 0.5f;
         view->color[1] = 0.5f;
         view->color[2] = 0.5f;
@@ -1111,10 +1071,10 @@ namespace mm
         packet[7] = 0;
         for (int i = 0; i < 4; ++i)
         {
-            view->frames[i] = GuestPtr<Frame>{0};
-            view->nameBoxes[i] = GuestPtr<TextBox>{0};
+            view->frames[i] = null;
+            view->nameBoxes[i] = null;
         }
-        view->cursorFrame = GuestPtr<Frame>{0};
+        view->cursorFrame = null;
         for (int slot = 0; slot < 32; ++slot)
         {
             view->anim[slot] = 7;
@@ -1130,8 +1090,8 @@ namespace mm
     // The choice cursor: a small frame at the cursor column, drawn at once.
     void TalkView_DrawCursor(GuestPtr<TalkView> view)
     {
-        Frame_SetRect(view->cursorFrame, view->cursorX, 0x26, 0x18, 0xC);
-        Dma_AppendCall(static_cast<int>(view->cursorFrame.address));
+        Frame_SetRect(view->cursorFrame, view->cursorX, 38, 24, 12);
+        Dma_AppendCall(view->cursorFrame);
     }
 
     // Picking a person at the building: left and right (with key repeat, or towards a forced choice) move the
@@ -1216,9 +1176,9 @@ namespace mm
         const GuestPtr<BuildingType> btype = typeOf(obj);
         const ps2f size = fromInt(btype->size);
         const ps2f half = size / ps2f(2.0f), centre = 64.0f;
-        target->x = (fromInt(obj->tile % 128) - centre) + half;
-        target->y = MapObj_GetHeight(view->city->map, static_cast<uint32_t>(object)) - ps2f(0.5f);
-        target->z = (fromInt(128 - obj->tile / 128) - centre) - size / ps2f(2.0f);
+        target->x = worldX(xOf(obj->tile)) + half;
+        target->y = MapObj_GetHeight(view->city->map, object) - ps2f(0.5f);
+        target->z = worldZ(zOf(obj->tile)) - size / ps2f(2.0f);
         target->w = 1.0f;
         if ((btype->flags & type_flag::kPort) != 0)
             target->y = target->y - ps2f(2.5f);
@@ -1233,7 +1193,7 @@ namespace mm
         store(direction, vf(4));
         direction->y = 0.0f;
         Vec3_Normalize(direction, direction);
-        Mat4_Copy(turn, GuestPtr<Vec4>{globals::kIdentityMatrix});
+        Mat4_Copy(turn, globals::kIdentityMatrix);
         const ps2f dz = -direction->z;
         turn[0].x = dz;
         turn[0].z = direction->x;
@@ -1263,16 +1223,16 @@ namespace mm
             return;
         }
         const ps2f half = fromInt(btype->size) / ps2f(2.0f), centre = 64.0f;
-        target->x = (fromInt(obj->tile % 128) - centre) + half;
-        target->y = MapObj_GetHeight(view->city->map, static_cast<uint32_t>(object));
-        target->z = (fromInt(128 - obj->tile / 128) - centre) - half;
+        target->x = worldX(xOf(obj->tile)) + half;
+        target->y = MapObj_GetHeight(view->city->map, object);
+        target->z = worldZ(zOf(obj->tile)) - half;
         target->w = 1.0f;
         const auto facing = static_cast<uint32_t>(Map_GetTileFacing(view->city->map, obj->tile));
-        const GuestPtr<Vec4> turn{globals::kBuildingMatrices + 0x40u * facing};
-        turn[3] = *GuestPtr<Vec4>{globals::kOriginPoint};
+        const GuestPtr<Vec4> turn = globals::buildingMatrices + (4 * facing);
+        turn[3] = *globals::kOriginPoint;
         if (!built)
         {
-            Math_MulMatVecVu0(eye, turn, GuestPtr<Vec4>{globals::kTalkEyeOffset});
+            Math_MulMatVecVu0(eye, turn, globals::kTalkEyeOffset);
             if ((btype->flags & type_flag::kPort) != 0)
                 eye->y = eye->y - ps2f(2.5f);
         }
@@ -1298,9 +1258,8 @@ namespace mm
         if (view->building == kNoObject)
             return;
         port::GuestFrame<0x80> frame;
-        const uint32_t sp = frame.ptr().address;
-        const GuestPtr<uint16_t> list{sp + 0x60u};
-        const GuestPtr<uint16_t> cursor{sp + 0x7Eu};
+        const GuestPtr<uint16_t> list = frame.local<uint16_t>(0x60);
+        const GuestPtr<uint16_t> cursor = frame.local<uint16_t>(0x7E);
         const GuestPtr<MapObject> obj = Map_GetRecord(view->city->map, view->building);
         *cursor = obj->firstPerson;
         int count = 0;
@@ -1459,20 +1418,20 @@ namespace mm
         if (!who)
             return;
         const GuestPtr<CharClass> cls = globals::charClass(who->charType);
-        Dma_AppendCall(static_cast<int>(GuestPtr<uint8_t>::of(view->packet[0]).address));
-        const GuestPtr<Vec4> matrix{frame.ptr().address + 0x90u};
-        Mat4_Copy(matrix, GuestPtr<Vec4>{globals::kIdentityMatrix});
+        Dma_AppendCall(GuestPtr<uint8_t>::of(view->packet[0]));
+        const GuestPtr<Vec4> matrix = frame.local<Vec4>(0x90);
+        Mat4_Copy(matrix, globals::kIdentityMatrix);
         setTalkPlace(matrix[3]);
         if ((cls->flags & class_flag::kSmallChild) != 0)
         {
             const GuestPtr<A3DObject> model = view->personModel;
-            Mat4_Copy(GuestPtr<Vec4>::of(model->matrix[0]), GuestPtr<Vec4>{globals::kIdentityMatrix});
+            Mat4_Copy(GuestPtr<Vec4>::of(model->matrix[0]), globals::kIdentityMatrix);
             copyPlace(model->matrix[3], matrix[3]);
-            Instance_DrawModel(view->personModel, GuestPtr<Vec4>{globals::kDefaultColour}, 0, 0);
+            Instance_DrawModel(view->personModel, globals::kDefaultColour, 0, 0);
             matrix[3].y = static_cast<float>(ps2f(matrix[3].y) - ps2f(0.15f));
         }
-        port::callGuest<void>(cls->vtable->drawAt, cls.address, view->city.address, who.address, 0, 0,
-                              matrix.address, globals::kDefaultColour, animSlots(view, 0), animTimes(view, 0));
+        port::callGuest<void>(cls->vtable->drawAt, cls, view->city, who, 0, 0,
+                              matrix, globals::kDefaultColour, animSlots(view, 0), animTimes(view, 0));
         idleAfterDraw(view);
     }
 
@@ -1484,14 +1443,14 @@ namespace mm
         if (!who)
             return;
         const GuestPtr<CharClass> cls = globals::charClass(who->charType);
-        Dma_AppendCall(static_cast<int>(GuestPtr<uint8_t>::of(view->packet[0]).address));
-        const GuestPtr<Vec4> matrix{frame.ptr().address + 0x60u};
-        sdk::sceVu0RotMatrixY(matrix.address, globals::kIdentityMatrix, angle);
+        Dma_AppendCall(GuestPtr<uint8_t>::of(view->packet[0]));
+        const GuestPtr<Vec4> matrix = frame.local<Vec4>(0x60);
+        sdk::sceVu0RotMatrixY(matrix, globals::kIdentityMatrix, angle);
         matrix[3].x = static_cast<float>(who->x);
         matrix[3].y = static_cast<float>(who->y);
         matrix[3].z = static_cast<float>(who->z);
-        port::callGuest<void>(cls->vtable->drawAt, cls.address, view->city.address, who.address, 0, 0,
-                              matrix.address, globals::kDefaultColour, animSlots(view, 0), animTimes(view, 0));
+        port::callGuest<void>(cls->vtable->drawAt, cls, view->city, who, 0, 0,
+                              matrix, globals::kDefaultColour, animSlots(view, 0), animTimes(view, 0));
         idleAfterDraw(view);
     }
 
@@ -1528,14 +1487,11 @@ namespace mm
         view->family = family;
         for (uint32_t i = 0; i < 4u; ++i)
         {
-            const uint32_t box = sdk::operator_new(0x40u);
-            view->nameBoxes[i] = box != 0u ? TextBox_Init(GuestPtr<TextBox>{box}, 0xC, 1, -1) : GuestPtr<TextBox>{0u};
-            const uint32_t frame = sdk::operator_new(0xC0u);
-            view->frames[i] = frame != 0u ? Frame_ctor(GuestPtr<Frame>{frame}, 0, 0, 0, 0x18, 0xC, 0x10000000u) : GuestPtr<Frame>{0u};
+            view->nameBoxes[i] = lifetime::create(TextBox_Init, 12, 1, -1);
+            view->frames[i] = lifetime::create(Frame_ctor, 0, 0, 0, 24, 12, 0x10000000u);
         }
-        const uint32_t cursor = sdk::operator_new(0xC0u);
-        view->cursorFrame = cursor != 0u ? Frame_ctor(GuestPtr<Frame>{cursor}, 0x33, 0x64, 0x64, 0x18, 0xC, 0x10000000u) : GuestPtr<Frame>{0u};
-        view->awayModel = globals::awayModel.get();
+        view->cursorFrame = lifetime::create(Frame_ctor, 51, 100, 100, 24, 12, 0x10000000u);
+        view->awayModel = globals::awayModel;
         view->rowX = -0.3f;
         view->idleTime = 0.0f;
         view->scrollMode = 0;
@@ -1559,12 +1515,12 @@ namespace mm
         {
             const GuestPtr<Family> family = Family_Get(target, 0);
             for (int i = 0; i < family->memberCount; ++i)
-                if (Schedule_MemberActivity(view->city, static_cast<uint32_t>(target), i) != 5)
+                if (Schedule_MemberActivity(view->city, target, i) != 5)
                     return 0;
             return 1;
         }
         const GuestPtr<CityMap> map = view->city->map;
-        const GuestPtr<uint16_t> cursor{frame.ptr().address + 0x5Eu};
+        const GuestPtr<uint16_t> cursor = frame.local<uint16_t>(0x5E);
         *cursor = Map_GetRecord(map, target)->firstPerson;
         while (const GuestPtr<MapPerson> person = People_Next(map, cursor))
         {
@@ -1587,25 +1543,24 @@ namespace mm
     void TalkView_DrawMember(GuestPtr<TalkView> view, int family, int member)
     {
         port::GuestFrame<0xE0> frame;
-        const uint32_t sp = frame.ptr().address;
         const GuestPtr<Family> record = Family_Get(family, 0);
         if (!record)
             return;
         const GuestPtr<CharClass> cls = globals::charClass(record->members[member].charType);
-        Dma_AppendCall(static_cast<int>(GuestPtr<uint8_t>::of(view->packet[0]).address));
-        const GuestPtr<Vec4> matrix{sp + 0xA0u};
-        Mat4_Copy(matrix, GuestPtr<Vec4>{globals::kIdentityMatrix});
+        Dma_AppendCall(GuestPtr<uint8_t>::of(view->packet[0]));
+        const GuestPtr<Vec4> matrix = frame.local<Vec4>(0xA0);
+        Mat4_Copy(matrix, globals::kIdentityMatrix);
         setTalkPlace(matrix[3]);
         if ((cls->flags & class_flag::kSmallChild) != 0)
         {
             const GuestPtr<A3DObject> model = view->personModel;
-            Mat4_Copy(GuestPtr<Vec4>::of(model->matrix[0]), GuestPtr<Vec4>{globals::kIdentityMatrix});
+            Mat4_Copy(GuestPtr<Vec4>::of(model->matrix[0]), globals::kIdentityMatrix);
             copyPlace(model->matrix[3], matrix[3]);
-            Instance_DrawModel(view->personModel, GuestPtr<Vec4>{globals::kDefaultColour}, 0, 0);
+            Instance_DrawModel(view->personModel, globals::kDefaultColour, 0, 0);
             const ps2f dropped = ps2f(matrix[3].y) - ps2f(0.15f);
             matrix[3].y = dropped.v;
         }
-        port::callGuest<void>(cls->vtable->drawAt, cls.address, view->city, 0, family, member, matrix.address, globals::kDefaultColour,
+        port::callGuest<void>(cls->vtable->drawAt, cls, view->city, 0, family, member, matrix, globals::kDefaultColour,
                               animSlots(view, 0), animTimes(view, 0));
         if (view->animTime[0] == ps2f(0.0f) && view->anim[0] != 7)
             view->anim[0] = 7;
@@ -1629,38 +1584,38 @@ namespace mm
         static_assert(offsetof(Locals, place) == 0x60 && sizeof(Locals) == 0xA0);
         port::GuestFrameOf<Locals> frame;
         const GuestPtr<CityScene> city = view->city;
-        const auto slot = [&](uint32_t type, uint32_t record) {
-            return port::callGuest<int>(GuestPtr<BuildingType>{type}->vtable->isOpen, type, city.address, record);
+        const auto slot = [&](GuestPtr<BuildingType> type, GuestPtr<MapObject> record) {
+            return port::callGuest<int>(type->vtable->isOpen, type, city, record);
         };
-        uint32_t type;
+        GuestPtr<BuildingType> type;
         int shown;
         if (byFamily == 0)
         {
             const GuestPtr<MapObject> record = Map_GetRecord(city->map, target);
-            type = globals::buildingTypeAddress(record->type);
-            shown = slot(type, record.address);
+            type = globals::buildingType(record->type);
+            shown = slot(type, record);
             if ((record->flags & object_flag::kBuilt) == 0)
                 return;
         }
         else
         {
-            type = globals::buildingTypeAddress(Family_Get(target, 0)->homeType);
-            shown = slot(type, 0);
+            type = globals::buildingType(Family_Get(target, 0)->homeType);
+            shown = slot(type, null);
         }
         const auto drawNode = [&](uint32_t node) {
-            const GuestPtr<A3DObject> model{view->buildingModel.address};
+            const GuestPtr<A3DObject> model = view->buildingModel;
             const bool allAsleep = TalkView_AllAsleep(view, byFamily, target) != 0;
             A3DObject_ChangeLuminosity(model,
                                        GuestPtr<Vec4>{allAsleep ? globals::kTalkAsleepColour : globals::kDefaultColour},
-                                       static_cast<int>(node));
-            const GuestPtr<Vec4> matrix = worldMatrix(modelNode(model, static_cast<int>(node)));
-            Mat4_Copy(matrix, GuestPtr<Vec4>{globals::kIdentityMatrix});
+                                       node);
+            const GuestPtr<Vec4> matrix = worldMatrix(modelNode(model, node));
+            Mat4_Copy(matrix, globals::kIdentityMatrix);
             matrix[3].x = 0.0f;
             matrix[3].y = -0.16f;
             matrix[3].z = -3.84f;
-            A3DObject_DrawNode(model, static_cast<int>(node));
+            A3DObject_DrawNode(model, node);
         };
-        const GuestPtr<BuildingType> btype{type};
+        const GuestPtr<BuildingType> btype = type;
         const uint32_t flags = btype->flags;
         if (shown == 0 && view->forceLit == 0)
             drawNode(btype->modelNode);
@@ -1668,12 +1623,12 @@ namespace mm
         {
             // The finished building's mesh at the type's talk eye offset, turned by its w.
             const GuestPtr<Vec4> place = frame.at(&Locals::place);
-            sdk::sceVu0RotMatrixY(place.address, globals::kIdentityMatrix, btype->talkEye.w);
+            sdk::sceVu0RotMatrixY(place, globals::kIdentityMatrix, btype->talkEye.w);
             frame->place[3].x = btype->talkEye.x;
             frame->place[3].y = btype->talkEye.y;
             frame->place[3].z = btype->talkEye.z;
             LightSet_SelectProgram(city->lights, 1);
-            Instance_DrawMesh(globals::businessModel.get(), place, GuestPtr<Vec4>{globals::kDefaultColour},
+            Instance_DrawMesh(globals::businessModel, place, globals::kDefaultColour,
                               btype->builtMesh, 1);
             LightSet_SelectProgram(city->lights, 0);
         }
@@ -1735,7 +1690,7 @@ namespace mm
         // seed (the square root of its float through VU0, whose bits modulo 90 give the frames).
         const auto drawAway = [&](int seed, uint32_t slotAt) {
             const GuestPtr<A3DObject> model = view->awayModel;
-            Mat4_Copy(GuestPtr<Vec4>::of(model->matrix[0]), GuestPtr<Vec4>{globals::kIdentityMatrix});
+            Mat4_Copy(GuestPtr<Vec4>::of(model->matrix[0]), globals::kIdentityMatrix);
             copyPlace(model->matrix[3], *pos);
             port::store<int32_t>(slotAt, seed);
             vf(4) = load(GuestPtr<Vec4>{slotAt});
@@ -1752,10 +1707,10 @@ namespace mm
         // Someone there: the class draws it (for a family member the person is 0 and the family and member are given, for a person on
         // the map it is the record).
         const auto drawNormal = [&](GuestPtr<CharClass> cls, uint32_t person, int family, int member) {
-            sdk::sceVu0RotMatrixY(matrix.address, globals::kIdentityMatrix, posX());
+            sdk::sceVu0RotMatrixY(matrix, globals::kIdentityMatrix, posX());
             row3 = *pos;
             if (slot == highlighted)
-                *colour = *GuestPtr<Vec4>{globals::kDefaultColour};
+                *colour = *globals::kDefaultColour;
             else
             {
                 colour->x = 0.8f;
@@ -1766,14 +1721,14 @@ namespace mm
             if ((cls->flags & class_flag::kSmallChild) != 0)
             {
                 const GuestPtr<A3DObject> model = view->personModel;
-                Mat4_Copy(GuestPtr<Vec4>::of(model->matrix[0]), GuestPtr<Vec4>{globals::kIdentityMatrix});
+                Mat4_Copy(GuestPtr<Vec4>::of(model->matrix[0]), globals::kIdentityMatrix);
                 copyPlace(model->matrix[3], *pos);
                 Instance_DrawModel(model, GuestPtr<Vec4>{allAsleep ? globals::kTalkDimPerson : globals::kDefaultColour}, 0, 0);
                 const ps2f lowered = ps2f(row3.y) - ps2f(0.15f);
                 row3.y = lowered.v;
             }
-            port::callGuest<void>(cls->vtable->drawAt, cls.address, view->city.address, person, family, member,
-                                  matrix.address, colour.address, animSlots(view, slot), animTimes(view, slot));
+            port::callGuest<void>(cls->vtable->drawAt, cls, view->city, person, family, member,
+                                  matrix, colour, animSlots(view, slot), animTimes(view, slot));
             if (view->animTime[slot] == ps2f(0.0f) && view->anim[slot] != 7)
                 view->anim[slot] = 7;
         };
@@ -1781,16 +1736,16 @@ namespace mm
         const auto drawLabel = [&](uint32_t record, int row, int depth, int family, int member) {
             const GuestPtr<TextBox> box = view->nameBoxes[drawn];
             const GuestPtr<FamilyMember> who{record};
-            TextBox_SetPos(box, screenX(0x7060), (row + 0x790) * 16, depth);
+            TextBox_SetPos(box, screenX(0x7060), screen::y(row), depth);
             TextBox_SetText(box, GuestPtr<char>::of(who->givenName[0]), 0);
-            TextBox_AppendText(box, GuestPtr<char>{globals::kTalkTextSeparator}, 0);
+            TextBox_AppendText(box, globals::kTalkTextSeparator, 0);
             TextBox_AppendText(box, GuestPtr<char>::of(who->surname[0]), 0);
             TextBox_Draw(box);
             const int band = Family_GetFriendshipBand(family, member);
             if (band != 0)
             {
                 const GuestPtr<Frame> frameObject = view->frames[drawn];
-                const int left = screenX(0x6EE0), top = (row + 0x790) * 16;
+                const int left = screenX(0x6EE0), top = screen::y(row);
                 Frame_SetCorners(frameObject, left, top, left + 0x180, top + 0xC0);
                 Frame_SetStyle(frameObject, band + 9);
                 Frame_Draw(frameObject);
@@ -1815,7 +1770,7 @@ namespace mm
                     return;
                 const uint32_t record = (family.field(&Family::members) + static_cast<int32_t>(member)).address;
                 const GuestPtr<CharClass> cls = classOf(port::load<uint16_t>(record));
-                if (Schedule_MemberActivity(view->city, static_cast<uint32_t>(view->family), member) == 5)
+                if (Schedule_MemberActivity(view->city, view->family, member) == 5)
                     drawAway(family->memberCount + 6 * view->family, sp + 0x110u);
                 else
                     drawNormal(cls, 0, view->family, member);
@@ -1833,7 +1788,7 @@ namespace mm
 
         allAsleep = TalkView_AllAsleep(view, 0, view->building) != 0;
         const GuestPtr<CityMap> map = view->city->map;
-        const GuestPtr<uint16_t> cursor{sp + 0x13Eu};
+        const GuestPtr<uint16_t> cursor = frame.local<uint16_t>(0x13E);
         *cursor = Map_GetRecord(map, view->building)->firstPerson;
         int seen = 0;
         const auto counts = [&](GuestPtr<MapPerson> person, GuestPtr<CharClass> cls) {
@@ -1883,13 +1838,13 @@ namespace mm
             view->base.vtable = globals::kTalkViewVtable;
             for (uint32_t i = 0; i < 4u; ++i)
             {
-                lifetime::deleteTextBox((view.field(&TalkView::nameBoxes) + i).address);
-                lifetime::deleteFrame((view.field(&TalkView::frames) + i).address);
+                lifetime::destroy(view->nameBoxes[i]);
+                lifetime::destroy(view->frames[i]);
             }
-            lifetime::deleteFrame(view.field(&TalkView::cursorFrame).address);
-            Widget_dtor(GuestPtr<Widget>{view.address}, 0);
+            lifetime::destroy(view->cursorFrame);
+            Widget_dtor(view.as<Widget>(), 0);
             if (0 < deleteFlag)
-                sdk::operator_delete(view.address);
+                sdk::operator_delete(view);
         }
         return view;
     }
@@ -1915,7 +1870,7 @@ namespace mm
         view.as<TalkFarView>()->building = object;
         TalkView_SetTarget(view, farBuilding(view), 0);
         TalkView_CollectOccupants(view);
-        const GuestPtr<Camera> camera{city->cityCamera.address};
+        const GuestPtr<Camera> camera = city->cityCamera.as<Camera>();
         view->farReturnEye = camera->eye;
         view.as<TalkFarView>()->returnTarget = camera->target;
         return view;
@@ -2037,7 +1992,7 @@ namespace mm
                 view->base.vtable = vtable;
                 TalkView_dtor(view, 0);
                 if (0 < deleteFlag)
-                    sdk::operator_delete(view.address);
+                    sdk::operator_delete(view);
             }
             return view;
         }
@@ -2315,7 +2270,7 @@ namespace mm
             port::GuestFrameOf<PersonViewFrame> frame;
             const GuestPtr<Vec4> direction = frame.at(&PersonViewFrame::direction);
             const GuestPtr<Vec4> step = frame.at(&PersonViewFrame::step), turn = frame.at(&PersonViewFrame::turn);
-            const GuestPtr<TalkPersonView> view{talkView.address};
+            const GuestPtr<TalkPersonView> view = talkView.as<TalkPersonView>();
             TalkView_ctor(talkView, city);
             view->base.base.vtable = vtable;
             view->base.targetObject = person;
@@ -2345,7 +2300,7 @@ namespace mm
             q() = rsqrt(x(vf(2)));
             set(vf(2), mul(vf(1), _mm_set1_ps(q())), XYZ);
             store(direction, vf(2));
-            Mat4_Copy(turn, GuestPtr<Vec4>{globals::kIdentityMatrix});
+            Mat4_Copy(turn, globals::kIdentityMatrix);
             const ps2f directionZ = frame->direction.z, directionX = frame->direction.x;
             frame->turn[0].x = -directionZ;
             frame->turn[0].z = directionX;

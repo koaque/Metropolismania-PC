@@ -48,13 +48,13 @@ namespace mm
     namespace
     {
         // The ring's entry `index`.
-        GuestPtr<SoundCmd> entryAt(int32_t index) { return GuestPtr<SoundCmd>{globals::kSoundCmds} + index; }
+        GuestPtr<SoundCmd> entryAt(int32_t index) { return globals::soundCmds + index; }
 
         // Moves the write index on (wrapping at 256) and returns the old one, as the original does in v0.
         int advance(int32_t index)
         {
             const int32_t next = index + 1;
-            globals::soundCmdIndex.set(next > 255 ? 0 : next);
+            globals::soundCmdIndex = next > 255 ? 0 : next;
             return index;
         }
 
@@ -71,7 +71,7 @@ namespace mm
         template <typename Set>
         int trackCommand(int32_t command, uint8_t track, uint16_t id, Set set)
         {
-            const int32_t index = globals::soundCmdIndex.get();
+            const int32_t index = globals::soundCmdIndex;
             const GuestPtr<SoundCmd> cmd = entryAt(index);
             begin(cmd, command);
             cmd->trackValue.track = track;
@@ -83,7 +83,7 @@ namespace mm
         // Commands rebuilt when sent (SoundCmdPair): the target's low byte and the id's low half, each kept as a word.
         int pairCommand(int32_t command, uint32_t target, uint32_t id)
         {
-            const int32_t index = globals::soundCmdIndex.get();
+            const int32_t index = globals::soundCmdIndex;
             const GuestPtr<SoundCmd> cmd = entryAt(index);
             cmd->command = command;
             cmd->sent = 0;
@@ -98,13 +98,13 @@ namespace mm
     // Loads a wave bank: its HD and BD file names into bank `bank`; `id` is the request id.
     int SoundCmd_WaveOpen(uint32_t bank, uint32_t type, GuestPtr<char> hdName, GuestPtr<char> bdName, uint32_t id)
     {
-        const int32_t index = globals::soundCmdIndex.get();
+        const int32_t index = globals::soundCmdIndex;
         const GuestPtr<SoundCmd> cmd = entryAt(index);
         cmd->command = kWaveOpen;
         cmd->sent = 0;
         cmd->openFile = bank & 0xFFu;
-        cmd->waveOpen.hdName = hdName.address;
-        cmd->waveOpen.bdName = bdName.address;
+        cmd->waveOpen.hdName = hdName;
+        cmd->waveOpen.bdName = bdName;
         cmd->waveOpen.id = id & 0xFFFFu;
         cmd->waveOpen.type = type & 0xFFu;
         cmd->kept = 0;
@@ -120,7 +120,7 @@ namespace mm
     // kept until stopped.
     int SoundCmd_WavePlay(uint32_t voice, uint8_t bank, uint16_t sound, uint8_t program, uint8_t note, uint8_t loop, int kept, uint16_t id)
     {
-        const int32_t index = globals::soundCmdIndex.get();
+        const int32_t index = globals::soundCmdIndex;
         const GuestPtr<SoundCmd> cmd = entryAt(index);
         cmd->command = kWavePlay;
         cmd->sent = 0;
@@ -134,7 +134,7 @@ namespace mm
         play.loop = loop;
         play.id = id;
         play.sound = sound;
-        globals::soundVoicesQueued.set(globals::soundVoicesQueued.get() | (1u << (voice & 31u)));
+        globals::soundVoicesQueued |= 1u << (voice & 31u);
         return advance(index);
     }
 
@@ -142,7 +142,7 @@ namespace mm
 
     int SoundCmd_WaveFade(uint8_t voice, uint16_t leftGoal, uint16_t rightGoal, uint16_t leftStep, uint16_t rightStep, uint16_t id)
     {
-        const int32_t index = globals::soundCmdIndex.get();
+        const int32_t index = globals::soundCmdIndex;
         const GuestPtr<SoundCmd> cmd = entryAt(index);
         begin(cmd, 5);
         SoundCmdWaveFade &fade = cmd->waveFade;
@@ -157,7 +157,7 @@ namespace mm
 
     int SoundCmd_WaveSetVolume(uint8_t voice, int left, int right, uint16_t id)
     {
-        const int32_t index = globals::soundCmdIndex.get();
+        const int32_t index = globals::soundCmdIndex;
         const GuestPtr<SoundCmd> cmd = entryAt(index);
         begin(cmd, 6);
         cmd->waveVolume.track = voice;
@@ -180,14 +180,14 @@ namespace mm
     // Loads a sound bank: SQ, HD and BD file names into slot `slot`; `id` is the request id.
     int SoundCmd_MidiOpen(uint32_t slot, GuestPtr<char> sqName, GuestPtr<char> hdName, GuestPtr<char> bdName, uint32_t id)
     {
-        const int32_t index = globals::soundCmdIndex.get();
+        const int32_t index = globals::soundCmdIndex;
         const GuestPtr<SoundCmd> cmd = entryAt(index);
         cmd->command = kMidiOpen;
         cmd->sent = 0;
         cmd->openFile = slot & 0xFFu;
-        cmd->midiOpen.sqName = sqName.address;
-        cmd->midiOpen.hdName = hdName.address;
-        cmd->midiOpen.bdName = bdName.address;
+        cmd->midiOpen.sqName = sqName;
+        cmd->midiOpen.hdName = hdName;
+        cmd->midiOpen.bdName = bdName;
         cmd->midiOpen.id = id & 0xFFFFu;
         cmd->kept = 0;
         return advance(index);
@@ -199,7 +199,7 @@ namespace mm
     // and marks the slot busy; `kept` as for SoundCmd_WavePlay.
     int SoundCmd_MidiPlay(uint32_t slot, uint8_t file, uint8_t loop, int kept, uint16_t id)
     {
-        const int32_t index = globals::soundCmdIndex.get();
+        const int32_t index = globals::soundCmdIndex;
         const GuestPtr<SoundCmd> cmd = entryAt(index);
         cmd->command = kMidiPlay;
         cmd->sent = 0;
@@ -209,7 +209,7 @@ namespace mm
         cmd->midiPlay.file = file;
         cmd->midiPlay.loop = loop;
         cmd->midiPlay.id = id;
-        globals::soundSlotsQueued.set(globals::soundSlotsQueued.get() | (1u << (slot & 31u)));
+        globals::soundSlotsQueued |= 1u << (slot & 31u);
         return advance(index);
     }
 
@@ -217,7 +217,7 @@ namespace mm
 
     int SoundCmd_MidiFade(uint8_t voice, uint16_t target, uint16_t time, uint16_t id)
     {
-        const int32_t index = globals::soundCmdIndex.get();
+        const int32_t index = globals::soundCmdIndex;
         const GuestPtr<SoundCmd> cmd = entryAt(index);
         begin(cmd, 0xE);
         cmd->midiFade.track = voice;
@@ -245,7 +245,7 @@ namespace mm
     // Tells the driver the disc is busy (1) or free (0); only the command and that word are written.
     int SoundCmd_SetLoadPause(uint32_t busy)
     {
-        const int32_t index = globals::soundCmdIndex.get();
+        const int32_t index = globals::soundCmdIndex;
         const GuestPtr<SoundCmd> cmd = entryAt(index);
         cmd->command = kSetLoadPause;
         cmd->loadPause = busy & 0xFFu;
@@ -257,8 +257,8 @@ namespace mm
     // 0 for every command, rather than the voice byte (wavePlay.track): called with 0, it drops every queued WavePlay.
     void SoundCmd_CancelWavePlay(char voice)
     {
-        const int32_t end = globals::soundCmdIndex.get();
-        int32_t kept = globals::soundCmdSent.get();
+        const int32_t end = globals::soundCmdIndex;
+        int32_t kept = globals::soundCmdSent;
         for (int32_t index = kept; index != end;)
         {
             const GuestPtr<SoundCmd> cmd = entryAt(index);
@@ -268,13 +268,13 @@ namespace mm
             {
                 if (kept != index)
                     *entryAt(kept) = *cmd;
-                if (!(++kept < 0x100))
+                if (!(++kept < 256))
                     kept = 0;
             }
-            if (!(++index < 0x100))
+            if (!(++index < 256))
                 index = 0;
         }
-        globals::soundCmdIndex.set(kept);
+        globals::soundCmdIndex = kept;
     }
 
     PORT_FN(SoundCmd_WaveOpen);
@@ -311,42 +311,42 @@ namespace mm
     void SoundCmd_Flush()
     {
         const auto waiting = [&]() {
-            int32_t count = globals::soundCmdIndex.get() - globals::soundCmdSent.get();
+            int32_t count = globals::soundCmdIndex - globals::soundCmdSent;
             if (count < 0)
                 count += 0x100;
             return count;
         };
         sdk::FlushCache(0);
-        const uint32_t slots = globals::soundSlotsQueued.get(), voices = globals::soundVoicesQueued.get(), speech = globals::soundSpeechQueued.get();
-        const GuestPtr<SoundStatus> status{globals::kSoundStatus};
-        globals::soundSlotsQueued.set(slots & (slots ^ status->midiPlaying));
-        globals::soundSpeechQueued.set(speech & (speech ^ status->speechTracks));
-        globals::soundVoicesQueued.set(voices & (voices ^ status->wavePlaying));
-        if (globals::soundCmdSent.get() == globals::soundCmdIndex.get())
+        const uint32_t slots = globals::soundSlotsQueued, voices = globals::soundVoicesQueued, speech = globals::soundSpeechQueued;
+        const GuestPtr<SoundStatus> status{globals::soundStatus};
+        globals::soundSlotsQueued = slots & (slots ^ status->midiPlaying);
+        globals::soundSpeechQueued = speech & (speech ^ status->speechTracks);
+        globals::soundVoicesQueued = voices & (voices ^ status->wavePlaying);
+        if (globals::soundCmdSent == globals::soundCmdIndex)
         {
             const bool driverBusy = status->busy != 0;
-            globals::soundCmdIndex.set(0);
-            globals::soundCmdSent.set(0);
+            globals::soundCmdIndex = 0;
+            globals::soundCmdSent = 0;
             if (driverBusy)
                 return;
-            globals::soundVoicesQueued.set(0);
-            globals::soundSlotsQueued.set(0);
-            globals::soundSpeechQueued.set(0);
+            globals::soundVoicesQueued = 0;
+            globals::soundSlotsQueued = 0;
+            globals::soundSpeechQueued = 0;
             return;
         }
-        if (sdk::sceSifCheckStatRpc(globals::kSoundRpcClient) == 0)
+        if (sdk::sceSifCheckStatRpc(globals::soundRpcClient) == 0)
         {
-            const GuestPtr<SoundCmd> cmd = entryAt(globals::soundCmdSent.get());
+            const GuestPtr<SoundCmd> cmd = entryAt(globals::soundCmdSent);
             if (cmd->sent != 0)
             {
                 sdk::FlushCache(0);
-                if (port::load<uint32_t>(globals::kSoundRpcReply) != 0)
+                if (*globals::soundRpcReply != 0)
                 {
                     cmd->command = kRetired;
                     cmd->sent = 0;
-                    globals::soundCmdSent.set(globals::soundCmdSent.get() + 1);
-                    if (globals::soundCmdSent.get() > 0xFF)
-                        globals::soundCmdSent.set(0);
+                    ++globals::soundCmdSent;
+                    if (globals::soundCmdSent > 255)
+                        globals::soundCmdSent = 0;
                 }
             }
             else
@@ -355,11 +355,11 @@ namespace mm
                 const auto call = [&](int number) {
                     sdk::FlushCache(0);
                     sdk::FlushCache(0);
-                    sdk::sceSifCallRpc(globals::kSoundRpcClient, number, 1, globals::kSoundRpcSend, 0x100,
-                                       globals::kSoundRpcReply, 0x40, 0u, 0u);
+                    sdk::sceSifCallRpc(globals::soundRpcClient, number, 1, GuestPtr<void>{globals::kSoundRpcSend}, 0x100, globals::soundRpcReply,
+                                       64, 0u, 0u);
                 };
                 const auto copyArguments = [&](uint32_t bytes, int number) {
-                    sdk::memcpy(globals::kSoundRpcSend, args, static_cast<int>(bytes));
+                    sdk::memcpy(GuestPtr<void>{globals::kSoundRpcSend}, GuestPtr<void>{args}, bytes);
                     call(number);
                 };
                 // The track or file byte at +2 and the request id at +0 of the send buffer, from a SoundCmdPair.
@@ -368,8 +368,10 @@ namespace mm
                     port::store<uint16_t>(globals::kSoundRpcSend, static_cast<uint16_t>(cmd->pair.id));
                     call(number);
                 };
+                // A text in the send buffer.
+                const auto text = [](uint32_t offset) { return GuestPtr<char>{globals::kSoundRpcSend + offset}; };
                 // A path: prefix, then the name string, then "..".
-                const auto path = [&](uint32_t at, uint32_t prefix, uint32_t name) {
+                const auto path = [&](GuestPtr<char> at, GuestPtr<char> prefix, GuestPtr<char> name) {
                     sdk::strcpy(at, prefix);
                     sdk::strcat(at, name);
                     sdk::strcat(at, globals::kSoundPathVersion);
@@ -377,12 +379,12 @@ namespace mm
                 switch (static_cast<uint32_t>(cmd->command))
                 {
                 case kWaveOpen:
-                    sdk::strcpy(globals::kSoundRpcSend + 4u, globals::kSoundPathRoot);
-                    sdk::strcpy(globals::kSoundRpcSend + 0x44u, globals::kSoundPathRoot);
-                    sdk::strcat(globals::kSoundRpcSend + 4u, cmd->waveOpen.hdName);
-                    sdk::strcat(globals::kSoundRpcSend + 0x44u, cmd->waveOpen.bdName);
-                    sdk::strcat(globals::kSoundRpcSend + 4u, globals::kSoundPathVersion);
-                    sdk::strcat(globals::kSoundRpcSend + 0x44u, globals::kSoundPathVersion);
+                    sdk::strcpy(text(4), globals::kSoundPathRoot);
+                    sdk::strcpy(text(0x44), globals::kSoundPathRoot);
+                    sdk::strcat(text(4), cmd->waveOpen.hdName);
+                    sdk::strcat(text(0x44), cmd->waveOpen.bdName);
+                    sdk::strcat(text(4), globals::kSoundPathVersion);
+                    sdk::strcat(text(0x44), globals::kSoundPathVersion);
                     port::store<uint8_t>(globals::kSoundRpcSend + 2u, static_cast<uint8_t>(cmd->openFile));
                     port::store<uint16_t>(globals::kSoundRpcSend, static_cast<uint16_t>(cmd->waveOpen.id));
                     port::store<uint8_t>(globals::kSoundRpcSend + 3u, static_cast<uint8_t>(cmd->waveOpen.type));
@@ -410,22 +412,22 @@ namespace mm
                     copyArguments(6, 0x2022);
                     break;
                 case kMidiOpen:
-                    sdk::strcpy(globals::kSoundRpcSend + 3u, globals::kSoundPathSq);
-                    sdk::strcpy(globals::kSoundRpcSend + 0x43u, globals::kSoundPathHd);
-                    sdk::strcpy(globals::kSoundRpcSend + 0x83u, globals::kSoundPathBd);
-                    sdk::strcat(globals::kSoundRpcSend + 3u, cmd->midiOpen.sqName);
-                    sdk::strcat(globals::kSoundRpcSend + 0x43u, cmd->midiOpen.hdName);
-                    sdk::strcat(globals::kSoundRpcSend + 0x83u, cmd->midiOpen.bdName);
-                    sdk::strcat(globals::kSoundRpcSend + 3u, globals::kSoundPathVersion);
-                    sdk::strcat(globals::kSoundRpcSend + 0x43u, globals::kSoundPathVersion);
-                    sdk::strcat(globals::kSoundRpcSend + 0x83u, globals::kSoundPathVersion);
+                    sdk::strcpy(text(3), globals::kSoundPathSq);
+                    sdk::strcpy(text(0x43), globals::kSoundPathHd);
+                    sdk::strcpy(text(0x83), globals::kSoundPathBd);
+                    sdk::strcat(text(3), cmd->midiOpen.sqName);
+                    sdk::strcat(text(0x43), cmd->midiOpen.hdName);
+                    sdk::strcat(text(0x83), cmd->midiOpen.bdName);
+                    sdk::strcat(text(3), globals::kSoundPathVersion);
+                    sdk::strcat(text(0x43), globals::kSoundPathVersion);
+                    sdk::strcat(text(0x83), globals::kSoundPathVersion);
                     port::store<uint8_t>(globals::kSoundRpcSend + 2u, static_cast<uint8_t>(cmd->openFile));
                     port::store<uint8_t>(globals::kSoundRpcSend + 0xC4u, 0);
                     port::store<uint16_t>(globals::kSoundRpcSend, static_cast<uint16_t>(cmd->midiOpen.id));
                     call(0x1001);
                     break;
                 case kSqOpen:
-                    path(globals::kSoundRpcSend + 3u, globals::kSoundPathSq, port::load<uint32_t>(args));
+                    path(text(3), globals::kSoundPathSq, GuestPtr<char>{port::load<uint32_t>(args)});
                     port::store<uint8_t>(globals::kSoundRpcSend + 0x43u, port::load<uint8_t>(args + 4u));
                     port::store<uint16_t>(globals::kSoundRpcSend, port::load<uint16_t>(args + 8u));
                     call(0x2002);
@@ -478,38 +480,38 @@ namespace mm
                 default:
                     break;
                 }
-                entryAt(globals::soundCmdSent.get())->sent = 1;
+                entryAt(globals::soundCmdSent)->sent = 1;
             }
         }
-        if (waiting() >= 0xC0)
+        if (waiting() >= 192)
         {
             sdk::printf(globals::kSoundTextUrgentCut);
-            const int32_t start = globals::soundCmdSent.get();
+            const int32_t start = globals::soundCmdSent;
             int32_t read = start, write = start;
-            while (read != globals::soundCmdIndex.get())
+            while (read != globals::soundCmdIndex)
             {
                 const GuestPtr<SoundCmd> from = entryAt(read);
-                const uint32_t command = static_cast<uint32_t>(from->command);
+                const uint32_t command = from->command;
                 if (command == 1 || command == 2 || command - 4u < 2u || command == 0x18 || command == 7 || command - 9u < 8u ||
                     command == 0x17)
                 {
                     if (write != read)
                         *entryAt(write) = *from;
                     ++write;
-                    if (write > 0xFF)
+                    if (write > 255)
                         write = 0;
                 }
                 ++read;
-                if (read > 0xFF)
+                if (read > 255)
                     read = 0;
             }
             int32_t kept = write - start;
             if (kept < 0)
                 kept += 0x100;
-            globals::soundCmdIndex.set(write);
+            globals::soundCmdIndex = write;
             sdk::printf(globals::kSoundTextNumber, kept);
         }
-        if (waiting() >= 0xC0)
+        if (waiting() >= 192)
             sdk::printf(globals::kSoundTextManyRequests);
     }
 

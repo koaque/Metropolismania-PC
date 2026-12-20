@@ -10,7 +10,7 @@ namespace mm
     {
         // The collision blob: a table of (first, last) vertex indices per mesh, then the triangles, 12 floats each
         // (three vertices of four).
-        uint32_t collisionBlob() { return globals::collisionData.get(); }
+        uint32_t collisionBlob() { return globals::collisionData; }
 
         void transformVertex(GuestPtr<Vec4> matrix, uint32_t vertex, uint32_t out)
         {
@@ -21,7 +21,7 @@ namespace mm
     // Whether the segment from `point` up by `lift` (to y - lift; heights grow downwards) crosses a triangle of the
     // mesh (the matrix puts the mesh in the world): of the crossings the highest (smallest y) wins and is stored in
     // *hit. The mesh number counts two words of the blob's table per mesh.
-    int Collide_MeshFloorBelow(int, int mesh, GuestPtr<Vec4> point, GuestPtr<Vec4> matrix, GuestPtr<Vec4> hit, ps2f lift)
+    int Collide_MeshFloorBelow(GuestPtr<void>, int mesh, GuestPtr<Vec4> point, GuestPtr<Vec4> matrix, GuestPtr<Vec4> hit, ps2f lift)
     {
         struct Locals
         {
@@ -64,7 +64,7 @@ namespace mm
 
     // The same for a ray from `point` along the triangles' normals within `range`: the nearest crossing's distance
     // is left in *distance (100 when none).
-    int Collide_MeshNearestHit(int, int mesh, GuestPtr<Vec4> point, GuestPtr<Vec4> matrix, GuestPtr<Vec4> hit, GuestPtr<ps2f> distance,
+    int Collide_MeshNearestHit(GuestPtr<void>, int mesh, GuestPtr<Vec4> point, GuestPtr<Vec4> matrix, GuestPtr<Vec4> hit, GuestPtr<ps2f> distance,
                          ps2f range)
     {
         struct Locals

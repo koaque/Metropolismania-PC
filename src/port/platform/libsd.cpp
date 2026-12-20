@@ -12,7 +12,7 @@ namespace mm
         constexpr uint32_t kClient = 0x001C3540u;       // the RPC client bound to the sound driver's server
         constexpr uint32_t kEndFunction = 0x001ACC70u;  // what an asynchronous call (mode 0) runs when the RPC completes
         constexpr uint32_t kServer = 0x80000701u;       // the sound driver's RPC number
-        constexpr uint32_t kBindFailed = 0x001B45E0u;   // the message printed when the bind is refused
+        constexpr GuestPtr<char> kBindFailed{0x001B45E0u};   // the message printed when the bind is refused
 
         // The library keeps what the last calls of two commands set (0x8160 and 0x8170), for its own later use.
         constexpr uint32_t kCoreCommandA[2] = {0x001ACC84u, 0x001ACC90u}; // [0]: argument 1, [1]: argument 2 (first argument 0)
@@ -29,7 +29,7 @@ namespace mm
         sdk::sceSifInitRpc(0);
         for (;;)
         {
-            if (sdk::sceSifBindRpc(kClient, static_cast<int>(kServer), 0) < 0)
+            if (sdk::sceSifBindRpc(GuestPtr<void>{kClient}, static_cast<int>(kServer), 0) < 0)
             {
                 sdk::printf(kBindFailed);
                 return -1;
@@ -53,6 +53,7 @@ namespace mm
     {
         port::GuestFrame<0xD0> frame;
         const uint64_t callerS1 = port::gpr64(port::g_call.ctx, 17);
+        const GuestPtr<void> client{kClient}, buffer{kArguments};
         const uint32_t arguments[6] = {arg0, arg1, arg2, arg3, arg4, arg5};
         port::store<uint32_t>(kArguments, kArguments);
         for (uint32_t i = 0; i < 6; ++i)
@@ -72,16 +73,16 @@ namespace mm
             port::store<uint32_t>(kQueryA, arg0);
         }
         if (cmd == 0x8130u)
-            sdk::sceSifCallRpc(kClient, static_cast<int>(arg0 | 0x8130u), asynchronous, arg1, 0x40, 0, 0, endFunction, kArguments);
+            sdk::sceSifCallRpc(client, static_cast<int>(arg0 | 0x8130u), asynchronous, GuestPtr<void>{arg1}, 0x40, null, 0, endFunction, kArguments);
         else if (cmd == 0x8140u)
         {
-            sdk::sceSifCallRpc(kClient, static_cast<int>(arg0 | 0x8140u), asynchronous, kArguments, 0x40, arg1, 0x40, endFunction, arg1);
+            sdk::sceSifCallRpc(client, static_cast<int>(arg0 | 0x8140u), asynchronous, buffer, 0x40, GuestPtr<void>{arg1}, 0x40, endFunction, arg1);
             return static_cast<int64_t>(callerS1);
         }
         else if (cmd - 0x9000u <= 0xF0u)
-            sdk::sceSifCallRpc(kClient, command, asynchronous, arg0, static_cast<int>(arg1), kArguments, 0x10, endFunction, kArguments);
+            sdk::sceSifCallRpc(client, command, asynchronous, GuestPtr<void>{arg0}, static_cast<int>(arg1), buffer, 0x10, endFunction, kArguments);
         else
-            sdk::sceSifCallRpc(kClient, command, asynchronous, kArguments, 0x40, kArguments, 0x10, endFunction, kArguments);
+            sdk::sceSifCallRpc(client, command, asynchronous, buffer, 0x40, buffer, 0x10, endFunction, kArguments);
         return port::load<int32_t>(kArguments);
     }
 

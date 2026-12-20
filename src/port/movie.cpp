@@ -21,8 +21,8 @@ namespace mm
     namespace
     {
         // Sums and differences that wrap as the EE's addu and subu do.
-        int32_t wrapAdd(int32_t a, int32_t b) { return static_cast<int32_t>(static_cast<uint32_t>(a) + static_cast<uint32_t>(b)); }
-        int32_t wrapSub(int32_t a, int32_t b) { return static_cast<int32_t>(static_cast<uint32_t>(a) - static_cast<uint32_t>(b)); }
+        int32_t wrapAdd(int32_t a, int32_t b) { return static_cast<uint32_t>(a) + static_cast<uint32_t>(b); }
+        int32_t wrapSub(int32_t a, int32_t b) { return static_cast<uint32_t>(a) - static_cast<uint32_t>(b); }
 
         constexpr uint32_t kPictureBytes = 0x12C000u; // one slot of the picture queue (640 x 480 RGBA)
         constexpr uint32_t kBlockBytes = 0x800u;      // one block of the video ring
@@ -34,27 +34,31 @@ namespace mm
         constexpr int kGsAlpha = 0x42, kGsBitbltbuf = 0x50, kGsTrxpos = 0x51, kGsTrxreg = 0x52, kGsTrxdir = 0x53;
         constexpr uint32_t kGsCsr = 0x12001000u;
 
+        // An address through the uncached view of main memory, where the DMA sees at once what is written.
+        uint32_t uncached(uint32_t address) { return (address & 0x0FFFFFFFu) | 0x20000000u; }
+        GuestPtr<uint8_t> uncachedArea(int32_t address) { return GuestPtr<uint8_t>{uncached(address)}; }
+
         // The decoder's coded video ring (the original reaches it from the decoder; the callbacks use its fixed address).
         GuestPtr<MovieVideoRing> inputOf(GuestPtr<MovieDecoder> decoder) { return decoder.field(&MovieDecoder::input); }
 
         // The decoder object as the MPEG library takes it.
-        int mpegOf(GuestPtr<MovieDecoder> decoder) { return static_cast<int>(decoder.address); }
+        int mpegOf(GuestPtr<MovieDecoder> decoder) { return decoder.address; }
 
         // The player's state as Movie_Update returns it: playing, plus twice paused.
         int playerState()
         {
-            return static_cast<int>(static_cast<uint32_t>(globals::moviePlaying.get()) + (static_cast<uint32_t>(globals::moviePaused.get()) << 1));
+            return static_cast<uint32_t>(globals::moviePlaying) + (static_cast<uint32_t>(globals::moviePaused) << 1);
         }
     }
 
     // ---- the fade and the display flags
 
-    void Movie_SetFadeSpeed(uint16_t speed) { globals::movieFadeSpeed.set(static_cast<int16_t>(speed)); }
+    void Movie_SetFadeSpeed(uint16_t speed) { globals::movieFadeSpeed = static_cast<int16_t>(speed); }
 
     void Movie_DisplayStop()
     {
-        globals::movieDisplayOn.set(0);
-        globals::movieMisses.set(0);
+        globals::movieDisplayOn = 0;
+        globals::movieMisses = 0;
     }
 
     // ---- the decoder's state
@@ -147,7 +151,7 @@ namespace mm
     // The slot the next picture is decoded into (0 when the queue is full).
     GuestPtr<uint8_t> Movie_PictureQueueFreeSlot(GuestPtr<MoviePictureQueue> queue)
     {
-        GuestPtr<uint8_t> slot{0};
+        GuestPtr<uint8_t> slot = null;
         if (queue->count != queue->slots)
             slot = GuestPtr<uint8_t>{queue->pictures.address + static_cast<uint32_t>(queue->write) * kPictureBytes};
         return slot;
@@ -156,7 +160,7 @@ namespace mm
     // The oldest decoded picture's record (0 when none).
     GuestPtr<MoviePicture> Movie_PictureQueueFront(GuestPtr<MoviePictureQueue> queue)
     {
-        GuestPtr<MoviePicture> front{0};
+        GuestPtr<MoviePicture> front = null;
         if (queue->count != 0)
         {
             const int32_t slots = queue->slots;
@@ -208,7 +212,7 @@ namespace mm
     {
         const int32_t slots = ring->stampSlots;
         int32_t index = remainder(wrapAdd(slots, wrapSub(ring->stampNext, ring->stampCount)), slots);
-        const int32_t span = static_cast<int32_t>(static_cast<uint32_t>(ring->blocks) << 11);
+        const int32_t span = static_cast<uint32_t>(ring->blocks) << 11;
         if (ring->stampCount <= 0)
             return 0;
         bool again = true;
@@ -304,10 +308,10 @@ namespace mm
     // Interrupts back on; 0.
     int Movie_DmaEndHandler()
     {
-        if (globals::movieSending.get() != 0)
+        if (globals::movieSending != 0)
         {
             Movie_PictureQueuePop(globals::moviePictures);
-            globals::movieSending.set(0);
+            globals::movieSending = 0;
         }
         port::g_call.ctx->cop0_status |= 0x10000;
         return 0;
@@ -393,7 +397,7 @@ namespace mm
         ring->stampSlots = stampSlots;
         frame->sema.initCount = 1;
         frame->sema.maxCount = 1;
-        ring->sema = sdk::CreateSema(frame.at(&Locals::sema).address);
+        ring->sema = sdk::CreateSema(frame.at(&Locals::sema));
         Movie_VideoRingClear(ring);
         ring->total = 0;
         return 1;
@@ -435,7 +439,7 @@ namespace mm
     // text's end).
     void Movie_LayoutSubtitle(GuestPtr<char> text)
     {
-        constexpr uint32_t kLine = globals::kMovieSubtitleText;
+        constexpr uint32_t kLine = globals::movieSubtitleText.address;
         port::store<uint8_t>(kLine, 0);
         int length = 0;
         for (; *text != 0; ++text)
@@ -455,7 +459,7 @@ namespace mm
         }
         port::store<uint8_t>(kLine + static_cast<uint32_t>(length), 0);
         uint32_t read = kLine;
-        uint32_t cell = globals::movieSubtitleCells.get();
+        uint32_t cell = globals::movieSubtitleCells;
         for (int row = 0; row < kSubtitleRows; ++row)
             for (int column = 0; column < kSubtitleColumns; ++column)
             {
@@ -483,7 +487,7 @@ namespace mm
         {
             *slot = SifTransfer{data, destination, size, 0u};
             sdk::FlushCache(0);
-            const uint32_t id = sdk::sceSifSetDma(slot.address, 1);
+            const uint32_t id = sdk::sceSifSetDma(slot, 1);
             while (sdk::sceSifDmaStat(id) >= 0)
             {
             }
@@ -503,7 +507,7 @@ namespace mm
         static_assert(offsetof(Locals, transfers) == 0x90 && sizeof(Locals) == 0x110);
         port::GuestFrameOf<Locals> frame;
         const auto send = [&](int slot, int data, int destination, int size) {
-            sendToIop(frame.at(&Locals::transfers) + slot, static_cast<uint32_t>(data), static_cast<uint32_t>(destination), static_cast<uint32_t>(size));
+            sendToIop(frame.at(&Locals::transfers) + slot, data, destination, size);
         };
         if (iopSize0 + iopSize1 < eeSize0 + eeSize1)
         {
@@ -559,14 +563,14 @@ namespace mm
 
         MovieTexture movieTexture()
         {
-            const int32_t screenWidth = globals::movieScreenWidth.get(), screenHeight = globals::movieScreenHeight.get();
+            const int32_t screenWidth = globals::movieScreenWidth, screenHeight = globals::movieScreenHeight;
             const int32_t lines = ((screenHeight / 2 + 0x1F) / 32) << 5;
             const int32_t columns = ((screenWidth + 0x3F) / 64) << 6;
-            const int32_t product = static_cast<int32_t>(static_cast<uint32_t>(columns) * static_cast<uint32_t>(lines));
+            const int32_t product = static_cast<uint32_t>(columns) * static_cast<uint32_t>(lines);
             const int32_t base = static_cast<int32_t>(static_cast<uint32_t>(product) << 1) / 64;
-            const int32_t unit = (globals::moviePictureWidth.get() + 0x3F) / 64;
+            const int32_t unit = (globals::moviePictureWidth + 0x3F) / 64;
             int64_t width = (static_cast<int64_t>(unit) << 38) >> 38;
-            const int32_t scaled = static_cast<int32_t>(static_cast<uint32_t>(unit) << 6);
+            const int32_t scaled = static_cast<uint32_t>(unit) << 6;
             if (scaled < 0)
                 width = (scaled + 0x3F) >> 6;
             return {base, width};
@@ -576,8 +580,8 @@ namespace mm
         uint64_t corner(int32_t x, int32_t y) { return static_cast<uint64_t>(static_cast<int64_t>(x)) | (static_cast<uint64_t>(static_cast<int64_t>(y)) << 16); }
 
         // The screen's centre is at 0x800 in the GS's drawing space: the picture area's top left, in 1/16 pixels.
-        int32_t screenLeft() { return (0x800 - globals::movieScreenWidth.get() / 2) * 16; }
-        int32_t screenTop() { return (0x800 - (globals::movieScreenHeight.get() / 2) / 2) * 16; }
+        int32_t screenLeft() { return (0x800 - globals::movieScreenWidth / 2) * 16; }
+        int32_t screenTop() { return (0x800 - (globals::movieScreenHeight / 2) / 2) * 16; }
 
         port::Quad quadAt(uint32_t at) { return port::Quad{port::load<uint64_t>(at), port::load<uint64_t>(at + 8u)}; }
     }
@@ -598,14 +602,14 @@ namespace mm
         };
         static_assert(offsetof(Locals, packet) == 0xB0 && offsetof(Locals, drawTag) == 0xD0 && sizeof(Locals) == 0xE0);
         port::GuestFrameOf<Locals> frame;
-        const uint32_t pk = frame.at(&Locals::packet).address;
+        const GuestPtr<GifPacket> pk = frame.at(&Locals::packet);
         frame->uploadTag[0] = port::load<uint64_t>(globals::kMovieUploadTag);
         frame->uploadTag[1] = port::load<uint64_t>(globals::kMovieUploadTag + 8u);
         frame->drawTag[0] = port::load<uint64_t>(globals::kMovieDrawTag);
         frame->drawTag[1] = port::load<uint64_t>(globals::kMovieDrawTag + 8u);
         frame->height = height;
         const int columns = width >> 4, rows = height >> 4;
-        sdk::sceGifPkInit(pk, (packet & 0x0FFFFFFFu) | 0x20000000u);
+        sdk::sceGifPkInit(pk, GuestPtr<uint32_t>{uncached(packet)});
         sdk::sceGifPkReset(pk);
         const uint32_t uploadTag = frame.at(&Locals::uploadTag).address, drawTag = frame.at(&Locals::drawTag).address;
         if (drawOnly == 0)
@@ -623,21 +627,21 @@ namespace mm
                 {
                     sdk::sceGifPkCnt(pk);
                     sdk::sceGifPkOpenGifTag(pk, quadAt(uploadTag));
-                    sdk::sceGifPkAddGsAD(pk, kGsTrxpos, (static_cast<uint64_t>(static_cast<uint32_t>(column * 0x10)) << 32) |
-                                                           (static_cast<uint64_t>(static_cast<uint32_t>(row * 0x10)) << 48));
+                    sdk::sceGifPkAddGsAD(pk, kGsTrxpos, (static_cast<uint64_t>(static_cast<uint32_t>(column * 16)) << 32) |
+                                                           (static_cast<uint64_t>(static_cast<uint32_t>(row * 16)) << 48));
                     sdk::sceGifPkAddGsAD(pk, kGsTrxdir, 0);
                     sdk::sceGifPkCloseGifTag(pk);
-                    const uint32_t reserved = sdk::sceGifPkReserve(pk, 4);
-                    port::store<uint64_t>(reserved, 0x0800000000000040ull); // an IMAGE GIF tag of 0x40 quadwords
-                    port::store<uint64_t>(reserved + 8u, 0ull);
-                    sdk::sceGifPkRef(pk, source & 0x0FFFFFFFu, 0x40);
+                    const GuestPtr<uint64_t> tag = sdk::sceGifPkReserve(pk, 4).as<uint64_t>();
+                    tag[0] = 0x0800000000000040ull; // an IMAGE GIF tag of 0x40 quadwords
+                    tag[1] = 0;
+                    sdk::sceGifPkRef(pk, source & 0x0FFFFFFFu, 64);
                     source += 0x400u;
                 }
         }
         const int32_t left = screenLeft();
-        const int32_t halfHeight = globals::movieScreenHeight.get() / 2;
+        const int32_t halfHeight = globals::movieScreenHeight / 2;
         const int32_t top = screenTop();
-        const int32_t screenWidth = globals::movieScreenWidth.get();
+        const int32_t screenWidth = globals::movieScreenWidth;
         sdk::sceGifPkEnd(pk);
         sdk::sceGifPkOpenGifTag(pk, quadAt(drawTag));
         sdk::sceGifPkAddGsAD(pk, kGsTexflush, 0);
@@ -687,7 +691,7 @@ namespace mm
         words(kHeader + 0xF0u, {0x4C00Au, 0x54u, 0x8u, 0u});
         words(kHeader + 0x100u, {0x80808080u, 0x3F800000u, 0x1u, 0u});
         uint32_t cell = kHeader + 0x110u;
-        globals::movieSubtitleCells.set(cell);
+        globals::movieSubtitleCells = cell;
         const int32_t depth = sdk::fptosi(ps2f(16000000.0f));
         int32_t top = 0x8440, bottom = 0x84F0;
         for (int row = 0; row < kSubtitleRows; ++row)
@@ -724,7 +728,7 @@ namespace mm
         words(cell + 0x10u, {0x8001u, 0x10000000u, 0xEu, 0u});
         words(cell + 0x20u, {0u, 0u, 8u, 0u});
         words(cell + 0x30u, {0x60000000u, 0u, 0u, 0u});
-        port::store<uint8_t>(globals::kMovieSubtitleText, 0);
+        *globals::movieSubtitleText = 0;
     }
 
     PORT_FN(Movie_BuildPicturePacket);
@@ -744,7 +748,7 @@ namespace mm
     // The other threads of the same priority run.
     void Movie_Yield() { sdk::RotateThreadReadyQueue(1); }
 
-    void Movie_Error(int message) { sdk::printf(globals::kMovieLogError, message); }
+    void Movie_Error(GuestPtr<char> message) { sdk::printf(globals::kMovieLogError, message); }
 
     // The MPEG library's error callback: the message is logged, the decoder goes on.
     int Movie_OnError(int, GuestPtr<MovieErrorData> error)
@@ -768,10 +772,10 @@ namespace mm
         do
             shown = sdk::sceGsSyncV(0);
         while (static_cast<int64_t>(field) == shown);
-        globals::movieDisplayOn.set(1);
-        globals::movieMisses.set(0);
-        globals::movieVblanks.set(0);
-        return static_cast<int>(shown);
+        globals::movieDisplayOn = 1;
+        globals::movieMisses = 0;
+        globals::movieVblanks = 0;
+        return shown;
     }
 
     // The sound driver's master volume: both cores, left and right.
@@ -810,7 +814,7 @@ namespace mm
         sdk::sceSdRemote(1, 0x8010, 0xF80, 0);
         sdk::sceSdRemote(1, 0x8010, 0x1080, 0);
         const int64_t position = sdk::sceSdRemote(1, 0x80E0, 0, 2, 0, 0);
-        audio->resumeAt = static_cast<int32_t>(static_cast<uint32_t>(position & 0xFFFFFF) - audio->iopBuffer);
+        audio->resumeAt = static_cast<uint32_t>(position & 0xFFFFFF) - audio->iopBuffer;
         sdk::sceSdRemote(1, 0x80D0, 0, 0, audio->iopSilence, 0x4000, 0x800);
         audio->state = 0;
         audio->headerFill = 0;
@@ -830,8 +834,8 @@ namespace mm
             uint32_t taken = 0x28u - static_cast<uint32_t>(audio->headerFill);
             if (!(taken < size))
                 taken = size;
-            audio->headerFill = static_cast<int32_t>(static_cast<uint32_t>(audio->headerFill) + taken);
-            if (!(static_cast<uint32_t>(audio->headerFill) < 0x28u))
+            audio->headerFill = static_cast<uint32_t>(audio->headerFill) + taken;
+            if (!(static_cast<uint32_t>(audio->headerFill) < 40u))
             {
                 audio->state = 1;
                 sdk::printf(globals::kMovieLogAudioTitle);
@@ -844,7 +848,7 @@ namespace mm
             size -= taken;
         }
         audio->write = remainder(static_cast<int32_t>(static_cast<uint32_t>(audio->write) + size), audio->size);
-        audio->fill = static_cast<int32_t>(static_cast<uint32_t>(audio->fill) + size);
+        audio->fill = static_cast<uint32_t>(audio->fill) + size;
         audio->total = static_cast<int32_t>(static_cast<uint32_t>(audio->total) + size);
     }
 
@@ -863,15 +867,15 @@ namespace mm
 
     // Reads `size` bytes into `buffer`: from the disc stream in sectors (the result in bytes; an error sets movieReadError), or an
     // ordinary read.
-    int Movie_FileRead(GuestPtr<MovieFile> file, int buffer, int size)
+    int Movie_FileRead(GuestPtr<MovieFile> file, GuestPtr<void> buffer, int size)
     {
         if (file->fromDisc == 0)
-            return sdk::sceRead(file->fd, static_cast<uint32_t>(buffer), size);
+            return sdk::sceRead(file->fd, buffer, size);
         port::GuestLocal<int32_t> error;
-        const int sectors = sdk::sceCdStRead(size >> 11, static_cast<uint32_t>(buffer), 1, error.ptr().address);
+        const int sectors = sdk::sceCdStRead(size >> 11, buffer, 1, error.ptr());
         if (*error != 0)
-            globals::movieReadError.set(1);
-        return static_cast<int>(static_cast<uint32_t>(sectors) << 11);
+            globals::movieReadError = 1;
+        return static_cast<uint32_t>(sectors) << 11;
     }
 
     // ---- the video ring, under its semaphore
@@ -882,7 +886,7 @@ namespace mm
         sdk::WaitSema(ring->sema);
         const int32_t sum = ring->pending + 0x7FF;
         const int32_t blocks = (sum >= 0 ? sum : sum + 0x7FF) >> 11;
-        ring->pending = static_cast<int32_t>(static_cast<uint32_t>(blocks) << 11);
+        ring->pending = static_cast<uint32_t>(blocks) << 11;
         sdk::SignalSema(ring->sema);
     }
 
@@ -892,7 +896,7 @@ namespace mm
         sdk::WaitSema(ring->sema);
         const uint32_t count = static_cast<uint32_t>(ring->pending) + (static_cast<uint32_t>(ring->queued) << 11);
         sdk::SignalSema(ring->sema);
-        return static_cast<int>(count);
+        return count;
     }
 
     // The bytes put: the pending bytes and the total grow.
@@ -965,14 +969,14 @@ namespace mm
         bool found = false;
         sdk::WaitSema(ring->sema);
         const uint32_t saved = ring->ipuPosition;
-        const int32_t size = static_cast<int32_t>(static_cast<uint32_t>(ring->blocks) << 11);
+        const int32_t size = static_cast<uint32_t>(ring->blocks) << 11;
         stamp->pts = -1;
         stamp->dts = -1;
         const uint32_t held = ((bp >> 16) & 3u) + ((bp >> 8) & 0xFu);
-        const int32_t where = static_cast<int32_t>(static_cast<uint32_t>(size) + (madr - (held << 4) + ((saved & 0x7Fu) >> 3)));
+        const int32_t where = static_cast<uint32_t>(size) + (madr - (held << 4) + ((saved & 0x7Fu) >> 3));
         const int32_t count = ring->stampCount;
         const int32_t next = ring->stampNext;
-        const int32_t position = static_cast<int32_t>(remainderUnsigned(static_cast<uint32_t>(where) - ring->data.address, static_cast<uint32_t>(size)) + static_cast<uint32_t>(size));
+        const int32_t position = remainderUnsigned(static_cast<uint32_t>(where) - ring->data.address, size) + static_cast<uint32_t>(size);
         for (int32_t i = 0; i < count && !found; ++i)
         {
             const int32_t slots = ring->stampSlots;
@@ -1087,15 +1091,15 @@ namespace mm
             return 0;
         }
         sdk::printf(globals::kMovieLogIopMemory, audio->iopBuffer, iopSize);
-        audio->iopSilence = static_cast<uint32_t>(sdk::sceSifAllocIopHeap(0x800));
+        audio->iopSilence = sdk::sceSifAllocIopHeap(0x800);
         if (static_cast<int32_t>(audio->iopSilence) < 0)
         {
             sdk::printf(globals::kMovieLogNoIopMemory);
             return 0;
         }
         sdk::printf(globals::kMovieLogIopMemory, audio->iopSilence, 0x800);
-        sdk::memset(globals::kMovieSilence, 0, 0x800);
-        sendToIop(frame.at(&Locals::silence), globals::kMovieSilence, audio->iopSilence, 0x800u);
+        sdk::memset(globals::movieSilence, 0, 0x800);
+        sendToIop(frame.at(&Locals::silence), globals::movieSilence.address, audio->iopSilence, 0x800u);
         for (uint32_t core = 0; core < 2u; ++core)
         {
             sdk::sceSdRemote(1, 0x8010, core | 0x980u, 0x3FFF);
@@ -1118,14 +1122,14 @@ namespace mm
         if (state == 2)
         {
             const int64_t position = sdk::sceSdRemote(1, 0x8100, 0);
-            iop1 = static_cast<int>(audio->iopBuffer);
+            iop1 = audio->iopBuffer;
             const int32_t size = audio->iopSize;
             const int32_t filled = audio->iopWrite;
             const int32_t free = remainder(static_cast<int32_t>(static_cast<uint32_t>(position & 0xFFFFFF) - static_cast<uint32_t>(iop1) +
                                                                 static_cast<uint32_t>(size) - static_cast<uint32_t>(filled) - 0x400u),
                                            size);
             const int32_t kilobytes = (free >= 0 ? free : free + 0x3FF) >> 10;
-            const int32_t room = kilobytes * 0x400;
+            const int32_t room = kilobytes * 1024;
             iop0 = iop1 + filled;
             iopSize0 = size - filled;
             if (iopSize0 < room)
@@ -1147,18 +1151,18 @@ namespace mm
             iop0 = static_cast<int>(audio->iopBuffer) + remainder(sent, size);
         }
         else
-            iop0 = static_cast<int>(audio.address);
+            iop0 = audio.address;
         const int32_t ringSize = audio->size;
         const int32_t fill = audio->fill;
-        const int32_t ring = static_cast<int32_t>(audio->ring.address);
+        const int32_t ring = audio->ring.address;
         const int32_t ee0 = ring + remainder(ringSize + (audio->write - fill), ringSize);
-        const int32_t whole = ((fill >= 0 ? fill : fill + 0x3FF) >> 10) * 0x400;
+        const int32_t whole = ((fill >= 0 ? fill : fill + 0x3FF) >> 10) * 1024;
         int32_t first = (ring + ringSize) - ee0;
         if (whole < first)
             first = whole;
         const int32_t second = whole - first;
         int sent = 0;
-        if (!(iopSize0 + iopSize1 < 0x400) && !(first + second < 0x400))
+        if (!(iopSize0 + iopSize1 < 1024) && !(first + second < 1024))
             sent = Movie_CopyToIop(iop0, iopSize0, iop1, iopSize1, ee0, first, ring, second);
         audio->fill = wrapSub(audio->fill, sent);
         audio->sent = wrapAdd(audio->sent, sent);
@@ -1180,25 +1184,25 @@ namespace mm
         };
         static_assert(offsetof(Locals, packet) == 0x70 && sizeof(Locals) == 0x90);
         port::GuestFrameOf<Locals> frame;
-        const uint32_t pk = frame.at(&Locals::packet).address;
+        const GuestPtr<GifPacket> pk = frame.at(&Locals::packet);
         frame->tag[0] = port::load<uint64_t>(globals::kMovieFadeTag);
         frame->tag[1] = port::load<uint64_t>(globals::kMovieFadeTag + 8u);
-        const int16_t speed = globals::movieFadeSpeed.get();
+        const int16_t speed = globals::movieFadeSpeed;
         if (speed == 0)
             return -1;
         if (speed == 0x4000)
         {
-            globals::movieFadeStep.set(0x7F0);
+            globals::movieFadeStep = 0x7F0;
             return -1;
         }
-        sdk::sceGifPkInit(pk, (globals::kMovieFadePacket & 0x0FFFFFFFu) | 0x20000000u);
+        sdk::sceGifPkInit(pk, GuestPtr<uint32_t>{uncached(globals::kMovieFadePacket)});
         sdk::sceGifPkReset(pk);
         sdk::sceGifPkEnd(pk);
-        const int32_t width = globals::movieScreenWidth.get();
+        const int32_t width = globals::movieScreenWidth;
         const int32_t left = screenLeft();
-        const int32_t halfHeight = globals::movieScreenHeight.get() / 2;
+        const int32_t halfHeight = globals::movieScreenHeight / 2;
         const int32_t top = screenTop();
-        const int32_t alpha = (globals::movieFadeStep.get() >> 4) & 0xFF;
+        const int32_t alpha = (globals::movieFadeStep >> 4) & 0xFF;
         sdk::sceGifPkOpenGifTag(pk, port::Quad{frame->tag[0], frame->tag[1]});
         sdk::sceGifPkAddGsAD(pk, kGsAlpha, 0x2000000044ull);
         sdk::sceGifPkAddGsAD(pk, kGsPrim, 0x46); // a sprite, blended
@@ -1209,15 +1213,15 @@ namespace mm
         sdk::sceGifPkAddGsAD(pk, kGsXyz2, corner(left + width * 16, top + halfHeight * 16));
         sdk::sceGifPkCloseGifTag(pk);
         sdk::sceGifPkTerminate(pk);
-        const int32_t next = static_cast<int32_t>(globals::movieFadeStep.get()) + static_cast<int32_t>(globals::movieFadeSpeed.get());
-        globals::movieFadeStep.set(static_cast<int16_t>(next));
-        if (!(next < 0x7F1))
-            globals::movieFadeStep.set(0x7F0);
-        if (globals::movieFadeStep.get() < 0)
-            globals::movieFadeStep.set(0);
-        if (globals::movieFadeStep.get() != -1)
-            sdk::sceDmaSend(channel, globals::kMovieFadePacket);
-        return globals::movieFadeStep.get();
+        const int32_t next = static_cast<int32_t>(globals::movieFadeStep) + static_cast<int32_t>(globals::movieFadeSpeed);
+        globals::movieFadeStep = static_cast<int16_t>(next);
+        if (!(next < 2033))
+            globals::movieFadeStep = 0x7F0;
+        if (globals::movieFadeStep < 0)
+            globals::movieFadeStep = 0;
+        if (globals::movieFadeStep != -1)
+            sdk::sceDmaSend(channel, GuestPtr<void>{globals::kMovieFadePacket});
+        return globals::movieFadeStep;
     }
 
     // Starts the IPU again from where mm_Movie_VideoRingStopDma left it: the input channel is pointed at the part of the ring the
@@ -1234,7 +1238,7 @@ namespace mm
         uint32_t tagAddress = ring->inputTag;
         uint32_t control = chcr | 0x100u;
         const uint32_t skipBits = bp & 0x7Fu;
-        const uint32_t blocks = static_cast<uint32_t>(ring->blocks);
+        const uint32_t blocks = ring->blocks;
         const auto movedOn = [&](int32_t index) {
             const int32_t behind = remainder(index, static_cast<int32_t>(blocks));
             return behind < 0 || ring->queued <= behind;
@@ -1248,7 +1252,7 @@ namespace mm
             control = (chcr & 0x0FFFFFFFu) | (mode << 28) | 0x100u;
             if (movedOn(static_cast<int32_t>(blocks - static_cast<uint32_t>(ring->head))))
             {
-                ring->head = static_cast<int32_t>(blocks - 1u);
+                ring->head = blocks - 1u;
                 ring->queued = wrapAdd(ring->queued, 1);
             }
         }
@@ -1268,7 +1272,7 @@ namespace mm
                 control = (chcr & 0x0FFFFFFFu) | (mode << 28) | 0x100u;
                 if (movedOn(static_cast<int32_t>(addressBlock + blocks - static_cast<uint32_t>(ring->head))))
                 {
-                    ring->head = static_cast<int32_t>(addressBlock);
+                    ring->head = addressBlock;
                     ring->queued = wrapAdd(ring->queued, 1);
                 }
             }
@@ -1338,37 +1342,36 @@ namespace mm
         };
         static_assert(offsetof(Locals, device) == 0x170 && offsetof(Locals, mode) == 0x1BC && sizeof(Locals) == 0x1C0);
         port::GuestFrameOf<Locals> frame;
-        const uint32_t path = frame.at(&Locals::path).address, device = frame.at(&Locals::device).address;
-        const uint32_t colon = sdk::index(name.address, ':');
-        if (colon == 0)
+        const GuestPtr<char> path = frame.at(&Locals::path), device = frame.at(&Locals::device), colon = sdk::index(name, ':');
+        if (!colon)
         {
             sdk::strcpy(device, globals::kMovieHostDevice);
             file->fromDisc = 0;
-            sdk::sprintf(path, globals::kMovieDevicePath, device, name.address);
+            sdk::sprintf(path, globals::kMovieDevicePath, device, name);
         }
         else
         {
-            const int length = static_cast<int>(colon - name.address);
-            sdk::strncpy(device, name.address, length);
-            port::store<uint8_t>(device + static_cast<uint32_t>(length), 0);
+            const int length = colon.address - name.address;
+            sdk::strncpy(device, name, length);
+            device[length] = 0;
             if (sdk::strcmp(device, globals::kMovieDiscDevice) == 0)
             {
-                const int count = sdk::strlen(colon + 1u);
+                const int count = sdk::strlen(colon + 1);
                 file->fromDisc = 1;
                 for (int i = 0; i < count; ++i)
                 {
-                    const uint32_t at = colon + 1u + static_cast<uint32_t>(i);
-                    if (port::load<int8_t>(at) == '/')
-                        port::store<uint8_t>(at, 0x5C);
-                    port::store<uint8_t>(at, static_cast<uint8_t>(sdk::toupper(port::load<int8_t>(at))));
+                    char &c = colon[1 + i];
+                    if (c == '/')
+                        c = '\\';
+                    c = static_cast<char>(sdk::toupper(c));
                 }
-                const uint32_t version = sdk::index(name.address, ';') != 0 ? globals::kMovieNoVersion : globals::kMovieVersion;
-                sdk::sprintf(path, globals::kMovieDiscPath, colon + 1u, version);
+                const GuestPtr<char> version = sdk::index(name, ';') ? globals::kMovieNoVersion : globals::kMovieVersion;
+                sdk::sprintf(path, globals::kMovieDiscPath, colon + 1, version);
             }
             else
             {
                 file->fromDisc = 0;
-                sdk::sprintf(path, globals::kMovieDevicePath, device, colon + 1u);
+                sdk::sprintf(path, globals::kMovieDevicePath, device, colon + 1);
             }
         }
         sdk::printf(globals::kMovieLogFile, path);
@@ -1396,16 +1399,16 @@ namespace mm
         }
         else
         {
-            if (globals::movieDiscReady.get() == 0)
+            if (globals::movieDiscReady == 0)
             {
                 sdk::sceCdInit(0);
                 sdk::sceCdMmode(1);
                 sdk::sceCdDiskReady(0);
-                globals::movieDiscReady.set(1);
+                globals::movieDiscReady = 1;
             }
             file->streamBuffer = sdk::sceSifAllocSysMemory(0, 0x28010);
-            sdk::sceCdStInit(0x50, 5, (file->streamBuffer + 0xFu) & 0xFFFFFFF0u);
-            if (sdk::sceCdSearchFile(file.field(&MovieFile::sector).address, path) == 0)
+            sdk::sceCdStInit(80, 5, GuestPtr<void>{(file->streamBuffer + 0xFu) & 0xFFFFFFF0u});
+            if (sdk::sceCdSearchFile(file.field(&MovieFile::sector), path) == 0)
             {
                 sdk::printf(globals::kMovieLogNotOnDisc, path);
                 return 0;
@@ -1490,12 +1493,12 @@ namespace mm
     // After a pause: when a movie plays and was paused, the display goes on and, with sound, so does the stream.
     void Movie_Resume()
     {
-        if (globals::moviePlaying.get() != 0 && globals::moviePaused.get() != 0)
+        if (globals::moviePlaying != 0 && globals::moviePaused != 0)
         {
             Movie_DisplayStart(1);
-            if (globals::movieSoundOn.get() != 0)
+            if (globals::movieSoundOn != 0)
                 Movie_AudioResume(globals::movieAudio);
-            globals::moviePaused.set(0);
+            globals::moviePaused = 0;
         }
     }
 
@@ -1523,14 +1526,14 @@ namespace mm
     // 3), or the reading and demuxing stopped. The result is playing plus twice paused.
     int Movie_Update()
     {
-        if (globals::moviePlaying.get() == 0)
+        if (globals::moviePlaying == 0)
             return 0;
-        if (globals::moviePaused.get() != 0)
+        if (globals::moviePaused != 0)
             return playerState();
-        if (globals::movieBytesToDemux.get() < 5 || Movie_DecoderState(globals::movieDecoder) == 3 || Movie_ReadAndDemux() == 0)
+        if (globals::movieBytesToDemux < 5 || Movie_DecoderState(globals::movieDecoder) == 3 || Movie_ReadAndDemux() == 0)
         {
-            globals::moviePlaying.set(0);
-            globals::moviePaused.set(0);
+            globals::moviePlaying = 0;
+            globals::moviePaused = 0;
             Movie_Close();
         }
         return playerState();
@@ -1544,7 +1547,8 @@ namespace mm
     {
         // A packet in the read ring (`first` bytes at `src`, then `wrapped` bytes from the ring's start) copied into the two areas
         // a ring offers (`len0` bytes at `area0`, then `len1` at `area1`); 0 when they do not hold it all.
-        int copyPacket(uint32_t ring, uint32_t src, int first, int wrapped, uint32_t area0, int len0, uint32_t area1, int len1)
+        int copyPacket(GuestPtr<uint8_t> ring, GuestPtr<uint8_t> src, int first, int wrapped, GuestPtr<uint8_t> area0, int len0, GuestPtr<uint8_t> area1,
+                       int len1)
         {
             const int total = first + wrapped;
             if (len0 + len1 < total)
@@ -1552,24 +1556,23 @@ namespace mm
             if (!(first < len0))
             {
                 sdk::memcpy(area0, src, len0);
-                sdk::memcpy(area1, src + static_cast<uint32_t>(len0), first - len0);
-                sdk::memcpy(area1 + static_cast<uint32_t>(first - len0), ring, wrapped);
+                sdk::memcpy(area1, src + len0, first - len0);
+                sdk::memcpy(area1 + first - len0, ring, wrapped);
                 return total;
             }
             const int room = len0 - first;
             sdk::memcpy(area0, src, first);
             if (wrapped < room)
-                sdk::memcpy(area0 + static_cast<uint32_t>(first), ring, wrapped);
+                sdk::memcpy(area0 + first, ring, wrapped);
             else
             {
-                sdk::memcpy(area0 + static_cast<uint32_t>(first), ring, room);
-                sdk::memcpy(area1, ring + static_cast<uint32_t>(room), wrapped - room);
+                sdk::memcpy(area0 + first, ring, room);
+                sdk::memcpy(area1, ring + room, wrapped - room);
             }
             return total;
         }
 
         // The uncached view of a RAM address (the DMA sees what the CPU wrote).
-        uint32_t uncached(uint32_t address) { return (address & 0x0FFFFFFFu) | 0x20000000u; }
 
         // Where a ring offers room: two areas and their lengths, as the ring's Space function fills them.
         struct Areas
@@ -1613,18 +1616,18 @@ namespace mm
         const int32_t first = frame->length0, second = frame->length1;
         if (first + second < 4)
             return 0;
-        const uint32_t area0 = uncached(static_cast<uint32_t>(frame->area0)), area1 = uncached(static_cast<uint32_t>(frame->area1));
-        const uint32_t endCode = frame.at(&Locals::endCode).address;
+        const GuestPtr<uint8_t> area0 = uncachedArea(frame->area0), area1 = uncachedArea(frame->area1);
+        const GuestPtr<uint8_t> endCode = frame.at(&Locals::endCode).as<uint8_t>();
         if (first < 5)
         {
             sdk::memcpy(area0, endCode, first);
-            sdk::memcpy(area1, endCode + static_cast<uint32_t>(first), 4 - first);
-            sdk::memcpy(area1 + 4u - static_cast<uint32_t>(first), 0u, 0);
+            sdk::memcpy(area1, endCode + first, 4 - first);
+            sdk::memcpy(area1 + (4 - first), null, 0);
         }
         else
         {
             sdk::memcpy(area0, endCode, 4);
-            sdk::memcpy(area0 + 4u, 0u, 0);
+            sdk::memcpy(area0 + 4, null, 0);
         }
         Movie_VideoRingAdd(globals::movieVideoRing, 4);
         Movie_VideoRingPadBlock(inputOf(decoder));
@@ -1650,15 +1653,15 @@ namespace mm
         if (!(src < ringEnd))
             src -= static_cast<uint32_t>(ringSize);
         const int32_t payload = packet->length - 4;
-        int32_t first = static_cast<int32_t>(ringEnd - src);
+        int32_t first = ringEnd - src;
         if (payload < first)
             first = payload;
         const int32_t wrapped = payload - first;
         const GuestPtr<Areas> room = frame.at(&Locals::room);
         Movie_AudioSpace(globals::movieAudio, room.field(&Areas::area0), room.field(&Areas::length0), room.field(&Areas::area1), room.field(&Areas::length1));
-        const int total = copyPacket(ring.address, src, first, wrapped, static_cast<uint32_t>(room->area0), room->length0, static_cast<uint32_t>(room->area1),
-                                     room->length1);
-        Movie_AudioAdd(globals::movieAudio, static_cast<uint32_t>(total));
+        const int total = copyPacket(ring.as<uint8_t>(), GuestPtr<uint8_t>{src}, first, wrapped, GuestPtr<uint8_t>{static_cast<uint32_t>(room->area0)}, room->length0,
+                                     GuestPtr<uint8_t>{static_cast<uint32_t>(room->area1)}, room->length1);
+        Movie_AudioAdd(globals::movieAudio, total);
         return total > 0 ? 1 : 0;
     }
 
@@ -1675,17 +1678,17 @@ namespace mm
         port::GuestFrameOf<Locals> frame;
         const int32_t ringSize = ring->size;
         const uint32_t src = packet->data;
-        const uint32_t length = static_cast<uint32_t>(packet->length);
+        const uint32_t length = packet->length;
         uint32_t first = ring.address + static_cast<uint32_t>(ringSize) - src;
         if (length < first)
             first = length;
-        const int32_t wrapped = static_cast<int32_t>(length - first);
+        const int32_t wrapped = length - first;
         const GuestPtr<Areas> room = frame.at(&Locals::room);
         Movie_DecoderInputSpace(globals::movieDecoder, room.field(&Areas::area0), room.field(&Areas::length0), room.field(&Areas::area1), room.field(&Areas::length1));
-        const int total = copyPacket(ring.address, src, static_cast<int32_t>(first), wrapped, uncached(static_cast<uint32_t>(room->area0)), room->length0,
-                                     uncached(static_cast<uint32_t>(room->area1)), room->length1);
+        const int total = copyPacket(ring.as<uint8_t>(), GuestPtr<uint8_t>{src}, first, wrapped, uncachedArea(room->area0), room->length0,
+                                     uncachedArea(room->area1), room->length1);
         if (total > 0 && Movie_DecoderAddStamp(globals::movieDecoder, packet->pts, packet->dts, room->area0, total) == 0)
-            Movie_Error(static_cast<int>(globals::kMovieLogStampsFull));
+            Movie_Error(globals::kMovieLogStampsFull);
         Movie_DecoderInputAdd(globals::movieDecoder, total);
         return total > 0 ? 1 : 0;
     }
@@ -1702,30 +1705,30 @@ namespace mm
     {
         while (Movie_DecoderEndStream(globals::movieDecoder) == 0)
             sdk::RotateThreadReadyQueue(1);
-        if (globals::movieReadError.get() == 0)
+        if (globals::movieReadError == 0)
             while (Movie_DecoderIsDrained(globals::movieDecoder) == 0 && Movie_DecoderState(globals::movieDecoder) != 3)
                 sdk::RotateThreadReadyQueue(1);
         Movie_DisplayStop();
-        if (globals::movieSoundOn.get() != 0)
+        if (globals::movieSoundOn != 0)
             Movie_AudioStop(globals::movieAudio);
         Movie_ReadRingRelease();
         Movie_PictureQueueRelease();
-        sdk::TerminateThread(globals::movieDecodeThread.get());
-        sdk::DeleteThread(globals::movieDecodeThread.get());
-        sdk::TerminateThread(globals::movieIdleThread.get());
-        sdk::DeleteThread(globals::movieIdleThread.get());
+        sdk::TerminateThread(globals::movieDecodeThread);
+        sdk::DeleteThread(globals::movieDecodeThread);
+        sdk::TerminateThread(globals::movieIdleThread);
+        sdk::DeleteThread(globals::movieIdleThread);
         sdk::DisableDmac(2);
-        sdk::RemoveDmacHandler(2, globals::movieDmaHandler.get());
+        sdk::RemoveDmacHandler(2, globals::movieDmaHandler);
         sdk::DisableIntc(2);
-        sdk::RemoveIntcHandler(2, globals::movieVblankHandler.get());
+        sdk::RemoveIntcHandler(2, globals::movieVblankHandler);
         Movie_DecoderRelease(globals::movieDecoder);
-        if (globals::movieSoundOn.get() != 0)
+        if (globals::movieSoundOn != 0)
             Movie_AudioRelease(globals::movieAudio);
         Movie_FileClose(globals::movieFile);
-        if (globals::movieTextBox.get())
+        if (globals::movieTextBox)
         {
-            const GuestPtr<TextBox> box = globals::movieTextBox.get();
-            globals::movieTextBox.set(GuestPtr<TextBox>{0});
+            const GuestPtr<TextBox> box = globals::movieTextBox;
+            globals::movieTextBox = null;
             TextBox_dtor(box, 1);
         }
     }
@@ -1744,38 +1747,38 @@ namespace mm
         };
         static_assert(offsetof(Locals, writeAt) == 0x28 && sizeof(Locals) == 0x30);
         port::GuestFrameOf<Locals> frame;
-        if (globals::movieReadError.get() != 0)
+        if (globals::movieReadError != 0)
             return 0;
         const int room = Movie_ReadRingSpace(globals::movieReadRing, frame.at(&Locals::writeAt));
-        if (globals::movieBytesToRead.get() > 0 && !(room < 0x10000))
+        if (globals::movieBytesToRead > 0 && !(room < 0x10000))
         {
-            const int got = Movie_FileRead(globals::movieFile, frame->writeAt, 0x10000);
-            if (globals::movieReadError.get() != 0)
+            const int got = Movie_FileRead(globals::movieFile, GuestPtr<void>{static_cast<uint32_t>(frame->writeAt)}, 0x10000);
+            if (globals::movieReadError != 0)
                 return 0;
             Movie_ReadRingAdd(globals::movieReadRing, got);
-            globals::movieBytesToRead.set(globals::movieBytesToRead.get() - got);
+            globals::movieBytesToRead -= got;
         }
         sdk::RotateThreadReadyQueue(1);
         const int ready = Movie_ReadRingData(globals::movieReadRing, frame.at(&Locals::readAt));
         if (ready > 0)
         {
-            const int used = sdk::sceMpegDemuxPssRing(mpegOf(globals::movieDecoder), frame->readAt, ready, static_cast<int>(globals::movieReadRing.address),
+            const int used = sdk::sceMpegDemuxPssRing(mpegOf(globals::movieDecoder), frame->readAt, ready, globals::movieReadRing.address,
                                                      globals::movieReadRing->size);
             Movie_ReadRingTake(globals::movieReadRing, used);
-            globals::movieBytesToDemux.set(globals::movieBytesToDemux.get() - used);
+            globals::movieBytesToDemux -= used;
         }
-        if (globals::movieSoundOn.get() != 0)
+        if (globals::movieSoundOn != 0)
             Movie_AudioSendToIop(globals::movieAudio, 0, 0, 0);
-        if (globals::movieStarted.get() != 0)
+        if (globals::movieStarted != 0)
             return 1;
         if (Movie_PictureQueueIsFull(globals::moviePictures) == 0)
             return 1;
-        if (globals::movieSoundOn.get() != 0 && Movie_AudioIsPrimed(globals::movieAudio) == 0)
+        if (globals::movieSoundOn != 0 && Movie_AudioIsPrimed(globals::movieAudio) == 0)
             return 1;
         Movie_DisplayStart(1);
-        if (globals::movieSoundOn.get() != 0)
+        if (globals::movieSoundOn != 0)
             Movie_AudioStart(globals::movieAudio);
-        globals::movieStarted.set(1);
+        globals::movieStarted = 1;
         return 1;
     }
 
@@ -1806,16 +1809,16 @@ namespace mm
                 Movie_Yield();
                 slot = Movie_PictureQueueFreeSlot(globals::moviePictures);
             }
-            const int32_t cutAt = globals::movieCutAt.get();
+            const int32_t cutAt = globals::movieCutAt;
             if (cutAt != 0 && cutAt == decoder->frame)
             {
-                const int16_t speed = globals::movieFadeSpeedSet.get();
+                const int16_t speed = globals::movieFadeSpeedSet;
                 Movie_SetFadeSpeed(speed == 0 ? 0x4000 : static_cast<uint16_t>(speed));
             }
-            if (globals::movieReadError.get() == 0)
+            if (globals::movieReadError == 0)
             {
-                const int32_t columns = globals::moviePictureWidth.get() / 16, rows = globals::moviePictureHeight.get();
-                sdk::sceMpegGetPicture(mpeg, static_cast<int>(slot.address), columns * rows / 16);
+                const int32_t columns = globals::moviePictureWidth / 16, rows = globals::moviePictureHeight;
+                sdk::sceMpegGetPicture(mpeg, slot.address, columns * rows / 16);
             }
             if (decoder->frame == 0)
             {
@@ -1829,16 +1832,16 @@ namespace mm
                     Movie_BuildPicturePacket(record + kDrawPacket, pixels, 1, width, height);
                 }
             }
-            const int32_t next = globals::movieSubtitleNext.get();
+            const int32_t next = globals::movieSubtitleNext;
             const int32_t frame = decoder->frame;
-            const GuestPtr<MovieSubtitle> subtitles = globals::movieSubtitles.get();
+            const GuestPtr<MovieSubtitle> subtitles = globals::movieSubtitles;
             if (next >= 0 && frame % 30 == 0 && subtitles)
             {
                 const GuestPtr<MovieSubtitle> entry = subtitles + next;
                 if (frame / 30 == entry->second)
                 {
                     Movie_LayoutSubtitle(GuestPtr<char>{subtitles.address + static_cast<uint32_t>(entry->text)});
-                    globals::movieSubtitleNext.set(globals::movieSubtitleNext.get() + 1);
+                    ++globals::movieSubtitleNext;
                 }
             }
             Movie_PictureQueuePush(globals::moviePictures);
@@ -1860,7 +1863,7 @@ namespace mm
         sdk::WaitSema(ring->sema);
         if (ring->running == 0)
         {
-            Movie_Error(static_cast<int>(globals::kMovieLogDmaStopped));
+            Movie_Error(globals::kMovieLogDmaStopped);
             sdk::SignalSema(ring->sema);
             return 0;
         }
@@ -1869,7 +1872,7 @@ namespace mm
         const int32_t count = ring->blocks;
         const uint32_t madr = port::readHardware32(kIpuToMadr);
         uint32_t reached = 0;
-        if (madr != ((ring->tags.address + static_cast<uint32_t>(count + 1) * 0x10u) & 0x0FFFFFFFu))
+        if (madr != ((ring->tags.address + static_cast<uint32_t>(count + 1) * 16u) & 0x0FFFFFFFu))
             reached = (madr - ring->data.address) >> 11;
         const int32_t head = ring->head;
         const int32_t consumed = remainder(static_cast<int32_t>(reached + static_cast<uint32_t>(count) - static_cast<uint32_t>(head)), count);
@@ -1916,7 +1919,7 @@ namespace mm
     namespace
     {
         // The draw environments' half-pixel offsets of a field: buffer 1's on odd fields, buffer 0's on even ones (uncached).
-        uint32_t halfOffsetFor(bool odd, uint32_t whenOdd, uint32_t whenEven) { return uncached(odd ? whenOdd : whenEven); }
+        GuestPtr<GsDrawEnv> halfOffsetFor(bool odd, uint32_t whenOdd, uint32_t whenEven) { return GuestPtr<GsDrawEnv>{uncached(odd ? whenOdd : whenEven)}; }
 
         // The clear colour's RGBAQ of each buffer's environment: Q = 1.0.
         constexpr uint32_t kMovieClearRgbaq0 = 0x00717F40u, kMovieClearRgbaq1 = 0x007180B0u;
@@ -1936,16 +1939,16 @@ namespace mm
         };
         static_assert(offsetof(Locals, packet) == 0x60 && sizeof(Locals) == 0x80);
         port::GuestFrameOf<Locals> frame;
-        const uint32_t pk = frame.at(&Locals::packet).address;
+        const GuestPtr<GifPacket> pk = frame.at(&Locals::packet);
         frame->tag[0] = port::load<uint64_t>(globals::kMovieClearTag);
         frame->tag[1] = port::load<uint64_t>(globals::kMovieClearTag + 8u);
         const int channel = sdk::sceDmaGetChan(2);
-        sdk::sceGifPkInit(pk, uncached(globals::kMovieClearPacket));
+        sdk::sceGifPkInit(pk, GuestPtr<uint32_t>{uncached(globals::kMovieClearPacket)});
         sdk::sceGifPkReset(pk);
         sdk::sceGifPkEnd(pk);
-        const int32_t width = globals::movieScreenWidth.get();
+        const int32_t width = globals::movieScreenWidth;
         const int32_t left = screenLeft();
-        const int32_t halfHeight = globals::movieScreenHeight.get() / 2;
+        const int32_t halfHeight = globals::movieScreenHeight / 2;
         const int32_t top = screenTop();
         sdk::sceGifPkOpenGifTag(pk, port::Quad{frame->tag[0], frame->tag[1]});
         sdk::sceGifPkAddGsAD(pk, kGsPrim, 6); // a sprite
@@ -1959,11 +1962,11 @@ namespace mm
             Pad_Poll();
             Pad_GetData(0);
             sdk::sceGsSyncV(0);
-            sdk::sceGsSetHalfOffset(uncached(field == 0 ? globals::kMovieHalfOffset1 : globals::kMovieHalfOffset0), 0x800, 0x800, field);
-            sdk::sceGsSetHalfOffset2(uncached(field == 0 ? globals::kMovieHalfOffset1b : globals::kMovieHalfOffset0b), 0x800, 0x800, field);
-            sdk::sceGsSwapDBuffDc(globals::kMovieDisplay, 0);
+            sdk::sceGsSetHalfOffset(halfOffsetFor(field == 0, globals::kMovieHalfOffset1, globals::kMovieHalfOffset0), 0x800, 0x800, field);
+            sdk::sceGsSetHalfOffset2(halfOffsetFor(field == 0, globals::kMovieHalfOffset1b, globals::kMovieHalfOffset0b), 0x800, 0x800, field);
+            sdk::sceGsSwapDBuffDc(globals::movieDisplay, 0);
             sdk::sceGsSyncPath(0, 0);
-            sdk::sceDmaSend(channel, globals::kMovieClearPacket);
+            sdk::sceDmaSend(channel, GuestPtr<void>{globals::kMovieClearPacket});
         }
     }
 
@@ -1978,23 +1981,23 @@ namespace mm
     {
         const auto overlays = [&](int channel) {
             const int16_t step = static_cast<int16_t>(Movie_SendFade(channel));
-            if (step == -1 && globals::movieSubtitleNext.get() != -1 && channel != 0 && static_cast<int8_t>(port::load<uint8_t>(globals::kMovieSubtitleText)) != 0)
-                sdk::sceDmaSend(channel, globals::kMovieSubtitlePacket);
+            if (step == -1 && globals::movieSubtitleNext != -1 && channel != 0 && *globals::movieSubtitleText != 0)
+                sdk::sceDmaSend(channel, GuestPtr<void>{globals::kMovieSubtitlePacket});
         };
         const auto interruptsOn = [] { port::g_call.ctx->cop0_status |= 0x10000; };
         int channel = sdk::sceDmaGetChan(2);
-        globals::movieField.set(static_cast<int32_t>((port::readHardware64(kGsCsr) >> 13) & 1u));
-        const uint32_t field = static_cast<uint32_t>(globals::movieField.get());
-        if (globals::movieDisplayOn.get() != 0)
+        globals::movieField = (port::readHardware64(kGsCsr) >> 13) & 1u;
+        const uint32_t field = globals::movieField;
+        if (globals::movieDisplayOn != 0)
         {
-            globals::movieVblanks.set(globals::movieVblanks.get() + 1);
-            globals::moviePathBusy.set(sdk::sceGsSyncPath(1, 0));
-            if (globals::moviePathBusy.get() == 0)
+            ++globals::movieVblanks;
+            globals::moviePathBusy = sdk::sceGsSyncPath(1, 0);
+            if (globals::moviePathBusy == 0)
             {
                 const GuestPtr<MoviePicture> picture = Movie_PictureQueueFront(globals::moviePictures);
                 if (!picture)
                 {
-                    globals::movieMisses.set(globals::movieMisses.get() + 1);
+                    ++globals::movieMisses;
                     interruptsOn();
                     return 0;
                 }
@@ -2002,11 +2005,11 @@ namespace mm
                 {
                     if (picture->state == 2)
                     {
-                        sdk::sceGsSetHalfOffset(halfOffsetFor(false, globals::kMovieHalfOffset1, globals::kMovieHalfOffset0), 0x800, 0x800, static_cast<int>(field ^ 1u));
-                        sdk::sceGsSetHalfOffset2(halfOffsetFor(false, globals::kMovieHalfOffset1b, globals::kMovieHalfOffset0b), 0x800, 0x800, static_cast<int>(field ^ 1u));
-                        sdk::sceGsSwapDBuffDc(globals::kMovieDisplay, 0);
+                        sdk::sceGsSetHalfOffset(halfOffsetFor(false, globals::kMovieHalfOffset1, globals::kMovieHalfOffset0), 0x800, 0x800, field ^ 1u);
+                        sdk::sceGsSetHalfOffset2(halfOffsetFor(false, globals::kMovieHalfOffset1b, globals::kMovieHalfOffset0b), 0x800, 0x800, field ^ 1u);
+                        sdk::sceGsSwapDBuffDc(globals::movieDisplay, 0);
                         sdk::sceGsSyncPath(0, 0);
-                        sdk::sceDmaSend(channel, picture.address + kUploadPacket);
+                        sdk::sceDmaSend(channel, picture.as<uint8_t>() + kUploadPacket);
                         picture->state = 1;
                         overlays(channel);
                     }
@@ -2015,42 +2018,42 @@ namespace mm
                 {
                     if (picture->state == 1)
                     {
-                        sdk::sceGsSetHalfOffset(halfOffsetFor(true, globals::kMovieHalfOffset1, globals::kMovieHalfOffset0), 0x800, 0x800, static_cast<int>(field ^ 1u));
-                        sdk::sceGsSetHalfOffset2(halfOffsetFor(true, globals::kMovieHalfOffset1b, globals::kMovieHalfOffset0b), 0x800, 0x800, static_cast<int>(field ^ 1u));
-                        sdk::sceGsSwapDBuffDc(globals::kMovieDisplay, 1);
+                        sdk::sceGsSetHalfOffset(halfOffsetFor(true, globals::kMovieHalfOffset1, globals::kMovieHalfOffset0), 0x800, 0x800, field ^ 1u);
+                        sdk::sceGsSetHalfOffset2(halfOffsetFor(true, globals::kMovieHalfOffset1b, globals::kMovieHalfOffset0b), 0x800, 0x800, field ^ 1u);
+                        sdk::sceGsSwapDBuffDc(globals::movieDisplay, 1);
                         sdk::sceGsSyncPath(0, 0);
-                        sdk::sceDmaSend(channel, picture.address + kDrawPacket);
+                        sdk::sceDmaSend(channel, picture.as<uint8_t>() + kDrawPacket);
                         picture->state = 0;
                         overlays(channel);
-                        globals::movieSending.set(1);
+                        globals::movieSending = 1;
                     }
                 }
             }
         }
-        else if (globals::movieHandoff.get() == 2)
+        else if (globals::movieHandoff == 2)
         {
             channel = sdk::sceDmaGetChan(2);
-            globals::moviePathBusy.set(sdk::sceGsSyncPath(1, 0));
-            if (globals::moviePathBusy.get() == 0)
+            globals::moviePathBusy = sdk::sceGsSyncPath(1, 0);
+            if (globals::moviePathBusy == 0)
             {
                 const GuestPtr<MoviePicture> picture = Movie_PictureQueueFront(globals::moviePictures);
                 if (!picture)
                 {
-                    globals::movieMisses.set(globals::movieMisses.get() + 1);
+                    ++globals::movieMisses;
                     interruptsOn();
                     return 0;
                 }
                 const bool odd = (field & 1u) != 0;
                 sdk::sceGsSetHalfOffset(halfOffsetFor(odd, globals::kMovieHalfOffset1, globals::kMovieHalfOffset0), 0x800, 0x800, static_cast<int16_t>(field ^ 1u));
                 sdk::sceGsSetHalfOffset2(halfOffsetFor(odd, globals::kMovieHalfOffset1b, globals::kMovieHalfOffset0b), 0x800, 0x800, static_cast<int16_t>(field ^ 1u));
-                sdk::sceGsSwapDBuffDc(globals::kMovieDisplay, static_cast<int>(field));
+                sdk::sceGsSwapDBuffDc(globals::movieDisplay, field);
                 sdk::sceGsSyncPath(0, 0);
-                sdk::sceDmaSend(channel, picture.address + (odd ? 0x1C900u : 0u) + kUploadPacket);
+                sdk::sceDmaSend(channel, picture.as<uint8_t>() + (odd ? 0x1C900u : 0u) + kUploadPacket);
                 overlays(channel);
             }
         }
         interruptsOn();
-        globals::movieHandoff.set(1);
+        globals::movieHandoff = 1;
         return 0;
     }
 
@@ -2075,26 +2078,26 @@ namespace mm
         port::GuestFrameOf<Locals> frame;
         frame->screenHeight = screenHeight;
         frame->fadeSpeed = fadeSpeed;
-        const uint32_t path = frame.at(&Locals::path).address;
+        const GuestPtr<char> path = frame.at(&Locals::path);
         uint32_t passes = 0;
         bool finished = false;
         int16_t volume = 0x3FFF;
         sdk::strcpy(path, globals::kMovieDiscRoot);
-        sdk::strcat(path, name.address);
+        sdk::strcat(path, name);
         sdk::strcat(path, globals::kMovieDiscVersion);
         globals::movieFadeColour[0] = 0;
         globals::movieFadeColour[1] = 0;
-        globals::movieFadeStep.set(0);
-        globals::movieFadeSpeedSet.set(frame->fadeSpeed);
-        globals::movieCutAt.set(cutAt);
+        globals::movieFadeStep = 0;
+        globals::movieFadeSpeedSet = frame->fadeSpeed;
+        globals::movieCutAt = cutAt;
         globals::movieFadeColour[2] = 0;
         sdk::printf(globals::kMovieLogPlay, path);
         int result = 0;
-        if (globals::moviePlaying.get() == 0)
+        if (globals::moviePlaying == 0)
         {
-            globals::movieSoundOn.set(sound);
-            globals::movieFadeSpeed.set(0);
-            if (Movie_FileOpen(globals::movieFile, GuestPtr<char>{path}) == 0)
+            globals::movieSoundOn = sound;
+            globals::movieFadeSpeed = 0;
+            if (Movie_FileOpen(globals::movieFile, path) == 0)
             {
                 Movie_FileClose(globals::movieFile);
                 result = -1;
@@ -2103,11 +2106,11 @@ namespace mm
             {
                 Movie_Open(pictureWidth, pictureHeight, screenWidth, frame->screenHeight);
                 result = 1;
-                globals::movieStarted.set(0);
-                globals::moviePaused.set(0);
-                globals::moviePlaying.set(1);
-                globals::movieBytesToRead.set(globals::movieFile->size);
-                globals::movieBytesToDemux.set(globals::movieFile->size);
+                globals::movieStarted = 0;
+                globals::moviePaused = 0;
+                globals::moviePlaying = 1;
+                globals::movieBytesToRead = globals::movieFile->size;
+                globals::movieBytesToDemux = globals::movieFile->size;
             }
         }
         if (result != 1)
@@ -2115,7 +2118,7 @@ namespace mm
         for (;;)
         {
             Pad_Poll();
-            const uint32_t pad = static_cast<uint32_t>(Pad_GetData(0));
+            const uint32_t pad = Pad_GetData(0);
             uint32_t buttons = 0;
             if (pad != 0)
                 buttons = ((static_cast<uint32_t>(port::load<uint8_t>(pad + 2u)) << 8) | port::load<uint8_t>(pad + 3u)) ^ 0xFFFFu;
@@ -2124,10 +2127,10 @@ namespace mm
                 break;
             if (passes < 6 || finished)
                 continue;
-            if (globals::movieFadeSpeed.get() == 0)
+            if (globals::movieFadeSpeed == 0)
             {
                 if ((buttons & skipButtons) != 0)
-                    globals::movieFadeSpeed.set(globals::movieFadeSpeedSet.get());
+                    globals::movieFadeSpeed = globals::movieFadeSpeedSet;
             }
             else if (sound != 0)
             {
@@ -2136,9 +2139,9 @@ namespace mm
                     volume = 0;
                 Movie_SetVolume(volume);
             }
-            if (globals::movieFadeStep.get() == 0x7F0)
+            if (globals::movieFadeStep == 0x7F0)
             {
-                if (globals::moviePlaying.get() != 0)
+                if (globals::moviePlaying != 0)
                 {
                     Movie_Resume();
                     Movie_DecoderStop(globals::movieDecoder);
@@ -2168,12 +2171,12 @@ namespace mm
         static_assert(offsetof(Locals, thread) == 0x70 && sizeof(Locals) == 0xA0);
         port::GuestFrameOf<Locals> frame;
         sdk::ChangeThreadPriority(sdk::GetThreadId(), 1);
-        globals::moviePictureWidth.set(pictureWidth);
-        globals::moviePictureHeight.set(pictureHeight);
-        globals::movieScreenWidth.set(static_cast<int16_t>(screenWidth));
-        globals::movieScreenHeight.set(screenHeight);
-        globals::movieReadError.set(0);
-        sdk::sceGsSetDefDBuffDc(globals::kMovieDisplay, 0, screenWidth, static_cast<int16_t>(screenHeight / 2), 0, 0, 1);
+        globals::moviePictureWidth = pictureWidth;
+        globals::moviePictureHeight = pictureHeight;
+        globals::movieScreenWidth = static_cast<int16_t>(screenWidth);
+        globals::movieScreenHeight = screenHeight;
+        globals::movieReadError = 0;
+        sdk::sceGsSetDefDBuffDc(globals::movieDisplay, 0, screenWidth, static_cast<int16_t>(screenHeight / 2), 0, 0, 1);
         port::store<uint64_t>(kMovieClearRgbaq0, 0x3F80000000000000ull);
         port::store<uint64_t>(kMovieClearRgbaq1, 0x3F80000000000000ull);
         sdk::FlushCache(0);
@@ -2181,41 +2184,41 @@ namespace mm
         port::writeHardware32(kDmacStat, 4u); // channel 2's interrupt status cleared
         Movie_ReadRingInit(globals::movieReadRing);
         sdk::sceMpegInit();
-        const int32_t pixels = globals::movieScreenWidth.get() * globals::movieScreenHeight.get() * 9;
-        Movie_DecoderInit(globals::movieDecoder, static_cast<int>(globals::kMovieDecoderWork), pixels / 2 + 0x1768, GuestPtr<uint8_t>{globals::kMovieVideoData},
-                          GuestPtr<MovieDmaTag>{globals::kMovieVideoTags}, 0x100, GuestPtr<MovieStamp>{globals::kMovieStamps}, 0x200);
-        if (globals::movieSoundOn.get() != 0)
+        const int32_t pixels = globals::movieScreenWidth * globals::movieScreenHeight * 9;
+        Movie_DecoderInit(globals::movieDecoder, globals::kMovieDecoderWork, pixels / 2 + 0x1768, globals::movieVideoData,
+                          globals::movieVideoTags, 0x100, globals::movieStamps, 0x200);
+        if (globals::movieSoundOn != 0)
         {
             sdk::sceSdRemoteInit();
             sdk::sceSdRemote(1, 0x8000, 0);
-            Movie_AudioInit(globals::movieAudio, GuestPtr<uint8_t>{globals::kMovieAudioRing}, 0xC000, 0x6000);
+            Movie_AudioInit(globals::movieAudio, globals::movieAudioRing, 0xC000, 0x6000);
         }
-        const int readRing = static_cast<int>(globals::movieReadRing.address);
-        Movie_DecoderAddStreamCallback(globals::movieDecoder, 0, 0, static_cast<int>(addr::Movie_OnVideoPacket), readRing);
-        if (globals::movieSoundOn.get() != 0)
-            Movie_DecoderAddStreamCallback(globals::movieDecoder, 2, 0, static_cast<int>(addr::Movie_OnAudioPacket), readRing);
-        Movie_PictureQueueInit(globals::moviePictures, GuestPtr<uint8_t>{uncached(globals::kMoviePictureData)}, GuestPtr<MoviePicture>{globals::kMoviePictureRecords}, 2);
-        const uint32_t gp = static_cast<uint32_t>(port::gpr64(port::g_call.ctx, 28));
+        const int readRing = globals::movieReadRing.address;
+        Movie_DecoderAddStreamCallback(globals::movieDecoder, 0, 0, addr::Movie_OnVideoPacket, readRing);
+        if (globals::movieSoundOn != 0)
+            Movie_DecoderAddStreamCallback(globals::movieDecoder, 2, 0, addr::Movie_OnAudioPacket, readRing);
+        Movie_PictureQueueInit(globals::moviePictures, GuestPtr<uint8_t>{uncached(globals::kMoviePictureData)}, globals::moviePictureRecords, 2);
+        const uint32_t gp = port::gpr64(port::g_call.ctx, 28);
         frame->thread.entry = addr::Movie_IdleThread;
         frame->thread.stack = globals::kMovieIdleStack;
         frame->thread.stackSize = 0x800;
         frame->thread.priority = 1;
         frame->thread.gp = gp;
         frame->thread.option = 0;
-        const uint32_t param = frame.at(&Locals::thread).address;
-        globals::movieIdleThread.set(sdk::CreateThread(param));
-        sdk::StartThread(globals::movieIdleThread.get(), 0);
+        const GuestPtr<void> param = frame.at(&Locals::thread);
+        globals::movieIdleThread = sdk::CreateThread(param);
+        sdk::StartThread(globals::movieIdleThread, 0);
         frame->thread.entry = addr::Movie_DecodeThread;
         frame->thread.stack = globals::kMovieDecodeStack;
         frame->thread.stackSize = 0x4000;
         frame->thread.priority = 1;
         frame->thread.gp = gp;
         frame->thread.option = 0;
-        globals::movieDecodeThread.set(sdk::CreateThread(param));
-        sdk::StartThread(globals::movieDecodeThread.get(), mpegOf(globals::movieDecoder));
-        globals::movieVblankHandler.set(sdk::AddIntcHandler(2, addr::Movie_VblankHandler, 0));
+        globals::movieDecodeThread = sdk::CreateThread(param);
+        sdk::StartThread(globals::movieDecodeThread, mpegOf(globals::movieDecoder));
+        globals::movieVblankHandler = sdk::AddIntcHandler(2, addr::Movie_VblankHandler, 0);
         sdk::EnableIntc(2);
-        globals::movieDmaHandler.set(sdk::AddDmacHandler(2, addr::Movie_DmaEndHandler, 0));
+        globals::movieDmaHandler = sdk::AddDmacHandler(2, addr::Movie_DmaEndHandler, 0);
         sdk::EnableDmac(2);
     }
 
@@ -2241,7 +2244,7 @@ namespace mm
             return 0;
         if (Sound_IsDriverBusy() != 0)
             return 0;
-        globals::movieSubtitleNext.set(-1);
+        globals::movieSubtitleNext = -1;
         const uint32_t number = static_cast<uint8_t>(mission);
         if (number == 6)
         {
@@ -2249,11 +2252,10 @@ namespace mm
                 return 0;
             if (Sound_IsDriverBusy() != 0)
                 return 0;
-            Movie_Play(GuestPtr<char>{globals::kPathEndingPss}, 0x280, 0x1C0, 0x280, 0x1C0, 1, 0, 0, 0x6B4, 0);
+            Movie_Play(globals::kPathEndingPss, 640, 448, 640, 448, 1, 0, 0, 1716, 0);
             return 1;
         }
-        const uint32_t digits = frame.at(&Locals::digits).address, subtitlePath = frame.at(&Locals::subtitlePath).address,
-                       moviePath = frame.at(&Locals::moviePath).address;
+        const GuestPtr<char> digits = frame.at(&Locals::digits), subtitlePath = frame.at(&Locals::subtitlePath), moviePath = frame.at(&Locals::moviePath);
         sdk::sprintf(digits, globals::kMovieNumber, number);
         sdk::strcpy(subtitlePath, globals::kPathMissionMovie);
         sdk::strcat(subtitlePath, digits);
@@ -2264,12 +2266,12 @@ namespace mm
         {
             const GuestPtr<GameFile> file = frame.at(&Locals::file);
             File_ctor(file, 0);
-            globals::movieSubtitles.set(GuestPtr<MovieSubtitle>{static_cast<uint32_t>(File_LoadWhole(file, GuestPtr<char>{subtitlePath}, GuestPtr<int32_t>{0}))});
-            globals::movieSubtitleNext.set(0);
+            globals::movieSubtitles = File_LoadWhole(file, subtitlePath, null).as<MovieSubtitle>();
+            globals::movieSubtitleNext = 0;
             Movie_BuildSubtitlePacket();
             File_dtor(file, -1);
         }
-        Movie_Play(GuestPtr<char>{moviePath}, 0x280, 0x1C0, 0x280, 0x1C0, 1, 0x840, 0x20, 0, 1);
+        Movie_Play(moviePath, 640, 448, 640, 448, 1, 0x840, 32, 0, 1);
         return 1;
     }
 
@@ -2281,7 +2283,7 @@ namespace mm
             return 0;
         if (Sound_IsDriverBusy() != 0)
             return 0;
-        Movie_Play(GuestPtr<char>{globals::kPathOpeningPss}, 0x280, 0x1C0, 0x280, 0x1C0, 1, 0x840, 0x20, 0, 1);
+        Movie_Play(globals::kPathOpeningPss, 640, 448, 640, 448, 1, 0x840, 32, 0, 1);
         return 1;
     }
 

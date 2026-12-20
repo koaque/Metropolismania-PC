@@ -23,20 +23,20 @@ namespace mm
     {
         GuestPtr<FileRequest> requestAt(int32_t index)
         {
-            return GuestPtr<FileRequest>{globals::kFileRequests + 0x1Cu * static_cast<uint32_t>(index)};
+            return globals::fileRequests + index;
         }
 
         // Moves the tail on past a request just filled in, wrapping at 64, and counts it.
         int32_t finishRequest()
         {
-            int32_t tail = globals::fileQueueTail.get() + 1;
-            globals::fileQueueTail.set(tail);
-            if (tail >= 0x40)
+            int32_t tail = globals::fileQueueTail + 1;
+            globals::fileQueueTail = tail;
+            if (tail >= 64)
             {
                 tail = 0;
-                globals::fileQueueTail.set(0);
+                globals::fileQueueTail = 0;
             }
-            globals::fileQueueCount.set(globals::fileQueueCount.get() + 1);
+            ++globals::fileQueueCount;
             return tail;
         }
 
@@ -45,7 +45,7 @@ namespace mm
         void drainQueue()
         {
             bool busy = false;
-            while (globals::fileQueueHead.get() != globals::fileQueueTail.get())
+            while (globals::fileQueueHead != globals::fileQueueTail)
             {
                 if (!busy)
                 {
@@ -76,7 +76,7 @@ namespace mm
             } while (result == -1);
             return result;
         }
-        const GuestPtr<FileRequest> request = requestAt(globals::fileQueueTail.get());
+        const GuestPtr<FileRequest> request = requestAt(globals::fileQueueTail);
         request->op = 3;
         request->state = 0;
         request->readyMode = readyMode;
@@ -96,16 +96,16 @@ namespace mm
             int result;
             do
             {
-                result = sdk::sceRead(file->fd, buffer.address, count * size);
+                result = sdk::sceRead(file->fd, buffer, count * size);
             } while (result < 0);
             return result;
         }
-        const GuestPtr<FileRequest> request = requestAt(globals::fileQueueTail.get());
+        const GuestPtr<FileRequest> request = requestAt(globals::fileQueueTail);
         request->op = 4;
         request->state = 0;
         request->readyMode = readyMode;
         request->fd = file->fd;
-        request->buffer = static_cast<int32_t>(buffer.address);
+        request->buffer = buffer.address;
         request->bytes = count * size;
         return finishRequest();
     }
@@ -122,7 +122,7 @@ namespace mm
         }
         if (file->fd < 0)
             return 0;
-        const GuestPtr<FileRequest> request = requestAt(globals::fileQueueTail.get());
+        const GuestPtr<FileRequest> request = requestAt(globals::fileQueueTail);
         request->op = 2;
         request->state = 0;
         request->readyMode = 0;
@@ -135,19 +135,19 @@ namespace mm
     int File_Open(GuestPtr<GameFile> file, GuestPtr<char> path)
     {
         port::GuestFrame<0xB0> frame;
-        const uint32_t buffer = frame.ptr().address + 0x30u;
+        const GuestPtr<char> buffer = frame.local<char>(0x30);
         while (sdk::sceCdDiskReady(0) != 2)
         {
         }
         sdk::strcpy(buffer, globals::kDiscPrefix);
-        sdk::strcat(buffer, path.address);
+        sdk::strcat(buffer, path);
         sdk::strcat(buffer, globals::kDiscVersion);
         if (file->async == 0)
             drainQueue();
         file->fd = sdk::sceOpen(buffer, file->async | 1);
         if (file->async != 0)
         {
-            const GuestPtr<FileRequest> request = requestAt(globals::fileQueueTail.get());
+            const GuestPtr<FileRequest> request = requestAt(globals::fileQueueTail);
             request->op = 1;
             request->state = 1;
             request->readyMode = 0;
@@ -158,58 +158,58 @@ namespace mm
     }
 
     // Opens a1, reads the whole file into a new block and closes it; the size goes to *a2 when given. Returns the block.
-    int File_LoadWhole(GuestPtr<GameFile> file, GuestPtr<char> path, GuestPtr<int32_t> size)
+    GuestPtr<void> File_LoadWhole(GuestPtr<GameFile> file, GuestPtr<char> path, GuestPtr<int32_t> size)
     {
         file->fd = File_Open(file, path);
         if (file->fd < 0)
-            return 0;
+            return null;
         const int length = sdk::sceLseek(file->fd, 0, 2);
-        const uint32_t block = sdk::malloc(static_cast<uint32_t>(length));
+        const GuestPtr<void> block = sdk::malloc(length);
         sdk::sceLseek(file->fd, 0, 0);
         sdk::sceRead(file->fd, block, length);
         sdk::sceClose(file->fd);
-        if (size.address != 0u)
+        if (size)
             *size = length;
-        return static_cast<int>(block);
+        return block;
     }
 
     // Closes a synchronous open file; deletes the object when the flag is positive.
     GuestPtr<GameFile> File_dtor(GuestPtr<GameFile> file, int16_t deleteFlag)
     {
-        if (file.address != 0u)
+        if (file)
         {
             if (file->async == 0 && file->fd != -1)
                 File_Close(file);
             if (deleteFlag > 0)
-                sdk::operator_delete(file.address);
+                sdk::operator_delete(file);
         }
         return file;
     }
 
     // ---- the request queue
 
-    int FileQueue_IsDone(int, int request) { return requestDone(globals::fileQueueHead.get(), globals::fileQueueTail.get(), request); }
+    int FileQueue_IsDone(GuestPtr<GameFile>, int request) { return requestDone(globals::fileQueueHead, globals::fileQueueTail, request); }
 
     // Empties the disc request queue.
     void FileQueue_Init()
     {
-        for (uint32_t i = 0; i < 0x40; ++i)
-            (GuestPtr<FileRequest>{globals::kFileRequests} + static_cast<int32_t>(i))->op = 0;
-        globals::fileQueueTail.set(0);
-        globals::fileQueueHead.set(0);
-        globals::fileQueueCount.set(0);
+        for (uint32_t i = 0; i < 64; ++i)
+            (globals::fileRequests + i)->op = 0;
+        globals::fileQueueTail = 0;
+        globals::fileQueueHead = 0;
+        globals::fileQueueCount = 0;
     }
 
     // Pumps the queue until request a1 is no longer in it (a2 nonzero: without telling the sound driver). No caller uses
     // a result; the original leaves whatever its last call did in v0.
-    void FileQueue_WaitFor(int, int request, int quiet)
+    void FileQueue_WaitFor(GuestPtr<GameFile>, int request, int quiet)
     {
         bool busy = false;
         for (;;)
         {
             // FileQueue_IsDone's walk: empty, or the request is between the head and the tail.
-            bool done = globals::fileQueueHead.get() == globals::fileQueueTail.get();
-            for (int32_t at = globals::fileQueueHead.get(); !done && at != globals::fileQueueTail.get();)
+            bool done = globals::fileQueueHead == globals::fileQueueTail;
+            for (int32_t at = globals::fileQueueHead; !done && at != globals::fileQueueTail;)
             {
                 if (at == request)
                 {
@@ -238,7 +238,7 @@ namespace mm
     void FileQueue_WaitAll(int quiet)
     {
         bool busy = false;
-        while (globals::fileQueueHead.get() != globals::fileQueueTail.get())
+        while (globals::fileQueueHead != globals::fileQueueTail)
         {
             if (!busy && quiet == 0)
             {
@@ -258,8 +258,8 @@ namespace mm
     int FileQueue_Pump()
     {
         int32_t v0 = port::guestV0(); // the paths that call nothing leave v0 as it was
-        const int32_t head = globals::fileQueueHead.get();
-        if (head == globals::fileQueueTail.get())
+        const int32_t head = globals::fileQueueHead;
+        if (head == globals::fileQueueTail)
             return v0;
         const GuestPtr<FileRequest> request = requestAt(head);
         if (request->op == 0)
@@ -268,14 +268,14 @@ namespace mm
         {
             const int64_t ready = sdk::sceCdDiskReady(request->readyMode);
             if (ready != 2)
-                return static_cast<int32_t>(ready);
+                return ready;
             v0 = 2;
             const int32_t op = request->op;
             if (op == 4)
             {
                 do
                 {
-                    v0 = sdk::sceRead(request->fd, static_cast<uint32_t>(request->buffer), request->bytes);
+                    v0 = sdk::sceRead(request->fd, GuestPtr<void>{static_cast<uint32_t>(request->buffer)}, request->bytes);
                 } while (v0 < 0);
             }
             else if (op == 3)
@@ -299,18 +299,18 @@ namespace mm
             request->state = 1;
             return v0;
         }
-        v0 = sdk::sceIoctl(request->fd, 1, globals::fileQueueIoctl.address);
+        v0 = sdk::sceIoctl(request->fd, 1, globals::fileQueueIoctl.ptr());
         if (request->op == 2 || v0 >= 0)
         {
-            if (globals::fileQueueIoctl.get() == 0)
+            if (globals::fileQueueIoctl == 0)
             {
                 request->state = 0;
                 request->op = 0;
-                int32_t next = globals::fileQueueHead.get() + 1;
-                globals::fileQueueHead.set(next);
-                if (next >= 0x40)
-                    globals::fileQueueHead.set(0);
-                globals::fileQueueCount.set(globals::fileQueueCount.get() - 1);
+                int32_t next = globals::fileQueueHead + 1;
+                globals::fileQueueHead = next;
+                if (next >= 64)
+                    globals::fileQueueHead = 0;
+                --globals::fileQueueCount;
             }
         }
         else
@@ -323,15 +323,15 @@ namespace mm
     // ---- the font
 
     // Glyph `ch` in the loaded font (0x90 bytes each).
-    int Font_GetGlyph(uint32_t ch) { return static_cast<int>(globals::fontData.get() + (ch & 0xFFu) * 0x90u); }
+    int Font_GetGlyph(uint32_t ch) { return globals::fontData.get().address + (ch & 0xFFu) * 144u; }
 
     // Frees the loaded font. The one caller ignores the result.
     void Font_Free()
     {
-        if (globals::fontData.get() != 0u)
+        if (globals::fontData)
         {
             sdk::free(globals::fontData.get());
-            globals::fontData.set(0u);
+            globals::fontData = null;
         }
     }
 
@@ -339,14 +339,14 @@ namespace mm
     int Font_Load()
     {
         port::GuestFrame<0xC0> frame;
-        const uint32_t base = frame.ptr().address;
-        const GuestPtr<GameFile> file{base + 0xB8u};
+        const GuestPtr<GameFile> file = frame.local<GameFile>(0xB8);
+        const GuestPtr<char> path = frame.local<char>(0x10), number = frame.local<char>(0x90);
         File_ctor(file, 0);
-        sdk::sprintf(base + 0x90u, globals::kFontPathNumber, 0x2BD6);
-        sdk::strcpy(base + 0x10u, globals::kFontPathStart);
-        sdk::strcat(base + 0x10u, base + 0x91u);
-        sdk::strcat(base + 0x10u, globals::kFontPathEnd);
-        globals::fontData.set(static_cast<uint32_t>(File_LoadWhole(file, GuestPtr<char>{base + 0x10u}, GuestPtr<int32_t>{0u})));
+        sdk::sprintf(number, globals::kFontPathNumber, 11222);
+        sdk::strcpy(path, globals::kFontPathStart);
+        sdk::strcat(path, number + 1);
+        sdk::strcat(path, globals::kFontPathEnd);
+        globals::fontData = File_LoadWhole(file, path, null).as<uint8_t>();
         File_dtor(file, -1);
         return 1;
     }

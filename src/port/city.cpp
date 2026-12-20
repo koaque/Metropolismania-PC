@@ -3,6 +3,7 @@
 #include "enhance.h"
 #include "game_functions.h"
 #include "game_globals.h"
+#include "lifetime.h"
 #include "render.h"
 #include "sdk.h"
 
@@ -10,6 +11,12 @@
 
 namespace mm
 {
+    namespace
+    {
+        // What a save keeps of the city itself: the clock through the flags.
+        constexpr int kSavedClockBytes = offsetof(CityScene, paydayScore) - offsetof(CityScene, clock);
+    }
+
     // ---- the scene
 
     namespace
@@ -35,10 +42,10 @@ namespace mm
     GuestPtr<CityScene> CityScene_ctor(GuestPtr<CityScene> city)
     {
         port::GuestFrameOf<SceneCtorFrame> frame;
-        Stage_ctor(static_cast<int>(city.address));
-        city->clock = 0x5460; // 6:00
+        Stage_ctor(city);
+        city->clock = clockTime(6);
         city->monthCount = 3;
-        city->approval = 0x32;
+        city->approval = 50;
         city->weatherToday = 0;
         city->weatherTomorrow = 0;
         city->weatherYesterday = 0;
@@ -63,47 +70,40 @@ namespace mm
         city->fade = 0;
         city->fadeOverAll = 0;
         BldgType_LoadAll();
-        // A part of `size` bytes made by `constructor` (0 when the allocation fails).
-        const auto build = [](uint32_t size, auto constructor) -> uint32_t {
-            uint32_t object = sdk::operator_new(size);
-            if (object != 0u)
-                object = constructor(object);
-            return object;
-        };
-        city->talk = GuestPtr<TalkSession>{build(0xC0u, [](uint32_t o) { return Talk_ctor(GuestPtr<TalkSession>{o}).address; })};
-        city->statusPanel = GuestPtr<StatusPanel>{build(0xC0u, [](uint32_t o) { return StatusPanel_ctor(GuestPtr<StatusPanel>{o}).address; })};
-        city->camera = GuestPtr<Camera>{build(0x310u, [](uint32_t o) { return Camera_ctor(GuestPtr<Camera>{o}).address; })};
-        frame->eye = *GuestPtr<Vec4>{globals::kCityEye};
-        frame->target = *GuestPtr<Vec4>{globals::kCityTarget};
+        city->talk = lifetime::create(Talk_ctor);
+        city->statusPanel = lifetime::create(StatusPanel_ctor);
+        city->camera = lifetime::create(Camera_ctor);
+        frame->eye = *globals::kCityEye;
+        frame->target = *globals::kCityTarget;
         Camera_SetEyeTarget(city->camera, frame.at(&SceneCtorFrame::eye), frame.at(&SceneCtorFrame::target));
         Camera_UpdateMatrices(city->camera);
-        city->pauseMenu = GuestPtr<PauseMenu>{build(0x99Cu, [](uint32_t o) { return PauseMenu_ctor(GuestPtr<PauseMenu>{o}).address; })};
-        city->minimap = GuestPtr<Minimap>{build(0x21DCu, [](uint32_t o) { return Minimap_ctor(GuestPtr<Minimap>{o}).address; })};
-        city->cursor = GuestPtr<CityCursor>{build(0x1E0u, [](uint32_t o) { return CityCursor_ctor(GuestPtr<CityCursor>{o}).address; })};
-        city->phoneCalls = GuestPtr<PhoneCalls>{build(0x7Cu, [](uint32_t o) { return PhoneCall_ctor(GuestPtr<PhoneCalls>{o}).address; })};
-        city->events = GuestPtr<EventMgr>{build(0xB0u, [](uint32_t o) { return EventMgr_ctor(GuestPtr<EventMgr>{o}).address; })};
-        city->wants = GuestPtr<WantsWin>{build(0x544u, [](uint32_t o) { return WantsWin_ctor(GuestPtr<WantsWin>{o}).address; })};
-        city->bag = GuestPtr<Bag>{globals::bagObject.get()};
-        city->stamina = GuestPtr<Stamina>{globals::staminaObject.get()};
-        city->townPages = GuestPtr<TownPages>{build(0x64u, [](uint32_t o) { return TownPages_Init(GuestPtr<TownPages>{o}).address; })};
-        city->laptop = GuestPtr<Laptop>{build(0x3E0u, [](uint32_t o) { return Laptop_ctor(GuestPtr<Laptop>{o}).address; })};
-        city->cityCamera = GuestPtr<CityCamera>{build(0x540u, [](uint32_t o) { return CityCamera_ctor(GuestPtr<CityCamera>{o}).address; })};
-        city->lights = GuestPtr<LightSet>{build(0x1B0u, [](uint32_t o) { return LightSet_ctor(GuestPtr<LightSet>{o}).address; })};
-        city->player = GuestPtr<Player>{build(0x90u, [](uint32_t o) { return Player_ctor(GuestPtr<Player>{o}).address; })};
-        city->applicants = GuestPtr<Applicants>{build(0x350u, [](uint32_t o) { return Applicants_ctor(GuestPtr<Applicants>{o}).address; })};
-        city->markers = GuestPtr<Markers>{build(0x130u, [](uint32_t o) { return Markers_ctor(GuestPtr<Markers>{o}).address; })};
-        city->notice = GuestPtr<Notice>{build(0x14u, [](uint32_t o) { return Notice_ctor(GuestPtr<Notice>{o}).address; })};
-        city->map = GuestPtr<CityMap>{build(0x2F90u, [](uint32_t o) { return CityMap_ctor(GuestPtr<CityMap>{o}).address; })};
-        city->overlay = GuestPtr<PartyPopup>{0u};
-        TerrainGen_Generate(city->map, GuestPtr<uint8_t>::of(globals::stageState()->terrain[0]));
+        city->pauseMenu = lifetime::create(PauseMenu_ctor);
+        city->minimap = lifetime::create(Minimap_ctor);
+        city->cursor = lifetime::create(CityCursor_ctor);
+        city->phoneCalls = lifetime::create(PhoneCall_ctor);
+        city->events = lifetime::create(EventMgr_ctor);
+        city->wants = lifetime::create(WantsWin_ctor);
+        city->bag = globals::bagObject;
+        city->stamina = globals::staminaObject;
+        city->townPages = lifetime::create(TownPages_Init);
+        city->laptop = lifetime::create(Laptop_ctor);
+        city->cityCamera = lifetime::create(CityCamera_ctor);
+        city->lights = lifetime::create(LightSet_ctor);
+        city->player = lifetime::create(Player_ctor);
+        city->applicants = lifetime::create(Applicants_ctor);
+        city->markers = lifetime::create(Markers_ctor);
+        city->notice = lifetime::create(Notice_ctor);
+        city->map = lifetime::create(CityMap_ctor);
+        city->overlay = null;
+        TerrainGen_Generate(city->map, GuestPtr<uint8_t>::of(globals::stageState->terrain[0]));
         city->modeStack[0] = city_mode::kLoadGame;
         city->modeDepth = 1;
-        for (uint32_t i = 0; i < 0x20u; ++i)
+        for (uint32_t i = 0; i < 32u; ++i)
         {
-            const uint32_t family = globals::stageState()->introduced[i];
+            const uint32_t family = globals::stageState->introduced[i];
             if (family == 0u)
                 continue;
-            Applicants_AddAndShow(city->applicants, static_cast<int>(family), city->monthCount, 0);
+            Applicants_AddAndShow(city->applicants, family, city->monthCount, 0);
             // Residents (not vehicles) who could introduce this family introduce another one.
             const GuestPtr<MapPerson> people = city->map->people;
             for (GuestPtr<MapPerson> person = people; person != people + kPersonSlots; ++person)
@@ -219,7 +219,7 @@ namespace mm
     int CityScene_MissionProgress(GuestPtr<CityScene> city)
     {
         int32_t value = port::guestV0();
-        switch (static_cast<uint32_t>(globals::stageState()->missionKind))
+        switch (static_cast<uint32_t>(globals::stageState->missionKind))
         {
         case mission::kNone:
             return 100;
@@ -241,7 +241,7 @@ namespace mm
         default:
             break;
         }
-        const int32_t families = globals::familiesInCity.get();
+        const int32_t families = globals::familiesInCity;
         if (families == 0)
             return 0;
         int32_t percent = divide(static_cast<int32_t>(static_cast<uint32_t>(value) * 100u), families);
@@ -263,8 +263,8 @@ namespace mm
             else if (city->approval >= 121)
                 city->approval = 120;
         }
-        Stage_SaveState(static_cast<int>(city.address), mc);
-        SaveFile_Write(mc, city.field(&CityScene::clock), 0x34);
+        Stage_SaveState(city, mc);
+        SaveFile_Write(mc, city.field(&CityScene::clock), kSavedClockBytes);
         CityCamera_SaveState(city->cityCamera, mc);
         Player_SaveState(city->player, mc);
         Applicants_SaveState(city->applicants, mc);
@@ -289,7 +289,7 @@ namespace mm
     // The result is the slot found (what mm_Talk_SelectPerson leaves in v0).
     int CityScene_TalkSelectPerson(GuestPtr<CityScene> city, int family, int member)
     {
-        Talk_SelectPerson(city->talk, static_cast<uint32_t>(family), static_cast<uint32_t>(member));
+        Talk_SelectPerson(city->talk, family, member);
         return city->talk->view->forcedChoice;
     }
 
@@ -302,8 +302,8 @@ namespace mm
     void CityScene_TickClock(GuestPtr<CityScene> city)
     {
         city->clock = city->clock + (city->clock < clockTime(6) ? 30 : 3);
-        globals::popularityTicks.set(globals::popularityTicks.get() + 1);
-        if (globals::popularityTicks.get() >= 110)
+        ++globals::popularityTicks;
+        if (globals::popularityTicks >= 110)
         {
             const uint32_t flags = city->flags;
             if ((flags & city_flag::kPopular) != 0)
@@ -317,9 +317,9 @@ namespace mm
                 if (city->approval >= 118)
                     city->flags = flags | city_flag::kPopular;
                 else if (city->approval >= 100)
-                    Event_Trigger(city->events, 0x206, city, GuestPtr<MapPerson>{0});
+                    Event_Trigger(city->events, 0x206, city, null);
             }
-            globals::popularityTicks.set(0);
+            globals::popularityTicks = 0;
         }
         if (city->clock >= kSecondsPerDay)
         {
@@ -341,7 +341,7 @@ namespace mm
                 city->weatherTomorrow = 0;
             CityMap_PushNewBuildings(city->map);
             city->flags = city->flags & ~city_flag::kColdGoingRound;
-            if ((month < 3 || month >= 9) && (Random_TimerMix() & 0x100) < 0x40)
+            if ((month < 3 || month >= 9) && (Random_TimerMix() & 0x100) < 64)
                 city->flags = city->flags | city_flag::kColdGoingRound;
         }
         city->trafficTimer = city->trafficTimer + 1;
@@ -356,39 +356,39 @@ namespace mm
     // and ends with 1 (done) or 2 (the write failed). The other states do nothing. 0 while it is not finished.
     int CityScene_SaveStep(GuestPtr<CityScene> city, GuestPtr<McManager> mc)
     {
-        if (globals::saveStepStarted.get() == 0)
+        if (globals::saveStepStarted == 0)
         {
-            globals::saveStepState.set(0);
-            globals::saveStepStarted.set(1);
+            globals::saveStepState = 0;
+            globals::saveStepStarted = 1;
         }
-        const auto advance = [&] { globals::saveStepState.set(globals::saveStepState.get() + 1); };
-        switch (globals::saveStepState.get())
+        const auto advance = [&] { ++globals::saveStepState; };
+        switch (globals::saveStepState)
         {
         case 0:
-            globals::saveStepRequest.set(SaveFile_Open(mc, 0x203));
+            globals::saveStepRequest = SaveFile_Open(mc, 0x203);
             advance();
             return 0;
         case 1:
-            if (SaveFile_IsDone(mc, globals::saveStepRequest.get()) == 0)
+            if (SaveFile_IsDone(mc, globals::saveStepRequest) == 0)
                 return 0;
             if (mc->fd < 0)
             {
-                globals::saveStepState.set(0);
+                globals::saveStepState = 0;
                 return 2;
             }
             advance();
             return 0;
         case 2:
             MapSave_PackTiles(city->map);
-            globals::saveStepRequest.set(CityScene_SaveGame(city, mc));
+            globals::saveStepRequest = CityScene_SaveGame(city, mc);
             advance();
             return 0;
         case 3:
-            if (SaveFile_IsDone(mc, globals::saveStepRequest.get()) == 0)
+            if (SaveFile_IsDone(mc, globals::saveStepRequest) == 0)
                 return 0;
             MapSave_FreeBuffer(city->map);
-            globals::saveStepState.set(0);
-            return SaveFile_GetResult(mc, globals::saveStepRequest.get()) < 0 ? 2 : 1;
+            globals::saveStepState = 0;
+            return SaveFile_GetResult(mc, globals::saveStepRequest) < 0 ? 2 : 1;
         default:
             return 0;
         }
@@ -398,7 +398,7 @@ namespace mm
     // class that counts (flag 1 clear) whose introduction is this family gets a new one.
     void CityScene_AddApplicantFamily(GuestPtr<CityScene> city, uint32_t family, int select)
     {
-        Applicants_AddAndShow(city->applicants, static_cast<int>(family), city->monthCount, select);
+        Applicants_AddAndShow(city->applicants, family, city->monthCount, select);
         const GuestPtr<MapPerson> people = city->map->people;
         for (GuestPtr<MapPerson> person = people; person != people + kPersonSlots; ++person)
         {
@@ -432,16 +432,16 @@ namespace mm
     // and the status panel is refreshed when it moved.
     void CityScene_UpdateApproval(GuestPtr<CityScene> city)
     {
-        if (globals::approvalStarted.get() == 0)
+        if (globals::approvalStarted == 0)
         {
-            globals::approvalTicks.set(0);
-            globals::approvalStarted.set(1);
+            globals::approvalTicks = 0;
+            globals::approvalStarted = 1;
         }
-        const int32_t ticks = globals::approvalTicks.get() + 1;
-        globals::approvalTicks.set(ticks);
+        const int32_t ticks = globals::approvalTicks + 1;
+        globals::approvalTicks = ticks;
         if (ticks < 6)
             return;
-        globals::approvalTicks.set(0);
+        globals::approvalTicks = 0;
         bool moved = false;
         const int32_t pending = city->pendingApproval;
         if (pending > 0)
@@ -458,9 +458,9 @@ namespace mm
         }
         int32_t rating = city->approval;
         if (rating < -0x63)
-            rating = -0x63;
-        else if (rating >= 0x79)
-            rating = 0x78;
+            rating = -99;
+        else if (rating >= 121)
+            rating = 120;
         city->approval = rating;
         if (moved)
             StatusPanel_Update(city->statusPanel, city);
@@ -488,7 +488,7 @@ namespace mm
         {
         case city_mode::kLoadGame:
             DmaList_QueueClearScreen();
-            return static_cast<uint32_t>(CityScene_LoadGame(city));
+            return CityScene_LoadGame(city);
         case city_mode::kWalk:
         {
             if ((Pad_Pressed(0) & pad::kSquare) != 0u && (Pad_Held(0) & pad::kCircle) == 0u)
@@ -520,12 +520,12 @@ namespace mm
                         CityScene_PushMode(city, city_mode::kTownPages);
                 }
             }
-            if ((globals::stageState()->flags & stage_flag::kEveryoneFriend) != 0u)
+            if ((globals::stageState->flags & stage_flag::kEveryoneFriend) != 0u)
             {
                 if ((Pad_Held(0) & (pad::kSelect | pad::kStart)) == (pad::kSelect | pad::kStart))
                 {
                     if ((Pad_Held(0) & pad::kL2) != 0u)
-                        globals::stageState()->stage = globals::stageState()->stage - 1;
+                        globals::stageState->stage = globals::stageState->stage - 1;
                     city->flags = city->flags | city_flag::kSceneEnds;
                 }
                 if ((Pad_Held(0) & pad::kStart) != 0u)
@@ -565,7 +565,7 @@ namespace mm
         case city_mode::kPause:
             if (PauseMenu_Update(city->pauseMenu, city) != 0)
             {
-                Sound_SetCity(GuestPtr<CityScene>{0u});
+                Sound_SetCity(null);
                 return 2;
             }
             break;
@@ -614,7 +614,7 @@ namespace mm
         Sky_Draw(city->cityCamera);
         // enhancement (MMPC_WIDESCREEN): the renderer takes in the wider view through this camera's upload (enhance.h)
         port::enhance::markFrameList(port::enhance::Span::WorldCamera);
-        Packet_Draw(GuestPtr<uint32_t>::of(city->cityCamera->base.packet));
+        Packet_Draw(GuestPtr<GuestPtr<uint32_t>>::of(city->cityCamera->base.packet));
         const GuestPtr<CityCamera> camera = city->cityCamera;
         const int zoom = CityCamera_GetZoomLevel(camera, city);
         LightSet_UpdateByClock(city->lights, city->clock, city->weatherToday);
@@ -652,9 +652,9 @@ namespace mm
         port::enhance::markFrameList(port::enhance::Span::Hud); // enhancement (MMPC_WIDESCREEN): the HUD starts here
         if (port::enhance::extrasOn()) // enhancement: the extras pass draws the rest of a wider or longer view (extras.cpp)
             port::enhance::noteCityWorld(city.address);
-        Packet_Draw(GuestPtr<uint32_t>::of(city->camera->packet));
+        Packet_Draw(GuestPtr<GuestPtr<uint32_t>>::of(city->camera->packet));
         DmaList_QueueClearZ();
-        if (city->hudVisible[3] != 0 && (globals::stageState()->flags & stage_flag::kMinimap) != 0u)
+        if (city->hudVisible[3] != 0 && (globals::stageState->flags & stage_flag::kMinimap) != 0u)
             Minimap_Draw(city->minimap);
         PhoneCall_Draw(city->phoneCalls);
         Markers_Draw(city->markers);
@@ -716,8 +716,8 @@ namespace mm
         }
         if ((city->flags & city_flag::kSceneEnds) == 0u)
             return 0;
-        Sound_SetCity(GuestPtr<CityScene>{0u});
-        MemberMeters_Reset(GuestPtr<int32_t>{globals::friendshipCounts.address});
+        Sound_SetCity(null);
+        MemberMeters_Reset(globals::friendshipCounts);
         return 1;
     }
 
@@ -736,47 +736,31 @@ namespace mm
     // while loading goes on, 2 when it ended without a load.
     int CityScene_LoadGame(GuestPtr<CityScene> city)
     {
-        if (globals::loadGameStarted.get() == 0)
+        if (globals::loadGameStarted == 0)
         {
-            globals::loadGameState.set(0);
-            globals::loadGameStarted.set(1);
+            globals::loadGameState = 0;
+            globals::loadGameStarted = 1;
         }
         const auto mc = [&]() { return city->loadCard; };
-        const auto nextState = [&]() { globals::loadGameState.set(globals::loadGameState.get() + 1); };
-        const auto setState = [&](int32_t value) { globals::loadGameState.set(value); };
-        // A text box of `columns` by `rows` (style `style`), or 0 when the allocation fails.
-        const auto newBox = [](int columns, int rows, int style) -> uint32_t {
-            const uint32_t memory = sdk::operator_new(0x40u);
-            return memory != 0u ? TextBox_Init(GuestPtr<TextBox>{memory}, columns, rows, style).address : 0u;
-        };
+        const auto nextState = [&]() { ++globals::loadGameState; };
+        const auto setState = [&](int32_t value) { globals::loadGameState = value; };
         // The wait texts, the sprite and the manager, freed (the manager first only when asked).
-        const auto freeBox = [&](uint32_t at) {
-            const uint32_t box = port::load<uint32_t>(at);
-            if (box != 0u)
-            {
-                TextBox_dtor(GuestPtr<TextBox>{box}, 1);
-                port::store<uint32_t>(at, 0u);
-            }
-        };
         const auto freeManager = [&]() {
-            if (mc().address != 0u)
+            if (const GuestPtr<McManager> manager = mc())
             {
-                const GuestPtr<McManager> manager = mc();
-                city->loadCard = GuestPtr<McManager>{0u};
+                city->loadCard = null;
                 McManager_dtor(manager, 1);
             }
         };
         const auto freeSprite = [&]() {
-            const uint32_t sprite = globals::loadGameSprite.get();
-            if (sprite != 0u)
-                port::callGuest<void>(port::load<uint32_t>(port::load<uint32_t>(sprite) + 8u), sprite, 1);
-            globals::loadGameSprite.set(0u);
+            lifetime::destroyVirtual(*globals::loadGameSprite.ptr());
+            globals::loadGameSprite = null;
         };
         bool draw = false;
-        switch (globals::loadGameState.get())
+        switch (globals::loadGameState)
         {
         case 0:
-            if (globals::loadGameFromTitle.get() == 0)
+            if (globals::loadGameFromTitle == 0)
             {
                 city->modeStack[0] = city_mode::kFirstMorning;
                 Pad_TakeFocus(2, -1);
@@ -785,25 +769,21 @@ namespace mm
             }
             else
             {
-                globals::loadGameFromTitle.set(0);
-                globals::loadGameInfoText.set(newBox(0x14, 3, -2));
-                TextBox_SetText(GuestPtr<TextBox>{globals::loadGameInfoText.get()}, GuestPtr<char>{globals::kLoadedSaveInfo}, 0);
-                TextBox_SetPos(GuestPtr<TextBox>{globals::loadGameInfoText.get()}, 0x71A0, 0x7C20, 0xFF0000);
-                TextBox_SetCharSize(GuestPtr<TextBox>{globals::loadGameInfoText.get()}, 0, 0xB0, 0, 0xE0);
-                globals::loadGameRetryText.set(0);
-                WaitText_Create(GuestPtr<char>{globals::kLoadTextLoading});
-                uint32_t sprite = sdk::operator_new(0x38u);
-                if (sprite != 0u)
-                    sprite = TexSprite_Load(GuestPtr<TexSprite>{sprite},
-                                                                  GuestPtr<char>{globals::kPathReportTex}, 1).address;
-                globals::loadGameSprite.set(sprite);
-                TexSprite_SetPosScale(GuestPtr<TexSprite>{globals::loadGameSprite.get()}, 0, 0, 1, ps2f(2.0f), ps2f(2.0f));
-                uint32_t manager = sdk::operator_new(0x28u);
-                if (manager != 0u)
-                    manager = McManager_ctor(GuestPtr<McManager>{manager}).address;
-                city->loadCard = GuestPtr<McManager>{manager};
+                globals::loadGameFromTitle = 0;
+                globals::loadGameInfoText = lifetime::newTextBox(20, 3, -2);
+                TextBox_SetText(globals::loadGameInfoText, globals::loadedSaveInfo, 0);
+                TextBox_SetPos(globals::loadGameInfoText, screen::x(90), screen::y(50), 0xFF0000);
+                TextBox_SetCharSize(globals::loadGameInfoText, 0, screen::size(11), 0, screen::size(14));
+                globals::loadGameRetryText = null;
+                WaitText_Create(globals::kLoadTextLoading);
+                const GuestPtr<TexSprite> sprite = lifetime::create(TexSprite_Load,
+                                                                  globals::kPathReportTex, 1);
+                globals::loadGameSprite = sprite;
+                TexSprite_SetPosScale(globals::loadGameSprite, 0, 0, 1, ps2f(2.0f), ps2f(2.0f));
+                const GuestPtr<McManager> manager = lifetime::create(McManager_ctor);
+                city->loadCard = manager;
                 McManager_ClearSlots(mc());
-                globals::loadGameFade.set(0x80);
+                globals::loadGameFade = 0x80;
                 nextState();
                 draw = true;
             }
@@ -811,13 +791,13 @@ namespace mm
         case 1:
         {
             McManagerUpdate(mc());
-            if (globals::loadGameFade.get() > 0)
+            if (globals::loadGameFade > 0)
             {
-                globals::loadGameFade.set(globals::loadGameFade.get() - 0x10);
-                if (globals::loadGameFade.get() < 0)
-                    globals::loadGameFade.set(0);
+                globals::loadGameFade -= 0x10;
+                if (globals::loadGameFade < 0)
+                    globals::loadGameFade = 0;
             }
-            const int status = McManager_GetCardStatus(mc(), globals::loadGameCard.get());
+            const int status = McManager_GetCardStatus(mc(), globals::loadGameCard);
             draw = true;
             if (status == 4)
                 break;
@@ -828,16 +808,16 @@ namespace mm
             }
             if (status == 2)
             {
-                WaitText_Set(GuestPtr<char>{globals::kLoadTextNoCard});
-                WaitText_Append(GuestPtr<char>{globals::loadGameCard.get() != 0 ? globals::kLoadTextSlot2 : globals::kLoadTextSlot1});
-                globals::loadGameTimer.set(0);
+                WaitText_Set(globals::kLoadTextNoCard);
+                WaitText_Append(GuestPtr<char>{globals::loadGameCard != 0 ? globals::kLoadTextSlot2 : globals::kLoadTextSlot1});
+                globals::loadGameTimer = 0;
                 setState(0x14);
                 break;
             }
             const GuestPtr<CardDirEntry> loaded = globals::loadedSaveEntry();
             const GuestPtr<CardDirEntry> entry = McManager_FindSave(mc(), GuestPtr<char>::of(loaded->name[0]),
-                                                                    globals::loadGameCard.get());
-            if (entry.address == 0u)
+                                                                    globals::loadGameCard);
+            if (!entry)
             {
                 setState(0x15);
                 break;
@@ -848,14 +828,14 @@ namespace mm
                 setState(0x15);
                 break;
             }
-            WaitText_Set(GuestPtr<char>{globals::kLoadTextLoading});
+            WaitText_Set(globals::kLoadTextLoading);
             McManager_ResetState(mc());
             nextState();
             break;
         }
         case 2:
         {
-            const int result = SaveFile_PrepareDir(mc(), globals::loadGameCard.get(),
+            const int result = SaveFile_PrepareDir(mc(), globals::loadGameCard,
                                                    GuestPtr<char>::of(globals::loadedSaveEntry()->name[0]), 0);
             if (result == 1)
                 nextState();
@@ -865,12 +845,12 @@ namespace mm
             break;
         }
         case 3:
-            globals::loadGameHandle.set(SaveFile_Open(mc(), 1));
+            globals::loadGameHandle = SaveFile_Open(mc(), 1);
             nextState();
             draw = true;
             break;
         case 4:
-            if (SaveFile_IsDone(mc(), globals::loadGameHandle.get()) != 0)
+            if (SaveFile_IsDone(mc(), globals::loadGameHandle) != 0)
             {
                 if (mc()->fd < 0)
                     setState(0xA);
@@ -883,8 +863,8 @@ namespace mm
         {
             const GuestPtr<McManager> manager = mc();
             MapSave_AllocBuffer(city->map);
-            Stage_LoadState(static_cast<int>(city.address), manager);
-            SaveFile_Read(manager, GuestPtr<void>{port::guest(&city->clock)}, 0x34); // the clock through the flags
+            Stage_LoadState(city, manager);
+            SaveFile_Read(manager, city.field(&CityScene::clock), kSavedClockBytes);
             CityCamera_LoadState(city->cityCamera, manager);
             Player_LoadState(city->player, manager);
             Applicants_LoadState(city->applicants, manager);
@@ -895,13 +875,13 @@ namespace mm
             Stamina_LoadState(city->stamina, manager);
             Laptop_LoadState(city->laptop, manager);
             Event_LoadState(city->events, manager);
-            globals::loadGameHandle.set(SaveFile_Close(manager));
+            globals::loadGameHandle = SaveFile_Close(manager);
             nextState();
             draw = true;
             break;
         }
         case 6:
-            if (SaveFile_IsDone(mc(), globals::loadGameHandle.get()) != 0)
+            if (SaveFile_IsDone(mc(), globals::loadGameHandle) != 0)
             {
                 MapSave_UnpackTiles(city->map);
                 nextState();
@@ -910,7 +890,7 @@ namespace mm
             break;
         case 7:
         {
-            const int result = SaveFile_PrepareDir(mc(), globals::loadGameCard.get(), GuestPtr<char>{globals::kLoadTextDots}, 0);
+            const int result = SaveFile_PrepareDir(mc(), globals::loadGameCard, globals::kLoadTextDots, 0);
             if (result == 1)
                 nextState();
             else if (result == 2)
@@ -919,21 +899,21 @@ namespace mm
             break;
         }
         case 8:
-            if (SaveFile_IsDone(mc(), globals::loadGameHandle.get()) != 0)
+            if (SaveFile_IsDone(mc(), globals::loadGameHandle) != 0)
             {
-                if (SaveFile_GetResult(mc(), globals::loadGameHandle.get()) != 0)
+                if (SaveFile_GetResult(mc(), globals::loadGameHandle) != 0)
                     setState(0xA);
                 else
                 {
-                    globals::loadGameFade.set(0);
+                    globals::loadGameFade = 0;
                     nextState();
                 }
             }
             draw = true;
             break;
         case 9:
-            globals::loadGameFade.set(globals::loadGameFade.get() + 0x10);
-            if (globals::loadGameFade.get() <= 0x80)
+            globals::loadGameFade += 0x10;
+            if (globals::loadGameFade <= 128)
             {
                 draw = true;
                 break;
@@ -945,29 +925,29 @@ namespace mm
             CityScene_StartFade(city, 2);
             freeManager();
             freeSprite();
-            freeBox(globals::loadGameInfoText.address);
+            lifetime::destroy(*globals::loadGameInfoText.ptr());
             WaitText_Delete();
             break;
         case 0xA:
         {
-            const int result = SaveFile_PrepareDir(mc(), globals::loadGameCard.get(), GuestPtr<char>{globals::kLoadTextDots}, 0);
+            const int result = SaveFile_PrepareDir(mc(), globals::loadGameCard, globals::kLoadTextDots, 0);
             if (result != 0)
                 setState(0x15);
             draw = true;
             break;
         }
         case 0x14:
-            globals::loadGameTimer.set(globals::loadGameTimer.get() + 1);
-            if (!(globals::loadGameTimer.get() < 0xC9))
+            ++globals::loadGameTimer;
+            if (!(globals::loadGameTimer < 201))
                 setState(0x15);
             draw = true;
             break;
         case 0x15:
             McManager_ClearSlots(mc());
-            globals::loadGameRetryText.set(newBox(0x12, 2, -1));
-            TextBox_SetText(GuestPtr<TextBox>{globals::loadGameRetryText.get()}, GuestPtr<char>{globals::kLoadTextRetry}, 0);
-            TextBox_SetPos(GuestPtr<TextBox>{globals::loadGameRetryText.get()}, 0x7420, 0x81C0, 0xFF0000);
-            WaitText_Set(GuestPtr<char>{globals::kLoadTextFailed});
+            globals::loadGameRetryText = lifetime::newTextBox(18, 2, -1);
+            TextBox_SetText(globals::loadGameRetryText, globals::kLoadTextRetry, 0);
+            TextBox_SetPos(globals::loadGameRetryText, screen::x(130), screen::y(140), 0xFF0000);
+            WaitText_Set(globals::kLoadTextFailed);
             nextState();
             draw = true;
             break;
@@ -976,15 +956,15 @@ namespace mm
             const uint32_t pad = Pad_Pressed(0);
             if (pad == pad::kCross)
             {
-                freeBox(globals::loadGameRetryText.address);
-                Sound_PlaySe(se::kDecide, 0, 0x3C, 0.0f, 0.0f);
-                WaitText_Set(GuestPtr<char>{globals::kLoadTextChecking});
+                lifetime::destroy(*globals::loadGameRetryText.ptr());
+                Sound_PlaySe(se::kDecide, 0, kOwnPitch, 0.0f, 0.0f);
+                WaitText_Set(globals::kLoadTextChecking);
                 setState(1);
                 draw = true;
             }
             else if (pad == pad::kTriangle)
             {
-                Sound_PlaySe(se::kCancel, 0, 0x3C, 0.0f, 0.0f);
+                Sound_PlaySe(se::kCancel, 0, kOwnPitch, 0.0f, 0.0f);
                 nextState();
             }
             else
@@ -992,16 +972,16 @@ namespace mm
             break;
         }
         case 0x17:
-            globals::loadGameFade.set(globals::loadGameFade.get() + 0x10);
-            if (globals::loadGameFade.get() <= 0x80)
+            globals::loadGameFade += 0x10;
+            if (globals::loadGameFade <= 128)
             {
                 draw = true;
                 break;
             }
-            freeBox(globals::loadGameRetryText.address);
+            lifetime::destroy(*globals::loadGameRetryText.ptr());
             freeManager();
             freeSprite();
-            freeBox(globals::loadGameInfoText.address);
+            lifetime::destroy(*globals::loadGameInfoText.ptr());
             WaitText_Delete();
             nextState();
             break;
@@ -1022,15 +1002,15 @@ namespace mm
         if (draw)
         {
             DmaList_QueueClearZ();
-            TexSprite_Draw(GuestPtr<TexSprite>{globals::loadGameSprite.get()});
-            TextBox_Draw(GuestPtr<TextBox>{globals::loadGameInfoText.get()});
-            if (globals::loadGameRetryText.get() != 0u)
-                TextBox_Draw(GuestPtr<TextBox>{globals::loadGameRetryText.get()});
+            TexSprite_Draw(globals::loadGameSprite);
+            TextBox_Draw(globals::loadGameInfoText);
+            if (globals::loadGameRetryText)
+                TextBox_Draw(globals::loadGameRetryText);
             WaitText_Draw();
-            if (globals::loadGameFade.get() > 0)
+            if (globals::loadGameFade > 0)
             {
                 DmaList_QueueClearZ();
-                DmaList_QueueFade(globals::loadGameFade.get(), 0);
+                DmaList_QueueFade(globals::loadGameFade, 0);
             }
         }
         return 0;
@@ -1050,7 +1030,7 @@ namespace mm
             if (const GuestPtr<T> object = (*city).*member)
             {
                 destroy(object, 1);
-                (*city).*member = GuestPtr<T>{0};
+                (*city).*member = null;
             }
         };
         // A child deleted through its own vtable (at `vtableAt` in it; slot +8, the deleting destructor).
@@ -1058,7 +1038,7 @@ namespace mm
             if (const GuestPtr<T> object = (*city).*member)
             {
                 port::callGuest<void>(port::load<uint32_t>(port::load<uint32_t>(object.address + vtableAt) + 8u), object, 1);
-                (*city).*member = GuestPtr<T>{0};
+                (*city).*member = null;
             }
         };
         direct(&CityScene::pauseMenu, PauseMenu_dtor);
@@ -1081,9 +1061,9 @@ namespace mm
         direct(&CityScene::notice, Notice_dtor);
         virtualDelete(&CityScene::overlay, 0u);
         BldgType_DeleteAll();
-        Stage_DeletingDtor(static_cast<int>(city.address), 0);
+        Stage_DeletingDtor(city, 0);
         if (0 < deleteFlag)
-            sdk::operator_delete(city.address);
+            sdk::operator_delete(city);
         return city;
     }
 
@@ -1104,8 +1084,8 @@ namespace mm
     GuestPtr<Markers> Markers_ctor(GuestPtr<Markers> markers)
     {
         markers->vtable = globals::kMarkersVtable;
-        markers->model = globals::markersModel.get();
-        markers->markerModel = globals::menuWindowModel.get();
+        markers->model = globals::markersModel;
+        markers->markerModel = globals::menuWindowModel;
         markers->nodes[0] = 1;
         markers->nodes[1] = 2;
         markers->nodes[2] = 3;
@@ -1114,7 +1094,7 @@ namespace mm
         for (int i = 0; i < 4; ++i)
         {
             const GuestPtr<Vec4> matrix = GuestPtr<Vec4>::of(markers->matrices[4 * i]);
-            Mat4_Copy(matrix, GuestPtr<Vec4>{globals::kIdentityMatrix}); // identity
+            Mat4_Copy(matrix, globals::kIdentityMatrix); // identity
             matrix[3].x = offsets[2 * i];
             matrix[3].y = offsets[2 * i + 1];
             matrix[3].z = -0.1f;
@@ -1177,7 +1157,7 @@ namespace mm
         {
             markers->vtable = globals::kMarkersVtable;
             if (0 < deleteFlag)
-                sdk::operator_delete(markers.address);
+                sdk::operator_delete(markers);
         }
         return markers;
     }

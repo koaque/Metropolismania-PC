@@ -27,9 +27,9 @@ namespace mm
     void Vehicle_Draw(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> person, GuestPtr<Vec4> colour,
                     int flags, GuestPtr<Vec4> place)
     {
-        if (!(globals::instanceCount.get() + 1 < 0x708))
+        if (!(globals::instanceCount + 1 < 1800))
             return;
-        if (!(globals::instanceLimitedCount.get() + 1 < globals::instanceLimit.get()))
+        if (!(globals::instanceLimitedCount + 1 < globals::instanceLimit))
             return;
         person->flags |= person_flag::kDrawn;
         port::GuestFrame<0x70> frame; // Map_SampleHeight's stack vectors land where they did in the original
@@ -58,14 +58,14 @@ namespace mm
         const bool night = clock >= clockTime(17) || clock < clockTime(4);
         port::store<int32_t>(colour.field(&Vec4::w).address, night && person->target != kNoPerson ? 12 : 0); // colour table entry
         const int homeType = Map_GetRecord(city->map, person->home)->type;
-        const int node = homeType == 0xAF ? 7 : homeType == 0xB1 ? 8 : person->index % 7;
-        const GuestPtr<A3DObject> model{cls->parts[0].address};
+        const int node = homeType == types::kSpacemansHome ? 7 : homeType == types::kCavemansHome ? 8 : person->index % 7;
+        const GuestPtr<A3DObject> model = cls->parts[0].as<A3DObject>();
         const GuestPtr<Vec4> matrix = worldMatrix(modelNode(model, node));
-        sdk::sceVu0RotMatrixY(matrix.address, globals::kIdentityMatrix, place->w);
+        sdk::sceVu0RotMatrixY(matrix, globals::kIdentityMatrix, place->w);
         matrix[3].x = place->x;
         matrix[3].y = place->y;
         matrix[3].z = place->z;
-        Instance_DrawNodeLimited(GuestPtr<A3DObject>{cls->parts[0].address}, colour, node, flags);
+        Instance_DrawNodeLimited(cls->parts[0].as<A3DObject>(), colour, node, flags);
     }
 
     namespace
@@ -92,16 +92,16 @@ namespace mm
             const ps2f quarterPi = 0.7853982f, threeQuartersPi = 2.3561945f;
             const ps2f eighthPi = 0.3926991f, threeEighthsPi = 1.1780972f;
             const ps2f fiveEighthsPi = 1.9634955f, sevenEighthsPi = 2.7488937f;
-            if (!everyFourthFrame || (vehicle->index & 3u) == (static_cast<uint32_t>(globals::frameCounter.get()) & 3u))
+            if (!everyFourthFrame || (vehicle->index & 3u) == (static_cast<uint32_t>(globals::frameCounter) & 3u))
             {
                 const GuestPtr<MapObject> target = Map_GetTileFirstObject(city->map, vehicle->walkTile);
                 const ps2f size = fromInt(typeOf(target)->size);
                 const ps2f centre = 64.0f;
                 goal->w = 1.0f;
-                goal->z = (fromInt(128 - vehicle->walkTile / 128) - centre) - size / ps2f(2.0f);
+                goal->z = worldZ(zOf(vehicle->walkTile)) - size / ps2f(2.0f);
                 goal->y = 0.0f;
                 here->w = 1.0f;
-                goal->x = (fromInt(vehicle->walkTile % 128) - centre) + size / ps2f(2.0f);
+                goal->x = worldX(xOf(vehicle->walkTile)) + size / ps2f(2.0f);
                 here->z = vehicle->z;
                 here->y = 0.0f;
                 here->x = vehicle->x;
@@ -177,7 +177,7 @@ namespace mm
                 }
             }
 
-            sdk::sceVu0RotMatrixY(turn.address, globals::kIdentityMatrix, vehicle->heading);
+            sdk::sceVu0RotMatrixY(turn, globals::kIdentityMatrix, vehicle->heading);
             step->w = 1.0f;
             step->z = fromInt(-static_cast<int32_t>(vehicle->speed)) / ps2f(10000.0f);
             step->y = 0.0f;
@@ -232,9 +232,9 @@ namespace mm
                                 int dir, ps2f dx, ps2f dz, const SpeedRules &rules)
         {
             port::GuestFrame<0xD0> frame; // the people cursor sits at the original's sp + 0xCE
-            const GuestPtr<uint16_t> cursor{frame.ptr().address + 0xCEu};
+            const GuestPtr<uint16_t> cursor = frame.local<uint16_t>(0xCE);
             const int speed = vehicle->speed;
-            const int x = obj->tile % 128, z = obj->tile / 128;
+            const int x = xOf(obj->tile), z = zOf(obj->tile);
             int change = -5, floor = 300, ceiling = 800;
             const auto brake = [&](ps2f gap, int slow) {
                 if (gap < ps2f(1.2f))
@@ -433,13 +433,13 @@ namespace mm
         else
         {
             vehicle->awayTime = static_cast<uint16_t>(vehicle->awayTime + 3u);
-            if (static_cast<int32_t>(vehicle->awayTime) >= 0xFD20)
+            if (static_cast<int32_t>(vehicle->awayTime) >= 64800)
             {
                 Map_UnlinkPersonFromTile(city->map, tile, vehicle->index);
                 vehicle->awayTime = 0;
                 const uint32_t home = Map_GetRecord(city->map, vehicle->home)->tile;
-                vehicle->x = ps2f(0.5f) + (fromInt(static_cast<int32_t>(home & 0x7Fu)) - ps2f(64.0f));
-                vehicle->z = (fromInt(0x80 - static_cast<int32_t>(home >> 7)) - ps2f(64.0f)) - ps2f(0.5f);
+                vehicle->x = ps2f(0.5f) + worldX(xOf(home));
+                vehicle->z = worldZ(zOf(home)) - ps2f(0.5f);
                 vehicle->walkTile = kNoTile;
                 vehicle->previousTile = kNoTile;
             }
@@ -468,7 +468,7 @@ namespace mm
             cls->vtable = globals::kVehicleVtable;
             CharType_dtor(cls, 0);
             if (0 < deleteFlag)
-                sdk::operator_delete(cls.address);
+                sdk::operator_delete(cls);
         }
         return cls;
     }

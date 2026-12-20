@@ -83,8 +83,8 @@ namespace mm
         port::store<int32_t>(sp + 4u, 1);
         port::store<int32_t>(sp + 8u, 1);
         port::store<int32_t>(sp + 0x24u, 1);
-        port::store<int32_t>(kSemaphoreIds, sdk::CreateSema(sp));
-        port::store<int32_t>(kSemaphoreIds + 4u, sdk::CreateSema(sp + 0x20u));
+        port::store<int32_t>(kSemaphoreIds, sdk::CreateSema(frame.local<void>(0)));
+        port::store<int32_t>(kSemaphoreIds + 4u, sdk::CreateSema(frame.local<void>(0x20)));
     }
 
     // Installs the first syscall override from the kernel table and asks for the address of kFindAddress's syscall entry.

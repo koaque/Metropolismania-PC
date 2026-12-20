@@ -2,6 +2,7 @@
 
 #include "game_functions.h"
 #include "game_globals.h"
+#include "lifetime.h"
 #include "render.h"
 #include "sdk.h"
 
@@ -9,6 +10,11 @@
 
 namespace mm
 {
+    namespace
+    {
+        constexpr int kPackedTileBytes = kMapTiles * 6; // the save's tiles, three halfwords each
+    }
+
     using packet::addressOf;
 
     // ---- the map
@@ -30,9 +36,9 @@ namespace mm
             while (People_UnlinkFromList(map, GuestPtr<uint16_t>::of(obj->firstPerson), index) == 0 && obj->nextOnTile != kNoObject)
                 obj = map->objects + obj->nextOnTile;
             const GuestPtr<MapObject> home = Map_GetRecord(map, person->home);
-            person->x = ps2f(0.5f) + (fromInt(home->tile % 128) - ps2f(64.0f));
+            person->x = ps2f(0.5f) + worldX(xOf(home->tile));
             person->y = 0.0f;
-            person->z = (fromInt(128 - home->tile / 128) - ps2f(64.0f)) - ps2f(0.5f);
+            person->z = worldZ(zOf(home->tile)) - ps2f(0.5f);
             person->inside = kNoObject;
             person->destination = kNoObject;
             person->walkTile = kNoTile;
@@ -52,11 +58,10 @@ namespace mm
 
     namespace
     {
-        constexpr int kMapSize = 128;
 
         bool onMap(int x, int z) { return x >= 0 && x < kMapSize && z >= 0 && z < kMapSize; }
 
-        MapTile &tileAt(GuestPtr<CityMap> map, int x, int z) { return map->tiles[x + z * kMapSize]; }
+        MapTile &tileAt(GuestPtr<CityMap> map, int x, int z) { return map->tiles[tileOf(x, z)]; }
 
         uint16_t tileFlag(GuestPtr<CityMap> map, int x, int z, uint16_t flag)
         {
@@ -89,13 +94,13 @@ namespace mm
     // Roads go on even tiles only (2x2 blocks), owned by nobody.
     void Map_PlaceRoad(GuestPtr<CityMap> map, uint32_t x, uint32_t z, GuestPtr<CityScene> city)
     {
-        Map_PlaceObject(map, 0, types::kRoad, static_cast<int>(x & ~1u), static_cast<int>(z & ~1u), city);
+        Map_PlaceObject(map, 0, types::kRoad, x & ~1u, z & ~1u, city);
     }
 
     void Map_SetTileHeight(GuestPtr<CityMap> map, uint32_t tile, ps2f height)
     {
         map->tiles[tile].height = height;
-        const int index = static_cast<int>(tile);
+        const int index = tile;
         Map_UpdateTileGeometry(map, index % kMapSize, index / kMapSize);
     }
 
@@ -129,9 +134,9 @@ namespace mm
         for (int tz = z; tz < z + size; ++tz)
             for (int tx = x; tx < x + size; ++tx)
             {
-                const int tile = tx + tz * kMapSize;
+                const int tile = tileOf(tx, tz);
                 do
-                    port::callGuest<void>(map->vtable->clearObject, map.address, map->tiles[tile].firstObject);
+                    port::callGuest<void>(map->vtable->clearObject, map, map->tiles[tile].firstObject);
                 while (map->objects[map->tiles[tile].firstObject].type != 2);
             }
     }
@@ -173,9 +178,9 @@ namespace mm
             iz = kMapSize - 1;
         }
         const ps2f half = 0.5f;
-        const ps2f xMid = half + (fromInt(ix) - ps2f(64.0f));
+        const ps2f xMid = half + worldX(ix);
         const ps2f x0 = xMid - half;
-        const ps2f zMid = (fromInt(kMapSize - iz) - ps2f(64.0f)) - half;
+        const ps2f zMid = worldZ(iz) - half;
         const ps2f z0 = half + zMid;
         const ps2f x1 = half + xMid;
         const ps2f z1 = zMid - half;
@@ -259,7 +264,7 @@ namespace mm
             if (obj.type != types::kNone && obj.family == family && (globals::buildingTypeFlags(obj.type) & type_flag::kPeopleInside) != 0)
                 return map->objects + i;
         }
-        return GuestPtr<MapObject>{0};
+        return null;
     }
 
     // Takes `person` out of the person list of whichever object on `tile` holds it, and flags it 0x800.
@@ -291,21 +296,21 @@ namespace mm
     int Map_CheckPlacement(GuestPtr<CityMap> map, uint32_t type, int x, int z, GuestPtr<TileRect> rect)
     {
         port::GuestFrame<0xE0> frame;
-        const int tile = x + z * 128;
-        const GuestPtr<BuildingType> btype{globals::buildingTypeAddress(type)};
+        const int tile = tileOf(x, z);
+        const GuestPtr<BuildingType> btype = globals::buildingType(type);
         const int size = btype->size;
-        if (x < 0 || z < 0 || x + size >= 0x80 || z + size >= 0x80)
+        if (x < 0 || z < 0 || x + size >= kMapSize || z + size >= kMapSize)
             return 0;
         if (map->objectCount >= kObjectSlots)
             return 0;
-        if (Placement_CheckTypeRule(map, static_cast<int>(type), tile) != 0)
+        if (Placement_CheckTypeRule(map, type, tile) != 0)
             return 2;
         if (Placement_CheckNeighbours(map, x, z, size, rect) == 0)
             return 0;
         for (int tz = z; tz < z + size; ++tz)
             for (int tx = x; tx < x + size; ++tx)
             {
-                const GuestPtr<MapObject> obj = map->objects + map->tiles[tx + tz * 128].firstObject;
+                const GuestPtr<MapObject> obj = map->objects + map->tiles[tileOf(tx, tz)].firstObject;
                 if (type == obj->type || (obj->flags & object_flag::kHighlight) != 0)
                     return 0;
                 if ((typeOf(obj)->flags & type_flag::kBuildOver) == 0)
@@ -352,18 +357,18 @@ namespace mm
         port::GuestFrameOf<PlaceObjectFrame> frame;
         const GuestPtr<TileRect> rect = frame.at(&PlaceObjectFrame::rebuild);
         *rect = TileRect{0x7F, 0x7F, 0, 0};
-        const int placement = Map_CheckPlacement(map, static_cast<uint32_t>(type), x, z, rect);
+        const int placement = Map_CheckPlacement(map, type, x, z, rect);
         if (placement == 0)
             return kNoObject;
         int object;
         if (placement == 1)
         {
-            Map_ClearArea(map, x, z, GuestPtr<BuildingType>{globals::buildingTypeAddress(static_cast<uint32_t>(type))}->size);
+            Map_ClearArea(map, x, z, globals::buildingType(type)->size);
             object = Map_CreateObject(map, owner, type, x, z);
         }
         else
         {
-            const int tile = x + z * 128;
+            const int tile = tileOf(x, z);
             object = MapObj_FindFreeSlot(map);
             MapObj_Init(map, object, type, static_cast<uint16_t>(owner), static_cast<uint16_t>(tile));
             Map_AppendObjectToTile(map, tile, static_cast<uint16_t>(object));
@@ -402,7 +407,7 @@ namespace mm
                 for (uint16_t p = map->objects[o].firstPerson; p != kNoPerson; p = map->people[p].nextHere)
                     if (map->people[p].index == id)
                         return map->objects + o;
-        return GuestPtr<MapObject>{0};
+        return null;
     }
 
     // A vehicle (class_flag::kVehicle) of building `home` among the people listed at the tile's objects.
@@ -416,7 +421,7 @@ namespace mm
                 if (home == person.home && (cls->flags & class_flag::kVehicle) != 0)
                     return map->people + p;
             }
-        return GuestPtr<MapPerson>{0};
+        return null;
     }
 
     // A tile's four corner heights (verts 0..3: the corners towards (x-1, z-1), (x+1, z-1), (x+1, z+1) and
@@ -478,8 +483,8 @@ namespace mm
     // height (the eight around it that are on the map), and the corner tile gets flag 1. Returns the record.
     int Map_CreateObject(GuestPtr<CityMap> map, int owner, int type, int x, int z)
     {
-        const int corner = x + z * kMapSize;
-        const GuestPtr<BuildingType> btype{globals::buildingTypeAddress(static_cast<uint32_t>(type))};
+        const int corner = tileOf(x, z);
+        const GuestPtr<BuildingType> btype = globals::buildingType(type);
         const int size = btype->size;
         int object;
         for (int tries = 0;;)
@@ -502,7 +507,7 @@ namespace mm
         for (int tz = z; tz < zEnd; ++tz)
             for (int tx = x; tx < xEnd; ++tx)
             {
-                MapTile &tile = map->tiles[tx + tz * kMapSize];
+                MapTile &tile = map->tiles[tileOf(tx, tz)];
                 MapObj_Delete(map, tile.firstObject);
                 tile.firstObject = static_cast<uint16_t>(object);
                 tile.flags &= tile_flag::kSea;
@@ -532,7 +537,7 @@ namespace mm
         total = total / fromInt(size * size);
         for (int tz = z; tz < zEnd; ++tz)
             for (int tx = x; tx < xEnd; ++tx)
-                map->tiles[tx + tz * kMapSize].height = total;
+                map->tiles[tileOf(tx, tz)].height = total;
         map->tiles[corner].flags |= tile_flag::kCorner;
         return object;
     }
@@ -575,7 +580,7 @@ namespace mm
     int Map_CanPlace(GuestPtr<CityMap> map, int, int typeIndex, int x, int z)
     {
         port::GuestFrameOf<CanPlaceFrame> frame;
-        return Map_CheckPlacement(map, static_cast<uint32_t>(typeIndex), x, z, frame.at(&CanPlaceFrame::rebuild));
+        return Map_CheckPlacement(map, typeIndex, x, z, frame.at(&CanPlaceFrame::rebuild));
     }
 
     // The resident (not a vehicle) of the family and member, or 0.
@@ -590,13 +595,13 @@ namespace mm
             if ((cls->flags & class_flag::kVehicle) == 0 && person->family == static_cast<uint16_t>(family) && person->member == member)
                 return person;
         }
-        return GuestPtr<MapPerson>{0};
+        return null;
     }
 
     // The vehicle (class_flag::kVehicle) that person `driver` drives (a vehicle's target is its driver), or 0.
     GuestPtr<MapPerson> Map_FindVehicleOfDriver(GuestPtr<CityMap> map, int16_t driver)
     {
-        const uint32_t end = map->people.address + 6000u * 0x30u;
+        const uint32_t end = map->people.address + 6000u * 48u;
         for (uint32_t p = map->people.address; p < end; p += 0x30u)
         {
             const GuestPtr<MapPerson> person{p};
@@ -606,7 +611,7 @@ namespace mm
             if ((cls->flags & class_flag::kVehicle) != 0 && person->target == static_cast<uint16_t>(driver))
                 return person;
         }
-        return GuestPtr<MapPerson>{0};
+        return null;
     }
 
     namespace
@@ -618,7 +623,7 @@ namespace mm
             {
                 for (int dx = 0; dx < size; ++dx)
                 {
-                    uint16_t object = map->tiles[(z + dz) * 128 + x + dx].firstObject;
+                    uint16_t object = map->tiles[tileOf(x + dx, z + dz)].firstObject;
                     while (map->objects[object].nextOnTile != kNoObject)
                         object = map->objects[object].nextOnTile;
                     if (on)
@@ -659,23 +664,23 @@ namespace mm
 
     void Map_SaveState(GuestPtr<CityMap> map, GuestPtr<McManager> mc)
     {
-        SaveFile_Write(mc, map->packedTiles, 0x18000);
-        SaveFile_Write(mc, GuestPtr<void>{addressOf(map->nextId)}, 0x20); // nextId .. newBuildings, refreshDelay
-        SaveFile_Write(mc, map->objects, static_cast<int>(kObjectTableBytes));
+        SaveFile_Write(mc, map->packedTiles, kPackedTileBytes);
+        SaveFile_Write(mc, map.field(&CityMap::nextId), 0x20); // nextId .. newBuildings, refreshDelay
+        SaveFile_Write(mc, map->objects, kObjectTableBytes);
         TileLists_SaveState(map->tileLists, mc);
-        SaveFile_Write(mc, map->people, 0x46500);
-        SaveFile_Write(mc, GuestPtr<void>{addressOf(map->freePerson)}, 0xC); // freePerson, peopleInUse, population
+        SaveFile_Write(mc, map->people, kPersonSlots * sizeof(MapPerson));
+        SaveFile_Write(mc, map.field(&CityMap::freePerson), 0xC); // freePerson, peopleInUse, population
     }
 
     // The map: packed tiles, the 0x20 bytes from nextId on, the objects, the tile lists, the people and the three
     // words freePerson, peopleInUse and population.
     void Map_LoadState(GuestPtr<CityMap> map, GuestPtr<McManager> mc)
     {
-        SaveFile_Read(mc, map->packedTiles, 0x18000);
+        SaveFile_Read(mc, map->packedTiles, kPackedTileBytes);
         SaveFile_Read(mc, map.field(&CityMap::nextId), 0x20);
-        SaveFile_Read(mc, map->objects, static_cast<int>(kObjectTableBytes));
+        SaveFile_Read(mc, map->objects, kObjectTableBytes);
         TileLists_LoadState(map->tileLists, mc);
-        SaveFile_Read(mc, map->people, 0x46500);
+        SaveFile_Read(mc, map->people, kPersonSlots * sizeof(MapPerson));
         SaveFile_Read(mc, map.field(&CityMap::freePerson), 0xC);
     }
 
@@ -696,20 +701,20 @@ namespace mm
     void CityMap_ClearObject(GuestPtr<CityMap> map, int object)
     {
         const uint16_t tile = map->objects[object].tile;
-        const GuestPtr<BuildingType> btype{globals::buildingTypeAddress(map->objects[object].type)};
+        const GuestPtr<BuildingType> btype = globals::buildingType(map->objects[object].type);
         if ((btype->flags & type_flag::kFamilyMovesIn) != 0)
             map->objectsChanged = 1;
         People_RemoveChain(map, GuestPtr<uint16_t>::of(map->objects[object].firstPerson));
-        MapPeople_RemoveForObject(map, static_cast<uint32_t>(object));
+        MapPeople_RemoveForObject(map, object);
         if (map->objects[object].type == 2)
             return;
-        Map_RemoveObjectFromTile(map, tile, static_cast<uint32_t>(object));
+        Map_RemoveObjectFromTile(map, tile, object);
         const uint16_t first = map->tiles[tile].firstObject;
         const int size = btype->size;
-        const int tileX = tile & 0x7F, tileZ = tile >> 7;
+        const int tileX = xOf(tile), tileZ = zOf(tile);
         for (int z = tileZ; z < tileZ + size; ++z)
             for (int x = tileX; x < tileX + size; ++x)
-                map->tiles[x + z * 128].firstObject = first;
+                map->tiles[tileOf(x, z)].firstObject = first;
         MapObj_Delete(map, object);
         if (map->tiles[tile].firstObject != kNoObject)
             return;
@@ -722,7 +727,7 @@ namespace mm
     // The new-object history: one period older (the bytes move up one) and an empty newest period.
     void CityMap_PushNewBuildings(GuestPtr<CityMap> map)
     {
-        sdk::memmove((map.field(&CityMap::newBuildings) + 1).address, map.field(&CityMap::newBuildings).address, 5);
+        sdk::memmove(map.field(&CityMap::newBuildings) + 1, map.field(&CityMap::newBuildings), 5);
         map->newBuildings[0] = 0;
     }
 
@@ -741,7 +746,7 @@ namespace mm
             map->vtable = globals::kCityMapVtable;
             CityRender_dtor(map, 0);
             if (0 < deleteFlag)
-                sdk::operator_delete(map.address);
+                sdk::operator_delete(map);
         }
         return map;
     }
@@ -752,8 +757,8 @@ namespace mm
     GuestPtr<CityMap> MapTiles_ctor(GuestPtr<CityMap> map)
     {
         BaseObject_ctor(map);
-        const uint32_t block = sdk::mw_NewArray(0x60010u);
-        map->tiles = GuestPtr<MapTile>{sdk::construct_new_array(block, addr::MapTile_ctor, 0u, 0x18u, 0x4000u)};
+        const GuestPtr<void> block = sdk::mw_NewArray(0x60010u);
+        map->tiles = sdk::construct_new_array(block, addr::MapTile_ctor, 0u, 24u, 0x4000u).as<MapTile>();
         return map;
     }
 
@@ -763,10 +768,10 @@ namespace mm
         if (map)
         {
             if (map->tiles)
-                sdk::mw_DeleteArray(map->tiles.address - 0x10u);
+                sdk::mw_DeleteArray(map->tiles.as<uint8_t>() - 0x10);
             BaseObject_dtor(map, 0);
             if (0 < deleteFlag)
-                sdk::operator_delete(map.address);
+                sdk::operator_delete(map);
         }
         return map;
     }
@@ -797,29 +802,26 @@ namespace mm
         map->objectsChanged = 0;
         map->claimRecheck = 0;
         map->objectCount = 0;
-        sdk::memset(addressOf(map->newBuildings), 0, 6);
+        sdk::memset(GuestPtr<void>::of(map->newBuildings), 0, 6);
         map->refreshDelay = 0;
         map->applicantWait = 0;
         for (int32_t &count : map->categoryCount)
             count = 0;
         map->bigCategory5Count = 0;
-        uint32_t lists = sdk::operator_new(0x8040u);
-        if (lists != 0u)
-            lists = TileLists_Clear(GuestPtr<TileLists>{lists}).address;
-        map->tileLists = GuestPtr<TileLists>{lists};
-        const uint32_t block = sdk::mw_NewArray(0x6F210u);
-        map->objects = GuestPtr<MapObject>{sdk::construct_new_array(block, addr::MapObject_ctor, 0u, 0x1Cu, 0x3F80u)};
+        map->tileLists = lifetime::create(TileLists_Clear);
+        const GuestPtr<void> block = sdk::mw_NewArray(0x6F210u);
+        map->objects = sdk::construct_new_array(block, addr::MapObject_ctor, 0u, 28u, 0x3F80u).as<MapObject>();
         MapObj_Init(map, 0, 1, 0, 0x4000);
-        for (int z = 2; z < 0x7E; ++z)
-            for (int x = 2; x < 0x7E; ++x)
+        for (int z = 2; z < 126; ++z)
+            for (int x = 2; x < 126; ++x)
                 Map_CreateObject(map, 0, 2, x, z);
-        for (int z = 0; z < 0x7E; z += 2)
+        for (int z = 0; z < 126; z += 2)
             Map_CreateObject(map, 0, 9, 0, z);
-        for (int z = 0; z < 0x7E; z += 2)
-            Map_CreateObject(map, 0, 9, 0x7E, z);
-        for (int x = 2; x < 0x7E; x += 2)
+        for (int z = 0; z < 126; z += 2)
+            Map_CreateObject(map, 0, 9, 126, z);
+        for (int x = 2; x < 126; x += 2)
             Map_CreateObject(map, 0, 9, x, 0);
-        for (int x = 0; x < 0x80; x += 2)
+        for (int x = 0; x < kMapSize; x += 2)
             Map_CreateObject(map, 0, 9, x, 0x7E);
         return map;
     }
@@ -860,10 +862,10 @@ namespace mm
             Minimap_Plot(city->minimap, map->objects[scan].tile, btype->size, 4, 0);
             port::callGuest<void>(map->vtable->clearObject, map, map->objects[scan].id);
             const uint32_t tile = map->objects[scan].tile;
-            Map_PlaceRubbleArea(map, static_cast<int>(tile & 0x7Fu), static_cast<int>(tile >> 7), btype->size, city);
+            Map_PlaceRubbleArea(map, xOf(tile), zOf(tile), btype->size, city);
         }
         map->tickSlice = map->tickSlice + 1;
-        if (map->tickSlice >= 0x80)
+        if (map->tickSlice >= 128)
         {
             if (map->flag8Pending != 0 && map->flag8Objects > 0)
             {
@@ -891,21 +893,19 @@ namespace mm
         if (map)
         {
             map->vtable = globals::kMapObjectsVtable;
-            const uint32_t objects = map->objects.address;
-            if (objects != 0u)
+            if (const GuestPtr<MapObject> objects = map->objects)
             {
-                sdk::mw_DeleteArray(objects - 0x10u);
-                map->objects = GuestPtr<MapObject>{0u};
+                sdk::mw_DeleteArray(objects.as<uint8_t>() - 0x10);
+                map->objects = null;
             }
-            const uint32_t tileLists = map->tileLists.address;
-            if (tileLists != 0u)
+            if (const GuestPtr<TileLists> tileLists = map->tileLists)
             {
                 sdk::operator_delete(tileLists);
-                map->tileLists = GuestPtr<TileLists>{0u};
+                map->tileLists = null;
             }
             MapTiles_dtor(map, 0);
             if (0 < deleteFlag)
-                sdk::operator_delete(map.address);
+                sdk::operator_delete(map);
         }
         return map;
     }
@@ -973,19 +973,19 @@ namespace mm
         port::store<uint32_t>(record().address + 0x14u, 0);
         port::store<uint32_t>(record().address + 0x18u, 0);
         record()->family = owner;
-        const GuestPtr<BuildingType> btype{globals::buildingTypeAddress(static_cast<uint32_t>(type))};
-        port::callGuest<void>(btype->vtable->initRecord, btype.address, record().address);
+        const GuestPtr<BuildingType> btype = globals::buildingType(type);
+        port::callGuest<void>(btype->vtable->initRecord, btype, record());
         if ((btype->flags & type_flag::kFamilyMovesIn) != 0)
         {
             ++map->flag8Objects;
             map->objectsChanged = 1;
-            if (map->newBuildings[0] < 0xFF)
+            if (map->newBuildings[0] < 255)
                 ++map->newBuildings[0];
         }
         else if ((btype->flags & type_flag::kWalkable) != 0)
             map->refreshDelay = 0x81;
         TileLists_InsertAll(map->tileLists, static_cast<uint16_t>(object),
-                            GuestPtr<uint16_t>{Claim_GetSupplies(btype->claimC).address});
+                            Claim_GetSupplies(btype->claimC).as<uint16_t>());
         ++map->objectCount;
         const GuestPtr<int32_t> categoryCount = GuestPtr<int32_t>::of(map->categoryCount[0]) + btype->category;
         if (btype->category == category::kField)
@@ -1005,8 +1005,8 @@ namespace mm
     {
         if (object <= 0 || object >= kNoObject)
             return;
-        const GuestPtr<BuildingType> btype{globals::buildingTypeAddress(map->objects[object].type)};
-        TileLists_RemoveAll(map->tileLists, object, GuestPtr<int16_t>{Claim_GetSupplies(btype->claimC).address});
+        const GuestPtr<BuildingType> btype = globals::buildingType(map->objects[object].type);
+        TileLists_RemoveAll(map->tileLists, object, Claim_GetSupplies(btype->claimC).as<int16_t>());
         map->objects[object].type = 0;
         --map->objectCount;
         const GuestPtr<int32_t> categoryCount = GuestPtr<int32_t>::of(map->categoryCount[0]) + btype->category;
@@ -1024,20 +1024,20 @@ namespace mm
     // Whether a ray hits the first object on `tile` (record 0 off the map): the object's type tests it (rayHit
     // slot, passed the ray's ends, the hit record and the object's matrix: the matrix of its facing with the
     // footprint's middle as translation, y 0). 1 or 0. The game's slots answer by type only.
-    int MapObj_RayHit(GuestPtr<CityMap> map, uint32_t tile, int from, int to, int hit)
+    int MapObj_RayHit(GuestPtr<CityMap> map, uint32_t tile, GuestPtr<Vec4> from, GuestPtr<Vec4> to, GuestPtr<Vec4> hit)
     {
         port::GuestFrame<0x90> frame;
-        const GuestPtr<Vec4> matrix{frame.ptr().address + 0x50u};
-        const int tx = static_cast<int>(tile & 0x7Fu), tz = static_cast<int>((tile & 0xFFFFu) >> 7);
-        const GuestPtr<MapObject> obj = tz < 0x80 && tx < 0x80 ? map->objects + map->tiles[tx + tz * 128].firstObject : map->objects;
+        const GuestPtr<Vec4> matrix = frame.local<Vec4>(0x50);
+        const int tx = xOf(tile), tz = zOf(tile);
+        const GuestPtr<MapObject> obj = tz < kMapSize && tx < kMapSize ? map->objects + map->tiles[tileOf(tx, tz)].firstObject : map->objects;
         const int facing = Map_GetTileFacing(map, obj->tile);
         for (int row = 0; row < 4; ++row)
-            matrix[row] = GuestPtr<Vec4>{globals::kBuildingMatrices + 0x40u * static_cast<uint32_t>(facing)}[row];
+            matrix[row] = globals::buildingMatrices[4 * facing + row];
         const GuestPtr<BuildingType> btype = typeOf(obj);
         const ps2f half = fromInt(btype->size) / ps2f(2.0f);
-        matrix[3].x = static_cast<float>((fromInt(xOf(obj->tile)) - ps2f(64.0f)) + half);
+        matrix[3].x = static_cast<float>(worldX(xOf(obj->tile)) + half);
         port::store<uint32_t>(addressOf(matrix[3].y), 0);
-        matrix[3].z = static_cast<float>((fromInt(128 - zOf(obj->tile)) - ps2f(64.0f)) - half);
+        matrix[3].z = static_cast<float>(worldZ(zOf(obj->tile)) - half);
         const uint32_t test = btype->vtable->rayHit;
         return port::callGuest<int64_t>(test, btype, obj, from, to, matrix, hit) != 0 ? 1 : 0;
     }
@@ -1048,12 +1048,12 @@ namespace mm
         const GuestPtr<MapObject> obj = map->objects + object;
         const int facing = Map_GetTileFacing(map, obj->tile);
         for (int row = 0; row < 4; ++row)
-            matrix[row] = GuestPtr<Vec4>{globals::kBuildingMatrices + 0x40u * static_cast<uint32_t>(facing)}[row];
+            matrix[row] = globals::buildingMatrices[4 * facing + row];
         const int x = xOf(obj->tile), z = zOf(obj->tile);
         const ps2f half = fromInt(typeOf(obj)->size) / ps2f(2.0f);
         matrix[3].x = fromInt(x) - ps2f(64.0f) + half;
         matrix[3].y = Map_GetHeightAt(map, x, z);
-        matrix[3].z = fromInt(128 - z) - ps2f(64.0f) - half;
+        matrix[3].z = worldZ(z) - half;
     }
 
     // ---- tile lists
@@ -1062,7 +1062,7 @@ namespace mm
     void TileLists_RemoveAll(GuestPtr<TileLists> lists, int item, GuestPtr<int16_t> pairs)
     {
         for (; *pairs != 0; pairs = pairs + 2)
-            TileLists_Remove(lists, static_cast<uint32_t>(item), static_cast<uint16_t>(*pairs));
+            TileLists_Remove(lists, item, static_cast<uint16_t>(*pairs));
     }
 
     // Inserts `item` at the start of each list in `pairs` (list ids at even positions, 0 ends): the items
@@ -1077,7 +1077,7 @@ namespace mm
             const uint16_t at = start[list];
             for (int i = 0x3F7F; i > at; --i)
                 items[i] = items[i - 1];
-            for (int l = list + 1; l < 0x50; ++l)
+            for (int l = list + 1; l < 80; ++l)
                 ++start[l];
             pairs = pairs + 2;
             ++count[list];
@@ -1089,7 +1089,7 @@ namespace mm
     {
         for (uint16_t &item : lists->items)
             item = 0;
-        for (int i = 0; i < 0x50; ++i)
+        for (int i = 0; i < 80; ++i)
         {
             lists->start[i] = 0;
             lists->count[i] = 0;
@@ -1116,7 +1116,7 @@ namespace mm
                 continue;
             for (uint32_t j = at; j < 0x3F7Eu; ++j)
                 lists->items[j] = lists->items[j + 1];
-            for (int k = list + 1; k < 0x50; ++k)
+            for (int k = list + 1; k < 80; ++k)
                 lists->start[k] = static_cast<uint16_t>(lists->start[k] - 1);
             lists->count[list] = static_cast<uint16_t>(lists->count[list] - 1);
             return 1;
@@ -1126,16 +1126,16 @@ namespace mm
 
     void TileLists_SaveState(GuestPtr<TileLists> lists, GuestPtr<McManager> mc)
     {
-        SaveFile_Write(mc, lists, 0x7F00);
-        SaveFile_Write(mc, GuestPtr<void>{addressOf(lists->start)}, 0xA0);
-        SaveFile_Write(mc, GuestPtr<void>{addressOf(lists->count)}, 0xA0);
+        SaveFile_Write(mc, lists, offsetof(TileLists, start));
+        SaveFile_Write(mc, lists.field(&TileLists::start), sizeof(TileLists::start));
+        SaveFile_Write(mc, lists.field(&TileLists::count), sizeof(TileLists::count));
     }
 
     void TileLists_LoadState(GuestPtr<TileLists> lists, GuestPtr<McManager> mc)
     {
-        SaveFile_Read(mc, lists, 0x7F00);
-        SaveFile_Read(mc, GuestPtr<uint16_t>::of(lists->start[0]), 0xA0);
-        SaveFile_Read(mc, GuestPtr<uint16_t>::of(lists->count[0]), 0xA0);
+        SaveFile_Read(mc, lists, offsetof(TileLists, start));
+        SaveFile_Read(mc, lists.field(&TileLists::start), sizeof(TileLists::start));
+        SaveFile_Read(mc, lists.field(&TileLists::count), sizeof(TileLists::count));
     }
 
     // ---- the people array, and the people lists of the tiles (6000 ends a list)
@@ -1146,8 +1146,8 @@ namespace mm
         MapObjects_ctor(map);
         map->vtable = globals::kMapPeopleVtable;
         map->freePerson = 0;
-        const uint32_t block = sdk::mw_NewArray(0x46510u);
-        map->people = GuestPtr<MapPerson>{sdk::construct_new_array(block, addr::MapPerson_ctor, 0u, 0x30u, 6000u)};
+        const GuestPtr<void> block = sdk::mw_NewArray(0x46510u);
+        map->people = sdk::construct_new_array(block, addr::MapPerson_ctor, 0u, 48u, 6000u).as<MapPerson>();
         map->peopleInUse = 0;
         map->population = 0;
         return map;
@@ -1186,8 +1186,8 @@ namespace mm
 
             const int z = sdk::fptosi(ps2f(64.0f) - person.z);
             const int x = sdk::fptosi(ps2f(64.0f) + person.x);
-            for (GuestPtr<MapObject> obj = Map_GetTileFirstObject(map, x + z * 128);; obj = map->objects + obj->nextOnTile)
-                if (People_UnlinkFromList(map, GuestPtr<uint16_t>::of(obj->firstPerson), static_cast<uint32_t>(i)) != 0 ||
+            for (GuestPtr<MapObject> obj = Map_GetTileFirstObject(map, tileOf(x, z));; obj = map->objects + obj->nextOnTile)
+                if (People_UnlinkFromList(map, GuestPtr<uint16_t>::of(obj->firstPerson), i) != 0 ||
                     obj->nextOnTile == kNoObject)
                     break;
             person.charType = 0;
@@ -1229,9 +1229,9 @@ namespace mm
             marks = 1;
             if (inUse >= 2 && (city->flags & city_flag::kPopular) != 0)
             {
-                const int32_t random = static_cast<int32_t>(Random_Next());
-                globals::introCallTick.set(0);
-                globals::introCallDue.set(remainder(random, (inUse >= 0 ? inUse : inUse + 1) >> 1) + 1);
+                const int32_t random = Random_Next();
+                globals::introCallTick = 0;
+                globals::introCallDue = remainder(random, (inUse >= 0 ? inUse : inUse + 1) >> 1) + 1;
             }
         }
         const int32_t clock = city->clock;
@@ -1259,15 +1259,14 @@ namespace mm
         if (map)
         {
             map->vtable = globals::kMapPeopleVtable;
-            const uint32_t people = map->people.address;
-            if (people != 0u)
+            if (const GuestPtr<MapPerson> people = map->people)
             {
-                sdk::mw_DeleteArray(people - 0x10u);
-                map->people = GuestPtr<MapPerson>{0u};
+                sdk::mw_DeleteArray(people.as<uint8_t>() - 0x10);
+                map->people = null;
             }
             MapObjects_dtor(map, 0);
             if (0 < deleteFlag)
-                sdk::operator_delete(map.address);
+                sdk::operator_delete(map);
         }
         return map;
     }
@@ -1284,7 +1283,7 @@ namespace mm
     GuestPtr<MapPerson> People_Next(GuestPtr<CityMap> map, GuestPtr<uint16_t> cursor)
     {
         if (*cursor == kNoPerson)
-            return GuestPtr<MapPerson>{0};
+            return null;
         const GuestPtr<MapPerson> person = map->people + *cursor;
         *cursor = person->nextHere;
         return person;
@@ -1332,9 +1331,9 @@ namespace mm
         const int zs[4] = {z - 1, z, z + size, z};
         for (int i = 0; i < 4; ++i)
         {
-            if (xs[i] < 0 || xs[i] >= 0x80 || zs[i] < 0 || zs[i] >= 0x80)
+            if (!onMap(xs[i], zs[i]))
                 continue;
-            const GuestPtr<MapObject> obj = map->objects + map->tiles[xs[i] + zs[i] * 128].firstObject;
+            const GuestPtr<MapObject> obj = map->objects + map->tiles[tileOf(xs[i], zs[i])].firstObject;
             if (Map_GetTileHeightWord(map, obj->tile) < ps2f(0.5f))
                 return 1;
         }
@@ -1354,7 +1353,7 @@ namespace mm
         box->x0 = 0x7F;
         int cells = 0, objects = 0;
         for (int row = z; row < z + size; ++row)
-            for (int col = x, tile = x + row * kMapSize; col < x + size; ++col, ++tile)
+            for (int col = x, tile = tileOf(x, row); col < x + size; ++col, ++tile)
             {
                 const uint16_t id = map->tiles[tile].firstObject;
                 if (id == 0)
@@ -1381,9 +1380,9 @@ namespace mm
             box->x0 -= 2;
         if (box->z0 >= 2)
             box->z0 -= 2;
-        if (box->x1 < 0x7F)
+        if (box->x1 < 127)
             box->x1 += 2;
-        if (box->z1 < 0x7F)
+        if (box->z1 < 127)
             box->z1 += 2;
         return cells < (kObjectSlots - map->objectCount) + objects;
     }
@@ -1392,7 +1391,7 @@ namespace mm
     // highlighted (1), of a type with the same rule, and the stack below the type's limit - 1.
     int Placement_CheckTypeRule(GuestPtr<CityMap> map, int type, int tile)
     {
-        const GuestPtr<BuildingType> btype = globals::buildingType(static_cast<uint32_t>(type));
+        const GuestPtr<BuildingType> btype = globals::buildingType(type);
         const int8_t rule = static_cast<int8_t>(btype->rule);
         if (rule == 0 || (map->tiles[tile].flags & tile_flag::kCorner) == 0)
             return 0;
@@ -1415,7 +1414,7 @@ namespace mm
     int Placement_FindSpot(GuestPtr<Player> player, GuestPtr<CityScene> city, int family, int typeIndex, int x, int z, int half,
                            GuestPtr<TileRect> rect)
     {
-        const GuestPtr<BuildingType> type{globals::buildingTypeAddress(typeIndex)};
+        const GuestPtr<BuildingType> type = globals::buildingType(typeIndex);
         const auto found = [&](int tileX, int tileZ) {
             rect->x0 = tileX;
             rect->z0 = tileZ;
@@ -1433,7 +1432,7 @@ namespace mm
         else if (type->size == 3)
         {
             const int startX = ps2f(player->position.x) < fromInt(x - half) - ps2f(64.0f) + ps2f(1.5f) ? -3 : -1;
-            const int startZ = fromInt(0x80 - (z - half)) - ps2f(64.0f) - ps2f(1.5f) < ps2f(player->position.z) ? -3 : -1;
+            const int startZ = worldZ(z - half) - ps2f(1.5f) < ps2f(player->position.z) ? -3 : -1;
             for (int j = 0; j < 5; ++j)
             {
                 int dz = startZ + j;
@@ -1457,15 +1456,15 @@ namespace mm
     // The save buffer: 6 bytes per tile for 0x4000 tiles.
     void MapSave_AllocBuffer(GuestPtr<CityMap> map)
     {
-        map->packedTiles = GuestPtr<void>{sdk::malloc(0x18000u)};
+        map->packedTiles = sdk::malloc(kPackedTileBytes);
     }
 
     void MapSave_FreeBuffer(GuestPtr<CityMap> map)
     {
         if (map->packedTiles)
         {
-            sdk::free(map->packedTiles.address);
-            map->packedTiles = GuestPtr<void>{0u};
+            sdk::free(map->packedTiles);
+            map->packedTiles = null;
         }
     }
 
@@ -1473,11 +1472,11 @@ namespace mm
     // tile's first object and its flags.
     void MapSave_PackTiles(GuestPtr<CityMap> map)
     {
-        map->packedTiles = GuestPtr<void>{sdk::malloc(0x18000u)};
+        map->packedTiles = sdk::malloc(kPackedTileBytes);
         for (int i = 0; i < kMapTiles; ++i)
         {
             const GuestPtr<MapTile> tile = map->tiles + i;
-            const GuestPtr<uint16_t> packed = GuestPtr<uint16_t>{map->packedTiles.address} + 3 * i;
+            const GuestPtr<uint16_t> packed = map->packedTiles.as<uint16_t>() + 3 * i;
             packed[0] = static_cast<uint16_t>(sdk::fptosi(ps2f(2048.0f) * tile->height));
             packed[1] = tile->firstObject;
             packed[2] = tile->flags;
@@ -1491,18 +1490,18 @@ namespace mm
         for (int i = 0; i < kMapTiles; ++i)
         {
             const GuestPtr<MapTile> tile = map->tiles + i;
-            const GuestPtr<uint16_t> packed = GuestPtr<uint16_t>{map->packedTiles.address} + 3 * i;
+            const GuestPtr<uint16_t> packed = map->packedTiles.as<uint16_t>() + 3 * i;
             tile->height = fromInt(static_cast<int16_t>(packed[0])) / ps2f(2048.0f);
             tile->firstObject = packed[1];
             tile->flags = packed[2];
         }
-        for (int z = 0; z < 0x80; ++z)
-            for (int x = 0; x < 0x80; ++x)
+        for (int z = 0; z < kMapSize; ++z)
+            for (int x = 0; x < kMapSize; ++x)
                 Map_UpdateTileGeometry(map, x, z);
         if (map->packedTiles)
         {
-            sdk::free(map->packedTiles.address);
-            map->packedTiles = GuestPtr<void>{0u};
+            sdk::free(map->packedTiles);
+            map->packedTiles = null;
         }
         for (int32_t &count : map->categoryCount)
             count = 0;
@@ -1523,7 +1522,7 @@ namespace mm
             if (category == 5 && btype->size >= 3)
                 map->bigCategory5Count = map->bigCategory5Count + 1;
             const GuestPtr<int32_t> counts = GuestPtr<int32_t>::of(map->categoryCount[0]); // a category past 10 counts past the array, as in the original
-            counts[static_cast<int32_t>(category)] = counts[static_cast<int32_t>(category)] + 1;
+            counts[category] = counts[category] + 1;
         }
     }
 

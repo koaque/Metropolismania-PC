@@ -15,7 +15,7 @@ namespace mm
 
     namespace
     {
-        GuestPtr<MyHomeView> home(GuestPtr<TalkView> view) { return GuestPtr<MyHomeView>{view.address}; }
+        GuestPtr<MyHomeView> home(GuestPtr<TalkView> view) { return view.as<MyHomeView>(); }
 
         // MyHome_ctor's frame.
         struct HomeCtorFrame
@@ -46,15 +46,15 @@ namespace mm
         view->size = btype->size;
         const ps2f footprint = fromInt(btype->size);
         const ps2f half = footprint / ps2f(2.0f);
-        view->target.x = (fromInt(xOf(record->tile)) - ps2f(64.0f)) + half;
-        view->target.y = MapObj_GetHeight(view->base.city->map, static_cast<uint32_t>(object)) - ps2f(0.5f);
-        view->target.z = (fromInt(0x80 - zOf(record->tile)) - ps2f(64.0f)) - half;
+        view->target.x = worldX(xOf(record->tile)) + half;
+        view->target.y = MapObj_GetHeight(view->base.city->map, object) - ps2f(0.5f);
+        view->target.z = worldZ(zOf(record->tile)) - half;
         view->target.w = 1.0f;
         view->position = view->target;
         const int facing = Map_GetTileFacing(view->base.city->map, record->tile);
         port::store<uint32_t>(view.field(&MyHomeView::facing).address,
                               globals::facingHeadings[facing]);
-        sdk::sceVu0RotMatrixY(turn.address, globals::kIdentityMatrix, view->facing);
+        sdk::sceVu0RotMatrixY(turn, globals::kIdentityMatrix, view->facing);
         frame->step.x = ps2f(0.0f);
         frame->step.y = ps2f(0.0f);
         frame->step.z = ps2f(0.5f) * footprint - ps2f(0.1f);
@@ -98,7 +98,7 @@ namespace mm
     {
         GuestPtr<CityScene> viewCity(GuestPtr<TalkView> view) { return view->city; }
 
-        uint32_t viewObject(GuestPtr<TalkView> view) { return static_cast<uint32_t>(view->targetObject); }
+        uint32_t viewObject(GuestPtr<TalkView> view) { return view->targetObject; }
     }
 
     // The top objects before the home entrance get or lose flag 0x80.
@@ -112,7 +112,7 @@ namespace mm
         static_assert(offsetof(Locals, entrance) == 0x50 && sizeof(Locals) == 0x60);
         port::GuestFrameOf<Locals> frame;
         const GuestPtr<CityMap> map = viewCity(view)->map;
-        const GuestPtr<MapObject> home = Map_GetRecord(map, static_cast<int>(viewObject(view)));
+        const GuestPtr<MapObject> home = Map_GetRecord(map, viewObject(view));
         const GuestPtr<BuildingType> type = typeOf(home);
         const int facing = Map_GetTileFacing(map, home->tile);
         const GuestPtr<TileRect> rect = frame.at(&Locals::entrance);
@@ -134,11 +134,11 @@ namespace mm
     void MyHome_Close(GuestPtr<TalkView> view)
     {
         const GuestPtr<Stamina> stamina = viewCity(view)->stamina;
-        if (stamina->value < 0x61A7F)
+        if (stamina->value < 399999)
             Stamina_Init(stamina);
-        if ((Map_GetRecord(viewCity(view)->map, static_cast<int>(viewObject(view)))->flags & object_flag::kBuilt) != 0)
+        if ((Map_GetRecord(viewCity(view)->map, viewObject(view))->flags & object_flag::kBuilt) != 0)
             MyHome_MarkEntrance(view, 0);
-        Widget_Close(GuestPtr<Widget>{view.address});
+        Widget_Close(view.as<Widget>());
     }
 
     // Pass 1, while open (state 3): the light packets and, for a built home (flag 0x20), its model node (the type
@@ -148,14 +148,14 @@ namespace mm
         if (pass != 1 || view->base.state != widget_state::kActive)
             return;
         LightSet_SelectProgram(viewCity(view)->lights, 1);
-        const GuestPtr<MapObject> home = Map_GetRecord(viewCity(view)->map, static_cast<int>(viewObject(view)));
+        const GuestPtr<MapObject> home = Map_GetRecord(viewCity(view)->map, viewObject(view));
         if ((home->flags & object_flag::kBuilt) == 0)
             return;
         const GuestPtr<BuildingType> type = typeOf(home);
         const GuestPtr<A3DObject> model = view->buildingModel;
         const int node = type->modelNode + 0x19;
         const GuestPtr<Vec4> matrix = worldMatrix(modelNode(model, node));
-        MapObj_GetMatrix(viewCity(view)->map, static_cast<int>(viewObject(view)), matrix);
+        MapObj_GetMatrix(viewCity(view)->map, viewObject(view), matrix);
         port::store<int32_t>(packet::addressOf(matrix[3].w), 1); // the matrix is up to date
         A3DObject_DrawNode(model, node);
     }
@@ -364,12 +364,12 @@ namespace mm
         {
             const GuestPtr<Vec4> eye = frame.at(&ActiveFrame::eye), target = frame.at(&ActiveFrame::target);
             TalkView_BuildingCamera(talkView, view->base.targetObject, eye, target);
-            Camera_SetEyeTarget(GuestPtr<Camera>{view->base.city->cityCamera.address}, eye, target);
-            Camera_UpdateMatrices(GuestPtr<Camera>{view->base.city->cityCamera.address});
+            Camera_SetEyeTarget(view->base.city->cityCamera.as<Camera>(), eye, target);
+            Camera_UpdateMatrices(view->base.city->cityCamera.as<Camera>());
             return;
         }
         const GuestPtr<Vec4> move = frame.at(&ActiveFrame::move), turn = frame.at(&ActiveFrame::turn);
-        *move = *GuestPtr<Vec4>{globals::kZeroVector};
+        *move = *globals::kZeroVector;
         if ((Pad_Held(0) & pad::kUp) != 0)
             frame->move.z = ps2f(-0.04f);
         if ((Pad_Held(0) & pad::kDown) != 0)
@@ -402,14 +402,14 @@ namespace mm
         else if (!(pitch <= ps2f(0.1f)))
             pitch = ps2f(0.1f);
         view->pitch = pitch;
-        sdk::sceVu0RotMatrixY(turn.address, globals::kIdentityMatrix, view->facing);
+        sdk::sceVu0RotMatrixY(turn, globals::kIdentityMatrix, view->facing);
         applyMatrix(turn, move, move);
         vf(4) = load(view.field(&MyHomeView::position));
         vf(5) = load(move);
         set(vf(4), add(vf(4), vf(5)), XYZW);
         store(view.field(&MyHomeView::position), vf(4));
         MyHome_Collide(talkView);
-        const ps2f floor = MapObj_GetHeight(city->map, static_cast<uint32_t>(view->base.targetObject)) - ps2f(0.5f);
+        const ps2f floor = MapObj_GetHeight(city->map, view->base.targetObject) - ps2f(0.5f);
         if (!(view->position.y <= floor))
             view->position.y = floor;
         frame->move = Vec4{ps2f(0.0f), ps2f(0.0f), ps2f(0.1f), ps2f(0.0f)};
@@ -419,14 +419,14 @@ namespace mm
         set(vf(4), sub(vf(4), vf(5)), XYZW);
         store(view.field(&MyHomeView::target), vf(4));
         view->target.y = view->target.y + view->pitch;
-        Camera_SetEyeTarget(GuestPtr<Camera>{city->cityCamera.address}, view.field(&MyHomeView::position), view.field(&MyHomeView::target));
-        Camera_UpdateMatrices(GuestPtr<Camera>{city->cityCamera.address});
+        Camera_SetEyeTarget(city->cityCamera.as<Camera>(), view.field(&MyHomeView::position), view.field(&MyHomeView::target));
+        Camera_UpdateMatrices(city->cityCamera.as<Camera>());
         city->talkOverlay = 0;
     }
 
     namespace
     {
-        GuestPtr<Camera> cityCamera(GuestPtr<TalkView> view) { return GuestPtr<Camera>{view->city->cityCamera.address}; }
+        GuestPtr<Camera> cityCamera(GuestPtr<TalkView> view) { return view->city->cityCamera.as<Camera>(); }
 
         void cameraAt(GuestPtr<TalkView> view, GuestPtr<Vec4> eye, GuestPtr<Vec4> target)
         {
@@ -503,7 +503,7 @@ namespace mm
                 view->base.vtable = vtable;
                 TalkView_dtor(view, 0);
                 if (0 < deleteFlag)
-                    sdk::operator_delete(view.address);
+                    sdk::operator_delete(view);
             }
             return view;
         }

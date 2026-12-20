@@ -23,7 +23,7 @@ namespace mm
 
     GuestPtr<PhoneCalls> PhoneCall_ctor(GuestPtr<PhoneCalls> phone)
     {
-        phone->iconModel = globals::menuWindowModel.get();
+        phone->iconModel = globals::menuWindowModel;
         for (PhoneCallEntry &call : phone->calls)
             call.family = 0;
         phone->state = kNoCall;
@@ -83,28 +83,27 @@ namespace mm
     {
         if (phone->state != kNoCall)
             endShownCall(phone, city);
-        sdk::memset(port::guest(phone->calls), 0, 0x30);
+        sdk::memset(GuestPtr<void>::of(phone->calls), 0, 48);
     }
 
     // Withdraws the queued call of the family member: the shown one ends, another is cut out of the queue.
     void PhoneCall_Remove(GuestPtr<PhoneCalls> phone, GuestPtr<CityScene> city, uint32_t family, uint32_t member)
     {
-        const uint32_t first = port::guest(phone->calls), end = first + 0x30u;
-        for (uint32_t entry = first; entry < end; entry += 0xCu)
+        const GuestPtr<PhoneCallEntry> first = GuestPtr<PhoneCallEntry>::of(phone->calls), end = first + 4;
+        for (GuestPtr<PhoneCallEntry> call = first; call < end; ++call)
         {
-            const GuestPtr<PhoneCallEntry> call{entry};
             if (call->family != family || call->member != member)
                 continue;
-            if (entry == first && phone->state != kNoCall)
+            if (call == first && phone->state != kNoCall)
             {
                 endShownCall(phone, city);
                 return;
             }
-            const int32_t left = static_cast<int32_t>(end - entry) / 12;
+            const int32_t left = static_cast<int32_t>(end.address - call.address) / 12;
             if (left < 2)
-                sdk::memset(entry, 0, 12);
+                sdk::memset(call, 0, 12);
             else
-                sdk::memmove(entry, entry + 12u, (left - 1) * 12);
+                sdk::memmove(call, call + 1, (left - 1) * 12);
             return;
         }
     }
@@ -135,12 +134,12 @@ namespace mm
         };
         // The object the person is standing on, if the map has one for the person's tile.
         const auto objectOf = [&](uint32_t person) {
-            const GuestPtr<MapPerson> who = city->map->people + static_cast<int>(person);
+            const GuestPtr<MapPerson> who = city->map->people + person;
             const int x = sdk::fptosi(ps2f(64.0f) + who->x);
             const int z = sdk::fptosi(ps2f(64.0f) - who->z);
             return Map_FindPersonObjectOnTile(city->map, person & 0xFFFFu, static_cast<uint32_t>(x + (z << 7)) & 0xFFFFu);
         };
-        const uint32_t caller = port::guest(phone->caller);
+        const GuestPtr<char> caller = GuestPtr<char>::of(phone->caller);
         const int32_t state = phone->state;
         if (state == kNoCall)
         {
@@ -164,19 +163,19 @@ namespace mm
             if (phone->caller[0] == 0)
             {
                 const uint32_t family = entry->family;
-                const GuestPtr<Family> record = Family_Prefetch(static_cast<int>(family), 0);
+                const GuestPtr<Family> record = Family_Prefetch(family, 0);
                 if (record)
                 {
-                    if (Family_GetTypeIndex(static_cast<int>(family)) == types::kBossHome)
+                    if (Family_GetTypeIndex(family) == types::kBossHome)
                         sdk::sprintf(caller, globals::kPhoneTextBoss);
-                    else if (Family_GetFriendship(static_cast<int>(family), entry->member) == 0)
+                    else if (Family_GetFriendship(family, entry->member) == 0)
                         sdk::sprintf(caller, globals::kPhoneTextStranger);
                     else
-                        sdk::sprintf(caller, globals::kPhoneTextCaller, port::guest(record->members[entry->member].surname));
+                        sdk::sprintf(caller, globals::kPhoneTextCaller, GuestPtr<char>::of(record->members[entry->member].surname));
                 }
             }
             if (phone->caller[0] != 0)
-                Notice_ShowCentered(city->notice, GuestPtr<char>{caller}, GuestPtr<char>{globals::kPhoneTextButtons});
+                Notice_ShowCentered(city->notice, caller, globals::kPhoneTextButtons);
             if ((Pad_Pressed(1) & pad::kCircle) != 0)
             {
                 phone->frames = 0;
@@ -213,8 +212,8 @@ namespace mm
                 const uint32_t family = shown->family;
                 if (shown->person == kNoPerson)
                 {
-                    if (shown->familyOnly == 0 || ((city->flags & city_flag::kPopular) != 0 && city->applicants->count < 0x20))
-                        CityScene_StartTalk(city, 1, static_cast<int>(family), shown->member, talk_origin::kPhoneCall);
+                    if (shown->familyOnly == 0 || ((city->flags & city_flag::kPopular) != 0 && city->applicants->count < 32))
+                        CityScene_StartTalk(city, 1, family, shown->member, talk_origin::kPhoneCall);
                 }
                 else if (Family_InCity(family) != 0)
                 {
@@ -234,10 +233,9 @@ namespace mm
     void PhoneCall_Draw(GuestPtr<PhoneCalls> phone)
     {
         port::GuestFrame<0x50> frame;
-        const uint32_t sp = frame.ptr().address;
         if (phone->iconSlide == 0)
             return;
-        const GuestPtr<Vec4> colour{sp + 0x40u}; // its fourth word an integer, as the luminosity change takes it
+        const GuestPtr<Vec4> colour = frame.local<Vec4>(0x40); // its fourth word an integer, as the luminosity change takes it
         colour->x = 1.0f;
         colour->y = 1.0f;
         colour->z = 1.0f;
@@ -246,13 +244,13 @@ namespace mm
         const int32_t frames = phone->ringFrames;
         if ((divide(frames, 0x54) & 1) == 0)
         {
-            Sound_PlaySe(se::kPhoneRings, 0, 0x3C, 0.0f, 0.0f);
+            Sound_PlaySe(se::kPhoneRings, 0, kOwnPitch, 0.0f, 0.0f);
             port::store<int32_t>(packet::addressOf(colour->w), ((frames >> 1) & 1) != 0 ? 0xC : 0);
         }
         const int distance = sdk::abs(phone->iconSlide);
         const ps2f slide = fromInt(10 - distance) / ps2f(10.0f);
         const GuestPtr<Vec4> matrix = worldMatrix(modelNode(phone->iconModel, 1));
-        Mat4_Copy(matrix, GuestPtr<Vec4>{globals::kIdentityMatrix});
+        Mat4_Copy(matrix, globals::kIdentityMatrix);
         matrix[3].x = -0.76f;
         matrix[3].y = static_cast<float>(ps2f(0.62f) + slide);
         matrix[3].z = -2.62f;
@@ -265,7 +263,7 @@ namespace mm
     GuestPtr<PhoneCalls> PhoneCall_DeletingDtor(GuestPtr<PhoneCalls> phone, int16_t deleteFlag)
     {
         if (phone && 0 < deleteFlag)
-            sdk::operator_delete(phone.address);
+            sdk::operator_delete(phone);
         return phone;
     }
 

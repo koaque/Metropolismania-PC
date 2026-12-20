@@ -22,7 +22,7 @@ namespace mm
             slot.group = 0;
         for (BagMusicTrack &music : bag->musicTracks)
             music.track = -1;
-        bag->model = globals::bagModel.get();
+        bag->model = globals::bagModel;
         bag->state = 0;
         bag->matrix = GuestPtr<Vec4>::of(bag->model->matrix[0]);
         bag->matrix[2].z = 7.0f;
@@ -33,16 +33,16 @@ namespace mm
         bag->matrix[3].y = place->y;
         bag->matrix[3].z = place->z;
         bag->slide = 0.0f;
-        bag->list = GuestPtr<ListMenu>{0u};
-        bag->question = GuestPtr<MenuWin>{0u};
-        bag->nameText = GuestPtr<TextBox>{0u};
+        bag->list = null;
+        bag->question = null;
+        bag->nameText = null;
         bag->size = 0;
         bag->cursor = 0;
         bag->outfit = 0;
         for (GuestPtr<Frame> &frame : bag->frames)
-            frame = GuestPtr<Frame>{0u};
+            frame = null;
         for (GuestPtr<TextBox> &label : bag->labels)
-            label = GuestPtr<TextBox>{0u};
+            label = null;
         bag->setupSlot = -1;
         return bag;
     }
@@ -50,22 +50,14 @@ namespace mm
     // The player's bag object.
     void Bag_CreateGlobal()
     {
-        const uint32_t memory = sdk::operator_new(0x1ACu);
-        uint32_t bag = 0u;
-        if (memory != 0u)
-            bag = Bag_ctor(GuestPtr<Bag>{memory}).address;
-        globals::bagObject.set(bag);
+        const GuestPtr<Bag> bag = lifetime::create(Bag_ctor);
+        globals::bagObject = bag;
     }
 
     // ---- state of each subsystem in the save
-    void Bag_LoadState(GuestPtr<Bag> bag, GuestPtr<McManager> mc) { SaveFile_Read(mc, bag, 0x16C); }
+    void Bag_LoadState(GuestPtr<Bag> bag, GuestPtr<McManager> mc) { SaveFile_Read(mc, bag, offsetof(Bag, model)); }
 
-    void Bag_SaveState(GuestPtr<Bag> bag, GuestPtr<McManager> mc) { SaveFile_Write(mc, bag, 0x16C); }
-
-    namespace
-    {
-        uint32_t slotAddress(GuestPtr<Bag> bag, uint32_t slot) { return bag.address + 4u + 16u * slot; }
-    }
+    void Bag_SaveState(GuestPtr<Bag> bag, GuestPtr<McManager> mc) { SaveFile_Write(mc, bag, offsetof(Bag, model)); }
 
     // Puts the goods in the first empty slot (the bag gets size 1 if it had none); byte 6 comes from the goods
     // record.
@@ -73,7 +65,7 @@ namespace mm
     {
         if (bag->size == 0)
             bag->size = 1;
-        GuestPtr<BagSlot> slot{slotAddress(bag, 0)};
+        GuestPtr<BagSlot> slot = bagSlot(bag, 0);
         while (slot->group != 0)
             ++slot;
         slot->group = static_cast<uint16_t>(group);
@@ -83,14 +75,14 @@ namespace mm
         slot->seller = static_cast<uint16_t>(seller);
         slot->unk_0E = unk0E;
         slot->unk_0F = unk0F;
-        slot->count = globals::goodsAt(static_cast<uint32_t>(group), static_cast<uint32_t>(index))->count;
+        slot->count = globals::goodsAt(group, index)->count;
     }
 
     // A music goods record puts its track (its value) in the first free music track entry (0xFFFF), unless one has it
     // already, and enables it in the BGM slot table.
     void Bag_AddMusicTrack(GuestPtr<Bag> bag, int group, int index)
     {
-        const uint8_t track = globals::goodsAt(static_cast<uint32_t>(group), static_cast<uint32_t>(index))->value;
+        const uint8_t track = globals::goodsAt(group, index)->value;
         for (const BagMusicTrack &music : bag->musicTracks)
             if (static_cast<uint16_t>(music.track) == track)
                 return;
@@ -117,16 +109,16 @@ namespace mm
 
     // The slot whose goods record's name (offset) is `id`. Slots are read up to the bag's size, and past it while
     // they hold goods; 0 when none matches.
-    int Bag_FindItem(GuestPtr<Bag> bag, uint32_t id)
+    GuestPtr<BagSlot> Bag_FindItem(GuestPtr<Bag> bag, uint32_t id)
     {
-        const uint32_t end = slotAddress(bag, globals::bagSlotsBySize[bag->size]);
-        for (uint32_t slot = slotAddress(bag, 0);; slot += 16u)
+        const GuestPtr<BagSlot> end = bagSlotsEnd(bag);
+        for (GuestPtr<BagSlot> slot = bagSlot(bag, 0);; ++slot)
         {
-            const uint16_t group = GuestPtr<BagSlot>{slot}->group;
+            const uint16_t group = slot->group;
             if (group == 0 && !(slot < end))
-                return 0;
-            if (globals::goodsAt(group, GuestPtr<BagSlot>{slot}->index)->name == id)
-                return static_cast<int>(slot);
+                return null;
+            if (globals::goodsAt(group, slot->index)->name == id)
+                return slot;
         }
     }
 
@@ -137,7 +129,7 @@ namespace mm
         const int slots = globals::bagSlotsBySize[bag->size];
         for (int i = 0; i < slots; ++i)
         {
-            if (slotAddress(bag, static_cast<uint32_t>(i)) != slot.address)
+            if (bagSlot(bag, i) != slot)
                 continue;
             for (int j = i; j < slots - 1; ++j)
                 bag->slots[j] = bag->slots[j + 1];
@@ -166,7 +158,7 @@ namespace mm
         };
 
         // The kinds that are placed in the city.
-        bool isToPlace(uint32_t kind) { return kind == goods::kToPlace || kind - goods::kToPlaceB < 2u || kind == goods::kToPlaceD; }
+        bool isToPlace(uint32_t kind) { return kind == goods::kPaving || kind - goods::kOrnament < 2u || kind == goods::kBigPyramid; }
     }
 
     // The goods record of the slot being set up (setupSlot, -1 none): returns its value and writes how it is used for
@@ -176,20 +168,20 @@ namespace mm
         const int32_t setup = bag->setupSlot;
         if (setup == -1)
             return 0xFFFFFFFFu;
-        const GuestPtr<BagSlot> slot{slotAddress(bag, static_cast<uint32_t>(setup))};
+        const GuestPtr<BagSlot> slot = bagSlot(bag, setup);
         const GuestPtr<GoodsRecord> record = globals::goodsAt(slot->group, slot->index);
         switch (record->kind)
         {
-        case 0x1C:
+        case goods::kBigPyramid:
             *kind = 3;
             break;
-        case 0x1B:
+        case goods::kPlant:
             *kind = 2;
             break;
-        case 0x1A:
+        case goods::kOrnament:
             *kind = 1;
             break;
-        case 0x17:
+        case goods::kPaving:
             *kind = 0;
             break;
         default:
@@ -202,43 +194,43 @@ namespace mm
     // text box nameText, and for usable goods the action in labels[0] with the usable flag (usable).
     void BagMenu_UpdateItemText(GuestPtr<Bag> bag)
     {
-        const GuestPtr<BagSlot> slot{slotAddress(bag, static_cast<uint32_t>(bag->cursor))};
+        const GuestPtr<BagSlot> slot = bagSlot(bag, bag->cursor);
         const GuestPtr<TextBox> nameBox = bag->nameText;
         const uint16_t group = slot->group;
         if (group == 0)
         {
-            TextBox_SetText(nameBox, GuestPtr<char>{globals::kBagTextEmpty}, 0);
+            TextBox_SetText(nameBox, globals::kBagTextEmpty, 0);
             return;
         }
         const GuestPtr<GoodsRecord> record = globals::goodsAt(group, slot->index);
         TextBox_SetText(nameBox, GuestPtr<char>::of(record->text[0]), 0);
-        uint32_t action;
+        GuestPtr<char> action;
         int32_t usable = 1;
         switch (record->kind)
         {
-        case 0x1C:
-        case 0x1B:
-        case 0x1A:
-        case 0x17:
+        case goods::kBigPyramid:
+        case goods::kPlant:
+        case goods::kOrnament:
+        case goods::kPaving:
             action = globals::kBagTextSetUp;
             break;
-        case 0x15:
+        case goods::kClothes:
             action = globals::kBagTextClothes;
             break;
-        case 0x13:
+        case goods::kDrink:
             action = globals::kBagTextDrink;
             break;
-        case 0x11:
+        case goods::kFood:
             action = globals::kBagTextEat;
             break;
-        case 0x10:
+        case goods::kPresent:
             action = globals::kBagNoAction;
             usable = 0;
             break;
         default:
             return;
         }
-        TextBox_SetText(bag->labels[0], GuestPtr<char>{action}, 0);
+        TextBox_SetText(bag->labels[0], action, 0);
         bag->usable = usable;
     }
 
@@ -248,7 +240,7 @@ namespace mm
     // packets and texts (the item name and, with the usable flag, its description) and the closing widget are drawn.
     void BagMenu_Draw(GuestPtr<Bag> bag)
     {
-        const GuestPtr<A3DObject> frameModel = globals::menuWindowModel.get();
+        const GuestPtr<A3DObject> frameModel = globals::menuWindowModel;
         A3DObject_UpdateMatrices(bag->model);
         int node = bag->size + 5;
         const GuestPtr<Vec4> source = worldMatrix(modelNode(bag->model, 0));
@@ -263,21 +255,21 @@ namespace mm
         // A frame's packet and a text box, when they are there.
         const auto packet = [](GuestPtr<Frame> frame) {
             if (frame)
-                Dma_AppendCall(static_cast<int32_t>(frame.address));
+                Dma_AppendCall(frame);
         };
         const auto text = [](GuestPtr<TextBox> box) {
             if (box)
                 TextBox_Draw(box);
         };
-        if (bag->list.address != 0)
+        if (bag->list)
         {
             DmaList_QueueClearZ();
             const GuestPtr<Vec4> backdrop = worldMatrix(modelNode(bag->model, 1));
-            Mat4_Copy(backdrop, GuestPtr<Vec4>{globals::kIdentityMatrix});
+            Mat4_Copy(backdrop, globals::kIdentityMatrix);
             backdrop[3].z = -4.4f;
             A3DObject_DrawNode(bag->model, 1);
         }
-        if (bag->list.address != 0)
+        if (bag->list)
             ListMenu_Draw(bag->list);
         text(bag->nameText);
         if ((bag.field(&Bag::slots) + bag->cursor)->group != 0)
@@ -304,24 +296,24 @@ namespace mm
     int BagMenu_RefreshList(GuestPtr<Bag> bag)
     {
         port::GuestFrame<0x90> frame;
-        const uint32_t line = frame.ptr().address + 0x50u;
+        const GuestPtr<char> line = frame.local<char>(0x50);
         const auto list = [&] { return bag->list; };
         ListMenu_ClearItem(list(), -1);
         for (int i = 0; i < globals::bagSlotsBySize[bag->size]; ++i)
         {
-            const GuestPtr<BagSlot> slot{bag.address + 4u + 0x10u * static_cast<uint32_t>(i)};
+            const GuestPtr<BagSlot> slot = bagSlot(bag, i);
             if (slot->group == 0)
                 break;
             const GuestPtr<GoodsRecord> record = globals::goodsAt(slot->group, slot->index);
-            sdk::strcpy(line, globals::goodsSectionC.get() + record->name);
+            sdk::strcpy(line, globals::goodsTexts.get() + record->name);
             const uint32_t kind = record->kind;
             if (isToPlace(kind))
             {
                 const uint32_t count = static_cast<uint8_t>(slot->count);
                 if (static_cast<int32_t>(count) >= 2)
-                    sdk::sprintf(line + static_cast<uint32_t>(sdk::strlen(line)), globals::kBagTextCount, count);
+                    sdk::sprintf(line + sdk::strlen(line), globals::kBagTextCount, count);
             }
-            ListMenu_SetItemText(list(), GuestPtr<char>{line}, -1);
+            ListMenu_SetItemText(list(), line, -1);
         }
         return ListMenu_HandleInput(list(), bag.field(&Bag::cursor));
     }
@@ -351,31 +343,31 @@ namespace mm
         const GuestPtr<GoodsRecord> record = globals::goodsAt(slot->group, slot->index);
         switch (record->kind)
         {
-        case goods::kToPlaceD:
-        case goods::kToPlaceC:
-        case goods::kToPlaceB:
-        case goods::kToPlace:
+        case goods::kBigPyramid:
+        case goods::kPlant:
+        case goods::kOrnament:
+        case goods::kPaving:
             bag->state = kPutAway;
             bag->slide = 120.0f;
-            Sound_PlaySe(se::kTakeOut, 0, 0x3C, ps2f(0.0f), ps2f(0.0f));
-            bag->setupSlot = static_cast<int32_t>(static_cast<uint32_t>(bag->cursor));
+            Sound_PlaySe(se::kTakeOut, 0, kOwnPitch, ps2f(0.0f), ps2f(0.0f));
+            bag->setupSlot = static_cast<uint32_t>(bag->cursor);
             break;
-        case 0x15:
+        case goods::kClothes:
         {
             const uint32_t previous = bag->outfit;
             bag->outfit = record->value;
             Bag_RemoveSlot(bag, slot);
-            Bag_AddItem(bag, previous == 0 ? 5 : 0xE5, previous == 0 ? 0 : static_cast<int>(previous) - 1, static_cast<int16_t>(globals::stageState()->stage),
+            Bag_AddItem(bag, previous == 0 ? 5 : 0xE5, previous == 0 ? 0 : static_cast<int>(previous) - 1, static_cast<int16_t>(globals::stageState->stage),
                         city->monthCount, 0, 0xFF, 0);
             BagMenu_RefreshList(bag);
             break;
         }
-        case 0x13:
-        case 0x11:
+        case goods::kDrink:
+        case goods::kFood:
             Stamina_Eat(city->stamina, record);
             Bag_RemoveSlot(bag, slot);
             BagMenu_RefreshList(bag);
-            Sound_PlaySe(se::kEat, 0, 0x3C, ps2f(0.0f), ps2f(0.0f));
+            Sound_PlaySe(se::kEat, 0, kOwnPitch, ps2f(0.0f), ps2f(0.0f));
             break;
         default:
             break;
@@ -384,25 +376,11 @@ namespace mm
 
     namespace
     {
-        // A text box of `columns` by `rows` with the style given, or 0 when the allocation fails.
-        uint32_t makeTextBox(int columns, int rows, int style)
-        {
-            const uint32_t memory = sdk::operator_new(0x40u);
-            return memory != 0u ? TextBox_Init(GuestPtr<TextBox>{memory}, columns, rows, style).address : 0u;
-        }
-
-        // A frame of the given style, place, size and depth, or 0 when the allocation fails.
-        uint32_t makeFrame(int style, int x, int y, int width, int height, uint32_t depth)
-        {
-            const uint32_t memory = sdk::operator_new(0xC0u);
-            return memory != 0u ? Frame_ctor(GuestPtr<Frame>{memory}, style, x, y, width, height, depth).address : 0u;
-        }
-
         // The bag model's place slides between two points by t = time / 120: the place is (1 - t) * from + t * to (the products added
         // as the FPU's accumulator does), and the model's animation is set to that time.
-        void slideBag(GuestPtr<Bag> bag, ps2f time, uint32_t from)
+        void slideBag(GuestPtr<Bag> bag, ps2f time, GuestPtr<Vec4> start)
         {
-            const GuestPtr<Vec4> start{from}, end{globals::kApplicantsEnd};
+            const GuestPtr<Vec4> end = globals::kApplicantsEnd;
             const ps2f t = time / ps2f(120.0f);
             const ps2f rest = ps2f(1.0f) - t;
             Vec4 &place = bag->matrix[3];
@@ -443,7 +421,7 @@ namespace mm
             city->hudVisible[1] = 0;
             city->hudVisible[2] = 0;
             city->applicants->enabled = 0;
-            Sound_PlaySe(se::kOpen, 0, 0x3C, 0.0f, 0.0f);
+            Sound_PlaySe(se::kOpen, 0, kOwnPitch, 0.0f, 0.0f);
             break;
         case kSlidesIn:
         {
@@ -453,29 +431,27 @@ namespace mm
             if (bag->slide < ps2f(120.0f))
                 break;
             setState(kOpen);
-            uint32_t list = sdk::operator_new(0x2A0u);
-            if (list != 0u)
-                list = ListMenu_ctor(GuestPtr<ListMenu>{list}, 6, 0x10, 0x127, 0x5A, 0x3C, 0xFF0000).address;
-            bag->list = GuestPtr<ListMenu>{list};
+            const GuestPtr<ListMenu> list = lifetime::create(ListMenu_ctor, 6, 16, 295, 90, 60, 0xFF0000);
+            bag->list = list;
             bag->list->canSelect = 0;
             bag->list->canCancel = 0;
             for (int i = 0; i < globals::bagSlotsBySize[bag->size]; ++i)
-                ListMenu_AddItems(bag->list, 0xC, 1, 0, -1, 0, -1);
+                ListMenu_AddItems(bag->list, 12, 1, 0, -1, 0, -1);
             BagMenu_RefreshList(bag);
-            bag->nameText = GuestPtr<TextBox>{makeTextBox(7, 8, -1)};
-            TextBox_SetPos(bag->nameText, 0x8640, 0x7C20, 0xFF0000);
-            bag->frames[0] = GuestPtr<Frame>{makeFrame(0x14, 0x1A4, 0x90, 0x18, 0xC, 0xFF0000u)};
-            bag->frames[2] = GuestPtr<Frame>{makeFrame(0x15, 0x1A4, 0x9C, 0x18, 0xC, 0xFF0000u)};
-            bag->frames[1] = GuestPtr<Frame>{makeFrame(0x17, 0x1A4, 0xA8, 0x18, 0xC, 0xFF0000u)};
-            bag->labels[0] = GuestPtr<TextBox>{makeTextBox(4, 1, -1)};
-            bag->labels[1] = GuestPtr<TextBox>{makeTextBox(4, 1, -1)};
-            bag->labels[2] = GuestPtr<TextBox>{makeTextBox(4, 1, -1)};
-            TextBox_SetPos(bag->labels[0], 0x8820, 0x8200, 0xFF0000);
-            TextBox_SetPos(bag->labels[2], 0x8820, 0x82C0, 0xFF0000);
-            TextBox_SetPos(bag->labels[1], 0x8820, 0x8380, 0xFF0000);
-            TextBox_SetText(bag->labels[0], GuestPtr<char>{globals::kBagTextSetUp}, 0);
-            TextBox_SetText(bag->labels[1], GuestPtr<char>{globals::kBagTextClose}, 0);
-            TextBox_SetText(bag->labels[2], GuestPtr<char>{globals::kBagTextDiscard}, 0);
+            bag->nameText = lifetime::newTextBox(7, 8, -1);
+            TextBox_SetPos(bag->nameText, screen::x(420), screen::y(50), 0xFF0000);
+            bag->frames[0] = lifetime::create(Frame_ctor, 20, 420, 144, 24, 12, 0xFF0000u);
+            bag->frames[2] = lifetime::create(Frame_ctor, 21, 420, 156, 24, 12, 0xFF0000u);
+            bag->frames[1] = lifetime::create(Frame_ctor, 23, 420, 168, 24, 12, 0xFF0000u);
+            bag->labels[0] = lifetime::newTextBox(4, 1, -1);
+            bag->labels[1] = lifetime::newTextBox(4, 1, -1);
+            bag->labels[2] = lifetime::newTextBox(4, 1, -1);
+            TextBox_SetPos(bag->labels[0], screen::x(450), screen::y(144), 0xFF0000);
+            TextBox_SetPos(bag->labels[2], screen::x(450), screen::y(156), 0xFF0000);
+            TextBox_SetPos(bag->labels[1], screen::x(450), screen::y(168), 0xFF0000);
+            TextBox_SetText(bag->labels[0], globals::kBagTextSetUp, 0);
+            TextBox_SetText(bag->labels[1], globals::kBagTextClose, 0);
+            TextBox_SetText(bag->labels[2], globals::kBagTextDiscard, 0);
             break;
         }
         case kOpen:
@@ -491,28 +467,25 @@ namespace mm
                 if (selected()->group != 0)
                 {
                     setState(kThrowAway);
-                    uint32_t question = sdk::operator_new(0x20u);
-                    if (question != 0u)
-                        question = MenuWin_ctor(GuestPtr<MenuWin>{question}).address;
-                    bag->question = GuestPtr<MenuWin>{question};
+                    const GuestPtr<MenuWin> question = lifetime::create(MenuWin_ctor);
+                    bag->question = question;
                     MenuWin_Open(bag->question, 0, 2);
-                    MenuWin_FillItems(bag->question, GuestPtr<char>{globals::kBagTextDiscard});
-                    MenuWin_FillItems(bag->question, GuestPtr<char>{globals::kBagTextKeep});
+                    MenuWin_FillItems(bag->question, globals::kBagTextDiscard);
+                    MenuWin_FillItems(bag->question, globals::kBagTextKeep);
                 }
             }
             else if ((Pad_Pressed(0) & pad::kTriangle) != 0)
             {
                 setState(kSlidesOut);
                 bag->slide = 120.0f;
-                lifetime::deleteWith(bag.field(&Bag::list).address,
-                                     [](uint32_t list) { ListMenu_dtor(GuestPtr<ListMenu>{list}, 1); });
-                lifetime::deleteVirtual(bag.field(&Bag::question).address, offsetof(Widget, vtable));
-                lifetime::deleteTextBox(bag.field(&Bag::nameText).address);
+                lifetime::destroy(bag->list, ListMenu_dtor);
+                lifetime::destroyVirtual(bag->question);
+                lifetime::destroy(bag->nameText);
                 for (int i = 0; i < 3; ++i)
-                    lifetime::deleteFrame((bag.field(&Bag::frames) + i).address);
+                    lifetime::destroy(bag->frames[i]);
                 for (int i = 0; i < 3; ++i)
-                    lifetime::deleteTextBox((bag.field(&Bag::labels) + i).address);
-                Sound_PlaySe(se::kClose, 0, 0x3C, 0.0f, 0.0f);
+                    lifetime::destroy(bag->labels[i]);
+                Sound_PlaySe(se::kClose, 0, kOwnPitch, 0.0f, 0.0f);
             }
             break;
         case kSlidesOut:
@@ -534,10 +507,10 @@ namespace mm
                 break;
             const int32_t answer = bag->question->choice;
             setState(kOpen);
-            lifetime::deleteVirtual(bag.field(&Bag::question).address, offsetof(Widget, vtable));
+            lifetime::destroyVirtual(bag->question);
             if (answer == 0)
             {
-                Sound_PlaySe(se::kThrowAway, 0, 0x3C, 0.0f, 0.0f);
+                Sound_PlaySe(se::kThrowAway, 0, kOwnPitch, 0.0f, 0.0f);
                 Bag_RemoveSlot(bag, selected());
                 BagMenu_RefreshList(bag);
             }
@@ -545,23 +518,23 @@ namespace mm
         }
         case kPlacing:
         {
-            const uint32_t buffer = frame.at(&Locals::text).address;
+            const GuestPtr<char> buffer = frame.at(&Locals::text);
             frame->text[0] = 0;
             const GuestPtr<BagSlot> slot = selected();
             const uint32_t item = slot->group;
             if (item != 0)
             {
                 const GuestPtr<GoodsRecord> record = globals::goodsAt(item, slot->index);
-                sdk::strcpy(buffer, globals::goodsSectionC.get() + record->name);
+                sdk::strcpy(buffer, globals::goodsTexts.get() + record->name);
                 const uint32_t kind = record->kind;
                 if (isToPlace(kind))
                 {
                     const uint32_t count = static_cast<uint8_t>(selected()->count);
                     if (static_cast<int32_t>(count) >= 2)
-                        sdk::sprintf(buffer + static_cast<uint32_t>(sdk::strlen(buffer)), globals::kBagTextCount, count);
+                        sdk::sprintf(buffer + sdk::strlen(buffer), globals::kBagTextCount, count);
                 }
             }
-            Notice_ShowText(city->notice, GuestPtr<char>{buffer});
+            Notice_ShowText(city->notice, buffer);
             break;
         }
         case kPutAway:
@@ -599,19 +572,18 @@ namespace mm
     {
         port::GuestLocal<GameFile> file;
         File_ctor(file, 0);
-        globals::goodsData.set(static_cast<uint32_t>(File_LoadWhole(file, GuestPtr<char>{globals::kPathGoodsBin},
-                                                                    GuestPtr<int32_t>{0u})));
+        globals::goodsData = File_LoadWhole(file, globals::kPathGoodsBin, null).as<uint32_t>();
         const auto section = [](int index) {
-            const GuestPtr<uint32_t> data{globals::goodsData.get()};
-            return data.address + data[index] * 4u;
+            const GuestPtr<uint32_t> data = globals::goodsData;
+            return data + data[index];
         };
-        globals::goodsSectionA.set(section(0));
-        globals::goodsSectionB.set(section(1));
-        globals::goodsSectionC.set(section(2));
-        globals::goodsSectionD.set(section(3));
-        globals::goodsSectionE.set(section(4));
-        globals::shoppingListCount.set(*GuestPtr<int32_t>{section(5)}); // the shopping lists: their count, then the lists
-        globals::shoppingLists.set(section(5) + 4u);
+        globals::goodsGroups = section(0).as<GoodsGroup>();
+        globals::goodsRecords = section(1).as<GoodsRecord>();
+        globals::goodsTexts = section(2).as<char>();
+        globals::goodsLikedStarts = section(3).as<uint16_t>();
+        globals::goodsLiked = section(4).as<uint16_t>();
+        globals::shoppingListCount = *section(5).as<int32_t>(); // the shopping lists: their count, then the lists
+        globals::shoppingLists = (section(5) + 1).as<ShoppingList>();
         File_dtor(file, -1);
     }
 
@@ -620,20 +592,20 @@ namespace mm
     {
         const uint64_t exponent = sdk::d_utod(record->priceExponent);
         const int scale = sdk::dptoli(sdk::pow(0x4024000000000000ull, exponent)); // 10.0
-        return static_cast<int>(static_cast<uint32_t>(record->priceDigits) * static_cast<uint32_t>(scale));
+        return static_cast<uint32_t>(record->priceDigits) * static_cast<uint32_t>(scale);
     }
 
     // The goods record of a group: the offset (in and out) advances by four records times the group's perVariant for
     // the shop's family (modulo the group's variants), and by four per season when perVariant is two or more.
     GuestPtr<GoodsRecord> Goods_GetRecordOffset(int group, int family, int season, GuestPtr<int32_t> offset)
     {
-        const GuestPtr<GoodsGroup> goods = globals::goodsGroup(static_cast<uint32_t>(group));
+        const GuestPtr<GoodsGroup> goods = globals::goodsGroup(group);
         const uint32_t variants = goods->variants, perVariant = goods->perVariant;
-        const uint32_t variant = static_cast<uint32_t>(remainder(family, static_cast<int32_t>(variants)));
+        const uint32_t variant = remainder(family, static_cast<int32_t>(variants));
         *offset = static_cast<int32_t>(static_cast<uint32_t>(*offset) + perVariant * (variant * 4u));
         if (goods->perVariant >= 2)
             *offset = static_cast<int32_t>(static_cast<uint32_t>(*offset) + static_cast<uint32_t>(season) * 4u);
-        return GuestPtr<GoodsRecord>{globals::goodsSectionB.get()} + static_cast<int32_t>(static_cast<uint32_t>(*offset) + goods->first);
+        return globals::goodsRecords.get() + static_cast<int32_t>(static_cast<uint32_t>(*offset) + goods->first);
     }
 
     PORT_FN(Bag_ctor);

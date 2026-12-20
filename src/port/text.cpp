@@ -22,8 +22,8 @@ namespace mm
             port::store<uint8_t>(at + 4u, 0);
         };
         put(out.address, fromMinute);
-        sdk::strcat(out.address, globals::kTimeRangeDash);
-        put(out.address + static_cast<uint32_t>(sdk::strlen(out.address)), toMinute);
+        sdk::strcat(out, globals::kTimeRangeDash);
+        put(out.address + static_cast<uint32_t>(sdk::strlen(out)), toMinute);
     }
 
     namespace
@@ -77,7 +77,7 @@ namespace mm
         const auto prepend = [&](char c)
         {
             ++length;
-            sdk::memmove(out.address + 1u, out.address, length);
+            sdk::memmove(out.as<uint8_t>() + 1, out, length);
             out[0] = c;
         };
         int digits = 0;
@@ -100,15 +100,15 @@ namespace mm
     void Text_FormatMoney(GuestPtr<char> out, int value, int width, int leftAlign)
     {
         const int length = Text_FormatThousands(out, value) + 1; // with the terminator
-        sdk::memmove(out.address + 1u, out.address, length);
+        sdk::memmove(out.as<uint8_t>() + 1, out, length);
         out[0] = '$';
         if (leftAlign != 0)
             return;
         const int pad = width - length;
         if (pad > 0)
         {
-            sdk::memmove(out.address + static_cast<uint32_t>(pad), out.address, length + 1);
-            sdk::memset(out.address, ' ', pad);
+            sdk::memmove(out.as<uint8_t>() + pad, out, length + 1);
+            sdk::memset(out, ' ', pad);
         }
     }
 

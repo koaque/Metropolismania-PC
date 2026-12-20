@@ -9,6 +9,7 @@
 
 #include "game_functions.h"
 #include "game_globals.h"
+#include "lifetime.h"
 #include "render.h"
 #include "sdk.h"
 
@@ -112,7 +113,7 @@ namespace mm
         data->actor.family = globals::firstFamily(types::kBossHome);
         data->actor.member = 0;
         GuestPtr<int32_t> out = GuestPtr<int32_t>::of(adoption->applicants[0]); // runs on past the ten words like the original
-        for (uint32_t family = 0; family < 10000; ++family)
+        for (uint32_t family = 0; family < kFamilies; ++family)
         {
             if (Applicants_Find(city->applicants, family) == 0)
                 continue;
@@ -120,8 +121,8 @@ namespace mm
             ++out;
         }
         for (int i = 0; i < 6; ++i)
-            frame->specialists[i] = GuestPtr<ClaimSpecialist>{globals::kClaimSpecialists}[i];
-        return sdk::memcpy(port::guest(adoption->specialists), frame.at(&Locals::specialists).address, 0x18);
+            frame->specialists[i] = globals::kClaimSpecialists[i];
+        return sdk::memcpy(GuestPtr<void>::of(adoption->specialists), frame.at(&Locals::specialists), 24).address;
     }
 
     // The boss' lessons (jump table 0x1BA780). He phones about each (phases 1, 4, 7, 10, 13 and 15: the call waits 60 minutes, plus
@@ -241,10 +242,10 @@ namespace mm
             }
             port::GuestLocal<uint32_t> count;
             const GuestPtr<ClaimSpecialist> specialists = GuestPtr<ClaimSpecialist>::of(adoption->specialists[0]);
-            for (int list = 0; list < 0x50; ++list)
+            for (int list = 0; list < 80; ++list)
             {
                 const GuestPtr<uint16_t> items = Map_GetTileList(city->map, list, count);
-                const GuestPtr<uint16_t> end = items + static_cast<int32_t>(*count);
+                const GuestPtr<uint16_t> end = items + *count;
                 for (GuestPtr<uint16_t> item = items; item < end; ++item)
                 {
                     const GuestPtr<MapObject> building = Map_GetRecord(city->map, *item);
@@ -297,7 +298,7 @@ namespace mm
         const GuestPtr<EvAdoptionData> adoption = data.as<EvAdoptionData>();
         if (index != 0)
             return 0;
-        const uint32_t pick = static_cast<uint32_t>(adoption->pick);
+        const uint32_t pick = adoption->pick;
         return Claim_PickVariant((GuestPtr<ClaimSpecialist>::of(adoption->specialists[0]) + static_cast<int32_t>(pick))->claim);
     }
 
@@ -359,7 +360,7 @@ namespace mm
             const int32_t index = adoption->pick;
             const GuestPtr<ClaimSpecialist> specialist = specialists + index;
             CityScene_AddApplicantFamily(city, familyFor(specialist), 1);
-            sdk::memmove(specialist.address, (specialist + 1).address, (6 - index) * 4); // the later ones move up
+            sdk::memmove(specialist, (specialist + 1), (6 - index) * 4); // the later ones move up
             return 0;
         }
         case 4:
@@ -628,7 +629,7 @@ namespace mm
             {
                 const int32_t id = *list;
                 const GuestPtr<uint16_t> items = Map_GetTileList(city->map, id, count);
-                const GuestPtr<uint16_t> end = items + static_cast<int32_t>(*count);
+                const GuestPtr<uint16_t> end = items + *count;
                 for (GuestPtr<uint16_t> item = items; item < end; ++item)
                 {
                     if (*item == person->home)
@@ -659,7 +660,7 @@ namespace mm
     int EvAffair_Check(GuestPtr<EventData> data, GuestPtr<CityScene> city, GuestPtr<MapPerson> person)
     {
         return findSuitor(data, city, person, globals::kAffairLists, [](int32_t, GuestPtr<MapPerson> resident) {
-            return resident->member == 1 && resident->charType >= 0x10 && resident->charType < 0x14;
+            return resident->member == 1 && resident->charType >= 16 && resident->charType < 20;
         });
     }
 
@@ -705,7 +706,7 @@ namespace mm
         constexpr int supermarket = alien_cast::kSupermarket - 1, restaurant = alien_cast::kRestaurant - 1;
         constexpr int school = alien_cast::kSchool - 1, police = alien_cast::kPolice - 1;
         for (uint32_t k = 0; k < 4; ++k)
-            found[k] = globals::kAlienBuildingsStart[static_cast<int32_t>(k)];
+            found[k] = globals::kAlienBuildingsStart[k];
         if (!(found[police] = EvAlien_FindBuilding(city, tile_list::kPoliceStations, types::kPoliceStation104, whole).address))
             return 0;
         if (!(found[school] = EvAlien_FindBuilding(city, tile_list::kPrimarySchools, types::kPrimarySchool, whole).address))
@@ -780,16 +781,16 @@ namespace mm
     GuestPtr<MapObject> EvAlien_FindBuilding(GuestPtr<CityScene> city, int list, uint32_t type, GuestPtr<TileRect> rect)
     {
         port::GuestFrame<0x80> frame;
-        const GuestPtr<uint32_t> count{frame.ptr().address + 0x7Cu};
+        const GuestPtr<uint32_t> count = frame.local<uint32_t>(0x7C);
         const GuestPtr<uint16_t> items = Map_GetTileList(city->map, list, count);
-        const GuestPtr<uint16_t> end = items + static_cast<int32_t>(*count);
+        const GuestPtr<uint16_t> end = items + *count;
         for (GuestPtr<uint16_t> item = items; item < end; ++item)
         {
             const GuestPtr<MapObject> building = Map_GetRecord(city->map, *item);
             if (building->type == type && available(building) && overlapsRect(building, rect))
                 return building;
         }
-        return GuestPtr<MapObject>{0};
+        return null;
     }
 
     namespace
@@ -815,7 +816,7 @@ namespace mm
         for (GuestPtr<ChiliRestaurant> place = globals::kChiliRestaurants; place->list != 0; ++place)
         {
             const GuestPtr<uint16_t> items = Map_GetTileList(city->map, place->list, count);
-            const GuestPtr<uint16_t> end = items + static_cast<int32_t>(*count);
+            const GuestPtr<uint16_t> end = items + *count;
             for (GuestPtr<uint16_t> item = items; item < end; ++item)
             {
                 const GuestPtr<MapObject> building = Map_GetRecord(city->map, *item);
@@ -826,7 +827,7 @@ namespace mm
                     return building;
             }
         }
-        return GuestPtr<MapObject>{0};
+        return null;
     }
 
     // The phases (EvAlienData; the phase in var, the missing ones are the talks'). A call waits 60 minutes and comes again.
@@ -839,7 +840,7 @@ namespace mm
         switch (data->var)
         {
         case 1: // a crash in the night
-            Sound_PlaySe(se::kAlien, 0, 0x3C, 0.0f, 0.0f);
+            Sound_PlaySe(se::kAlien, 0, kOwnPitch, 0.0f, 0.0f);
             advance();
             ev->month = city->monthCount + 1;
             break;
@@ -997,7 +998,7 @@ namespace mm
     int EvBoyfriend_Check(GuestPtr<EventData> data, GuestPtr<CityScene> city, GuestPtr<MapPerson> person)
     {
         return findSuitor(data, city, person, globals::kBoyfriendLists, [](int32_t list, GuestPtr<MapPerson> resident) {
-            return !(list == 1 && resident->member < 2) && resident->charType >= 0x10 && resident->charType < 0x14;
+            return !(list == 1 && resident->member < 2) && resident->charType >= 16 && resident->charType < 20;
         });
     }
 
@@ -1031,9 +1032,9 @@ namespace mm
     int EvCaveMan_Check(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         port::GuestFrame<0x70> frame;
-        const GuestPtr<uint32_t> count{frame.ptr().address + 0x6Cu};
+        const GuestPtr<uint32_t> count = frame.local<uint32_t>(0x6C);
         const GuestPtr<uint16_t> items = Map_GetTileList(city->map, tile_list::kParks, count);
-        const GuestPtr<uint16_t> end = items + static_cast<int32_t>(*count);
+        const GuestPtr<uint16_t> end = items + *count;
         for (GuestPtr<uint16_t> item = items; item < end; ++item)
         {
             const GuestPtr<MapObject> playground = Map_GetRecord(city->map, *item);
@@ -1101,8 +1102,8 @@ namespace mm
         }
         case 3: // and have moved in
         {
-            const uint32_t index = static_cast<uint32_t>(ev->counter);
-            const GuestPtr<ActorRef> actor = actorAt(data, static_cast<int>(index));
+            const uint32_t index = ev->counter;
+            const GuestPtr<ActorRef> actor = actorAt(data, index);
             const GuestPtr<MapPerson> entry = Map_FindPersonEntry(city->map, static_cast<int16_t>(actor->family), actor->member);
             if (!entry)
                 break;
@@ -1260,7 +1261,7 @@ namespace mm
         const GuestPtr<EvCaveManData> ev = data.as<EvCaveManData>();
         const auto addFamily = [&](uint32_t family) {
             CityScene_AddApplicantFamily(city, family, 1);
-            Sound_PlaySe(se::kNewApplicant, 0, 0x3C, 0.0f, 0.0f);
+            Sound_PlaySe(se::kNewApplicant, 0, kOwnPitch, 0.0f, 0.0f);
         };
         switch (static_cast<uint32_t>(mode))
         {
@@ -1660,7 +1661,7 @@ namespace mm
         case 5:
             for (uint32_t k = 0;; ++k)
             {
-                const int32_t number = globals::kCultTrioForAnswer[static_cast<int32_t>(k)];
+                const int32_t number = globals::kCultTrioForAnswer[k];
                 if (number == 0)
                     return 0;
                 if (actor->family != (GuestPtr<ActorRef>::of(cult->actors[0]) + number)->family)
@@ -1729,7 +1730,7 @@ namespace mm
             GuestPtr<uint16_t> item = items + static_cast<int32_t>(Random_Next()) % static_cast<int32_t>(*count);
             for (int i = 0; i < static_cast<int32_t>(*count); ++i, ++item)
             {
-                if (!(item < items + static_cast<int32_t>(*count)))
+                if (!(item < items + *count))
                     item = items;
                 const GuestPtr<MapObject> building = Map_GetRecord(city->map, *item);
                 Building_GetFootprint(building, 0, frame.at(&Locals::footprint));
@@ -1833,9 +1834,9 @@ namespace mm
         if (index == 0)
             return item.as<char>(); // the name, at +0
         if (index != 1)
-            return GuestPtr<char>{0};
-        Text_FormatMoney(GuestPtr<char>{globals::kEventMoneyTextA}, item->price, 15, 1);
-        return GuestPtr<char>{globals::kEventMoneyTextA};
+            return null;
+        Text_FormatMoney(globals::eventMoneyTextA, item->price, 15, 1);
+        return globals::eventMoneyTextA;
     }
 
     namespace
@@ -1844,8 +1845,8 @@ namespace mm
         // delta was positive: the sum wrapped).
         void changeMoney(int32_t delta)
         {
-            const GuestPtr<StageState> stage = globals::stageState();
-            const int32_t sum = static_cast<int32_t>(static_cast<uint32_t>(stage->money) + static_cast<uint32_t>(delta));
+            const GuestPtr<StageState> stage = globals::stageState;
+            const int32_t sum = static_cast<uint32_t>(stage->money) + static_cast<uint32_t>(delta);
             stage->money = sum;
             if (sum < 0)
                 stage->money = delta > 0 ? 0x7FFFFFFF : 0;
@@ -1978,11 +1979,11 @@ namespace mm
         data->actor.object = kNoObject;
         data->actor.family = globals::firstFamily(types::kBossHome);
         data->actor.member = 0;
-        GuestPtr<MapPerson> best{0};
+        GuestPtr<MapPerson> best = null;
         const GuestPtr<MapPerson> people = city->map->people;
         for (GuestPtr<MapPerson> person = people; person != people + kPersonSlots; ++person)
         {
-            if (person->charType == 0 || person->charType >= 0x1E)
+            if (person->charType == 0 || person->charType >= 30)
                 continue;
             if (Family_GetFriendshipBand(person->family, person->member) < 3)
                 continue;
@@ -2018,7 +2019,7 @@ namespace mm
             if (!popup)
                 return;
             port::callGuest<void>(popup->vtable->dtor, popup, 1);
-            city->overlay = GuestPtr<PartyPopup>{0u};
+            city->overlay = null;
         }
     }
 
@@ -2043,8 +2044,8 @@ namespace mm
         port::GuestFrameOf<Locals> frame;
         const GuestPtr<EvPartyData> party = data.as<EvPartyData>();
         const auto setVoices = [&]() {
-            globals::bgmFadeCounter.set(static_cast<int8_t>(100));
-            globals::seFadeCounter.set(static_cast<int8_t>(100));
+            globals::bgmFadeCounter = static_cast<int8_t>(100);
+            globals::seFadeCounter = static_cast<int8_t>(100);
         };
         switch (data->var)
         {
@@ -2077,21 +2078,18 @@ namespace mm
                 city->clock = party_cast::kStarts;
                 Map_ReturnPeopleHome(city->map);
                 CityScene_PushMode(city, city_mode::kFarewellParty);
-                const GuestPtr<PartyPopup> popup{sdk::operator_new(sizeof(PartyPopup))};
+                const GuestPtr<PartyPopup> popup = sdk::operator_new(sizeof(PartyPopup)).as<PartyPopup>();
                 if (popup)
                 {
                     popup->vtable = globals::kPartyPopupVtable;
-                    GuestPtr<Frame> window{sdk::operator_new(0xC0u)};
-                    if (window)
-                        window = Frame_ctor(window, 0x14, 0x21C, 0xC0, 0x18, 0xC, 0xFFFFFFFFu);
-                    popup->frame = window;
+                    popup->frame = lifetime::create(Frame_ctor, 20, 540, 192, 24, 12, 0xFFFFFFFFu);
                 }
                 city->overlay = popup;
                 city->flags = city->flags | city_flag::kFarewellParty;
                 party->stageStep = party->stageStep + 1;
                 Bgm_SetPlaying(0, 1);
                 Se_SetEnabled(1, 1);
-                globals::ambienceEnabled.set(0);
+                globals::ambienceEnabled = 0;
                 break;
             }
             case 2:
@@ -2106,7 +2104,7 @@ namespace mm
                 Pad_ReleaseFocus(4);
                 deletePopup(city);
                 data->var = 4;
-                globals::ambienceEnabled.set(1);
+                globals::ambienceEnabled = 1;
                 break;
             }
             default:
@@ -2133,7 +2131,7 @@ namespace mm
                 const GuestPtr<CharClass> cls = globals::charClass(candidate->charType);
                 if ((cls->flags & class_flag::kVehicle) != 0 || Family_GetFriendshipBand(candidate->family, candidate->member) < 4)
                     continue;
-                if (!(Player_DistanceToPoint(city, GuestPtr<ps2f>{candidate.address}) <= ps2f(1.0f)) || guest->person == candidate->index)
+                if (!(Player_DistanceToPoint(city, candidate.as<ps2f>()) <= ps2f(1.0f)) || guest->person == candidate->index)
                     continue;
                 guest->person = candidate->index;
                 guest->object = candidate->home;
@@ -2146,8 +2144,8 @@ namespace mm
         }
         case 5:
         {
-            const uint32_t which = globals::stageState()->stage == 4 ? party_cast::kBoss : party_cast::kFriend;
-            const GuestPtr<ActorRef> caller = actorAt(data, static_cast<int>(which));
+            const uint32_t which = globals::stageState->stage == 4 ? party_cast::kBoss : party_cast::kFriend;
+            const GuestPtr<ActorRef> caller = actorAt(data, which);
             const bool night = city->clock >= clockTime(22) || city->clock < clockTime(6);
             if ((night ? EvActor_StartTalk(city, caller) : EvActor_Phone(city, caller)) != 0)
             {
@@ -2179,7 +2177,7 @@ namespace mm
                 city->flags = city->flags & ~city_flag::kFarewellParty;
                 Se_SetEnabled(1, 1);
                 Bgm_SetPlaying(0, 1);
-                globals::ambienceEnabled.set(0);
+                globals::ambienceEnabled = 0;
                 Event_Finish(city->events, city, 0);
             }
             break;
@@ -2232,7 +2230,7 @@ namespace mm
     int EvGirlfriend_Check(GuestPtr<EventData> data, GuestPtr<CityScene> city, GuestPtr<MapPerson> person)
     {
         return findSuitor(data, city, person, globals::kGirlfriendLists, [](int32_t list, GuestPtr<MapPerson> resident) {
-            return !(list == 1 && resident->member < 2) && resident->charType >= 0xB && resident->charType < 0xF;
+            return !(list == 1 && resident->member < 2) && resident->charType >= 11 && resident->charType < 15;
         });
     }
 
@@ -2259,7 +2257,7 @@ namespace mm
             const uint32_t charType = family->members[i].charType;
             if (charType == 1 || charType == 2)
             {
-                child = static_cast<int32_t>(i);
+                child = i;
                 break;
             }
         }
@@ -2466,9 +2464,9 @@ namespace mm
     // Mission cleared: the population has reached the quota and the mission progress its target.
     int EvMissionCleared_Check(GuestPtr<EventData>, GuestPtr<CityScene> city)
     {
-        if (city->map->population < globals::stageState()->quota)
+        if (city->map->population < globals::stageState->quota)
             return 0;
-        return !(CityScene_MissionProgress(city) < globals::stageState()->missionTarget);
+        return !(CityScene_MissionProgress(city) < globals::stageState->missionTarget);
     }
 
     // ---- msg
@@ -2551,41 +2549,41 @@ namespace mm
         case 0:
         {
             int result = 0;
-            const GuestPtr<StageState> stage = globals::stageState();
-            const uint32_t score = static_cast<uint32_t>(city->paydayScore) + 2u * static_cast<uint32_t>(globals::familiesJoinedSincePayday.get()) -
-                                   4u * static_cast<uint32_t>(globals::familiesLeftSincePayday.get());
+            const GuestPtr<StageState> stage = globals::stageState;
+            const uint32_t score = static_cast<uint32_t>(city->paydayScore) + 2u * static_cast<uint32_t>(globals::familiesJoinedSincePayday) -
+                                   4u * static_cast<uint32_t>(globals::familiesLeftSincePayday);
             if (static_cast<int32_t>(score) < 100)
-                Sound_PlaySe(se::kPoorPayday, 0, 0x3C, 0.0f, 0.0f);
+                Sound_PlaySe(se::kPoorPayday, 0, kOwnPitch, 0.0f, 0.0f);
             else
             {
-                stage->salary = static_cast<int32_t>(static_cast<uint32_t>(stage->salary) + 2500u);
+                stage->salary = static_cast<uint32_t>(stage->salary) + 2500u;
                 if (stage->salary < 0)
                     stage->salary = 0x7FFFFFFF;
-                Sound_PlaySe(se::kGoodPayday, 0, 0x3C, 0.0f, 0.0f);
+                Sound_PlaySe(se::kGoodPayday, 0, kOwnPitch, 0.0f, 0.0f);
                 result = 1;
             }
             const int32_t salary = stage->salary;
-            stage->money = static_cast<int32_t>(static_cast<uint32_t>(stage->money) + static_cast<uint32_t>(salary));
+            stage->money = static_cast<uint32_t>(stage->money) + static_cast<uint32_t>(salary);
             if (stage->money < 0)
                 stage->money = salary > 0 ? 0x7FFFFFFF : 0;
             city->paydayScore = 0;
-            globals::familiesLeftSincePayday.set(0);
-            globals::familiesJoinedSincePayday.set(0);
+            globals::familiesLeftSincePayday = 0;
+            globals::familiesJoinedSincePayday = 0;
             return result;
         }
         case 1:
             Laptop_AddEntry(city->laptop, 9);
-            Sound_PlaySe(se::kNewNote, 0, 0x3C, 0.0f, 0.0f);
+            Sound_PlaySe(se::kNewNote, 0, kOwnPitch, 0.0f, 0.0f);
             return 0;
         case 2:
-            Laptop_AddEntry(city->laptop, 0xC);
+            Laptop_AddEntry(city->laptop, 12);
             return 0;
         case 3:
         {
             const GuestPtr<MapPerson> people = city->map->people;
             for (GuestPtr<MapPerson> person = people; person != people + kPersonSlots; ++person)
             {
-                if (person->charType == 0 || person->charType >= 0x1E || person->schedState < 6)
+                if (person->charType == 0 || person->charType >= 30 || person->schedState < 6)
                     continue;
                 if (Family_GetFriendshipBand(person->family, person->member) < 3)
                     continue;
@@ -2595,7 +2593,7 @@ namespace mm
             return 0;
         }
         case 4:
-            Event_Trigger(city->events, 3, city, GuestPtr<MapPerson>{0});
+            Event_Trigger(city->events, 3, city, null);
             Event_Finish(city->events, city, 1);
             return 0;
         default:
@@ -2635,8 +2633,8 @@ namespace mm
         uint16_t offices[3];
         for (uint32_t k = 0; k < 3; ++k)
         {
-            reporters[k] = globals::kReportersStart[static_cast<int32_t>(k)];
-            offices[k] = globals::kReporterOfficesStart[static_cast<int32_t>(k)];
+            reporters[k] = globals::kReportersStart[k];
+            offices[k] = globals::kReporterOfficesStart[k];
         }
         int found = 0;
         // From record 1, kObjectSlots records: the last is one past the table, as in the original.
@@ -2756,7 +2754,7 @@ namespace mm
         };
         // One person less is heading for the building.
         const auto leaveBuilding = [&](uint32_t building) {
-            const GuestPtr<MapObject> old = Map_GetRecord(map, static_cast<int>(building));
+            const GuestPtr<MapObject> old = Map_GetRecord(map, building);
             if (old->headingHere != 0)
                 --old->headingHere;
         };
@@ -3273,7 +3271,7 @@ namespace mm
     // Paydays fall in months 5 and 11 of each year (one month per in-game day); in stage 0 not before month 11.
     int EvPayday_Check(GuestPtr<EventData>, GuestPtr<CityScene> city)
     {
-        if (globals::stageState()->stage == 0 && city->monthCount < 11)
+        if (globals::stageState->stage == 0 && city->monthCount < 11)
             return 0;
         const int month = city->monthCount % 12;
         return month == 5 || month == 11;
@@ -3287,22 +3285,22 @@ namespace mm
         if (data->var == 3)
         {
             data.as<EvMessageData>()->callPosted = 0;
-            const GuestPtr<StageState> stage = globals::stageState();
-            const uint32_t score = static_cast<uint32_t>(city->paydayScore) + 2u * static_cast<uint32_t>(globals::familiesJoinedSincePayday.get()) -
-                                   4u * static_cast<uint32_t>(globals::familiesLeftSincePayday.get());
+            const GuestPtr<StageState> stage = globals::stageState;
+            const uint32_t score = static_cast<uint32_t>(city->paydayScore) + 2u * static_cast<uint32_t>(globals::familiesJoinedSincePayday) -
+                                   4u * static_cast<uint32_t>(globals::familiesLeftSincePayday);
             if (static_cast<int32_t>(score) >= 100)
             {
-                stage->salary = static_cast<int32_t>(static_cast<uint32_t>(stage->salary) + 1250u);
+                stage->salary = static_cast<uint32_t>(stage->salary) + 1250u;
                 if (stage->salary < 0)
                     stage->salary = 0x7FFFFFFF;
             }
             const int32_t salary = stage->salary;
-            stage->money = static_cast<int32_t>(static_cast<uint32_t>(stage->money) + static_cast<uint32_t>(salary));
+            stage->money = static_cast<uint32_t>(stage->money) + static_cast<uint32_t>(salary);
             if (stage->money < 0)
                 stage->money = salary > 0 ? 0x7FFFFFFF : 0;
             city->paydayScore = 0;
-            globals::familiesLeftSincePayday.set(0);
-            globals::familiesJoinedSincePayday.set(0);
+            globals::familiesLeftSincePayday = 0;
+            globals::familiesJoinedSincePayday = 0;
             Event_Finish(city->events, city, 1);
             return;
         }
@@ -3319,7 +3317,7 @@ namespace mm
     // for each left). Other values give an empty text.
     GuestPtr<char> EvPayday_Text(GuestPtr<EventData>, GuestPtr<CityScene> city, uint32_t value)
     {
-        const GuestPtr<char> out{globals::kEventText};
+        const GuestPtr<char> out{globals::eventText};
         switch (value)
         {
         case 0:
@@ -3332,21 +3330,21 @@ namespace mm
             Text_FormatThousands(out, 1);
             break;
         case 3:
-            Text_FormatThousands(out, globals::familiesJoinedSincePayday.get());
+            Text_FormatThousands(out, globals::familiesJoinedSincePayday);
             break;
         case 4:
-            Text_FormatThousands(out, globals::familiesLeftSincePayday.get());
+            Text_FormatThousands(out, globals::familiesLeftSincePayday);
             break;
         case 5:
             Text_FormatThousands(out, city->paydayScore);
             break;
         case 6:
-            Text_FormatThousands(out, static_cast<int>(static_cast<uint32_t>(city->paydayScore) +
-                                                       2u * static_cast<uint32_t>(globals::familiesJoinedSincePayday.get()) -
-                                                       4u * static_cast<uint32_t>(globals::familiesLeftSincePayday.get())));
+            Text_FormatThousands(out, static_cast<uint32_t>(city->paydayScore) +
+                                                       2u * static_cast<uint32_t>(globals::familiesJoinedSincePayday) -
+                                                       4u * static_cast<uint32_t>(globals::familiesLeftSincePayday));
             break;
         default:
-            port::store<uint8_t>(globals::kEventText, 0);
+            *globals::eventText = 0;
             break;
         }
         return out;
@@ -3365,7 +3363,7 @@ namespace mm
 
     int EvQuota80_Check(GuestPtr<EventData>, GuestPtr<CityScene> city)
     {
-        const ps2f target = ps2f(0.8f) * fromInt(globals::stageState()->quota);
+        const ps2f target = ps2f(0.8f) * fromInt(globals::stageState->quota);
         return !(fromInt(city->map->population) < target);
     }
 
@@ -3411,7 +3409,7 @@ namespace mm
     // Some family has moved away (ids 0 to 9999).
     int EvRetreat_Check(GuestPtr<EventData>, GuestPtr<CityScene>)
     {
-        for (uint32_t family = 0; family < 10000; ++family)
+        for (uint32_t family = 0; family < kFamilies; ++family)
             if (Family_HasLeft(family) != 0)
                 return 1;
         return 0;
@@ -3462,24 +3460,24 @@ namespace mm
         data->actor.object = person->home;
         data->actor.family = person->family;
         data->actor.member = person->member;
-        const int32_t serial = globals::shoppingSerial.get();
+        const int32_t serial = globals::shoppingSerial;
         shopping->shop = serial;
         const GuestPtr<ShoppingList> list = globals::shoppingList(serial);
-        globals::shoppingSerial.set(serial + 1);
-        if (!(serial + 1 < globals::shoppingListCount.get()))
-            globals::shoppingSerial.set(0);
-        sdk::memcpy(frame.at(&Locals::wanted).address, GuestPtr<uint16_t>::of(list->goods[0]).address, 8);
+        globals::shoppingSerial = serial + 1;
+        if (!(serial + 1 < globals::shoppingListCount))
+            globals::shoppingSerial = 0;
+        sdk::memcpy(frame.at(&Locals::wanted), GuestPtr<uint16_t>::of(list->goods[0]), 8);
         int remaining = 0;
         while (remaining < 4 && frame->wanted[remaining] != 0)
             ++remaining;
         shopping->goodsCount = remaining;
         // The area shops are searched in: the home's tile, its size and 30 tiles more on every side.
         const int32_t tile = home->tile, homeSize = homeType->size;
-        const TileRect area{(tile & 0x7F) - 30, (tile >> 7) - 30, (tile & 0x7F) + homeSize + 30, (tile >> 7) + homeSize + 30};
-        for (int list = 0; list < 0x50; ++list)
+        const TileRect area{xOf(tile) - 30, zOf(tile) - 30, xOf(tile) + homeSize + 30, zOf(tile) + homeSize + 30};
+        for (int list = 0; list < 80; ++list)
         {
             const GuestPtr<uint16_t> items = Map_GetTileList(city->map, list, frame.at(&Locals::count));
-            const GuestPtr<uint16_t> end = items + static_cast<int32_t>(frame->count);
+            const GuestPtr<uint16_t> end = items + frame->count;
             for (GuestPtr<uint16_t> at = items; at < end; ++at)
             {
                 const GuestPtr<MapObject> obj = Map_GetRecord(city->map, *at);
@@ -3512,18 +3510,18 @@ namespace mm
                         slot->person = seller->index;
                         shopping->prices[k] = Goods_GetPrice(goods);
                         --remaining;
-                        shopping->bill = static_cast<int32_t>(static_cast<uint32_t>(shopping->bill) + static_cast<uint32_t>(Goods_GetPrice(goods)));
+                        shopping->bill = static_cast<uint32_t>(shopping->bill) + static_cast<uint32_t>(Goods_GetPrice(goods));
                         if (remaining <= 0)
                         {
                             const uint32_t thousands = static_cast<uint32_t>(shopping->bill / 1000) + 1u;
-                            shopping->bill = static_cast<int32_t>(thousands * 1000u);
+                            shopping->bill = thousands * 1000u;
                             return 1;
                         }
                     }
                 }
             }
         }
-        sdk::memset(data.address + 8u, 0, eventSize(data.address));
+        sdk::memset(data.as<uint8_t>() + 8, 0, eventSize(data.address));
         return 0;
     }
 
@@ -3603,12 +3601,12 @@ namespace mm
         if (index < 4)
         {
             const GuestPtr<ShoppingList> list = globals::shoppingList(shopping->shop);
-            return GuestPtr<char>{globals::goodsSectionC.get() + list->goods[index]};
+            return globals::goodsTexts.get() + list->goods[index];
         }
         if (index == 4)
             return globals::shoppingList(0).field(&ShoppingList::reason); // always the first list's, as in the original
-        Text_FormatMoney(GuestPtr<char>{globals::kEventMoneyTextB}, static_cast<int>(static_cast<uint32_t>(shopping->bill)), 7, 1);
-        return GuestPtr<char>{globals::kEventMoneyTextB};
+        Text_FormatMoney(globals::eventMoneyTextB, static_cast<uint32_t>(shopping->bill), 7, 1);
+        return globals::eventMoneyTextB;
     }
 
     // The talk's questions and actions, on the goods of the list (ShoppingList). Modes: 0 the count (goodsCount) less one; 1 how many of
@@ -3627,7 +3625,7 @@ namespace mm
         {
             int missing = 0;
             for (GuestPtr<uint16_t> entry = goods; *entry != 0 && entry < goods + 4; ++entry)
-                if (Bag_FindItem(bag(), *entry) == 0)
+                if (!Bag_FindItem(bag(), *entry))
                     ++missing;
             return missing;
         }
@@ -3635,25 +3633,24 @@ namespace mm
         case 3:
         case 4:
         case 5:
-            return Bag_FindItem(bag(), goods[static_cast<int32_t>(mode - 2)]) != 0 ? 0 : 1;
+            return Bag_FindItem(bag(), goods[mode - 2]) ? 0 : 1;
         case 6:
             changeMoney(shopping->bill);
             return 0;
         case 7:
-            changeMoney(static_cast<int32_t>(0u - static_cast<uint32_t>(shopping->bill)));
+            changeMoney(0u - static_cast<uint32_t>(shopping->bill));
             return 0;
         case 8:
-            changeMoney(static_cast<int32_t>(0u - (static_cast<uint32_t>(shopping->bill) + static_cast<uint32_t>(shopping->refund))));
+            changeMoney(0u - (static_cast<uint32_t>(shopping->bill) + static_cast<uint32_t>(shopping->refund)));
             return 0;
         case 9:
             for (GuestPtr<uint16_t> entry = goods; entry < goods + 4; ++entry)
             {
-                const int found = Bag_FindItem(bag(), *entry);
-                if (found == 0)
+                const GuestPtr<BagSlot> slot = Bag_FindItem(bag(), *entry);
+                if (!slot)
                     continue;
-                const GuestPtr<BagSlot> slot{static_cast<uint32_t>(found)};
                 const GuestPtr<GoodsRecord> record = globals::goodsAt(slot->group, slot->index);
-                shopping->refund = static_cast<int32_t>(static_cast<uint32_t>(shopping->refund) + static_cast<uint32_t>(Goods_GetPrice(record)));
+                shopping->refund = static_cast<uint32_t>(shopping->refund) + static_cast<uint32_t>(Goods_GetPrice(record));
                 Bag_RemoveSlot(bag(), slot);
             }
             return 0;
@@ -3855,11 +3852,11 @@ namespace mm
     GuestPtr<MapObject> EvThief_FindBuilding(GuestPtr<CityScene> city, uint32_t category, GuestPtr<TileRect> rect)
     {
         port::GuestFrame<0x90> frame;
-        const GuestPtr<uint32_t> count{frame.ptr().address + 0x8Cu};
+        const GuestPtr<uint32_t> count = frame.local<uint32_t>(0x8C);
         for (int list = 0; list < 80; ++list)
         {
             const GuestPtr<uint16_t> items = Map_GetTileList(city->map, list, count);
-            const GuestPtr<uint16_t> end = items + static_cast<int32_t>(*count);
+            const GuestPtr<uint16_t> end = items + *count;
             for (GuestPtr<uint16_t> item = items; item < end; ++item)
             {
                 const GuestPtr<MapObject> building = Map_GetRecord(city->map, *item);
@@ -3867,7 +3864,7 @@ namespace mm
                     return building;
             }
         }
-        return GuestPtr<MapObject>{0};
+        return null;
     }
 
     // The thief event's phases (jump table 0x1BA8E0; EvThiefData). The phase is var, which the talk scripts set and test by
@@ -3919,9 +3916,9 @@ namespace mm
             ev->timer = ev->timer - 1;
             if (ev->timer > 0)
                 break;
-            GuestPtr<MapObject> found = EvThief_FindBuilding(city, 5, GuestPtr<TileRect>{globals::kWholeMapRect});
+            GuestPtr<MapObject> found = EvThief_FindBuilding(city, 5, globals::kWholeMapRect);
             if (!found)
-                found = EvThief_FindBuilding(city, 1, GuestPtr<TileRect>{globals::kWholeMapRect});
+                found = EvThief_FindBuilding(city, 1, globals::kWholeMapRect);
             if (!found || found->id == thief->object)
             {
                 ev->timer = 60;
@@ -4008,7 +4005,7 @@ namespace mm
             stay(thief);
             if (Person_IsAtBuilding(city, officer, thief) == 0)
                 break;
-            Sound_PlaySe(se::kThiefCaught, 0, 0x3C, 0.0f, 0.0f);
+            Sound_PlaySe(se::kThiefCaught, 0, kOwnPitch, 0.0f, 0.0f);
             const GuestPtr<MapPerson> arrested = city->map->people + thief->person;
             arrested->schedState = schedule::kAsleep;
             arrested->activity = activity::kAsleep;
@@ -4146,11 +4143,11 @@ namespace mm
     int EvThreeUnsatisfied_Check(GuestPtr<EventData>, GuestPtr<CityScene> city)
     {
         int8_t first = 0, second = 0;
-        for (int list = 0; list < 0x50; ++list)
+        for (int list = 0; list < 80; ++list)
         {
             port::GuestLocal<uint32_t> count;
             GuestPtr<uint16_t> item = Map_GetTileList(city->map, list, count);
-            const GuestPtr<uint16_t> end = item + static_cast<int>(*count);
+            const GuestPtr<uint16_t> end = item + *count;
             for (; item.address < end.address; item = item + 1)
             {
                 const GuestPtr<MapObject> obj = Map_GetRecord(city->map, *item);
@@ -4174,7 +4171,7 @@ namespace mm
 
     // ---- useless middle aged
 
-    int EvUselessMiddleAged_Check(GuestPtr<EventData>, GuestPtr<CityScene>) { return globals::stageState()->money >= 100 ? 1 : 0; }
+    int EvUselessMiddleAged_Check(GuestPtr<EventData>, GuestPtr<CityScene>) { return globals::stageState->money >= 100 ? 1 : 0; }
 
     // Marks the building and remembers the month it started in.
     GuestPtr<MapObject> EvUselessMiddleAged_Start(GuestPtr<EventData> data, GuestPtr<CityScene> city)
@@ -4218,7 +4215,7 @@ namespace mm
         switch (mode)
         {
         case 4:
-            return static_cast<uint32_t>(data.as<EvMiddleAgedData>()->answer);
+            return data.as<EvMiddleAgedData>()->answer;
         case 5:
             changeMoney(-100);
             return 0;

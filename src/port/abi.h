@@ -402,6 +402,9 @@ namespace port
     public:
         GuestFrame() : outerBottom_(g_call.frameBottom) { g_call.frameBottom = this->ptr().address; }
         ~GuestFrame() { g_call.frameBottom = outerBottom_; }
+        // The local of type T at `offset` in the original's frame.
+        template <typename T>
+        mm::GuestPtr<T> local(uint32_t offset) const { return mm::GuestPtr<T>{this->ptr().address + offset}; }
         GuestFrame(const GuestFrame &) = delete;
         GuestFrame &operator=(const GuestFrame &) = delete;
 

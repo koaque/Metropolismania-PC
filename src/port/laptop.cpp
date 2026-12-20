@@ -56,9 +56,9 @@ namespace mm
 
     GuestPtr<Laptop> Laptop_ctor(GuestPtr<Laptop> laptop)
     {
-        laptop->model = globals::menuWindowModel.get();
+        laptop->model = globals::menuWindowModel;
         laptop->state = kShut;
-        laptop->text = GuestPtr<TextBox>{0u};
+        laptop->text = null;
         laptop->selected = 0;
         return laptop;
     }
@@ -66,14 +66,14 @@ namespace mm
     // The first-time entries from the template; the default count is 4 until something changes it.
     void Laptop_InitEntries()
     {
-        if (globals::laptopDefaultSet.get() == 0)
+        if (globals::laptopDefaultSet == 0)
         {
-            globals::laptopDefaultCount.set(4);
-            globals::laptopDefaultSet.set(1);
+            globals::laptopDefaultCount = 4;
+            globals::laptopDefaultSet = 1;
         }
         for (uint32_t i = 0; i < 14; ++i)
             globals::laptopEntries[i] = static_cast<int32_t>(globals::laptopTemplate[i]);
-        globals::laptopEntryCount.set(globals::laptopDefaultCount.get());
+        globals::laptopEntryCount = globals::laptopDefaultCount;
     }
 
     namespace
@@ -109,7 +109,7 @@ namespace mm
             if (*laptopEntry(i) != -1)
                 continue;
             *laptopEntry(i) = entry;
-            globals::laptopEntryCount.set(globals::laptopEntryCount.get() + 1);
+            ++globals::laptopEntryCount;
             return;
         }
     }
@@ -126,7 +126,7 @@ namespace mm
             for (; last < 13; ++last)
                 *laptopEntry(last) = *laptopEntry(last + 1);
             *laptopEntry(last) = -1;
-            globals::laptopEntryCount.set(globals::laptopEntryCount.get() - 1);
+            --globals::laptopEntryCount;
             if (*laptopEntry(i) == -1)
                 laptop->selected = laptop->selected - 1;
             return;
@@ -136,7 +136,7 @@ namespace mm
     void Laptop_SaveState(GuestPtr<Laptop>, GuestPtr<McManager> mc)
     {
         SaveFile_Write(mc, globals::laptopEntryCount.ptr(), 4);
-        SaveFile_Write(mc, globals::laptopEntries, 0x38);
+        SaveFile_Write(mc, globals::laptopEntries, 14 * sizeof(int32_t));
     }
 
     // Runs the selected laptop entry (selected, into the entry list) and returns the scene mode to go to (the current one
@@ -145,7 +145,7 @@ namespace mm
     int Laptop_RunEntry(GuestPtr<Laptop> laptop, GuestPtr<CityScene> city)
     {
         int mode = CityScene_GetMode(city);
-        const uint32_t entry = static_cast<uint32_t>(globals::laptopEntries[laptop->selected]);
+        const uint32_t entry = globals::laptopEntries[laptop->selected];
         const auto player = [&](int playerMode) {
             Player_SetMode(city->player, playerMode);
             return city_mode::kWalk;
@@ -163,7 +163,7 @@ namespace mm
         case laptop_entry::kTownPages:
             return city_mode::kTownPages;
         case laptop_entry::kCarNavigation:
-            globals::stageState()->flags = static_cast<uint16_t>(globals::stageState()->flags ^ stage_flag::kMinimap);
+            globals::stageState->flags = static_cast<uint16_t>(globals::stageState->flags ^ stage_flag::kMinimap);
             return mode;
         case laptop_entry::kSmallBag:
         case laptop_entry::kBigBag:
@@ -176,18 +176,18 @@ namespace mm
         case laptop_entry::kShovel:
             return player(player_mode::kShovel);
         case laptop_entry::kResignationLetter:
-            Event_Trigger(city->events, 6, city, GuestPtr<MapPerson>{0});
+            Event_Trigger(city->events, 6, city, null);
             Laptop_RemoveEntry(laptop, laptop_entry::kResignationLetter);
             return city_mode::kWalk;
         case laptop_entry::kScan:
             Family_BefriendAll();
-            globals::stageState()->flags = static_cast<uint16_t>(globals::stageState()->flags | stage_flag::kEveryoneFriend);
+            globals::stageState->flags = static_cast<uint16_t>(globals::stageState->flags | stage_flag::kEveryoneFriend);
             for (const int added : {laptop_entry::kTownPages, laptop_entry::kCarNavigation, laptop_entry::kPrettyBag,
                                     laptop_entry::kExpulsionOrder, laptop_entry::kNotebook, laptop_entry::kResignationLetter})
                 Laptop_AddEntry(laptop, added);
             Laptop_RemoveEntry(laptop, laptop_entry::kScan);
             city->bag->size = 3; // the biggest
-            globals::stageState()->money = 1000000000;
+            globals::stageState->money = 1000000000;
             return mode;
         default:
             return mode;
@@ -209,9 +209,9 @@ namespace mm
         port::GuestFrameOf<Locals> frame;
         DmaList_QueueFade(0x50, 0);
         DmaList_QueueClearZ();
-        if (laptop->text.address != 0u)
+        if (laptop->text)
             TextBox_Draw(laptop->text);
-        for (int32_t i = 0; i < globals::laptopEntryCount.get(); ++i)
+        for (int32_t i = 0; i < globals::laptopEntryCount; ++i)
         {
             const uint32_t model = laptop->model.address;
             const int32_t nodeIndex = globals::laptopEntries[i]; // an entry's model node has its number
@@ -222,13 +222,13 @@ namespace mm
             A3DObject_DrawNode(GuestPtr<A3DObject>{model}, nodeIndex);
             if (laptop->state == kPicking && i == laptop->selected)
             {
-                frame->selected = *GuestPtr<Vec4>{globals::kLaptopSelectedColour};
+                frame->selected = *globals::kLaptopSelectedColour;
                 port::store<int32_t>(packet::addressOf(frame->selected.w), 0xC);
                 A3DObject_ChangeLuminosity(laptop->model, frame.at(&Locals::selected), globals::laptopEntries[i]);
             }
             else
             {
-                frame->other = *GuestPtr<Vec4>{globals::kLaptopOtherColour};
+                frame->other = *globals::kLaptopOtherColour;
                 port::store<int32_t>(packet::addressOf(frame->other.w), 0);
                 A3DObject_ChangeLuminosity(laptop->model, frame.at(&Locals::other), globals::laptopEntries[i]);
             }
@@ -248,14 +248,14 @@ namespace mm
         const auto storeF = [](uint32_t at, ps2f value) { port::store<uint32_t>(at, std::bit_cast<uint32_t>(value.v)); };
         // The angle of an entry: a full turn over the entries, folded into -pi..pi.
         const auto angleOf = [&](int32_t index) {
-            ps2f angle = (ps2f(6.2831855f) / fromInt(globals::laptopEntryCount.get())) * fromInt(index);
+            ps2f angle = (ps2f(6.2831855f) / fromInt(globals::laptopEntryCount)) * fromInt(index);
             if (!(angle < ps2f(3.1415927f)))
                 angle = (angle - ps2f(3.1415927f)) - ps2f(3.1415927f);
             return angle;
         };
         const auto box = [&]() { return laptop->text; };
         const auto showSelected = [&]() {
-            Laptop_SetItemText(laptop, city, static_cast<uint32_t>(globals::laptopEntries[laptop->selected]));
+            Laptop_SetItemText(laptop, city, globals::laptopEntries[laptop->selected]);
         };
         int result = CityScene_GetMode(city);
         switch (laptop->state)
@@ -275,7 +275,7 @@ namespace mm
             laptop->turnTarget = angle;
             laptop->turn = angle;
             laptop->state = kOpening;
-            Sound_PlaySe(se::kLaptopOpens, 0, 0x3C, 0.0f, 0.0f);
+            Sound_PlaySe(se::kLaptopOpens, 0, kOwnPitch, 0.0f, 0.0f);
             city->hudVisible[1] = 0;
             city->hudVisible[2] = 0;
             city->applicants->enabled = 0;
@@ -289,44 +289,44 @@ namespace mm
             laptop->scale = ps2f(1.0f);
             laptop->state = kPicking;
             laptop->radius.z = -2.0f;
-            laptop->text = GuestPtr<TextBox>{lifetime::newTextBox(0xB, 5, -1)};
-            TextBox_SetPos(box(), 0x6E80, 0x81C0, 100000);
+            laptop->text = lifetime::newTextBox(11, 5, -1);
+            TextBox_SetPos(box(), screen::x(40), screen::y(140), 100000);
             showSelected();
             break;
         case kPicking:
             if ((Pad_Pressed(0) & pad::kTriangle) != 0)
             {
-                TextBox_SetText(box(), GuestPtr<char>{globals::kLaptopEmptyText}, 0);
+                TextBox_SetText(box(), globals::kLaptopEmptyText, 0);
                 laptop->state = kLaptopCloses;
-                Sound_PlaySe(se::kLaptopShuts, 0, 0x3C, 0.0f, 0.0f);
+                Sound_PlaySe(se::kLaptopShuts, 0, kOwnPitch, 0.0f, 0.0f);
                 laptop->cancelled = 1;
             }
             else if ((Pad_Pressed(0) & pad::kCross) != 0)
             {
-                TextBox_SetText(box(), GuestPtr<char>{globals::kLaptopEmptyText}, 0);
+                TextBox_SetText(box(), globals::kLaptopEmptyText, 0);
                 laptop->state = kLaptopCloses;
                 laptop->cancelled = 0;
             }
             else if ((Pad_GetRepeat() & pad::kLeft) != 0)
             {
-                TextBox_SetText(box(), GuestPtr<char>{globals::kLaptopEmptyText}, 0);
+                TextBox_SetText(box(), globals::kLaptopEmptyText, 0);
                 laptop->selected = laptop->selected - 1;
                 if (laptop->selected < 0)
-                    laptop->selected = globals::laptopEntryCount.get() - 1;
+                    laptop->selected = globals::laptopEntryCount - 1;
                 laptop->turnTarget = angleOf(laptop->selected);
                 laptop->turnDir = 0;
-                Sound_PlaySe(se::kLaptopTurns, 0, 0x3C, 0.0f, 0.0f);
+                Sound_PlaySe(se::kLaptopTurns, 0, kOwnPitch, 0.0f, 0.0f);
                 laptop->state = kTurning;
             }
             else if ((Pad_GetRepeat() & pad::kRight) != 0)
             {
-                TextBox_SetText(box(), GuestPtr<char>{globals::kLaptopEmptyText}, 0);
+                TextBox_SetText(box(), globals::kLaptopEmptyText, 0);
                 laptop->selected = laptop->selected + 1;
-                if (!(laptop->selected < globals::laptopEntryCount.get()))
+                if (!(laptop->selected < globals::laptopEntryCount))
                     laptop->selected = 0;
                 laptop->turnTarget = angleOf(laptop->selected);
                 laptop->turnDir = 1;
-                Sound_PlaySe(se::kLaptopTurns, 0, 0x3C, 0.0f, 0.0f);
+                Sound_PlaySe(se::kLaptopTurns, 0, kOwnPitch, 0.0f, 0.0f);
                 laptop->state = kTurning;
             }
             break;
@@ -366,10 +366,10 @@ namespace mm
             laptop->scale = ps2f(0.1f);
             laptop->state = kShut;
             laptop->radius.z = 0.0f;
-            if (laptop->text.address != 0u)
+            if (laptop->text)
             {
                 TextBox_dtor(box(), 1);
-                laptop->text = GuestPtr<TextBox>{0u};
+                laptop->text = null;
             }
             result = 1;
             city->hudVisible[1] = 1;
@@ -394,7 +394,7 @@ namespace mm
     uint32_t Laptop_CountActive()
     {
         uint32_t bits = 0;
-        for (int i = 0; i < globals::laptopEntryCount.get(); ++i)
+        for (int i = 0; i < globals::laptopEntryCount; ++i)
             bits |= 1u << (static_cast<uint32_t>(globals::laptopEntries[i]) & 31u);
         return bits;
     }
@@ -414,7 +414,7 @@ namespace mm
         const GuestPtr<Vec4> identity{globals::kIdentityMatrix};
         // The float constants of the original: pi, 2 pi and pi/12.
         const ps2f pi = 3.1415927f, twoPi = 6.2831855f, tiltAngle = 0.2617994f;
-        sdk::sceVu0RotMatrixX(tilt.address, identity.address, tiltAngle);
+        sdk::sceVu0RotMatrixX(tilt, identity, tiltAngle);
         Mat4_Copy(scale, identity);
         const ps2f size = laptop->scale;
         scale[2].z = size;
@@ -424,9 +424,9 @@ namespace mm
         unused[2].z = 5.0f;
         unused[1].y = 5.0f;
         unused[0].x = 5.0f;
-        for (int i = 0; i < globals::laptopEntryCount.get(); ++i)
+        for (int i = 0; i < globals::laptopEntryCount; ++i)
         {
-            const int count = globals::laptopEntryCount.get();
+            const int count = globals::laptopEntryCount;
             ps2f angle = (twoPi / fromInt(count)) * fromInt(count - i);
             if (!(angle < pi))
                 angle = (angle - pi) - pi;
@@ -435,7 +435,7 @@ namespace mm
                 angle = angle + twoPi;
             else if (!(angle < pi))
                 angle = (angle - pi) - pi;
-            sdk::sceVu0RotMatrixY(turnY.address, identity.address, angle);
+            sdk::sceVu0RotMatrixY(turnY, identity, angle);
             Mat4_MulVu0(turnY, turnY, tilt);
             *radius = laptop->radius;
             Math_MulMatVecVu0(place, turnY, radius);
@@ -450,7 +450,7 @@ namespace mm
             if (laptop->state == kPicking && i == laptop->selected)
             {
                 vf(4) = load(entry + 3);
-                vf(5) = load(GuestPtr<Vec4>{globals::kLaptopLift});
+                vf(5) = load(globals::kLaptopLift);
                 set(vf(4), add(vf(4), vf(5)), XYZW);
                 store(entry + 3, vf(4));
             }
@@ -477,7 +477,7 @@ namespace mm
                     line += 14;
                 break;
             case laptop_entry::kCarNavigation:
-                if ((globals::stageState()->flags & stage_flag::kMinimap) != 0)
+                if ((globals::stageState->flags & stage_flag::kMinimap) != 0)
                     line += 14;
                 break;
             case laptop_entry::kExpulsionOrder:
@@ -492,22 +492,22 @@ namespace mm
                 break;
             }
         }
-        TextBox_SetText(laptop->text, GuestPtr<char>{globals::kLaptopItemTexts + (line << 7)}, 0);
+        TextBox_SetText(laptop->text, globals::kLaptopItemTexts + (line << 7), 0);
     }
 
     void Laptop_LoadState(GuestPtr<Laptop>, GuestPtr<McManager> mc)
     {
         SaveFile_Read(mc, globals::laptopEntryCount.ptr(), 4);
-        SaveFile_Read(mc, globals::laptopEntries, 0x38);
+        SaveFile_Read(mc, globals::laptopEntries, 14 * sizeof(int32_t));
     }
 
     GuestPtr<Laptop> Laptop_dtor(GuestPtr<Laptop> laptop, int16_t deleteFlag)
     {
         if (laptop)
         {
-            lifetime::deleteTextBox(laptop.field(&Laptop::text).address);
+            lifetime::destroy(laptop->text);
             if (0 < deleteFlag)
-                sdk::operator_delete(laptop.address);
+                sdk::operator_delete(laptop);
         }
         return laptop;
     }
@@ -518,12 +518,9 @@ namespace mm
     // (0x1B1A60), nothing loaded yet.
     GuestPtr<TownPages> TownPages_Init(GuestPtr<TownPages> pages)
     {
-        const uint32_t memory = sdk::operator_new(0xC0u);
-        uint32_t frame = 0u;
-        if (memory != 0u)
-            frame = Frame_ctor(GuestPtr<Frame>{memory}, 0x1E, 0x64, 0x64, 0x18, 0xC, 0x10000000u).address;
-        pages->cursorFrame = GuestPtr<Frame>{frame};
-        pages->book = globals::townPagesModel.get();
+        const GuestPtr<Frame> frame = lifetime::create(Frame_ctor, 30, 100, 100, 24, 12, 0x10000000u);
+        pages->cursorFrame = frame;
+        pages->book = globals::townPagesModel;
         pages->mode = 0;
         pages->bookMatrix = pages->book.field(&A3DObject::matrix);
         const GuestPtr<Vec4> bookPlace{globals::kTownPagesClosed};
@@ -532,8 +529,8 @@ namespace mm
         pages->bookMatrix[3].z = bookPlace->z;
         pages->openTime = 0.0f;
         for (GuestPtr<TextBox> &text : pages->text)
-            text = GuestPtr<TextBox>{0u};
-        pages->index = GuestPtr<TownPagesIndex>{0u};
+            text = null;
+        pages->index = null;
         pages->page = 0;
         pages->targetRow = 0;
         pages->row = 0;
@@ -547,8 +544,8 @@ namespace mm
     // moves up by their number, and the total page count includes them.
     void TownPages_BuildIndex(GuestPtr<TownPages> pages)
     {
-        const int32_t types = globals::familyTypeCount.get();
-        pages->index = GuestPtr<TownPagesIndex>{sdk::mw_NewArray(static_cast<uint32_t>(types) << 3)};
+        const int32_t types = globals::familyTypeCount;
+        pages->index = sdk::mw_NewArray(static_cast<uint32_t>(types) << 3).as<TownPagesIndex>();
         const auto entry = [&](int32_t type) { return pages->index + type; };
         for (int32_t type = 0; type < types; ++type)
             entry(type)->count = 0;
@@ -556,7 +553,7 @@ namespace mm
         {
             if (Family_IsKnown(family) == 0)
                 continue;
-            const int32_t type = Family_GetTypeIndex(static_cast<int>(family & 0xFFFFu));
+            const int32_t type = Family_GetTypeIndex(family & 0xFFFFu);
             if (entry(type)->count == 0)
                 entry(type)->firstFamily = static_cast<uint16_t>(family);
             entry(type)->count = static_cast<uint16_t>(entry(type)->count + 1u);
@@ -597,24 +594,23 @@ namespace mm
     void TownPages_FillPage(GuestPtr<TownPages> pages)
     {
         port::GuestFrame<0xF0> frame;
-        const uint32_t sp = frame.ptr().address;
-        const uint32_t text = sp + 0x70u, number = sp + 0xB0u, name = sp + 0xD0u;
+        const GuestPtr<char> text = frame.local<char>(0x70), number = frame.local<char>(0xB0), name = frame.local<char>(0xD0);
         const auto clear = [&]() {
             for (int i = 0; i < 6; ++i)
-                TextBox_SetText(pages->text[i], GuestPtr<char>{globals::kTownPagesEmptyText}, 0);
+                TextBox_SetText(pages->text[i], globals::kTownPagesEmptyText, 0);
         };
         clear();
         pages->pageEntries = 0;
-        Text_FormatPadded(GuestPtr<char>{text}, pages->page * 2 + 1, 4);
-        TextBox_SetText(pages->text[3], GuestPtr<char>{text}, 0);
-        Text_FormatPadded(GuestPtr<char>{text}, pages->page * 2 + 2, 4);
-        TextBox_SetText(pages->text[4], GuestPtr<char>{text}, 0);
+        Text_FormatPadded(text, pages->page * 2 + 1, 4);
+        TextBox_SetText(pages->text[3], text, 0);
+        Text_FormatPadded(text, pages->page * 2 + 2, 4);
+        TextBox_SetText(pages->text[4], text, 0);
         if (pages->page < pages->contentsPages)
         {
             TownPages_FillContents(pages);
             return;
         }
-        const int32_t types = globals::familyTypeCount.get();
+        const int32_t types = globals::familyTypeCount;
         const auto entryAt = [&](int32_t type) { return pages->index + type; };
         int32_t type = 0;
         if (types > 0)
@@ -639,14 +635,14 @@ namespace mm
             return;
         }
         sdk::sprintf(text, globals::kTownPagesMarkName,
-                     GuestPtr<char>::of(globals::buildingType(static_cast<uint32_t>(type))->name[0]).address);
-        if (sdk::strlen(text) >= 0x13)
-            GuestPtr<uint8_t>{text}[0x12] = 0xCD;
+                     globals::buildingType(type).field(&BuildingType::name));
+        if (sdk::strlen(text) >= 19)
+            text[0x12] = static_cast<char>(0xCD);
         else
             sdk::strcat(text, globals::kTownPagesMark);
-        GuestPtr<uint8_t>{text}[0x13] = 0;
-        TextBox_SetText(pages->text[2], GuestPtr<char>{text}, 0);
-        TextBox_SetText(pages->text[5], GuestPtr<char>{globals::kTownPagesIndex}, 0);
+        text[0x13] = 0;
+        TextBox_SetText(pages->text[2], text, 0);
+        TextBox_SetText(pages->text[5], globals::kTownPagesIndex, 0);
         const GuestPtr<TownPagesIndex> entry = entryAt(type);
         uint32_t family = entry->firstFamily;
         const int32_t skip = (pages->page - static_cast<int32_t>(entry->startPage)) * 10;
@@ -665,21 +661,20 @@ namespace mm
         {
             if (Family_IsKnown(family) != 0)
             {
-                const GuestPtr<Family> record = Family_Get(static_cast<int>(family), 1);
-                Text_FormatPadded(GuestPtr<char>{number}, Family_MakePhoneNumber(static_cast<int>(family)), 8);
-                const GuestPtr<char> digits{number}; // 1234-5678
+                const GuestPtr<Family> record = Family_Get(family, 1);
+                Text_FormatPadded(number, Family_MakePhoneNumber(family), 8);
                 for (int k = 7; k >= 4; --k)
-                    digits[k + 1] = digits[k];
-                digits[4] = '-';
-                digits[9] = 0;
-                sdk::strcpy(name, port::guest(record->name));
-                if (sdk::strlen(port::guest(record->name)) >= 0x13)
+                    number[k + 1] = number[k];
+                number[4] = '-'; // 1234-5678
+                number[9] = 0;
+                sdk::strcpy(name, GuestPtr<char>::of(record->name));
+                if (sdk::strlen(GuestPtr<char>::of(record->name)) >= 19)
                 {
-                    GuestPtr<uint8_t>{name}[0x12] = 0xCD;
-                    GuestPtr<uint8_t>{name}[0x13] = 0;
+                    name[0x12] = static_cast<char>(0xCD);
+                    name[0x13] = 0;
                 }
                 sdk::sprintf(text, globals::kTownPagesEntry, name, number);
-                TextBox_AppendText(pages->text[rows < 5 ? 0 : 1], GuestPtr<char>{text}, 0);
+                TextBox_AppendText(pages->text[rows < 5 ? 0 : 1], text, 0);
                 ++rows;
                 ++counted;
             }
@@ -709,11 +704,11 @@ namespace mm
         const auto book = [pages]() { return pages->book; };
         const auto state = [pages](int32_t value) { pages->mode = value; };
         const auto place = [&](int32_t row, uint32_t axis) {
-            return GuestPtr<int32_t>{globals::kTownPagesCursor + axis}[2 * row];
+            return (globals::kTownPagesCursor.as<uint8_t>() + axis).as<int32_t>()[2 * row];
         };
         const auto clearBoxes = [&]() {
             for (const uint32_t at : {0x4u, 0x8u, 0xCu, 0x10u, 0x14u, 0x18u})
-                TextBox_SetText(box(at), GuestPtr<char>{globals::kTownPagesEmptyText}, 0);
+                TextBox_SetText(box(at), globals::kTownPagesEmptyText, 0);
         };
         // The book closes: the time 25, the boxes freed in their order, the index freed, sound 8.
         const auto closeBook = [&]() {
@@ -725,23 +720,22 @@ namespace mm
                     TextBox_dtor(box(at), 1);
                     port::store<uint32_t>(p + at, 0u);
                 }
-            if (pages->index.address != 0u)
+            if (pages->index)
             {
-                sdk::operator_delete(pages->index.address);
-                pages->index = GuestPtr<TownPagesIndex>{0u};
+                sdk::operator_delete(pages->index);
+                pages->index = null;
             }
-            Sound_PlaySe(se::kClose, 0, 0x3C, 0.0f, 0.0f);
+            Sound_PlaySe(se::kClose, 0, kOwnPitch, 0.0f, 0.0f);
         };
         // The book model's matrix moved along the path between the points at 0x1B1A50 and 0x1B1A60 (the time over ten).
         const auto slide = [&](ps2f time) {
             const ps2f t = time / ps2f(10.0f);
             const ps2f rest = ps2f(1.0f) - t;
-            const auto lerp = [&](uint32_t to, uint32_t from) { return rest * loadF(from) + t * loadF(to); };
-            storeF((pages->bookMatrix + 3).field(&Vec4::x).address, lerp(globals::kTownPagesOpen, globals::kTownPagesClosed));
-            storeF((pages->bookMatrix + 3).field(&Vec4::y).address,
-                   lerp(globals::kTownPagesOpen + 0x4u, globals::kTownPagesClosed + 0x4u));
-            storeF((pages->bookMatrix + 3).field(&Vec4::z).address,
-                   lerp(globals::kTownPagesOpen + 0x8u, globals::kTownPagesClosed + 0x8u));
+            const auto lerp = [&](ps2f to, ps2f from) { return rest * from + t * to; };
+            const GuestPtr<Vec4> open = globals::kTownPagesOpen, closed = globals::kTownPagesClosed;
+            pages->bookMatrix[3].x = lerp(open->x, closed->x);
+            pages->bookMatrix[3].y = lerp(open->y, closed->y);
+            pages->bookMatrix[3].z = lerp(open->z, closed->z);
         };
         // Goes back to the page and row the book came from (a flip).
         const auto goBack = [&]() {
@@ -752,7 +746,7 @@ namespace mm
             clearBoxes();
         };
         const auto applicantsEnabled = [city](uint8_t value) { city->applicants->enabled = value; };
-        const uint32_t current = static_cast<uint32_t>(pages->mode);
+        const uint32_t current = pages->mode;
         if (current > kFlipsTo)
             return;
         switch (current)
@@ -763,7 +757,7 @@ namespace mm
             city->hudVisible[1] = 0;
             city->hudVisible[2] = 0;
             applicantsEnabled(0);
-            Sound_PlaySe(se::kOpen, 0, 0x3C, 0.0f, 0.0f);
+            Sound_PlaySe(se::kOpen, 0, kOwnPitch, 0.0f, 0.0f);
             return;
         case kBookOpens:
         {
@@ -778,15 +772,16 @@ namespace mm
             if (pages->openTime < ps2f(25.0f))
                 return;
             state(kBookOpen);
-            struct Layout { uint32_t at; int columns, rows, x, y, a, b, c, d; };
-            const Layout layout[] = {
-                {0x4u, 0xA, 0xA, 0x71E0, 0x7DE0, 0, 0, 0xB0, 0}, {0x8u, 0xA, 0xA, 0x82B0, 0x7D60, 0, 0, 0xB0, 0}, {0xCu, 0xA, 1, 0x71E0, 0x7CC0, 0, 0, 0xB0, 0},
-                {0x10u, 4, 1, 0x7620, 0x8520, 0, 0x90, 0, 0xA0}, {0x14u, 4, 1, 0x8710, 0x8520, 0, 0x90, 0, 0xA0}, {0x18u, 4, 1, 0x8B40, 0x8480, 0, 0x90, 0, 0xA0}};
-            for (const Layout &l : layout)
+            struct Layout { int columns, rows, x, y, a, b, c, d; };
+            static constexpr Layout kLayouts[6] = {
+                {0xA, 0xA, 0x71E0, 0x7DE0, 0, 0, 0xB0, 0}, {0xA, 0xA, 0x82B0, 0x7D60, 0, 0, 0xB0, 0}, {0xA, 1, 0x71E0, 0x7CC0, 0, 0, 0xB0, 0},
+                {4, 1, 0x7620, 0x8520, 0, 0x90, 0, 0xA0}, {4, 1, 0x8710, 0x8520, 0, 0x90, 0, 0xA0}, {4, 1, 0x8B40, 0x8480, 0, 0x90, 0, 0xA0}};
+            for (int i = 0; i < 6; ++i)
             {
-                port::store<uint32_t>(p + l.at, lifetime::newTextBox(l.columns, l.rows, -2));
-                TextBox_SetPos(box(l.at), l.x, l.y, -0x100000);
-                TextBox_SetCharSize(box(l.at), l.a, l.b, l.c, l.d);
+                const Layout &l = kLayouts[i];
+                pages->text[i] = lifetime::newTextBox(l.columns, l.rows, -2);
+                TextBox_SetPos(pages->text[i], l.x, l.y, -0x100000);
+                TextBox_SetCharSize(pages->text[i], l.a, l.b, l.c, l.d);
             }
             TownPages_BuildIndex(pages);
             TownPages_FillPage(pages);
@@ -811,7 +806,7 @@ namespace mm
             {
                 if (contents)
                     return;
-                Sound_PlaySe(se::kCancel, 0, 0x3C, 0.0f, 0.0f);
+                Sound_PlaySe(se::kCancel, 0, kOwnPitch, 0.0f, 0.0f);
                 goBack();
                 return;
             }
@@ -833,10 +828,10 @@ namespace mm
                     state(kFlipsTo);
                     pages->openTime = 0.0f;
                     clearBoxes();
-                    Sound_PlaySe(se::kDecide, 0, 0x3C, 0.0f, 0.0f);
+                    Sound_PlaySe(se::kDecide, 0, kOwnPitch, 0.0f, 0.0f);
                     return;
                 }
-                Sound_PlaySe(se::kDecide, 0, 0x3C, 0.0f, 0.0f);
+                Sound_PlaySe(se::kDecide, 0, kOwnPitch, 0.0f, 0.0f);
                 if (row == 10)
                 {
                     goBack();
@@ -848,7 +843,7 @@ namespace mm
             }
             const auto cursorSound = [](bool moved) {
                 if (moved)
-                    Sound_PlaySe(se::kMove, 0, 0x3C, 0.0f, 0.0f);
+                    Sound_PlaySe(se::kMove, 0, kOwnPitch, 0.0f, 0.0f);
             };
             if ((Pad_Held(0) & pad::kLeft) != 0u)
             {
@@ -866,7 +861,7 @@ namespace mm
                 state(kTurnsPage);
                 pages->turnBack = 1;
                 pages->openTime = 120.0f;
-                Sound_PlaySe(se::kTurnPage, 0, 0x3C, 0.0f, 0.0f);
+                Sound_PlaySe(se::kTurnPage, 0, kOwnPitch, 0.0f, 0.0f);
                 return;
             }
             if ((Pad_Held(0) & pad::kRight) != 0u)
@@ -879,10 +874,10 @@ namespace mm
                     state(kTurnsPage);
                     pages->turnBack = 0;
                     pages->openTime = 0.0f;
-                    Sound_PlaySe(se::kTurnPage, 0, 0x3C, 0.0f, 0.0f);
+                    Sound_PlaySe(se::kTurnPage, 0, kOwnPitch, 0.0f, 0.0f);
                     return;
                 }
-                Sound_PlaySe(se::kMove, 0, 0x3C, 0.0f, 0.0f);
+                Sound_PlaySe(se::kMove, 0, kOwnPitch, 0.0f, 0.0f);
                 pages->targetRow = TownPages_ClampCursor(pages, row + 5, 1);
                 state(kCursorSlides);
                 return;
@@ -951,19 +946,19 @@ namespace mm
             city->hudVisible[2] = 1;
             applicantsEnabled(1);
             state(kBookStarts);
-            const uint32_t family = static_cast<uint32_t>(pages->chosenFamily);
+            const uint32_t family = pages->chosenFamily;
             if (family == 0u)
             {
                 CityScene_PopMode(city);
                 return;
             }
             const GuestPtr<MapObject> home = Map_FindFamilyHome(city->map, static_cast<uint16_t>(family));
-            if (home.address != 0u)
-                CityScene_StartTalk(city, 0, home->id, 0x1770, 1);
-            else if ((globals::stageState()->flags & stage_flag::kEveryoneFriend) != 0u)
-                CityScene_StartTalk(city, 1, static_cast<int>(family), 6, 3);
+            if (home)
+                CityScene_StartTalk(city, 0, home->id, kNoPerson, 1);
+            else if ((globals::stageState->flags & stage_flag::kEveryoneFriend) != 0u)
+                CityScene_StartTalk(city, 1, family, 6, 3);
             else
-                CityScene_StartTalk(city, 1, static_cast<int>(family), 6, 1);
+                CityScene_StartTalk(city, 1, family, 6, 1);
             return;
         }
         case kCursorSlides:
@@ -1077,7 +1072,7 @@ namespace mm
         }
         const GuestPtr<TownPagesIndex> index = pages->index;
         int type = 0;
-        while (type < globals::familyTypeCount.get() && !(index[type].count != 0 && page < index[type].startPage))
+        while (type < globals::familyTypeCount && !(index[type].count != 0 && page < index[type].startPage))
             ++type;
         do
             --type;
@@ -1089,7 +1084,7 @@ namespace mm
         {
             do
                 ++offset;
-            while (Family_IsKnown(static_cast<uint32_t>(first + offset)) == 0);
+            while (Family_IsKnown(first + offset) == 0);
         }
         return first + offset;
     }
@@ -1102,10 +1097,10 @@ namespace mm
     void TownPages_FillContents(GuestPtr<TownPages> pages)
     {
         port::GuestFrame<0xB0> frame;
-        const uint32_t line = frame.ptr().address + 0x60u, number = frame.ptr().address + 0xA0u;
-        const int types = globals::familyTypeCount.get();
-        TextBox_SetText(pages->text[2], GuestPtr<char>{globals::kTownPagesHeading}, 0);
-        TextBox_SetText(pages->text[5], GuestPtr<char>{globals::kTownPagesClose}, 0);
+        const GuestPtr<char> line = frame.local<char>(0x60), number = frame.local<char>(0xA0);
+        const int types = globals::familyTypeCount;
+        TextBox_SetText(pages->text[2], globals::kTownPagesHeading, 0);
+        TextBox_SetText(pages->text[5], globals::kTownPagesClose, 0);
         int type = 0;
         const auto skipEmpty = [&] {
             while (pages->index[type].count == 0)
@@ -1120,29 +1115,29 @@ namespace mm
             skipEmpty();
             if (!(type < types))
                 break;
-            const uint32_t name = port::guest(globals::buildingType(static_cast<uint32_t>(type))->name);
-            Text_FormatPadded(GuestPtr<char>{number}, pages->index[type].startPage * 2 + 1, 4);
-            for (GuestPtr<char> c{number}; *c == ' '; ++c)
+            const GuestPtr<char> name = globals::buildingType(type).field(&BuildingType::name);
+            Text_FormatPadded(number, pages->index[type].startPage * 2 + 1, 4);
+            for (GuestPtr<char> c = number; *c == ' '; ++c)
                 *c = '-';
             sdk::strcpy(line, name);
             if (static_cast<uint32_t>(sdk::strlen(name)) >= 19)
             {
-                GuestPtr<uint8_t>{line}[18] = 0xCD;
-                GuestPtr<uint8_t>{line}[19] = 0;
+                line[18] = static_cast<char>(0xCD);
+                line[19] = 0;
             }
             sdk::strcat(line, globals::kTownPagesDashes);
             sdk::strcat(line, number);
             sdk::strcat(line, globals::kTownPagesNewline);
-            TextBox_AppendText(row < 5 ? pages->text[0] : pages->text[1], GuestPtr<char>{line}, 0);
+            TextBox_AppendText(row < 5 ? pages->text[0] : pages->text[1], line, 0);
         }
         if (row == 0)
         {
-            TextBox_AppendText(pages->text[0], GuestPtr<char>{globals::kTownPagesEmptyLeft}, 0);
-            TextBox_AppendText(pages->text[1], GuestPtr<char>{globals::kTownPagesEmptyRight}, 0);
+            TextBox_AppendText(pages->text[0], globals::kTownPagesEmptyLeft, 0);
+            TextBox_AppendText(pages->text[1], globals::kTownPagesEmptyRight, 0);
             pages->targetRow = 10;
             pages->row = 10;
-            pages->cursorX = GuestPtr<int32_t>{globals::kTownPagesCursor}[2 * pages->row];
-            pages->cursorY = GuestPtr<int32_t>{globals::kTownPagesCursor}[2 * pages->row + 1];
+            pages->cursorX = globals::kTownPagesCursor[2 * pages->row];
+            pages->cursorY = globals::kTownPagesCursor[2 * pages->row + 1];
         }
         pages->pageEntries = row;
     }
@@ -1156,8 +1151,8 @@ namespace mm
                 TextBox_Draw(pages->text[i]);
         if (pages->text[5] && pages->mode != 6)
         {
-            Frame_SetRect(pages->cursorFrame, pages->cursorX + 0x46, pages->cursorY + 0x4E, 0x18, 0xC);
-            Dma_AppendCall(static_cast<int>(pages->cursorFrame.address));
+            Frame_SetRect(pages->cursorFrame, pages->cursorX + 0x46, pages->cursorY + 0x4E, 24, 12);
+            Dma_AppendCall(pages->cursorFrame);
         }
     }
 
@@ -1166,17 +1161,16 @@ namespace mm
     {
         if (pages)
         {
-            lifetime::deleteFrame(pages.field(&TownPages::cursorFrame).address);
-            const uint32_t index = pages->index.address;
-            if (index != 0u)
+            lifetime::destroy(pages->cursorFrame);
+            if (const GuestPtr<TownPagesIndex> index = pages->index)
             {
                 sdk::operator_delete(index);
-                pages->index = GuestPtr<TownPagesIndex>{0u};
+                pages->index = null;
             }
-            for (uint32_t offset = 4u; offset <= 0x18u; offset += 4u)
-                lifetime::deleteTextBox(pages.address + offset);
+            for (GuestPtr<TextBox> &text : pages->text)
+                lifetime::destroy(text);
             if (0 < deleteFlag)
-                sdk::operator_delete(pages.address);
+                sdk::operator_delete(pages);
         }
         return pages;
     }
@@ -1189,16 +1183,16 @@ namespace mm
     {
         const auto box = [scene] { return scene->hintText; };
         port::GuestFrame<0x30> frame;
-        const GuestPtr<char> number{frame.ptr().address + 0x20u};
-        TextBox_SetText(box(), GuestPtr<char>{globals::kSoundTestBgmText}, 0); // "*** BGM Test ***", the controls, "Volume(+/-) "
+        const GuestPtr<char> number = frame.local<char>(0x20);
+        TextBox_SetText(box(), globals::kSoundTestBgmText, 0); // "*** BGM Test ***", the controls, "Volume(+/-) "
         Text_FormatPadded(number, scene->volume, 5);
         TextBox_AppendText(box(), number, 0);
-        TextBox_AppendText(box(), GuestPtr<char>{globals::kSoundTestTempo}, 0); // "Tempo(+/-)"
+        TextBox_AppendText(box(), globals::kSoundTestTempo, 0); // "Tempo(+/-)"
         const int tempo = scene->tempo;
         TextBox_AppendText(box(), GuestPtr<char>{tempo >= 0 ? globals::kSoundTestPlus : globals::kSoundTestMinus}, 0); // " " or "-"
         Text_FormatPadded(number, tempo >= 0 ? tempo : -tempo, 3);
         TextBox_AppendText(box(), number, 0);
-        TextBox_AppendText(box(), GuestPtr<char>{globals::kSoundTestBgmNumber}, 0); // "BGM No:"
+        TextBox_AppendText(box(), globals::kSoundTestBgmNumber, 0); // "BGM No:"
         Text_FormatPadded(number, scene->song, 2);
         TextBox_AppendText(box(), number, 0);
     }
@@ -1209,39 +1203,39 @@ namespace mm
     void SoundTest_SeText(GuestPtr<TitleScene> scene)
     {
         const auto box = [scene] { return scene->hintText; };
-        const auto append = [&](uint32_t text) { TextBox_AppendText(box(), GuestPtr<char>{text}, 0); };
+        const auto append = [&](GuestPtr<char> text) { TextBox_AppendText(box(), text, 0); };
         port::GuestFrame<0x20> frame;
-        const GuestPtr<char> number{frame.ptr().address + 0x10u};
-        TextBox_SetText(box(), GuestPtr<char>{globals::kSoundTestSeText}, 0); // "*** SE Test ***" and the controls
+        const GuestPtr<char> number = frame.local<char>(0x10);
+        TextBox_SetText(box(), globals::kSoundTestSeText, 0); // "*** SE Test ***" and the controls
         const int pan = scene->pan;
         if (pan > 0)
         {
             Text_FormatPadded(number, pan, 2);
             append(globals::kSoundTestRight); // "R"
-            append(number.address);
+            append(number);
         }
         else if (pan < 0)
         {
             Text_FormatPadded(number, -pan, 2);
             append(globals::kSoundTestLeft); // "L"
-            append(number.address);
+            append(number);
         }
         else
             append(globals::kSoundTestCentre); // "Center"
         append(globals::kSoundTestDistance); // "R1/R2 Distance(+/-)"
         Text_FormatPadded(number, scene->distance, 2);
-        append(number.address);
+        append(number);
         append(globals::kSoundTestNote); // "Note(+/-)"
         Text_FormatPadded(number, scene->note, 3);
-        append(number.address);
+        append(number);
         append(globals::kSoundTestPitch); // "Pitch(+/-)"
         const int pitch = scene->pitch;
         append(pitch < 0 ? globals::kSoundTestMinus : globals::kSoundTestPlus); // "-" or " "
         Text_FormatPadded(number, pitch < 0 ? -pitch : pitch, 5);
-        append(number.address);
+        append(number);
         append(globals::kSoundTestSeNumber); // "SE No:"
         Text_FormatPadded(number, scene->effect, 3);
-        append(number.address);
+        append(number);
     }
 
     // The effect page's input (pads repeated, pressed, held): up and down pick the effect (0 to 0x47, wrapping),
@@ -1252,22 +1246,22 @@ namespace mm
     int SoundTest_SePage(GuestPtr<TitleScene> scene, uint32_t repeated, uint32_t pressed, uint32_t held)
     {
         int changed = 0;
-        if (repeated == 0x1000)
+        if (repeated == pad::kUp)
         {
             scene->effect = static_cast<uint8_t>(scene->effect + 1);
             changed = 1;
-            if (scene->effect > 0x47)
+            if (scene->effect > 71)
                 scene->effect = static_cast<uint8_t>(0);
         }
-        if (repeated == 0x4000)
+        if (repeated == pad::kDown)
         {
-            scene->effect = static_cast<uint8_t>(scene->effect == 0 ? 0x47 : scene->effect - 1);
+            scene->effect = static_cast<uint8_t>(scene->effect == 0 ? 71 : scene->effect - 1);
             changed = 1;
         }
         if ((repeated & 0x200000u) != 0)
         {
             changed = 1;
-            if (scene->note < 0x7F)
+            if (scene->note < 127)
                 scene->note = static_cast<uint8_t>(scene->note + 1);
         }
         else if ((repeated & 0x800000u) != 0)
@@ -1331,16 +1325,16 @@ namespace mm
         else if ((repeated & 2u) != 0)
         {
             changed = 1;
-            if (scene->distance < 0x10)
+            if (scene->distance < 16)
                 scene->distance = static_cast<uint8_t>(scene->distance + 1);
         }
         const ps2f panScale = fromInt(scene->pan) / ps2f(10.0f);
         const ps2f distance = fromInt(scene->distance);
         const uint8_t effect = scene->effect;
         const bool onPress = (globals::seSound(effect)->flags & 0x10u) != 0;
-        if (onPress ? pressed == 0x40 : (held & 0x40u) != 0)
+        if (onPress ? pressed == pad::kCross : (held & pad::kCross) != 0)
             Sound_PlaySe(effect, scene->pitch, scene->note, panScale, distance);
-        if (pressed == 0x10)
+        if (pressed == pad::kTriangle)
             Se_StopOwner(static_cast<char>(scene->effect));
         return changed;
     }
@@ -1351,7 +1345,7 @@ namespace mm
         void soundTestText(GuestPtr<TitleScene> scene)
         {
             const auto box = [scene] { return scene->hintText; };
-            const uint32_t page = static_cast<uint32_t>(scene->testPage);
+            const uint32_t page = scene->testPage;
             if (page < 100)
             {
                 if (page == 1)
@@ -1360,8 +1354,8 @@ namespace mm
                     SoundTest_SeText(scene);
                 return;
             }
-            TextBox_SetText(box(), GuestPtr<char>{globals::kSoundTestHeading}, 0); // "*** Sound Test ***"
-            TextBox_AppendText(box(), GuestPtr<char>{globals::kSoundTestWait}, 0); // "Just a moment..."
+            TextBox_SetText(box(), globals::kSoundTestHeading, 0); // "*** Sound Test ***"
+            TextBox_AppendText(box(), globals::kSoundTestWait, 0); // "Just a moment..."
         }
     }
 
@@ -1375,33 +1369,33 @@ namespace mm
         int changed = 0;
         const auto setTempo = [&](int tempo) {
             scene->tempo = static_cast<int16_t>(tempo);
-            SoundCmd_MidiSetTempo(0xF, static_cast<uint16_t>(tempo), 0);
+            SoundCmd_MidiSetTempo(music::kVoice, static_cast<uint16_t>(tempo), 0);
             changed = 1;
         };
         const auto setVolume = [&](int volume) {
             scene->volume = volume;
-            SoundCmd_MidiSetVolume(0xF, volume, 0);
+            SoundCmd_MidiSetVolume(music::kVoice, volume, 0);
             changed = 1;
         };
-        if (repeated == 0x1000)
+        if (repeated == pad::kUp)
         {
             scene->song = static_cast<uint8_t>(scene->song + 1);
             changed = 1;
-            if (scene->song > 0x13)
+            if (scene->song > 19)
                 scene->song = 0;
         }
-        if (repeated == 0x4000)
+        if (repeated == pad::kDown)
         {
-            scene->song = scene->song == 0 ? 0x13 : static_cast<uint8_t>(scene->song - 1);
+            scene->song = scene->song == 0 ? 19 : static_cast<uint8_t>(scene->song - 1);
             changed = 1;
         }
         const int tempo = scene->tempo;
         if ((repeated & 0x2000u) != 0)
         {
-            if (tempo < 0xFF)
+            if (tempo < 255)
                 setTempo(tempo + 1);
         }
-        else if ((repeated & 0x8000u) != 0 && -0xFF < tempo)
+        else if ((repeated & 0x8000u) != 0 && -255 < tempo)
             setTempo(tempo - 1);
         if ((pressed & 0x200u) != 0)
             setTempo(0);
@@ -1417,34 +1411,34 @@ namespace mm
             {
                 if (static_cast<uint32_t>(scene->playingSong) == scene->song)
                 {
-                    SoundCmd_MidiSetVolume(0xF, scene->volume, 0);
-                    SoundCmd_MidiSetTempo(0xF, static_cast<uint16_t>(scene->tempo), 0);
-                    SoundCmd_MidiPlay(0xF, 7, 0, 0, 0);
+                    SoundCmd_MidiSetVolume(music::kVoice, scene->volume, 0);
+                    SoundCmd_MidiSetTempo(music::kVoice, static_cast<uint16_t>(scene->tempo), 0);
+                    SoundCmd_MidiPlay(music::kVoice, music::kSlot, 0, 0, 0);
                 }
                 else
                 {
-                    SoundCmd_MidiFade(0xF, 0, 100, 0);
-                    scene->playingSong = static_cast<int32_t>(scene->song);
+                    SoundCmd_MidiFade(music::kVoice, 0, 100, 0);
+                    scene->playingSong = scene->song;
                     scene->bankLoading = 1;
                 }
             }
-            if (pressed == 0x10 && Sound_IsBusy() == 0)
-                SoundCmd_MidiStop(0xF, 0);
+            if (pressed == pad::kTriangle && Sound_IsBusy() == 0)
+                SoundCmd_MidiStop(music::kVoice, 0);
         };
         if (scene->bankLoading == 0)
         {
             play();
             return changed;
         }
-        if ((port::load<uint32_t>(static_cast<uint32_t>(Sound_GetStatus()) + 4u) & 0x8000u) == 0)
+        if ((port::load<uint32_t>(Sound_GetStatus().address + 4u) & 0x8000u) == 0)
         {
             scene->bankLoading = 0;
-            SoundCmd_MidiClose(7, 0);
-            const GuestPtr<char> bank = GuestPtr<char>{globals::kBgmBanks} + 0x30 * static_cast<uint8_t>(scene->playingSong);
-            SoundCmd_MidiOpen(7, bank, bank + 0x10, bank + 0x20, 0);
-            SoundCmd_MidiSetVolume(0xF, scene->volume, 0);
-            SoundCmd_MidiSetTempo(0xF, static_cast<uint16_t>(scene->tempo), 0);
-            SoundCmd_MidiPlay(0xF, 7, 0, 0, 0);
+            SoundCmd_MidiClose(music::kSlot, 0);
+            const GuestPtr<char> bank = globals::kBgmBanks + 0x30 * static_cast<uint8_t>(scene->playingSong);
+            SoundCmd_MidiOpen(music::kSlot, bank, bank + 0x10, bank + 0x20, 0);
+            SoundCmd_MidiSetVolume(music::kVoice, scene->volume, 0);
+            SoundCmd_MidiSetTempo(music::kVoice, static_cast<uint16_t>(scene->tempo), 0);
+            SoundCmd_MidiPlay(music::kVoice, music::kSlot, 0, 0, 0);
             play();
             return changed;
         }
@@ -1459,20 +1453,20 @@ namespace mm
     // swaps between the effects and music pages unless a bank is loading. Returns 1 when leaving is done.
     int SoundTest_Update(GuestPtr<TitleScene> scene)
     {
-        if (globals::soundTestStarted.get() == 0)
+        if (globals::soundTestStarted == 0)
         {
-            globals::soundTestStatic.set(0);
-            globals::soundTestStarted.set(1);
+            globals::soundTestStatic = 0;
+            globals::soundTestStarted = 1;
         }
         int changed = 0;
         TexSprite_Draw(scene->titleSprite);
         A3DObject_Draw(scene->menuModel);
         const uint32_t pressed = Pad_Pressed(0);
-        const uint32_t repeated = static_cast<uint32_t>(Pad_GetRepeat());
+        const uint32_t repeated = Pad_GetRepeat();
         const uint32_t held = Pad_Held(0);
         const auto box = [scene] { return scene->hintText; };
         const auto page = [scene] { return static_cast<uint32_t>(scene->testPage); };
-        const auto setPage = [scene](uint32_t value) { scene->testPage = static_cast<int32_t>(value); };
+        const auto setPage = [scene](uint32_t value) { scene->testPage = value; };
         if (pressed == pad::kStart && page() < kStartsTest && scene->bankLoading == 0)
             setPage(kLeaves);
         switch (page())
@@ -1482,15 +1476,15 @@ namespace mm
                 setPage(kLeft);
             break;
         case kLeaves:
-            TextBox_SetText(box(), GuestPtr<char>{globals::kSoundTestHeading}, 0);
-            TextBox_AppendText(box(), GuestPtr<char>{globals::kSoundTestWait}, 0);
-            SoundCmd_MidiStop(0xF, 0);
-            SoundCmd_MidiClose(7, 0);
+            TextBox_SetText(box(), globals::kSoundTestHeading, 0);
+            TextBox_AppendText(box(), globals::kSoundTestWait, 0);
+            SoundCmd_MidiStop(music::kVoice, 0);
+            SoundCmd_MidiClose(music::kSlot, 0);
             Sound_StopAllSequences();
             SoundCmd_WaveCloseBankSet();
             Sound_ResetVoices(1);
-            SoundCmd_MidiOpen(7, GuestPtr<char>{globals::kTitleBankSq}, GuestPtr<char>{globals::kTitleBankHd},
-                              GuestPtr<char>{globals::kTitleBankBd}, 0);
+            SoundCmd_MidiOpen(music::kSlot, globals::kTitleBankSq, globals::kTitleBankHd,
+                              globals::kTitleBankBd, 0);
             setPage(page() + 1);
             break;
         case kStartsWaiting:
@@ -1501,9 +1495,9 @@ namespace mm
             }
             break;
         case kStartsBanks:
-            if ((port::load<uint32_t>(static_cast<uint32_t>(Sound_GetStatus()) + 4u) & 0x8000u) == 0)
+            if ((port::load<uint32_t>(Sound_GetStatus().address + 4u) & 0x8000u) == 0)
             {
-                SoundCmd_MidiClose(7, 0);
+                SoundCmd_MidiClose(music::kSlot, 0);
                 SoundCmd_WaveCloseBankSet();
                 Sound_ResetVoices(0);
                 Sound_LoadPlaylandBanks();
@@ -1513,7 +1507,7 @@ namespace mm
         case kStartsTest:
             scene->bankLoading = 0;
             soundTestText(scene);
-            SoundCmd_MidiFade(0xF, 0, 0x10, 0);
+            SoundCmd_MidiFade(music::kVoice, 0, 16, 0);
             scene->effect = 0;
             scene->song = 0;
             scene->pitch = 0;

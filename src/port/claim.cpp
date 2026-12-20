@@ -16,8 +16,8 @@ namespace mm
     // Supply list `index` (CLAIM.BIN section C; word offsets from the start of the file).
     GuestPtr<ClaimSupply> Claim_GetSupplies(int index)
     {
-        const uint32_t offset = GuestPtr<uint32_t>{globals::claimSupplyOffsets.get()}[index];
-        return GuestPtr<ClaimSupply>{globals::claimData.get() + offset * 4u};
+        const uint32_t offset = globals::claimSupplyOffsets[index];
+        return (globals::claimData.get() + static_cast<int32_t>(offset)).as<ClaimSupply>();
     }
 
     namespace
@@ -25,9 +25,9 @@ namespace mm
         // The claim texts (0x1BDA74): two halfword tables of offsets into the texts, the second for codes with bit 15.
         int claimText(uint32_t code)
         {
-            const GuestPtr<uint16_t> texts{globals::claimTexts.get()};
+            const GuestPtr<uint16_t> texts = globals::claimTexts;
             const GuestPtr<uint16_t> table = texts + texts[(code & 0x8000u) != 0 ? 1 : 0];
-            return static_cast<int>(texts.address + table[static_cast<int32_t>(code & 0xFFFF7FFFu)]);
+            return texts.address + table[code & 0xFFFF7FFFu];
         }
     }
 
@@ -36,12 +36,12 @@ namespace mm
     // Claim list `index` (CLAIM.BIN section B) and item group `index` (section D, from 0x8000; 0-ended ids).
     GuestPtr<ClaimEntry> Claim_GetList(int index)
     {
-        return GuestPtr<ClaimEntry>{globals::claimData.get() + 4u * GuestPtr<uint32_t>{globals::claimListOffsets.get()}[index]};
+        return (globals::claimData.get() + static_cast<int32_t>(globals::claimListOffsets[index])).as<ClaimEntry>();
     }
 
     GuestPtr<uint16_t> Claim_GetGroup(uint32_t index)
     {
-        return GuestPtr<uint16_t>{globals::claimData.get() + 4u * GuestPtr<uint32_t>{globals::claimGroupOffsets.get()}[static_cast<int32_t>(index & 0x7FFFu)]};
+        return (globals::claimData.get() + static_cast<int32_t>(globals::claimGroupOffsets[index & 0x7FFFu])).as<uint16_t>();
     }
 
     // The text of the item of entry `line` of claim list `claim`.
@@ -55,8 +55,7 @@ namespace mm
     {
         port::GuestLocal<GameFile> file;
         File_ctor(file, 0);
-        globals::claimData.set(static_cast<uint32_t>(File_LoadWhole(file, GuestPtr<char>{globals::kPathClaimBin},
-                                                                    GuestPtr<int32_t>{0u})));
+        globals::claimData = File_LoadWhole(file, globals::kPathClaimBin, null).as<uint32_t>();
         struct Section
         {
             uint32_t global;
@@ -69,7 +68,7 @@ namespace mm
         };
         for (const Section &section : sections)
         {
-            const GuestPtr<uint32_t> data{globals::claimData.get()};
+            const GuestPtr<uint32_t> data = globals::claimData;
             *GuestPtr<uint32_t>{section.global} = data.address + data[section.word] * 4u;
         }
         File_dtor(file, -1);
@@ -93,12 +92,12 @@ namespace mm
     {
         if (level == 0)
         {
-            *colour = *GuestPtr<Vec4>{globals::kClaimIconNoColour};
+            *colour = *globals::kClaimIconNoColour;
             return;
         }
         const uint32_t id = (icon & 0x8000u) ? (icon & 0x7FFFu) + 0x40u : icon & 0xFFFFu;
-        const int set = GuestPtr<uint8_t>{globals::claimIconSets.get()}[static_cast<int32_t>(id)];
-        *colour = GuestPtr<Vec4>{globals::claimIconColours.get()}[level - 1 + set * 2];
+        const int set = globals::claimIconSets[id];
+        *colour = globals::claimIconColours[level - 1 + set * 2];
     }
 
     // ---- a building's claims
@@ -111,19 +110,19 @@ namespace mm
         const int level = ClaimMeter_Level(obj->claimMeter);
         if (level == 0)
         {
-            *colour = *GuestPtr<Vec4>{globals::kDefaultColour};
+            *colour = *globals::kDefaultColour;
             return;
         }
         ClaimIcon_GetColor(Claim_GetList(btype->claimB)[obj->claimSlot].id, level, colour);
         ps2f scale;
         if (level == 1)
         {
-            const int phase = globals::frameCounter.get() % 60;
+            const int phase = globals::frameCounter % 60;
             scale = fromInt(phase < 31 ? phase + 70 : 130 - phase) / ps2f(100.0f);
         }
         else
         {
-            const int phase = globals::frameCounter.get() % 20;
+            const int phase = globals::frameCounter % 20;
             scale = fromInt(phase < 11 ? phase + 50 : 70 - phase) / ps2f(60.0f);
         }
         colour->x = colour->x * scale;
@@ -186,7 +185,7 @@ namespace mm
         obj->claimMeter = static_cast<uint16_t>(obj->claimMeter + increase);
         if (globals::claimThresholds()->low < obj->claimMeter)
             BldgClaims_WeighNeighbours(btype, city, obj);
-        if (obj->claimMeter >= 0xFF)
+        if (obj->claimMeter >= 255)
         {
             obj->flags |= object_flag::kMeterMaxed;
             obj->claimTimer = globals::claimThresholds()->holdTime;
@@ -232,7 +231,7 @@ namespace mm
                 else
                 {
                     total += supply->value;
-                    if (total > 0xFE)
+                    if (total > 254)
                         return 0xFF;
                 }
             }
@@ -252,14 +251,14 @@ namespace mm
         port::GuestFrame<0x40> frame;
         const uint32_t sp = frame.ptr().address;
         const GuestPtr<uint8_t> weights{sp};
-        const GuestPtr<TileRect> rect{sp + 0x30u};
+        const GuestPtr<TileRect> rect = frame.local<TileRect>(0x30);
         const GuestPtr<ClaimEntry> claims = Claim_GetList(btype->claimB);
         const int x0 = xOf(obj->tile), z0 = zOf(obj->tile), x1 = x0 + btype->size, z1 = z0 + btype->size;
         int sum = 0;
         uint32_t k = 0;
         for (GuestPtr<ClaimEntry> entry = claims; entry->id != 0; ++entry, ++k)
         {
-            if (entry->id == 0x32)
+            if (entry->id == kRoadClaim)
                 weights[k] = obj->entranceTile == kNoTile ? static_cast<uint8_t>(entry->value) : 0;
             else
             {
@@ -293,7 +292,7 @@ namespace mm
     void BldgClaims_Spread(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj)
     {
         port::GuestFrame<0x180> frame;
-        const GuestPtr<uint16_t> seen{frame.ptr().address + 0x20u};
+        const GuestPtr<uint16_t> seen = frame.local<uint16_t>(0x20);
         int seenCount = 0;
         const GuestPtr<ClaimThresholds> limits = globals::claimThresholds();
         const GuestPtr<ClaimEntry> claim = Claim_GetList(btype->claimB) + obj->claimSlot;
@@ -302,20 +301,20 @@ namespace mm
         GuestPtr<uint8_t> weight{globals::kClaimWeights}; // 13 by 13, every second tile around
         for (int dz = -12; dz <= 12; dz += 2)
         {
-            const int z = (tile >> 7) + half + dz;
+            const int z = zOf(tile) + half + dz;
             if (z < 0)
             {
                 weight = weight + 13;
                 continue;
             }
-            if (z > 0x7F)
+            if (z > 127)
                 return;
             for (int dx = -12; dx < 13; dx += 2, ++weight)
             {
-                const int x = (tile & 0x7F) + half + dx;
+                const int x = xOf(tile) + half + dx;
                 if (x < 0)
                     continue;
-                if (x > 0x7F)
+                if (x > 127)
                 {
                     weight = weight + ((12 - dx) / 2 + 1);
                     break;
@@ -342,7 +341,7 @@ namespace mm
                         {
                             const int before = claimBand(other->claimMeter);
                             other->claimMeter = static_cast<uint16_t>(other->claimMeter + *weight * limits->spreadStep);
-                            if (other->claimMeter > 0xFE)
+                            if (other->claimMeter > 254)
                             {
                                 other->flags |= object_flag::kMeterMaxed;
                                 other->claimTimer = limits->holdTime;
@@ -366,7 +365,7 @@ namespace mm
         // nearby buildings (the footprint widened by the claim's reach; the rectangle in `rect`).
         uint32_t claimValue(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj, GuestPtr<ClaimEntry> entry, GuestPtr<TileRect> rect)
         {
-            if (entry->id == 0x32)
+            if (entry->id == kRoadClaim)
                 return obj->entranceTile == kNoTile ? entry->value : 0u;
             const int reach = entry->reach;
             const int x = xOf(obj->tile), z = zOf(obj->tile);
@@ -387,7 +386,7 @@ namespace mm
             obj->claimMeter = 0;
             city->paydayScore = city->paydayScore + 1;
             obj->variant = 1; // starts the count shown with the claim met
-            Se_RequestForObject(obj->tile, 3, 0x1B, 0, 1, 0x28);
+            Se_RequestForObject(obj->tile, 3, 0x1B, 0, 1, 40);
             Minimap_Plot(city->minimap, obj->tile, btype->size, 5, 0);
         }
     }
@@ -406,7 +405,7 @@ namespace mm
         static_assert(offsetof(Locals, nearby) == 0x10 && sizeof(Locals) == 0x20);
         port::GuestFrameOf<Locals> frame;
         const GuestPtr<ClaimEntry> claim = Claim_GetList(btype->claimB) + obj->claimSlot;
-        const int value = static_cast<int>(claimValue(btype, city, obj, claim, frame.at(&Locals::nearby)));
+        const int value = claimValue(btype, city, obj, claim, frame.at(&Locals::nearby));
         const int timer = obj->claimTimer;
         if (value < timer)
         {
@@ -447,19 +446,18 @@ namespace mm
     void BldgClaims_WeighNeighbours(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj)
     {
         port::GuestFrame<0x1C0> frame;
-        const uint32_t sp = frame.ptr().address;
-        const GuestPtr<uint8_t> weights{sp + 0x20u};
-        const GuestPtr<TileRect> rect{sp + 0x50u};
-        const GuestPtr<uint16_t> seen{sp + 0x60u};
+        const GuestPtr<uint8_t> weights = frame.local<uint8_t>(0x20);
+        const GuestPtr<TileRect> rect = frame.local<TileRect>(0x50);
+        const GuestPtr<uint16_t> seen = frame.local<uint16_t>(0x60);
         const GuestPtr<ClaimThresholds> limits = globals::claimThresholds();
         // The tally of a claim: two per item (need, wish), the groups from 0x40.
         const auto slotOf = [](GuestPtr<ClaimEntry> entry) {
             uint32_t id = entry->id;
             if (id >= 0x8000)
                 id -= 0x7FC0;
-            return GuestPtr<ClaimTally>{globals::kClaimTallies + 4u * entry->wish + 8u * id};
+            return (globals::claimTallies.as<uint32_t>() + static_cast<int32_t>(entry->wish + 2u * id)).as<ClaimTally>();
         };
-        sdk::memset(globals::kClaimTallies, 0, 0x300);
+        sdk::memset(globals::claimTallies, 0, 0x300);
         const GuestPtr<ClaimEntry> claims = Claim_GetList(btype->claimB);
         uint32_t k = 0;
         for (GuestPtr<ClaimEntry> entry = claims; entry->id != 0; ++entry, ++k)
@@ -475,20 +473,20 @@ namespace mm
         bool full = false;
         for (int dz = -12; dz <= 12 && !full; dz += 2)
         {
-            const int z = (tile >> 7) + half + dz;
+            const int z = zOf(tile) + half + dz;
             if (z < 0)
             {
                 weight = weight + 13;
                 continue;
             }
-            if (z > 0x7F)
+            if (z > 127)
                 break;
             for (int dx = -12; dx < 13 && !full; dx += 2, ++weight)
             {
-                const int x = (tile & 0x7F) + half + dx;
+                const int x = xOf(tile) + half + dx;
                 if (x < 0)
                     continue;
-                if (x > 0x7F)
+                if (x > 127)
                 {
                     weight = weight + ((12 - dx) / 2 + 1);
                     break;
@@ -531,9 +529,9 @@ namespace mm
             }
         }
         uint32_t bestId = 0, bestFlag = 0, bestMeters = 0, bestWeights = 0;
-        for (uint32_t i = 0; i < 0xC0u; ++i)
+        for (uint32_t i = 0; i < 192u; ++i)
         {
-            const GuestPtr<ClaimTally> slot = GuestPtr<ClaimTally>{globals::kClaimTallies} + static_cast<int32_t>(i);
+            const GuestPtr<ClaimTally> slot = globals::claimTallies + i;
             if (slot->own == 0 || !(bestMeters < slot->meters))
                 continue;
             bestId = i >> 1;
@@ -543,7 +541,7 @@ namespace mm
         }
         if (bestWeights == 0)
             return;
-        if (static_cast<int32_t>(bestId) > 0x3F)
+        if (static_cast<int32_t>(bestId) > 63)
             bestId += 0x7FC0;
         const GuestPtr<ClaimEntry> own = claims + obj->claimSlot;
         if (bestId == own->id && bestFlag == own->wish)
@@ -592,7 +590,7 @@ namespace mm
     // meter is above the high threshold and the family has not phoned yet, else 0.
     int Wants_CheckEntry(GuestPtr<WantsWin>, GuestPtr<CityScene> city, GuestPtr<uint16_t> entry)
     {
-        const GuestPtr<Want> want{entry.address};
+        const GuestPtr<Want> want = entry.as<Want>();
         if (Family_InCity(want->family) == 0)
             return 2;
         const GuestPtr<MapObject> obj = Map_GetRecord(city->map, want->object);
@@ -615,17 +613,17 @@ namespace mm
     // down by four.
     void Wants_Prune(GuestPtr<WantsWin> wants, GuestPtr<CityScene> city)
     {
-        if (globals::wantsPruneStarted.get() == 0)
+        if (globals::wantsPruneStarted == 0)
         {
-            globals::wantsPruneTimer.set(0);
-            globals::wantsPruneStarted.set(1);
+            globals::wantsPruneTimer = 0;
+            globals::wantsPruneStarted = 1;
         }
-        globals::wantsPruneTimer.set(globals::wantsPruneTimer.get() + 1);
-        if (globals::wantsPruneTimer.get() < 121)
+        ++globals::wantsPruneTimer;
+        if (globals::wantsPruneTimer < 121)
             return;
-        globals::wantsPruneTimer.set(0);
+        globals::wantsPruneTimer = 0;
         const auto remove = [&](int i) {
-            for (int k = wants->index[i].offset; k + 4 < 0x100; ++k)
+            for (int k = wants->index[i].offset; k + 4 < 256; ++k)
                 wants->data[k] = wants->data[k + 4];
             wants->wordsUsed = static_cast<uint16_t>(wants->wordsUsed - 4);
             for (int k = i; k + 1 < 64; ++k)
@@ -641,7 +639,7 @@ namespace mm
             if (wants->index[i].held != 0)
                 continue;
             const GuestPtr<Want> want = (wants.field(&WantsWin::data) + wants->index[i].offset).as<Want>();
-            const int state = Wants_CheckEntry(wants, city, GuestPtr<uint16_t>{want.address});
+            const int state = Wants_CheckEntry(wants, city, want.as<uint16_t>());
             const auto phone = [&] { return PhoneCall_Post(city->phoneCalls, want->person, want->family, want->member, 0) != 0; };
             if (state == 2)
                 remove(i--);
@@ -712,7 +710,7 @@ namespace mm
         want->object = person->home;
         want->family = person->family;
         want->member = person->member;
-        want->claimSlot = static_cast<uint32_t>(claimSlot);
+        want->claimSlot = claimSlot;
         const GuestPtr<MapObject> obj = Map_GetRecord(city->map, want->object);
         want->called = globals::claimThresholds()->high < obj->claimMeter ? 1 : 0;
         wants->index[wants->count].offset = wants->wordsUsed;
@@ -736,7 +734,7 @@ namespace mm
             if (wants->index[i].held != 0)
                 continue;
             const GuestPtr<Want> want = (wants.field(&WantsWin::data) + wants->index[i].offset).as<Want>();
-            const int state = Wants_CheckEntry(wants, city, GuestPtr<uint16_t>{want.address});
+            const int state = Wants_CheckEntry(wants, city, want.as<uint16_t>());
             if (state == 0 || state == 3)
             {
                 *claimSlot = want->claimSlot;
@@ -747,9 +745,9 @@ namespace mm
         }
     }
 
-    void Wants_SaveState(GuestPtr<WantsWin> wants, GuestPtr<McManager> mc) { SaveFile_Write(mc, wants, 0x504); }
+    void Wants_SaveState(GuestPtr<WantsWin> wants, GuestPtr<McManager> mc) { SaveFile_Write(mc, wants, offsetof(WantsWin, model)); }
 
-    void Wants_LoadState(GuestPtr<WantsWin> wants, GuestPtr<McManager> mc) { SaveFile_Read(mc, wants, 0x504); }
+    void Wants_LoadState(GuestPtr<WantsWin> wants, GuestPtr<McManager> mc) { SaveFile_Read(mc, wants, offsetof(WantsWin, model)); }
 
     // ---- the wants window
 
@@ -770,7 +768,7 @@ namespace mm
     GuestPtr<WantsWin> WantsWin_ctor(GuestPtr<WantsWin> wants)
     {
         Wants_ctor(wants);
-        wants->model = globals::wantsModel.get();
+        wants->model = globals::wantsModel;
         wants->state = kShut;
         wants->matrix = GuestPtr<Vec4>::of(wants->model->matrix[0]);
         const GuestPtr<Vec4> place{globals::kWantsWinClosed};
@@ -779,7 +777,7 @@ namespace mm
         wants->matrix[3].z = place->z;
         wants->animTime = 0.0f;
         for (GuestPtr<TextBox> &text : wants->texts)
-            text = GuestPtr<TextBox>{0u};
+            text = null;
         wants->page = 0;
         wants->pageCount = 10;
         wants->textsShown = 0;
@@ -799,9 +797,9 @@ namespace mm
             return;
         }
         const GuestPtr<Family> family = Family_Get(want->family, 0);
-        const int claimLine = Claim_GetLine(globals::buildingType(family->homeType)->claimB, static_cast<int32_t>(want->claimSlot));
+        const int claimLine = Claim_GetLine(globals::buildingType(family->homeType)->claimB, want->claimSlot);
         const GuestPtr<FamilyMember> member = GuestPtr<FamilyMember>::of(family->members[0]) + want->member;
-        sdk::sprintf(out.address, globals::kWantsTextLine, GuestPtr<char>::of(member->givenName[0]).address,
+        sdk::sprintf(out, globals::kWantsTextLine, GuestPtr<char>::of(member->givenName[0]).address,
                      GuestPtr<char>::of(member->surname[0]).address, claimLine);
     }
 
@@ -841,8 +839,8 @@ namespace mm
         };
         // The page's lines and numbers: the two wants lines in texts[0] and texts[1] (after emptying them) and the two page numbers.
         const auto fillPage = [&](GuestPtr<char> buffer) {
-            TextBox_SetText(box(0), GuestPtr<char>{globals::kWantsEmptyText}, 0);
-            TextBox_SetText(box(1), GuestPtr<char>{globals::kWantsEmptyText}, 0);
+            TextBox_SetText(box(0), globals::kWantsEmptyText, 0);
+            TextBox_SetText(box(1), globals::kWantsEmptyText, 0);
             const int32_t first = wants->page << 1;
             Text_FormatPadded(buffer, first + 1, 4);
             TextBox_SetText(box(2), buffer, 0);
@@ -869,7 +867,7 @@ namespace mm
             city->hudVisible[1] = 0;
             city->hudVisible[2] = 0;
             applicantsEnabled(0);
-            Sound_PlaySe(se::kOpen, 0, 0x3C, 0.0f, 0.0f);
+            Sound_PlaySe(se::kOpen, 0, kOwnPitch, 0.0f, 0.0f);
             return;
         case kOpening:
         {
@@ -885,18 +883,18 @@ namespace mm
             if (!(wants->animTime < ps2f(25.0f)))
             {
                 wants->state = kReading;
-                wants->texts[0] = GuestPtr<TextBox>{lifetime::newTextBox(8, 0xA, -2)};
-                TextBox_SetPos(box(0), 0x7240, 0x7DE0, -0x100000);
-                TextBox_SetCharSize(box(0), 0, 0, 0xB0, 0);
-                wants->texts[1] = GuestPtr<TextBox>{lifetime::newTextBox(8, 0xA, -2)};
-                TextBox_SetPos(box(1), 0x8260, 0x7DE0, -0x100000);
-                TextBox_SetCharSize(box(1), 0, 0, 0xB0, 0);
-                wants->texts[2] = GuestPtr<TextBox>{lifetime::newTextBox(4, 1, -2)};
-                TextBox_SetPos(box(2), 0x7600, 0x8440, -0x100000);
-                TextBox_SetCharSize(box(2), 0, 0x90, 0, 0xA0);
-                wants->texts[3] = GuestPtr<TextBox>{lifetime::newTextBox(4, 1, -2)};
-                TextBox_SetPos(box(3), 0x8540, 0x8440, -0x100000);
-                TextBox_SetCharSize(box(3), 0, 0x90, 0, 0xA0);
+                wants->texts[0] = lifetime::newTextBox(8, 10, -2);
+                TextBox_SetPos(box(0), screen::x(100), screen::y(78), -0x100000);
+                TextBox_SetCharSize(box(0), 0, 0, screen::size(11), 0);
+                wants->texts[1] = lifetime::newTextBox(8, 10, -2);
+                TextBox_SetPos(box(1), screen::x(358), screen::y(78), -0x100000);
+                TextBox_SetCharSize(box(1), 0, 0, screen::size(11), 0);
+                wants->texts[2] = lifetime::newTextBox(4, 1, -2);
+                TextBox_SetPos(box(2), screen::x(160), screen::y(180), -0x100000);
+                TextBox_SetCharSize(box(2), 0, screen::size(9), 0, screen::size(10));
+                wants->texts[3] = lifetime::newTextBox(4, 1, -2);
+                TextBox_SetPos(box(3), screen::x(404), screen::y(180), -0x100000);
+                TextBox_SetCharSize(box(3), 0, screen::size(9), 0, screen::size(10));
                 fillPage(frame.at(&Locals::opened));
             }
             wants->textsShown = 0;
@@ -911,14 +909,14 @@ namespace mm
                 if (box(1))
                 {
                     TextBox_dtor(box(1), 1);
-                    wants->texts[1] = GuestPtr<TextBox>{0u};
+                    wants->texts[1] = null;
                 }
                 if (box(0))
                 {
                     TextBox_dtor(box(0), 1);
-                    wants->texts[0] = GuestPtr<TextBox>{0u};
+                    wants->texts[0] = null;
                 }
-                Sound_PlaySe(se::kClose, 0, 0x3C, 0.0f, 0.0f);
+                Sound_PlaySe(se::kClose, 0, kOwnPitch, 0.0f, 0.0f);
             }
             else if ((Pad_Held(0) & pad::kLeft) != 0u)
             {
@@ -950,7 +948,7 @@ namespace mm
             {
                 wants->page = wants->page + (back ? -1 : 1);
                 fillPage(back ? frame.at(&Locals::back) : frame.at(&Locals::forward));
-                Sound_PlaySe(se::kTurnPage, 0, 0x3C, 0.0f, 0.0f);
+                Sound_PlaySe(se::kTurnPage, 0, kOwnPitch, 0.0f, 0.0f);
             }
             A3D_Animate(model(), 0, ps2f(120.0f) + wants->animTime);
             if (back)
@@ -1011,10 +1009,10 @@ namespace mm
     {
         if (wants)
         {
-            for (uint32_t offset = 0x508u; offset <= 0x514u; offset += 4u)
-                lifetime::deleteTextBox(wants.address + offset);
+            for (GuestPtr<TextBox> &text : wants->texts)
+                lifetime::destroy(text);
             if (0 < deleteFlag)
-                sdk::operator_delete(wants.address);
+                sdk::operator_delete(wants);
         }
         return wants;
     }

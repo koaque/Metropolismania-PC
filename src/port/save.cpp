@@ -3,52 +3,58 @@
 
 #include "game_functions.h"
 #include "game_globals.h"
+#include "lifetime.h"
 #include "sdk.h"
 
 #include <cstddef>
 
 namespace mm
 {
+    namespace
+    {
+        constexpr int kIconBytes = 0x13968; // DATA\STATIC.ICO, the save's icon
+    }
+
     // ---- the open save file
 
     namespace
     {
-        int queueOf(GuestPtr<McManager> mc) { return static_cast<int>(mc->queue.address); }
+        GuestPtr<void> queueOf(GuestPtr<McManager> mc) { return mc->queue; }
     }
 
     int SaveFile_GetResult(GuestPtr<McManager> mc, int request) { return McQueue_GetResult(queueOf(mc), request); }
 
     int SaveFile_IsDone(GuestPtr<McManager> mc, int request) { return McQueue_IsDone(queueOf(mc), request); }
 
-    int SaveFile_Close(GuestPtr<McManager> mc) { return McQueue_Close(queueOf(mc), mc->fd, GuestPtr<int32_t>{0}); }
+    int SaveFile_Close(GuestPtr<McManager> mc) { return McQueue_Close(queueOf(mc), mc->fd, null); }
 
     int SaveFile_Read(GuestPtr<McManager> mc, GuestPtr<void> buffer, int size)
     {
-        return McQueue_Read(queueOf(mc), mc->fd, buffer, size, GuestPtr<int32_t>{0});
+        return McQueue_Read(queueOf(mc), mc->fd, buffer, size, null);
     }
 
     // Opens the current save file (its card port and name are kept at 0x1BDB94/0x1BDB98) with `mode`; the
     // descriptor arrives in mc->fd.
     int SaveFile_Open(GuestPtr<McManager> mc, int mode)
     {
-        return McQueue_Open(queueOf(mc), globals::saveFilePort.get(), globals::saveFileName.get(), mode,
+        return McQueue_Open(queueOf(mc), globals::saveFilePort, globals::saveFileName, mode,
                             GuestPtr<int32_t>::of(mc->fd));
     }
 
     // Writes a block to the open save file (a queued request without a result word).
     int SaveFile_Write(GuestPtr<McManager> mc, GuestPtr<void> buffer, int size)
     {
-        return McQueue_Write(static_cast<int>(mc->queue.address), mc->fd, buffer, size, GuestPtr<int32_t>{0});
+        return McQueue_Write(mc->queue, mc->fd, buffer, size, null);
     }
 
-    int SaveFile_PollDone(GuestPtr<McManager> mc) { return McQueue_IsDone(static_cast<int>(mc->queue.address), mc->request); }
+    int SaveFile_PollDone(GuestPtr<McManager> mc) { return McQueue_IsDone(mc->queue, mc->request); }
 
     void SaveFile_ResetState(GuestPtr<McManager> mc) { mc->state = 0; }
 
     // Deletes icon.sys from the directory; both card types are to be checked again (-1).
     void SaveFile_DeleteIconSys(GuestPtr<McManager> mc, int dir)
     {
-        mc->request = McQueue_Delete(static_cast<int>(mc->queue.address), dir, GuestPtr<char>{globals::kIconSysName});
+        mc->request = McQueue_Delete(mc->queue, dir, globals::kIconSysName);
         globals::cardTypeChecked[0] = -1;
         globals::cardTypeChecked[1] = -1;
     }
@@ -59,15 +65,15 @@ namespace mm
     {
         if (mc->state == 0)
         {
-            mc->request = McQueue_Format(static_cast<int>(mc->queue.address), port,
-                                         GuestPtr<int32_t>{globals::formatResult.address});
+            mc->request = McQueue_Format(mc->queue, port,
+                                         globals::formatResult.ptr());
             ++mc->state;
             return 0;
         }
-        if (mc->state != 1 || McQueue_IsDone(static_cast<int>(mc->queue.address), mc->request) == 0)
+        if (mc->state != 1 || McQueue_IsDone(mc->queue, mc->request) == 0)
             return 0;
         mc->state = 0;
-        return globals::formatResult.get() != 0 ? 2 : 1;
+        return globals::formatResult != 0 ? 2 : 1;
     }
 
     // Gets the save directory of card `port` ready, a step per call (the state is mc->state): ask for the card's type (2 is a PS2
@@ -76,9 +82,9 @@ namespace mm
     // is not a PS2 card or the directory is missing and may not be made.
     int SaveFile_PrepareDir(GuestPtr<McManager> mc, int portNumber, GuestPtr<char> name, int allowCreate)
     {
-        globals::saveFilePort.set(portNumber);
-        globals::saveFileName.set(name);
-        const int queue = static_cast<int>(mc->queue.address);
+        globals::saveFilePort = portNumber;
+        globals::saveFileName = name;
+        const GuestPtr<void> queue = mc->queue;
         const GuestPtr<int32_t> result = GuestPtr<int32_t>::of(mc->result);
         const auto advance = [&] { mc->state = mc->state + 1; };
         const auto isDone = [&] { return McQueue_IsDone(queue, mc->request) != 0; };
@@ -87,7 +93,7 @@ namespace mm
         case 0:
         case 5:
             mc->request = McQueue_GetInfo(queue, portNumber, globals::cardType + portNumber, globals::cardFree + portNumber,
-                                          globals::cardFormatted + portNumber, GuestPtr<int32_t>{0u});
+                                          globals::cardFormatted + portNumber, null);
             advance();
             break;
         case 1:
@@ -104,7 +110,7 @@ namespace mm
             advance();
             break;
         case 3:
-            mc->request = McQueue_Chdir(queue, portNumber, name, GuestPtr<char>{0u}, result);
+            mc->request = McQueue_Chdir(queue, portNumber, name, null, result);
             advance();
             break;
         case 4:
@@ -134,7 +140,7 @@ namespace mm
                 return 2;
             }
             mc->request = McQueue_Mkdir(queue, portNumber, name);
-            mc->request = McQueue_Chdir(queue, portNumber, name, GuestPtr<char>{0u}, result);
+            mc->request = McQueue_Chdir(queue, portNumber, name, null, result);
             advance();
             break;
         case 8:
@@ -149,17 +155,17 @@ namespace mm
             }
             break;
         case 9:
-            mc->iconBuffer = sdk::malloc(0x13968u);
-            mc->request = File_Open(mc->file, GuestPtr<char>{globals::kPathStaticIco});
-            mc->request = File_Read(mc->file, GuestPtr<void>{mc->iconBuffer}, 1, 0x13968, 0);
+            mc->iconBuffer = sdk::malloc(kIconBytes);
+            mc->request = File_Open(mc->file, globals::kPathStaticIco);
+            mc->request = File_Read(mc->file, mc->iconBuffer, 1, kIconBytes, 0);
             advance();
             break;
         case 10:
-            if (FileQueue_IsDone(static_cast<int>(mc->file.address), mc->request) != 0)
+            if (FileQueue_IsDone(mc->file, mc->request) != 0)
                 advance();
             break;
         case 11:
-            mc->request = McQueue_Open(queue, portNumber, GuestPtr<char>{globals::kStaticIcoName}, 0x202,
+            mc->request = McQueue_Open(queue, portNumber, globals::kStaticIcoName, 0x202,
                                        GuestPtr<int32_t>::of(mc->fd));
             advance();
             [[fallthrough]];
@@ -168,8 +174,8 @@ namespace mm
                 advance();
             break;
         case 13:
-            mc->request = McQueue_Write(queue, mc->fd, GuestPtr<void>{mc->iconBuffer}, 0x13968, GuestPtr<int32_t>{0u});
-            mc->request = McQueue_Close(queue, mc->fd, GuestPtr<int32_t>{0u});
+            mc->request = McQueue_Write(queue, mc->fd, mc->iconBuffer, kIconBytes, null);
+            mc->request = McQueue_Close(queue, mc->fd, null);
             advance();
             break;
         case 14:
@@ -181,12 +187,12 @@ namespace mm
             advance();
             break;
         case 16:
-            if (FileQueue_IsDone(static_cast<int>(mc->file.address), mc->request) != 0)
+            if (FileQueue_IsDone(mc->file, mc->request) != 0)
             {
-                if (mc->iconBuffer != 0u)
+                if (mc->iconBuffer)
                 {
                     sdk::free(mc->iconBuffer);
-                    mc->iconBuffer = 0u;
+                    mc->iconBuffer = null;
                 }
                 mc->state = 0;
             }
@@ -201,7 +207,7 @@ namespace mm
     // given): the request is kept in request and the two state words at 0x1BDB78 and 0x1BDB7C go back to -1.
     void SaveFile_WriteIconSys(GuestPtr<McManager> mc, int port, GuestPtr<void> title, GuestPtr<int32_t> result)
     {
-        mc->request = McSave_WriteIconSys(static_cast<int>(mc->queue.address), port, title, result);
+        mc->request = McSave_WriteIconSys(mc->queue, port, title, result);
         globals::cardTypeChecked[0] = -1;
         globals::cardTypeChecked[1] = -1;
     }
@@ -212,16 +218,9 @@ namespace mm
     // state and the card type, free space and formatted flag of both ports.
     GuestPtr<McManager> McManager_ctor(GuestPtr<McManager> mc)
     {
-        const uint32_t queueMemory = sdk::operator_new(1u);
-        uint32_t queue = queueMemory;
-        if (queueMemory != 0u)
-            queue = static_cast<uint32_t>(McQueue_ctor(static_cast<int>(queueMemory)));
-        mc->queue = GuestPtr<void>{queue};
-        const uint32_t fileMemory = sdk::operator_new(8u);
-        uint32_t file = fileMemory;
-        if (fileMemory != 0u)
-            file = File_ctor(GuestPtr<GameFile>{fileMemory}, 0).address;
-        mc->file = GuestPtr<GameFile>{file};
+        const GuestPtr<void> queue = sdk::operator_new(1u);
+        mc->queue = queue ? McQueue_ctor(queue) : queue;
+        mc->file = lifetime::create(File_ctor, 0);
         McManager_InitSlots();
         mc->scanState = 0;
         // Card type, free space and formatted flag of port 0, then of port 1.
@@ -251,7 +250,7 @@ namespace mm
         int found = 0;
         for (int slot = 0; slot < 16; ++slot)
         {
-            const uint32_t s = static_cast<uint32_t>(slot);
+            const uint32_t s = slot;
             if (!globals::saveSlotUsed(s))
                 continue;
             if (found == index)
@@ -261,7 +260,7 @@ namespace mm
             }
             ++found;
         }
-        return GuestPtr<CardDirEntry>{0u};
+        return null;
     }
 
     // The save's title for the memory card browser: the prefix, then the city name in full-width characters
@@ -269,22 +268,20 @@ namespace mm
     // followed by the months played, approval, population and stage as little-endian bytes.
     void McManager_BuildSaveTitle(GuestPtr<McManager>, GuestPtr<CityScene> city, GuestPtr<SaveTitle> title)
     {
-        const uint32_t out = title.address;
+        const GuestPtr<char> out = title.as<char>(), cityName = globals::stageName(0);
         sdk::strcpy(out, globals::kSaveTitlePrefix);
-        const GuestPtr<char> cityName{globals::kStageState};
         if (*cityName == 0)
             sdk::strcat(out, globals::kSaveTitleDefault);
         else
         {
-            uint32_t dst = out + static_cast<uint32_t>(sdk::strlen(out));
-            for (GuestPtr<char> src = cityName; *src != 0; ++src, dst += 2u)
+            GuestPtr<char> dst = out + sdk::strlen(out);
+            for (GuestPtr<char> src = cityName; *src != 0; ++src, dst = dst + 2)
             {
                 const char c = *src;
-                const uint32_t glyph = c < 0x20 || c >= 0x7E ? globals::kFullWidthUnknown
-                                                             : globals::kFullWidthAscii + 2u * static_cast<uint32_t>(c - 0x20);
+                const GuestPtr<uint16_t> glyph = c < 32 || c >= 126 ? globals::kFullWidthUnknown : globals::kFullWidthAscii + (c - 0x20);
                 sdk::memcpy(dst, glyph, 2);
             }
-            *GuestPtr<char>{dst} = 0;
+            *dst = 0;
         }
         const auto putShort = [](uint8_t (&bytes)[2], int32_t value) {
             bytes[0] = static_cast<uint8_t>(value);
@@ -294,7 +291,7 @@ namespace mm
         putShort(title->months, city->monthCount);
         title->approval = static_cast<int8_t>(city->approval);
         putShort(title->population, city->map->population);
-        putShort(title->stage, globals::stageState()->stage);
+        putShort(title->stage, globals::stageState->stage);
     }
 
     // The directory entry of the save named `name` on a card (slots 0-7 for card 0, 8-15 for card 1), or 0.
@@ -304,10 +301,10 @@ namespace mm
         for (uint32_t slot = first; slot < end; ++slot)
         {
             const GuestPtr<CardDirEntry> entry = globals::saveSlotEntry(slot);
-            if (globals::saveSlotUsed(slot) && sdk::strcmp(GuestPtr<char>::of(entry->name[0]).address, name.address) == 0)
+            if (globals::saveSlotUsed(slot) && sdk::strcmp(GuestPtr<char>::of(entry->name[0]), name) == 0)
                 return entry;
         }
-        return GuestPtr<CardDirEntry>{0u};
+        return null;
     }
 
     // The card's status for the menus: being checked while its type changed since the last check or the last result names a new
@@ -324,7 +321,7 @@ namespace mm
             return card_status::kNoCard;
         if (globals::cardFormatted[card] == 0)
             return card_status::kUnformatted;
-        return globals::cardFree[card] < 0x3EE ? card_status::kFull : card_status::kReady;
+        return globals::cardFree[card] < 1006 ? card_status::kFull : card_status::kReady;
     }
 
     // Forgets both cards and every save slot.
@@ -356,12 +353,12 @@ namespace mm
 
     // The save slot number `index` among those with entries and a title (16 slots, 8 per card): its folder name,
     // and its card.
-    int McManager_GetSaveFolder(GuestPtr<McManager>, int index, GuestPtr<int32_t> card)
+    GuestPtr<char> McManager_GetSaveFolder(GuestPtr<McManager>, int index, GuestPtr<int32_t> card)
     {
         int found = 0;
         for (int i = 0; i < 16; ++i)
         {
-            if (!globals::saveSlotUsed(static_cast<uint32_t>(i)))
+            if (!globals::saveSlotUsed(i))
                 continue;
             if (found != index)
             {
@@ -369,9 +366,9 @@ namespace mm
                 continue;
             }
             *card = i / 8;
-            return static_cast<int>(globals::saveSlotFolder(static_cast<uint32_t>(i)));
+            return globals::saveSlotFolder(i);
         }
-        return 0;
+        return GuestPtr<char>{0u};
     }
 
     // A card is usable when it is a PS2 memory card (type 2) and its word at kCardFormatted is 0.
@@ -387,11 +384,11 @@ namespace mm
         // The padded number text uses the Shift-JIS full-width digits; the leading full-width zeros (0x82 0x4F) are meant to
         // become full-width spaces (0x81 0x40), at most `pairs` of them. The original compares the signed byte with +0x82, which
         // it can never equal, so the loop stops at once and the zeros stay; the port keeps the comparison as it is.
-        void blankLeadingZeros(uint32_t text, int pairs)
+        void blankLeadingZeros(GuestPtr<char> text, int pairs)
         {
             for (int i = 0; i < pairs; ++i)
             {
-                const GuestPtr<int8_t> digit = GuestPtr<int8_t>{text} + 2 * i;
+                const GuestPtr<int8_t> digit = text.as<int8_t>() + 2 * i;
                 if (static_cast<int32_t>(digit[0]) != 0x82 || digit[1] != 0x4F)
                     break;
                 digit.as<uint8_t>()[0] = 0x81;
@@ -417,12 +414,12 @@ namespace mm
         // their place in the full-width table.
         void appendCityName(GuestPtr<char> out, GuestPtr<SaveTitle> title)
         {
-            GuestPtr<char> dst = out + sdk::strlen(out.address);
+            GuestPtr<char> dst = out + sdk::strlen(out);
             const GuestPtr<char> name = title.as<char>() + sdk::strlen(globals::kSaveTitlePrefix);
             for (GuestPtr<uint16_t> src = name.as<uint16_t>(); *src.as<char>() != 0; ++src)
             {
                 int code = 0;
-                for (GuestPtr<uint16_t> table{globals::kFullWidthAscii}; *table.as<char>() != 0 && *src != *table; ++table)
+                for (GuestPtr<uint16_t> table = globals::kFullWidthAscii; *table.as<char>() != 0 && *src != *table; ++table)
                     ++code;
                 *dst = static_cast<char>(code + 0x20);
                 ++dst;
@@ -438,38 +435,38 @@ namespace mm
     void McManager_FormatSlotLine(GuestPtr<McManager>, int slot, GuestPtr<char> out, int marked)
     {
         port::GuestFrame<0x70> frame;
-        const uint32_t number = frame.ptr().address + 0x60u;
-        const GuestPtr<SaveTitle> title = globals::saveSlotTitle(static_cast<uint32_t>(slot));
+        const GuestPtr<char> number = frame.local<char>(0x60);
+        const GuestPtr<SaveTitle> title = globals::saveSlotTitle(slot);
         if (title->text[0] == 0)
             return;
-        const auto append = [&](uint32_t format) {
-            sdk::sprintf(out.address + static_cast<uint32_t>(sdk::strlen(out.address)), format, number);
+        const auto append = [&](GuestPtr<char> format) {
+            sdk::sprintf(out + sdk::strlen(out), format, number);
         };
-        sdk::strcat(out.address, globals::kSlotLineStage);
-        Text_FormatPadded(GuestPtr<char>{number}, remainder(titleStage(title) + 1, 100), 2);
+        sdk::strcat(out, globals::kSlotLineStage);
+        Text_FormatPadded(number, remainder(titleStage(title) + 1, 100), 2);
         blankLeadingZeros(number, 1);
         append(globals::kSlotLineName);
         appendCityName(out, title);
         append(globals::kSlotLinePopulation);
-        Text_FormatPadded(GuestPtr<char>{number}, remainder(titlePopulation(title), 10000), 4);
+        Text_FormatPadded(number, remainder(titlePopulation(title), 10000), 4);
         blankLeadingZeros(number, 3);
         append(globals::kSlotLineApproval);
         const int32_t approval = title->approval;
         if (approval < 0)
         {
             const int32_t magnitude = -approval;
-            Text_FormatPadded(GuestPtr<char>{number}, magnitude, 3);
+            Text_FormatPadded(number, magnitude, 3);
             blankLeadingZeros(number, 2);
-            GuestPtr<char>{number}[magnitude < 10 ? 1 : 0] = '-';
+            number[magnitude < 10 ? 1 : 0] = '-';
         }
         else
         {
-            Text_FormatPadded(GuestPtr<char>{number}, approval, 3);
+            Text_FormatPadded(number, approval, 3);
             blankLeadingZeros(number, 2);
         }
         append(globals::kSlotLinePercent);
         if (marked != 0)
-            sdk::strcat(out.address, globals::kSlotLineNewest);
+            sdk::strcat(out, globals::kSlotLineNewest);
     }
 
     // Makes the folder name for a new save in slot `card` (the slots' folder names): the game's id string (pointer at
@@ -479,10 +476,10 @@ namespace mm
     void McManager_NewSaveName(GuestPtr<McManager>, uint32_t card)
     {
         port::GuestFrame<0x70> frame;
-        const GuestPtr<uint8_t> clock{frame.ptr().address + 0x68u};
+        const GuestPtr<uint8_t> clock = frame.local<uint8_t>(0x68);
         uint32_t value;
-        if (sdk::sceCdReadClock(clock.address) == 0)
-            value = static_cast<uint32_t>(Random_TimerMix());
+        if (sdk::sceCdReadClock(clock) == 0)
+            value = Random_TimerMix();
         else
         {
             const auto decimal = [&](int at) {
@@ -491,10 +488,9 @@ namespace mm
             };
             value = decimal(6) * 0x28DE80u + decimal(5) * 0x15180u + decimal(3) * 0xE10u + decimal(2) * 0x3Cu + decimal(1);
         }
-        const uint32_t name = globals::saveSlotFolder(card & 0xFFu);
-        const uint32_t prefix = globals::saveFolderPrefix.get();
+        const GuestPtr<char> name = globals::saveSlotFolder(card & 0xFFu), prefix = globals::saveFolderPrefix;
         sdk::strcpy(name, prefix);
-        const GuestPtr<char> digits = GuestPtr<char>{name} + sdk::strlen(prefix);
+        const GuestPtr<char> digits = name + sdk::strlen(prefix);
         for (int digit = 7; digit >= 0; --digit)
         {
             digits[digit] = static_cast<char>('0' + value % 10u);
@@ -517,12 +513,12 @@ namespace mm
     void McManager_FormatSaveInfo(GuestPtr<McManager>, int index, GuestPtr<char> out)
     {
         port::GuestFrame<0x60> frame;
-        const uint32_t number = frame.ptr().address + 0x50u;
+        const GuestPtr<char> number = frame.local<char>(0x50);
         int found = -1;
         int used = 0;
-        for (int slot = 0; slot < 0x10; ++slot)
+        for (int slot = 0; slot < 16; ++slot)
         {
-            if (globals::saveSlotUsed(static_cast<uint32_t>(slot)))
+            if (globals::saveSlotUsed(slot))
             {
                 if (used == index)
                 {
@@ -537,59 +533,59 @@ namespace mm
             *out = 0;
             return;
         }
-        const GuestPtr<SaveTitle> title = globals::saveSlotTitle(static_cast<uint32_t>(found));
-        const auto append = [&](uint32_t format) {
-            sdk::sprintf(out.address + static_cast<uint32_t>(sdk::strlen(out.address)), format, number);
+        const GuestPtr<SaveTitle> title = globals::saveSlotTitle(found);
+        const auto append = [&](GuestPtr<char> format) {
+            sdk::sprintf(out + sdk::strlen(out), format, number);
         };
-        sdk::strcpy(out.address, globals::kSaveInfoStage);
-        Text_FormatPadded(GuestPtr<char>{number}, remainder(titleStage(title) + 1, 100), 2);
+        sdk::strcpy(out, globals::kSaveInfoStage);
+        Text_FormatPadded(number, remainder(titleStage(title) + 1, 100), 2);
         blankLeadingZeros(number, 1);
-        sdk::strcat(out.address, number);
-        sdk::strcat(out.address, globals::kSaveInfoIndent);
+        sdk::strcat(out, number);
+        sdk::strcat(out, globals::kSaveInfoIndent);
         const int32_t months = titleMonths(title);
-        Text_FormatPadded(GuestPtr<char>{number}, remainder(months, 12) + 1, 2);
+        Text_FormatPadded(number, remainder(months, 12) + 1, 2);
         blankLeadingZeros(number, 1);
         append(globals::kSaveInfoMonth);
-        Text_FormatPadded(GuestPtr<char>{number}, remainder(divide(months, 12), 1000) + 1, 3);
+        Text_FormatPadded(number, remainder(divide(months, 12), 1000) + 1, 3);
         blankLeadingZeros(number, 2);
         append(globals::kSaveInfoYear);
         appendCityName(out, title);
-        sdk::strcat(out.address, globals::kSaveInfoPopulation);
-        Text_FormatPadded(GuestPtr<char>{number}, remainder(titlePopulation(title), 10000), 4);
+        sdk::strcat(out, globals::kSaveInfoPopulation);
+        Text_FormatPadded(number, remainder(titlePopulation(title), 10000), 4);
         blankLeadingZeros(number, 3);
-        sdk::strcat(out.address, number);
-        sdk::strcat(out.address, globals::kSaveInfoApproval);
+        sdk::strcat(out, number);
+        sdk::strcat(out, globals::kSaveInfoApproval);
         const int32_t approval = title->approval;
         if (approval < 0)
         {
             const int32_t magnitude = -approval;
-            Text_FormatPadded(GuestPtr<char>{number}, magnitude, 3);
+            Text_FormatPadded(number, magnitude, 3);
             blankLeadingZeros(number, 2);
-            GuestPtr<char>{number}[magnitude < 10 ? 1 : 0] = '-';
+            number[magnitude < 10 ? 1 : 0] = '-';
         }
         else
         {
-            Text_FormatPadded(GuestPtr<char>{number}, approval, 3);
+            Text_FormatPadded(number, approval, 3);
             blankLeadingZeros(number, 2);
         }
-        sdk::strcat(out.address, number);
-        sdk::strcat(out.address, globals::kSaveInfoPercent);
+        sdk::strcat(out, number);
+        sdk::strcat(out, globals::kSaveInfoPercent);
     }
 
     // The first free slot of the card (8 per card; a slot is free when the scan found no entry for it) gets a new folder name
     // (McManager_NewSaveName) and that name is the result; 0 when all are used. Both take the slot's number within the card,
     // so a slot on card 1 names the folder of the same number on card 0, as the original does.
-    int McManager_PrepareNewSlot(GuestPtr<McManager> mc, int card)
+    GuestPtr<char> McManager_PrepareNewSlot(GuestPtr<McManager> mc, int card)
     {
         for (int i = 0; i < 8; ++i)
         {
-            if (*globals::saveSlotFound(static_cast<uint32_t>(card * 8 + i)) <= 0)
+            if (*globals::saveSlotFound(card * 8 + i) <= 0)
             {
-                McManager_NewSaveName(mc, static_cast<uint32_t>(i & 0xFF));
-                return static_cast<int>(globals::saveSlotFolder(static_cast<uint32_t>(i)));
+                McManager_NewSaveName(mc, i & 0xFF);
+                return globals::saveSlotFolder(i);
             }
         }
-        return 0;
+        return GuestPtr<char>{0u};
     }
 
     // The load screen's slot list, one slot per call. The newest of the 16 slots is found first (a slot counts when its size is
@@ -628,9 +624,9 @@ namespace mm
                       offsetof(Locals, minuteText) == 0xCC && sizeof(Locals) == 0xD0);
         port::GuestFrameOf<Locals> frame;
         int newest = -1;
-        for (int slot = 0; slot < 0x10; ++slot)
+        for (int slot = 0; slot < 16; ++slot)
         {
-            const uint32_t index = static_cast<uint32_t>(slot);
+            const uint32_t index = slot;
             if (!globals::saveSlotUsed(index))
                 continue;
             if (newest == -1)
@@ -638,7 +634,7 @@ namespace mm
                 newest = slot;
                 continue;
             }
-            const CardTime &best = globals::saveSlotEntry(static_cast<uint32_t>(newest))->modified;
+            const CardTime &best = globals::saveSlotEntry(newest)->modified;
             const CardTime &current = globals::saveSlotEntry(index)->modified;
             if (best.year != current.year)
             {
@@ -663,16 +659,16 @@ namespace mm
         for (;;)
         {
             slot = *cursor;
-            if (globals::saveSlotUsed(static_cast<uint32_t>(slot)))
+            if (globals::saveSlotUsed(slot))
                 break;
             *cursor = *cursor + 1;
-            if (*cursor >= 0x10)
+            if (*cursor >= 16)
             {
                 *cursor = 0;
                 return *cursor;
             }
         }
-        const CardTime &saved = globals::saveSlotEntry(static_cast<uint32_t>(slot))->modified;
+        const CardTime &saved = globals::saveSlotEntry(slot)->modified;
         frame->clock = *GuestPtr<BcdClock>{globals::kSaveClock};
         const auto toBcd = [](uint32_t value) { return static_cast<uint8_t>((value / 10u) * 16u + value % 10u); };
         const auto fromBcd = [](uint8_t value) { return static_cast<int32_t>(value & 0xFu) + static_cast<int32_t>(value >> 4) * 10; };
@@ -683,7 +679,7 @@ namespace mm
         clock.day = toBcd(saved.day);
         clock.month = toBcd(saved.month);
         clock.year = toBcd(saved.year % 100u);
-        sdk::sceScfGetLocalTimefromRTC(frame.at(&Locals::clock).address);
+        sdk::sceScfGetLocalTimefromRTC(frame.at(&Locals::clock).as<uint8_t>());
         const int32_t year = 2000 + fromBcd(clock.year);
         const int32_t day = fromBcd(clock.day);
         const uint32_t yearText = frame.at(&Locals::yearText).address, dayText = frame.at(&Locals::dayText).address;
@@ -708,13 +704,13 @@ namespace mm
             break;
         }
         const int32_t month = fromBcd(clock.month);
-        sdk::sprintf(text.address, globals::kSlotTextFormat, *cursor < 8 ? 1 : 2,
+        sdk::sprintf(text, globals::kSlotTextFormat, *cursor < 8 ? 1 : 2,
                      globals::monthNames[month], dayText,
                      globals::numberSuffixes[suffix], yearText, hourText, minuteText);
         *isNewest = *cursor == newest ? 1u : 0u;
         McManager_FormatSlotLine(mc, *cursor, text, *cursor == newest ? 1 : 0);
         *cursor = *cursor + 1;
-        if (*cursor >= 0x10)
+        if (*cursor >= 16)
             *cursor = 0;
         return *cursor;
     }
@@ -724,20 +720,19 @@ namespace mm
     {
         if (mc)
         {
-            const uint32_t queue = mc->queue.address;
-            if (queue != 0u)
+            if (const GuestPtr<void> queue = mc->queue)
             {
-                McQueue_DeletingDtor(static_cast<int>(queue), 1);
-                mc->queue = GuestPtr<void>{0u};
+                McQueue_DeletingDtor(queue, 1);
+                mc->queue = null;
             }
             const GuestPtr<GameFile> file = mc->file;
             if (file)
             {
                 File_dtor(file, 1);
-                mc->file = GuestPtr<GameFile>{0u};
+                mc->file = null;
             }
             if (0 < deleteFlag)
-                sdk::operator_delete(mc.address);
+                sdk::operator_delete(mc);
         }
         return mc;
     }
@@ -757,17 +752,17 @@ namespace mm
     int McManagerUpdate(GuestPtr<McManager> mc)
     {
         port::GuestFrame<0x40> frame;
-        const uint32_t nameBuffer = frame.ptr().address + 0x20u;
-        const int queue = queueOf(mc);
+        const GuestPtr<char> nameBuffer = frame.local<char>(0x20);
+        const GuestPtr<void> queue = mc->queue;
         const GuestPtr<int32_t> type = globals::cardType, formatted = globals::cardFormatted, result = globals::cardResult;
         const GuestPtr<int32_t> checked = globals::cardTypeChecked, scanned = globals::cardTypeScanned;
-        const GuestPtr<int32_t> none{0};
+        const GuestPtr<int32_t> none = null;
         const GuestPtr<char> entryName = GuestPtr<char>::of(globals::scanDirEntry()->name[0]);
         int32_t &state = mc->scanState;
         const auto cardInfo = [&] {
             for (uint32_t p = 0; p < 2; ++p)
-                mc->request = McQueue_GetInfo(queue, static_cast<int>(p), globals::cardType + static_cast<int32_t>(p),
-                                              globals::cardFree + static_cast<int32_t>(p), globals::cardFormatted + static_cast<int32_t>(p),
+                mc->request = McQueue_GetInfo(queue, p, globals::cardType + p,
+                                              globals::cardFree + p, globals::cardFormatted + p,
                                               result + static_cast<int32_t>(p));
         };
         const auto done = [&] { return McQueue_IsDone(queue, mc->request) != 0; };
@@ -779,7 +774,7 @@ namespace mm
                 globals::saveSlotTitle(slot)->text[0] = '\0';
             for (uint32_t slot = 8u * p; slot < 8u * p + 8u; ++slot)
                 *globals::saveSlotFound(slot) = -4;
-            checked[static_cast<int32_t>(p)] = -1;
+            checked[p] = -1;
         };
         const auto nextPort = [&] {
             if (mc->scanSlot < 8)
@@ -847,7 +842,7 @@ namespace mm
                 state = 12;
                 break;
             }
-            mc->request = McQueue_Chdir(queue, 0, GuestPtr<char>{globals::kParentDirName}, GuestPtr<char>{0u}, none);
+            mc->request = McQueue_Chdir(queue, 0, globals::kParentDirName, null, none);
             ++state;
             break;
         case 12:
@@ -856,7 +851,7 @@ namespace mm
                 state = 20;
                 break;
             }
-            mc->request = McQueue_Chdir(queue, 1, GuestPtr<char>{globals::kParentDirName}, GuestPtr<char>{0u}, none);
+            mc->request = McQueue_Chdir(queue, 1, globals::kParentDirName, null, none);
             ++state;
             break;
         case 13:
@@ -868,8 +863,8 @@ namespace mm
             {
                 const int entry = mc->dirIndex;
                 mc->dirIndex = entry + 1;
-                mc->request = McQueue_GetDir(queue, cardPort(), GuestPtr<char>{globals::kAnyEntryName}, entry, 1,
-                                             globals::scanDirEntry(), GuestPtr<int32_t>{globals::cardDirEntries.address});
+                mc->request = McQueue_GetDir(queue, cardPort(), globals::kAnyEntryName, entry, 1,
+                                             globals::scanDirEntry(), globals::cardDirEntries.ptr());
                 ++state;
             }
             else if (mc->scanSlot == 0)
@@ -886,21 +881,21 @@ namespace mm
         case 21:
             if (!done())
                 break;
-            if (globals::cardDirEntries.get() <= 0)
+            if (globals::cardDirEntries <= 0)
             {
                 if (!nextPort())
                     --state;
                 break;
             }
-            sdk::strcpy(nameBuffer, entryName.address);
-            GuestPtr<char>{nameBuffer}[sdk::strlen(globals::saveFolderPrefix.get())] = 0;
-            if (sdk::strcmp(nameBuffer, globals::saveFolderPrefix.get()) == 0)
+            sdk::strcpy(nameBuffer, entryName);
+            nameBuffer[sdk::strlen(globals::saveFolderPrefix)] = 0;
+            if (sdk::strcmp(nameBuffer, globals::saveFolderPrefix) == 0)
                 ++state;
             else
                 --state;
             break;
         case 22:
-            mc->request = McQueue_Chdir(queue, cardPort(), entryName, GuestPtr<char>{0u}, none);
+            mc->request = McQueue_Chdir(queue, cardPort(), entryName, null, none);
             ++state;
             break;
         case 23:
@@ -911,7 +906,7 @@ namespace mm
                 state = 51;
             else
             {
-                const GuestPtr<char> file = state == 23 ? entryName : GuestPtr<char>{globals::kIconSysName};
+                const GuestPtr<char> file = state == 23 ? entryName : globals::kIconSysName;
                 mc->request = McQueue_Open(queue, cardPort(), file, 1, GuestPtr<int32_t>::of(mc->fd));
                 ++state;
             }
@@ -954,7 +949,7 @@ namespace mm
         case 29:
             if (!done())
                 break;
-            mc->request = McQueue_Read(queue, mc->fd, GuestPtr<void>{globals::kIconSysBuffer}, 0x3C4, none);
+            mc->request = McQueue_Read(queue, mc->fd, globals::iconSysBuffer, 0x3C4, none);
             ++state;
             break;
         case 30:
@@ -963,18 +958,18 @@ namespace mm
             if (lastResult() >= 0)
             {
                 const auto slot = static_cast<uint32_t>(mc->scanSlot);
-                sdk::memcpy(globals::saveSlotTitle(slot).address, globals::kIconSysBuffer + 0xC0u, 0x44);
+                sdk::memcpy(globals::saveSlotTitle(slot), globals::iconSysBuffer + 0xC0, sizeof(SaveTitle));
                 const GuestPtr<CardDirEntry> entry = globals::saveSlotEntry(slot);
                 *entry = *globals::scanDirEntry();
-                *globals::saveSlotFound(slot) = globals::cardDirEntries.get();
-                sdk::strcpy(globals::saveSlotFolder(slot), GuestPtr<char>::of(entry->name[0]).address);
+                *globals::saveSlotFound(slot) = globals::cardDirEntries;
+                sdk::strcpy(globals::saveSlotFolder(slot), GuestPtr<char>::of(entry->name[0]));
                 ++mc->scanSlot;
             }
             mc->request = McQueue_Close(queue, mc->fd, none);
             state = 50;
             break;
         case 51:
-            mc->request = McQueue_Chdir(queue, cardPort(), GuestPtr<char>{globals::kParentDirName}, GuestPtr<char>{0u}, none);
+            mc->request = McQueue_Chdir(queue, cardPort(), globals::kParentDirName, null, none);
             ++state;
             break;
         case 52:
@@ -1017,10 +1012,11 @@ namespace mm
     // requests on the card queue: open icon.sys for writing (port `port`; the file number comes back at 0x1BDCDC), then, when that is
     // done (the queue is pumped meanwhile, with the original's atanf pause as a checkpoint), write the buffer and close the file with its result at
     // `result`. The result is the queue position after the close.
-    int McSave_WriteIconSys(int queue, int port, GuestPtr<void> title, GuestPtr<int32_t> result)
+    int McSave_WriteIconSys(GuestPtr<void> queue, int port, GuestPtr<void> title, GuestPtr<int32_t> result)
     {
-        sdk::memset(globals::kIconSysImage, 0, 0x3C4u);
-        sdk::strcpy(globals::kIconSysImage, globals::kIconSysMagic);
+        const GuestPtr<char> image{globals::kIconSysImage};
+        sdk::memset(image, 0, 0x3C4);
+        sdk::strcpy(image, globals::kIconSysMagic);
         port::store<uint16_t>(globals::kIconSysImage + 6u, static_cast<uint16_t>(sdk::strlen(globals::kIconSysTitle)));
         port::store<uint32_t>(globals::kIconSysImage + 0xCu, 0x80u);
         // Light directions (0x1F6640), light colours (0x1F6670) and the ambient colour (0x1F66A0), four floats each.
@@ -1031,21 +1027,21 @@ namespace mm
             0x3EE66666u, 0x3EE66666u, 0x3EE66666u, 0x3F800000u};
         for (uint32_t i = 0; i < 28; ++i)
             port::store<uint32_t>(globals::kIconSysImage + 0x50u + 4u * i, kLights[i]);
-        sdk::memcpy(globals::kIconSysImage + 0xC0u, title.address, 0x44u);
-        sdk::strcpy(globals::kIconSysImage + 0x104u, globals::kIconSysIconName);
-        sdk::strcpy(globals::kIconSysImage + 0x144u, globals::kIconSysIconName);
-        sdk::strcpy(globals::kIconSysImage + 0x184u, globals::kIconSysIconName);
-        const int opened = McQueue_Open(0, port, GuestPtr<char>{globals::kIconSysFileName}, 0x203,
-                                        GuestPtr<int32_t>{globals::kIconSysFile});
+        sdk::memcpy(image + 0xC0, title, 68);
+        sdk::strcpy(image + 0x104, globals::kIconSysIconName);
+        sdk::strcpy(image + 0x144, globals::kIconSysIconName);
+        sdk::strcpy(image + 0x184, globals::kIconSysIconName);
+        const int opened = McQueue_Open(GuestPtr<void>{0u}, port, globals::kIconSysFileName, 0x203,
+                                        globals::kIconSysFile);
         while (McQueue_IsDone(queue, opened) == 0)
         {
             McQueue_Pump();
             port::checkpoint();
         }
-        const int fd = *GuestPtr<int32_t>{globals::kIconSysFile};
-        McQueue_Write(0, fd, GuestPtr<void>{globals::kIconSysImage}, 0x3C4, GuestPtr<int32_t>{0});
-        McQueue_Close(0, fd, result);
-        return globals::mcQueueTail.get();
+        const int fd = *globals::kIconSysFile;
+        McQueue_Write(GuestPtr<void>{0u}, fd, image, 0x3C4, null);
+        McQueue_Close(GuestPtr<void>{0u}, fd, result);
+        return globals::mcQueueTail;
     }
 
     PORT_FN(SaveFile_GetResult);

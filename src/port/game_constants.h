@@ -15,10 +15,30 @@ namespace mm
     // No tile (MapPerson.walkTile, .previousTile, MapObject.roadLinks): one past the 128 x 128 tiles.
     inline constexpr uint16_t kNoTile = 0x4000;
 
-    // A tile's number (MapObject.tile) is its column plus 128 for each row.
-    inline constexpr int32_t kMapTiles = 0x4000;
+    // The map is 128 by 128 tiles; a tile's number (MapObject.tile) is its column plus 128 for each row.
+    inline constexpr int kMapSize = 128;
+    inline constexpr int32_t kMapTiles = kMapSize * kMapSize;
     constexpr int xOf(uint16_t tile) { return tile & 0x7F; }
     constexpr int zOf(uint16_t tile) { return tile >> 7; }
+    constexpr int tileOf(int x, int z) { return x + z * kMapSize; }
+
+    // FAMILY.BIN: the family ids stay below 10000 (0 is none) and a family has up to six members. The sets of families keep a bit for each.
+    inline constexpr int kFamilies = 10000, kFamilyMembers = 6;
+    inline constexpr int kFamilySetWords = (kFamilies + 31) / 32;
+
+    // Places on the screen, 640 pixels by 224 lines (one field of the interlaced picture), in the GS's units: sixteenths of a pixel, the
+    // screen in the middle of a drawing space of 4096 by 4096.
+    namespace screen
+    {
+        constexpr int x(int pixel) { return (pixel + 0x6C0) * 16; }
+        constexpr int y(int line) { return (line + 0x790) * 16; }
+        constexpr int size(int pixels) { return pixels * 16; }
+        // A vertex's XY word (the GS's XYZ registers).
+        constexpr uint32_t xy(int pixel, int line) { return static_cast<uint32_t>(x(pixel)) | static_cast<uint32_t>(y(line)) << 16; }
+    }
+
+    // The note that plays a sound effect at its own pitch (middle C).
+    inline constexpr int kOwnPitch = 60;
 
     // Pad buttons (mm_Pad_Pressed, mm_Pad_Held, mm_Pad_GetRepeat). The left stick pushed past a quarter of its travel counts as
     // the direction buttons; the right stick has bits of its own (mm_Pad_Update).
@@ -194,9 +214,52 @@ namespace mm
     // GoodsRecord.kind (GOODS.BIN)
     namespace goods
     {
-        inline constexpr uint8_t kPresent = 0x10, kFood = 0x11, kMeal = 0x12, kFoodB = 0x13, kMealB = 0x14, kClothes = 0x15, kMusic = 0x16,
-                                 kToPlace = 0x17, kHouse = 0x19, kToPlaceB = 0x1A, kToPlaceC = 0x1B, kToPlaceD = 0x1C;
+        inline constexpr uint8_t kPresent = 0x10, kFood = 0x11, kMeal = 0x12, kDrink = 0x13, kBarDrink = 0x14, kClothes = 0x15, kMusic = 0x16;
+        inline constexpr uint8_t kHouse = 0x19;
+        // What the player places on the map: paving, things from lamps to pyramids, trees and mushrooms, and the Big Pyramid.
+        inline constexpr uint8_t kPaving = 0x17, kOrnament = 0x1A, kPlant = 0x1B, kBigPyramid = 0x1C;
     }
+
+    // Which part of a stack of objects on one tile is drawn or hit (the draw, floor and hit slots' `part` word, its low three bits).
+    namespace stack_part
+    {
+        inline constexpr uint32_t kAlone = 0; // the only object, or one that stands for the whole building
+        inline constexpr uint32_t kBottom = 1, kMiddle = 2;
+        inline constexpr uint32_t kTopOfFull = 3, kTop = 4; // the stack is at its type's height, or could grow
+        inline constexpr uint32_t kMask = 7;
+        inline constexpr uint32_t kRoofSign = 8; // set by the Aahn building, for the parts above it
+    }
+
+    // The city's music (globals::bgmState): what it goes by. It plays on sequence voice 15 from bank slot 7.
+    namespace music
+    {
+        inline constexpr uint8_t kNormal = 0, kPopular = 1, kDisliked = 2, kFarewellParty = 3, kFadingOut = 4;
+        inline constexpr int kVoice = 15, kSlot = 7;
+    }
+
+    // What the WORDS script returns for a piece of a talk (mm_Words_Step, TalkConv.code). From -6000 up to kQuestions: a menu of a text
+    // bank, 1000 a bank.
+    namespace talk_code
+    {
+        inline constexpr int kNothing = -6009; // no result yet
+        inline constexpr int kEnd = -6007;
+        inline constexpr int kQuestions = -2005; // the main menu: the entries still offered to this person
+        inline constexpr int kEvents = -2004, kWants = -2003;
+        inline constexpr int kFood = -2002;  // what there is to eat and drink in the bag
+        inline constexpr int kGoods = -2001; // four goods with their prices, and "don't buy"; the money panel shows
+        inline constexpr int kNames = -2000; // and up: the player types StageState.names[code - kNames]
+        inline constexpr int kAnswers = -1960; // and up: a typed answer the script checks
+    }
+
+    // Character types (CHARTYPE.BIN record numbers) that the code names; a person record of type 0 is free.
+    namespace char_type
+    {
+        inline constexpr uint8_t kNone = 0;
+        inline constexpr uint8_t kCar = 0x34; // a family's car
+    }
+
+    // The claim item (CLAIM.BIN) for a road at the door: met by an entrance, not by what stands near.
+    inline constexpr uint8_t kRoadClaim = 50;
 
     // Sound effects the code plays by number (mm_Sound_PlaySe).
     namespace se

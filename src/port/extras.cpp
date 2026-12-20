@@ -35,7 +35,6 @@ namespace mm
 {
     namespace
     {
-        constexpr int kMapSize = 128;
         constexpr int kBatchTiles = 96;    // tiles a batch: their objects and people stay well within the 1800 instance slots
         constexpr int kQuadsRoom = 0x9C0 - 64, kSidesRoom = 0x870 - 96;
 
@@ -100,16 +99,16 @@ namespace mm
             screen->x = ps2f(screen->x) * ps2f(wide);
             farDistance = farDistance * ps2f(distance);
             reach = std::min(static_cast<int>(std::ceil(static_cast<float>(reach) * distance)), kMapSize + 32);
-            Math_ProjectionMatrix(GuestPtr<ps2f>{projection.address}, GuestPtr<ps2f>{screen.address}, ps2f(768.0f), ps2f(0.1f),
+            Math_ProjectionMatrix(projection.as<ps2f>(), screen.as<ps2f>(), ps2f(768.0f), ps2f(0.1f),
                                   farDistance);
-            sdk::sceVu0MulMatrix(projection.address, projection.address, view.address);
+            sdk::sceVu0MulMatrix(projection, projection, view);
             screen->x = ps2f(screen->x) + ps2f(200.0f);
-            Math_ProjectionMatrix(GuestPtr<ps2f>{projectionWide.address}, GuestPtr<ps2f>{screen.address}, ps2f(768.0f),
+            Math_ProjectionMatrix(projectionWide.as<ps2f>(), screen.as<ps2f>(), ps2f(768.0f),
                                   ps2f(0.1f), farDistance);
-            sdk::sceVu0MulMatrix(projectionWide.address, projectionWide.address, view.address);
+            sdk::sceVu0MulMatrix(projectionWide, projectionWide, view);
             std::memcpy(inverse.get(), view.get(), 3 * sizeof(Vec4));
             store(inverse + 3, vf(0));
-            sdk::sceVu0InversMatrix(inverse.address, inverse.address);
+            sdk::sceVu0InversMatrix(inverse, inverse);
             applyMatrix(inverse, offset, offset);
             offset->x = ps2f(offset->x) + ps2f(camera->x);
             offset->z = ps2f(offset->z) + ps2f(camera->z);
@@ -141,7 +140,7 @@ namespace mm
                     if (onMap(col, row))
                     {
                         object = map->tiles[col + row * kMapSize].firstObject;
-                        const GuestPtr<MapObject> placed = map->objects + static_cast<int>(object);
+                        const GuestPtr<MapObject> placed = map->objects + object;
                         const GuestPtr<BuildingType> type = typeOf(placed);
                         if ((placed->flags & object_flag::kHidden) != 0)
                             continue;
@@ -201,8 +200,8 @@ namespace mm
         // repeat the game's own in every batch.
         uint32_t sideBufferDrawn(GuestPtr<CityMap> map)
         {
-            const uint32_t parity = globals::frameParity.get() & 1u;
-            const uint32_t source = port::load<uint32_t>(map->sidePackets[parity] + 0x64u);
+            const uint32_t parity = globals::frameParity & 1u;
+            const uint32_t source = map->sidePackets[parity][0x64 / 4];
             for (uint32_t b = 0; b < 2; ++b)
                 if (source == (map->sideBuffers[b].address & 0x7FFFFFFFu))
                     return b;
@@ -212,10 +211,10 @@ namespace mm
         // Starts a batch: the other DMA list and the terrain walk's state as Terrain_Draw starts them.
         void startBatch(GuestPtr<CityMap> map, uint32_t list)
         {
-            globals::dmaListPtr.set(list);
-            globals::instanceCount.set(0);
-            globals::instanceLimitedCount.set(0);
-            globals::instanceLimit.set(0x708); // the PS2's adaptive limit (Perf_AdaptDrawRange) was for its own draws
+            globals::dmaListPtr = list;
+            globals::instanceCount = 0;
+            globals::instanceLimitedCount = 0;
+            globals::instanceLimit = 0x708; // the PS2's adaptive limit (Perf_AdaptDrawRange) was for its own draws
             for (int i = 0; i < 150; ++i)
             {
                 TerrainNode &node = map->buckets[i];
@@ -226,7 +225,7 @@ namespace mm
             }
             map->sortedCount = 0;
             map->terrainQuads = 0;
-            const uint32_t parity = globals::frameParity.get() & 1u;
+            const uint32_t parity = globals::frameParity & 1u;
             map->terrainWrite = map->terrainBuffers[parity];
             map->sideVertices = 0;
             map->sideWrite = map->sideBuffers[sideBufferDrawn(map)];
@@ -248,7 +247,7 @@ namespace mm
             head.next = at;
             node.prev = head.prev;
             head.prev = at;
-            Terrain_DrawPatch(map, t.col, t.row, static_cast<int>(t.object), ps2f(t.x), ps2f(t.z), level);
+            Terrain_DrawPatch(map, t.col, t.row, t.object, ps2f(t.x), ps2f(t.z), level);
             map->sortedCount = entry + 1;
         }
 
@@ -305,23 +304,23 @@ namespace mm
 
         void cutBatchLists(GuestPtr<CityMap> map)
         {
-            const uint32_t parity = globals::frameParity.get() & 1u;
+            const uint32_t parity = globals::frameParity & 1u;
             const uint32_t quads = static_cast<uint32_t>(map->terrainQuads) / 4u;
             const uint32_t buffer = map->terrainBuffers[parity].address;
             const auto chunksFor = [&](uint32_t per) { return (quads + per - 1u) / per; };
             const uint32_t lists = trimChunks();
             if (lists & 1u)
-                cutChunks(map->chunkPackets[parity], 24, 0x30000068u, buffer, 0x680u, chunksFor(26));
+                cutChunks(map->chunkPackets[parity].address, 24, 0x30000068u, buffer, 0x680u, chunksFor(26));
             if ((lists & 2u) && map->water.address != 0)
-                cutChunks(map->water->packets[parity] + 0xA0u, 39, 0x30000040u, buffer, 0x400u, chunksFor(16));
+                cutChunks(map->water->packets[parity].address + 0xA0u, 39, 0x30000040u, buffer, 0x400u, chunksFor(16));
             if ((lists & 4u) && map->rain.address != 0)
-                cutChunks(map->rain->startPackets[parity] + 0x50u, 78, 0x30000020u, buffer, 0x200u, chunksFor(8));
+                cutChunks(map->rain->startPackets[parity].address + 0x50u, 78, 0x30000020u, buffer, 0x200u, chunksFor(8));
             if ((lists & 8u) && map->snow.address != 0)
-                cutChunks(map->snow->startPackets[parity] + 0x90u, 78, 0x30000020u, buffer, 0x200u, chunksFor(8));
+                cutChunks(map->snow->startPackets[parity].address + 0x90u, 78, 0x30000020u, buffer, 0x200u, chunksFor(8));
             if (lists & 16u) // the cliff sides: 36 triangles a chunk, in the buffer the side packet draws
             {
                 const uint32_t triangles = static_cast<uint32_t>(map->sideVertices) / 3u;
-                cutChunks(map->sidePackets[parity] + 0x60u, 20, 0x3000006Cu, map->sideBuffers[sideBufferDrawn(map)].address, 0x6C0u,
+                cutChunks(map->sidePackets[parity].address + 0x60u, 20, 0x3000006Cu, map->sideBuffers[sideBufferDrawn(map)].address, 0x6C0u,
                           (triangles + 35u) / 36u);
             }
         }
@@ -340,18 +339,18 @@ namespace mm
         {
             for (int quads = map->terrainQuads; quads < 0x9C0; quads += 4)
             {
-                port::store<uint32_t>(packet::addressOf(GuestPtr<Vec4>{map->terrainWrite.address}[2].w), 0u);
+                port::store<uint32_t>(packet::addressOf(map->terrainWrite.as<Vec4>()[2].w), 0u);
                 map->terrainWrite = GuestPtr<void>{map->terrainWrite.address + 0x40u};
             }
             for (int sides = map->sideVertices; sides < 0x870; sides += 3)
             {
-                port::store<uint32_t>(packet::addressOf(GuestPtr<Vec4>{map->sideWrite.address}[2].w), 0u);
+                port::store<uint32_t>(packet::addressOf(map->sideWrite.as<Vec4>()[2].w), 0u);
                 map->sideWrite = GuestPtr<void>{map->sideWrite.address + 0x30u};
             }
             if (trimChunks() != 0)
                 cutBatchLists(map);
             port::enhance::markFrameList(port::enhance::Span::WorldCamera);
-            Packet_Draw(GuestPtr<uint32_t>::of(city->cityCamera->base.packet));
+            Packet_Draw(GuestPtr<GuestPtr<uint32_t>>::of(city->cityCamera->base.packet));
             CityRender_DrawTerrain(map, city);
             DmaList_QueueGsDefaults();
             if (city->hudVisible[0] != 0)
@@ -369,7 +368,7 @@ namespace mm
             CityRender_DrawClaimMet(map);
             DmaList_QueueGsDefaults();
             LightSet_SelectProgram(city->lights, 0);
-            packet::putCallThenEnd(globals::dmaListPtr.get(), globals::kGsDefaultsPacket & 0x7FFFFFFFu);
+            packet::putCallThenEnd(globals::dmaListPtr, globals::kGsDefaultsPacket & 0x7FFFFFFFu);
         }
 
         struct Stats
@@ -410,9 +409,9 @@ namespace mm
         // The other DMA list, made the current one as the game's next frame makes it (DmaList_Flip): the appends measure the
         // room left from the current list's start (appendDmaCall), so with the index left as it is every append into the list
         // above the current one counted as overflow and was dropped (every other frame lost its extras). Put back with the rest.
-        globals::dmaListIndex.set(globals::dmaListIndex.get() ^ 1u);
-        const uint32_t list = globals::dmaLists[static_cast<int32_t>(globals::dmaListIndex.get())];
-        globals::instanceBuffer.set(globals::instanceBuffer.get() ^ 1);
+        globals::dmaListIndex ^= 1u;
+        const uint32_t list = globals::dmaLists[globals::dmaListIndex];
+        globals::instanceBuffer ^= 1;
         const ps2f level = city->waterLevel;
         uint32_t batches = 0, sides = 0;
         static bool s_warned = false;
@@ -431,11 +430,11 @@ namespace mm
             }
             sides += static_cast<uint32_t>(map->sideVertices) / 3u;
             drawBatch(map, city);
-            if (!s_warned && (globals::instanceCount.get() >= 0x708 - 64 || globals::dmaListPtr.get() - list > 0xF000u))
+            if (!s_warned && (globals::instanceCount >= 0x708 - 64 || globals::dmaListPtr - list > 0xF000u))
             {
                 s_warned = true;
                 std::cerr << "[extras] a batch came close to the instance slots or the DMA list's end (" << globals::instanceCount.get()
-                          << " instances, " << (globals::dmaListPtr.get() - list) << " bytes)" << std::endl;
+                          << " instances, " << (globals::dmaListPtr - list) << " bytes)" << std::endl;
             }
             render::takeExtras(list);
             restoreBatchLists();

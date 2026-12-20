@@ -29,11 +29,11 @@ namespace mm
     void Gs_InitDisplay(uint16_t width, int height)
     {
         port::GuestFrame<0x80> frame;
-        const uint32_t sp = frame.ptr().address;
-        const uint32_t tag = sp + 0x60u, packet = sp + 0x70u;
-        port::store<uint64_t>(tag, port::load<uint64_t>(globals::kDisplayGifTagA));
-        port::store<uint64_t>(tag + 8u, port::load<uint64_t>(globals::kDisplayGifTagB));
-        const uint32_t block = sdk::memalign(0x10, 0x60);
+        const GuestPtr<uint64_t> tag = frame.local<uint64_t>(0x60);
+        const GuestPtr<GifPacket> packet = frame.local<GifPacket>(0x70);
+        tag[0] = port::load<uint64_t>(globals::kDisplayGifTagA);
+        tag[1] = port::load<uint64_t>(globals::kDisplayGifTagB);
+        const GuestPtr<void> block = sdk::memalign(16, 96);
         const int channel = sdk::sceDmaGetChan(2);
         port::store<uint64_t>(globals::kGsDisplaySetup, 0u);
         port::store<uint64_t>(globals::kGsDisplaySetup + 8u, 0u);
@@ -52,11 +52,11 @@ namespace mm
         port::store<uint64_t>(globals::kGsDisplaySetup + 0x30u, 0u);
         sdk::FlushCache(0);
         sdk::sceGsSyncPath(0, 0);
-        sdk::sceGsPutDispEnv(globals::kGsDisplaySetup);
-        sdk::sceGifPkInit(packet, block);
+        sdk::sceGsPutDispEnv(GuestPtr<void>{globals::kGsDisplaySetup});
+        sdk::sceGifPkInit(packet, block.as<uint32_t>());
         sdk::sceGifPkReset(packet);
         sdk::sceGifPkEnd(packet);
-        sdk::sceGifPkOpenGifTag(packet, port::Quad{port::load<uint64_t>(tag), port::load<uint64_t>(tag + 8u)});
+        sdk::sceGifPkOpenGifTag(packet, port::Quad{tag[0], tag[1]});
         sdk::sceGifPkAddGsAD(packet, 0, 6);
         sdk::sceGifPkAddGsAD(packet, 1, 0);
         sdk::sceGifPkAddGsAD(packet, 5, 0);
@@ -65,7 +65,7 @@ namespace mm
         sdk::sceGifPkTerminate(packet);
         sdk::FlushCache(0);
         sdk::sceGsSyncPath(0, 0);
-        sdk::sceDmaSend(channel, port::load<uint32_t>(packet + 4u));
+        sdk::sceDmaSend(channel, GuestPtr<void>{port::load<uint32_t>(packet.address + 4u)});
         sdk::sceGsSyncPath(0, 0);
         sdk::free(block);
         sdk::sceGsSetDefDBuff(globals::kGsSetupBuffer, 0, wide, static_cast<int16_t>(half), 0, 0, 1);
@@ -80,19 +80,19 @@ namespace mm
         // placeholder END tag in the next quadword, which the next append overwrites.
         void appendDmaCall(uint32_t target)
         {
-            const uint32_t ptr = globals::dmaListPtr.get();
-            const uint32_t base = globals::dmaLists[static_cast<int32_t>(globals::dmaListIndex.get())];
-            int32_t used = static_cast<int32_t>(ptr - base);
+            const uint32_t ptr = globals::dmaListPtr;
+            const uint32_t base = globals::dmaLists[globals::dmaListIndex];
+            int32_t used = ptr - base;
             if (used < 0)
                 used += 3;
             if ((used >> 2) >= 0x4000)
                 return;
             packet::putCallThenEnd(ptr, target);
-            globals::dmaListPtr.set(ptr + 16u);
+            globals::dmaListPtr = ptr + 16u;
         }
     }
 
-    void Dma_AppendCall(int address) { appendDmaCall(static_cast<uint32_t>(address) & 0x7FFFFFFFu); }
+    void Dma_AppendCall(GuestPtr<void> packet) { appendDmaCall(packet.address & 0x7FFFFFFFu); }
 
     // Sends a DMA chain to VIF1 at once: a two-tag chain at 0x1F8100 (a call to the list at `address`, then the end tag), the
     // GS path waited for, the channel started (CHCR 0x145) and the GS path waited for again; returns that last wait.
@@ -114,7 +114,7 @@ namespace mm
     {
         reader->tag = static_cast<uint32_t>(chain);
         reader->id = packet::kEnd;
-        return static_cast<int>(reader.address);
+        return reader.address;
     }
 
     // Steps a DMA chain reader to the next tag: past a CNT tag's data, onto the next tag otherwise; stays
@@ -150,12 +150,12 @@ namespace mm
         const uint32_t colour = static_cast<uint32_t>(alpha) << 24;
         if (overAll == 0)
         {
-            globals::fadeColourA.set(colour);
+            globals::fadeColourA = colour;
             appendDmaCall(globals::kFadePacketA);
         }
         else
         {
-            globals::fadeColourB.set(colour);
+            globals::fadeColourB = colour;
             appendDmaCall(globals::kFadePacketB);
         }
     }
@@ -170,7 +170,7 @@ namespace mm
     // Start of a frame's drawing: the packet buffer rewinds and the list begins with the GS defaults.
     void DmaList_BeginScene()
     {
-        globals::packetBufPos.set(static_cast<int32_t>(globals::packetBufBase.get()));
+        globals::packetBufPos = globals::packetBufBase.get();
         DmaList_QueueGsDefaults();
     }
 
@@ -181,7 +181,7 @@ namespace mm
     // tile; then ST and XYZ2 of two corners) and a footer restoring the test and alpha state.
     void DmaList_InitPackets()
     {
-        GuestPtr<uint32_t> p{globals::kFramePictures};
+        GuestPtr<uint32_t> p{globals::framePictures};
         for (uint32_t picture = 0; picture < 2; ++picture)
         {
             p = packet::emitWords(p, {0x100000B8, 0, 0x11000000, 0x500000B8,
@@ -194,7 +194,7 @@ namespace mm
             for (uint32_t row = 0; row < 7; ++row)
                 for (uint32_t column = 0; column < 5; ++column)
                 {
-                    const uint32_t block = picture * 0x8C0u + (row * 5 + column) * 0x40u;
+                    const uint32_t block = picture * 2240u + (row * 5 + column) * 64u;
                     const uint32_t top = 0x78FCu + row * 0x200u, left = 0x6BF8u + column * 0x800u;
                     p = packet::emitWords(p, {block + 0x5C008000u, 5, 6, 0,
                                       0, 0, 2, 0,
@@ -212,9 +212,9 @@ namespace mm
     // Switches to the other of the two DMA lists.
     void DmaList_Flip()
     {
-        const uint32_t index = globals::dmaListIndex.get() ^ 1u;
-        globals::dmaListIndex.set(index);
-        globals::dmaListPtr.set(globals::dmaLists[static_cast<int32_t>(index)]);
+        const uint32_t index = globals::dmaListIndex ^ 1u;
+        globals::dmaListIndex = index;
+        globals::dmaListPtr = globals::dmaLists[index];
     }
 
     // Ends the DMA list being built (a CALL of the GS defaults packet at 0x1B2760, then an END tag, unless it is already 0x4000
@@ -223,13 +223,13 @@ namespace mm
     void DmaList_KickFrame()
     {
         constexpr uint32_t kQwc = 0x10009020u, kTadr = 0x10009030u, kChcr = 0x10009000u, kStat = 0x1000E010u;
-        const uint32_t start = globals::dmaLists[static_cast<int32_t>(globals::dmaListIndex.get())];
-        uint32_t cursor = globals::dmaListPtr.get();
+        const uint32_t start = globals::dmaLists[globals::dmaListIndex];
+        uint32_t cursor = globals::dmaListPtr;
         if (static_cast<int32_t>(cursor - start) / 4 < 0x4000)
         {
             packet::putCallThenEnd(cursor, globals::kGsDefaultsPacket & 0x7FFFFFFFu);
             cursor += 0x10u;
-            globals::dmaListPtr.set(cursor);
+            globals::dmaListPtr = cursor;
         }
         sdk::FlushCache(0);
         Extras_Run(); // enhancement (extras.h): a wider or longer view drawn on the side and undone; nothing when off
@@ -281,23 +281,23 @@ namespace mm
 
     // The other field buffer's picture packet (the one not drawn into this frame): the city queues it while a talk
     // overlay is up, so the previous field shows through at FIX 0x50 (62.5%).
-    void DmaList_QueueOtherOverlay() { appendDmaCall(globals::kFramePictures + 0xBA0u * (globals::dmaListIndex.get() ^ 1u)); }
+    void DmaList_QueueOtherOverlay() { appendDmaCall(globals::framePictures.address + 0xBA0u * (globals::dmaListIndex ^ 1u)); }
 
     // Waits for the GS and starts the current list again from its beginning.
     void DmaList_Rewind()
     {
         sdk::sceGsSyncPath(0, 0);
-        globals::dmaListPtr.set(globals::dmaLists[static_cast<int32_t>(globals::dmaListIndex.get())]);
+        globals::dmaListPtr = globals::dmaLists[globals::dmaListIndex];
     }
 
     // Frees the two DMA lists and the packet buffer.
     void DmaList_Free()
     {
-        for (const GuestPtr<uint32_t> block : {globals::dmaLists, globals::dmaLists + 1, GuestPtr<uint32_t>{globals::packetBufBase.address}})
+        for (const GuestPtr<uint32_t> block : {globals::dmaLists, globals::dmaLists + 1, globals::packetBufBase.ptr().as<uint32_t>()})
         {
             if (*block != 0u)
             {
-                sdk::free(*block);
+                sdk::free(GuestPtr<void>{*block});
                 *block = 0u;
             }
         }
@@ -310,34 +310,34 @@ namespace mm
         if (globals::dmaLists[0] == 0u)
             for (int list = 0; list < 2; ++list)
             {
-                const uint32_t block = sdk::malloc(0x10010u);
-                globals::dmaLists[list] = block;
+                const GuestPtr<void> block = sdk::malloc(0x10010u);
+                globals::dmaLists[list] = block.address;
             }
-        if (globals::packetBufBase.get() == 0u)
-            globals::packetBufBase.set(sdk::malloc(0x8000u));
-        globals::packetBufPos.set(static_cast<int32_t>(globals::packetBufBase.get()));
-        globals::dmaListPtr.set(globals::dmaLists[0]);
+        if (!globals::packetBufBase)
+            globals::packetBufBase = sdk::malloc(0x8000u).as<uint32_t>();
+        globals::packetBufPos = globals::packetBufBase.get();
+        globals::dmaListPtr = globals::dmaLists[0];
         DmaList_InitPackets();
     }
 
-    void Packet_Draw(GuestPtr<uint32_t> packets) { Dma_AppendCall(static_cast<int>(*packets)); }
+    void Packet_Draw(GuestPtr<GuestPtr<uint32_t>> packets) { Dma_AppendCall(*packets); }
 
-    void PacketBuf_Seek(int address) { globals::packetBufPos.set(address); }
+    void PacketBuf_Seek(GuestPtr<uint32_t> packet) { globals::packetBufPos = packet; }
 
-    int PacketBuf_Tell() { return globals::packetBufPos.get(); }
+    GuestPtr<uint32_t> PacketBuf_Tell() { return globals::packetBufPos; }
 
     // Once a frame: the second instance limit follows the frame load, dropping by 12 per percent above 95,
     // else rising by 1, within 255..935 (the second count restarts).
     void Perf_AdaptDrawRange()
     {
-        globals::instanceLimitedCount.set(0);
-        const ps2f load = globals::frameLoad.get();
+        globals::instanceLimitedCount = 0;
+        const ps2f load = globals::frameLoad;
         if (load <= ps2f(95.0f))
-            globals::instanceLimit.set(globals::instanceLimit.get() + 1);
+            ++globals::instanceLimit;
         else
-            globals::instanceLimit.set(sdk::fptosi(fromInt(globals::instanceLimit.get()) - ps2f(12.0f) * (load - ps2f(95.0f))));
-        const int limit = globals::instanceLimit.get();
-        globals::instanceLimit.set(limit < 0xFF ? 0xFF : (limit < 0x3A8 ? limit : 0x3A7));
+            globals::instanceLimit = sdk::fptosi(fromInt(globals::instanceLimit) - ps2f(12.0f) * (load - ps2f(95.0f)));
+        const int limit = globals::instanceLimit;
+        globals::instanceLimit = limit < 0xFF ? 0xFF : (limit < 0x3A8 ? limit : 0x3A7);
     }
 
     // ---- textures
@@ -351,7 +351,7 @@ namespace mm
         const GuestPtr<TexImageFile> file = image->file;
         const uint32_t palette = file.address + static_cast<uint32_t>(sizeof(TexImageFile)); // after the header
         uint32_t texels = palette + 4u * static_cast<uint32_t>(file->paletteEntries);
-        GuestPtr<uint32_t> p{image.address};
+        GuestPtr<uint32_t> p = image.as<uint32_t>();
         if (file->paletteEntries != 0)
         {
             const bool small = file->bitsPerPixel == 4;
@@ -401,10 +401,10 @@ namespace mm
     {
         port::GuestLocal<GameFile> file;
         File_ctor(file, 0);
-        image->file = GuestPtr<TexImageFile>{static_cast<uint32_t>(File_LoadWhole(file, name, GuestPtr<int32_t>{0u}))};
+        image->file = File_LoadWhole(file, name, null).as<TexImageFile>();
         TexImage_Convert(image, textureBlock, clutBlock);
         File_dtor(file, -1);
-        return static_cast<int>(image.address);
+        return image.address;
     }
 
     // Sends a converted image's upload packet (written over its start by mm_TexImage_Convert) at once: a jump to
@@ -417,11 +417,11 @@ namespace mm
         {
             if (image->file)
             {
-                sdk::free(image->file.address);
-                image->file = GuestPtr<TexImageFile>{0u};
+                sdk::free(image->file);
+                image->file = null;
             }
             if (0 < deleteFlag)
-                sdk::operator_delete(image.address);
+                sdk::operator_delete(image);
         }
         return image;
     }
@@ -453,7 +453,7 @@ namespace mm
     // Sets every colour's alpha; with `keepClear`, fully transparent colours stay so.
     void TexSprite_SetAlpha(GuestPtr<TexSprite> sprite, uint8_t alpha, int keepClear)
     {
-        const GuestPtr<uint8_t> image{sprite->image.address};
+        const GuestPtr<uint8_t> image = sprite->image.as<uint8_t>();
         const uint32_t count = texColourCount(sprite->image);
         GuestPtr<uint8_t> colour = image + 0x20;
         for (uint32_t i = 0; i < count; ++i, colour = colour + 4)
@@ -465,7 +465,7 @@ namespace mm
     // set to red. Transparent colours are left alone.
     void TexSprite_GreenToAlpha(GuestPtr<TexSprite> sprite)
     {
-        const GuestPtr<uint8_t> image{sprite->image.address};
+        const GuestPtr<uint8_t> image = sprite->image.as<uint8_t>();
         const uint32_t count = texColourCount(sprite->image);
         GuestPtr<uint8_t> colour = image + 0x20;
         for (uint32_t i = 0; i < count; ++i, colour = colour + 4)
@@ -476,7 +476,7 @@ namespace mm
             }
     }
 
-    void TexSprite_Draw(GuestPtr<TexSprite> sprite) { Dma_AppendCall(static_cast<int>(sprite->packet)); }
+    void TexSprite_Draw(GuestPtr<TexSprite> sprite) { Dma_AppendCall(sprite->packet); }
 
     // The sprite's DMA packet, rebuilt after each change. With a palette (16 entries as 8 x 2, 256 as 16 x 16)
     // an image transfer of it to GS block 0x1E00 comes first, and the texels are 4- or 8-bit, else 32-bit. Then
@@ -488,10 +488,10 @@ namespace mm
     // (+0x20) walks through the file as it goes. Returns the scaled tile height.
     int TexSprite_BuildPacket(GuestPtr<TexSprite> sprite)
     {
-        GuestPtr<uint32_t> p{sprite->packet};
+        GuestPtr<uint32_t> p = sprite->packet;
         const GuestPtr<TexFileHeader> image = sprite->image;
         uint32_t texelBase = 0x1E00;
-        uint32_t tileQwords = static_cast<uint32_t>(static_cast<int32_t>(static_cast<uint32_t>(image->tileWidth) * image->tileHeight) / 4);
+        uint32_t tileQwords = static_cast<int32_t>(static_cast<uint32_t>(image->tileWidth) * image->tileHeight) / 4;
         const int log2Width = Math_Log2(image->tileWidth);
         const int log2Height = Math_Log2(image->tileHeight);
         const uint32_t palette = image.address + static_cast<uint32_t>(sizeof(TexFileHeader)); // after the header
@@ -574,7 +574,7 @@ namespace mm
             0, 0, 0x08u, 0,                                                    // CLAMP_1: repeat
             0x60000000u, 0, 0, 0,                                              // ret
         });
-        return static_cast<int>(drawHeight);
+        return drawHeight;
     }
 
     // The first tile shown, kept within the image, with the shown tiles trimmed to fit past it; then the packet
@@ -616,11 +616,11 @@ namespace mm
         sprite->vtable = globals::kTexSpriteVtable;
         port::GuestLocal<GameFile> local;
         File_ctor(local, 0);
-        sprite->image = GuestPtr<TexFileHeader>{static_cast<uint32_t>(File_LoadWhole(local, file, GuestPtr<int32_t>{0u}))};
+        sprite->image = File_LoadWhole(local, file, null).as<TexFileHeader>();
         const GuestPtr<TexFileHeader> header = sprite->image;
-        const uint32_t tileCount = static_cast<uint32_t>(header->tilesDown) * static_cast<uint32_t>(header->tilesAcross) * 0x12u;
+        const uint32_t tileCount = static_cast<uint32_t>(header->tilesDown) * static_cast<uint32_t>(header->tilesAcross) * 18u;
         const uint32_t quadwords = header->paletteSize != 0 ? tileCount + 0x11u : tileCount + 9u;
-        sprite->packet = sdk::malloc(quadwords << 4);
+        sprite->packet = sdk::malloc(quadwords << 4).as<uint32_t>();
         sprite->x = 0;
         sprite->y = 0;
         sprite->z = -1;
@@ -641,18 +641,18 @@ namespace mm
         if (sprite)
         {
             sprite->vtable = globals::kTexSpriteVtable;
-            if (sprite->packet != 0u)
+            if (sprite->packet)
             {
                 sdk::free(sprite->packet);
-                sprite->packet = 0u;
+                sprite->packet = null;
             }
             if (sprite->image)
             {
-                sdk::free(sprite->image.address);
-                sprite->image = GuestPtr<TexFileHeader>{0u};
+                sdk::free(sprite->image);
+                sprite->image = null;
             }
             if (0 < deleteFlag)
-                sdk::operator_delete(sprite.address);
+                sdk::operator_delete(sprite);
         }
         return sprite;
     }
@@ -677,7 +677,7 @@ namespace mm
         for (int i = 0; i < model->trackCount; ++i, ++track)
         {
             const int keys = track->keyCount;
-            const GuestPtr<ps2f> node{track->node.address}; // words 4..19: the node's local matrix
+            const GuestPtr<ps2f> node = track->node.as<ps2f>(); // words 4..19: the node's local matrix
             GuestPtr<A3DKey> key = track->keys;
             for (int k = 0; k < keys - 1; ++k, ++key)
             {
@@ -738,20 +738,20 @@ namespace mm
     void A3D_AnimateIfRoom(GuestPtr<A3DObject> model, int anim, ps2f phase)
     {
         const int16_t nodes = model->model->nodeCount;
-        if (nodes < 0x708 - globals::instanceCount.get())
+        if (nodes < 1800 - globals::instanceCount)
             A3D_Animate(model, anim, phase);
     }
 
     namespace
     {
         // The mesh index a node of a table model holds in its mesh word.
-        int32_t meshIndex(GuestPtr<A3DNode> node) { return static_cast<int32_t>(node->mesh.address); }
+        int32_t meshIndex(GuestPtr<A3DNode> node) { return node->mesh.address; }
 
         // The tags of the DMA chain at `chain` that point at data (REF and CALL) hold a word offset from `base` in their address
         // word; this turns it into an address. `reader` is the chain reader's working memory.
         void relocateChain(GuestPtr<DmaChainReader> reader, uint32_t chain, uint32_t base)
         {
-            DmaChain_Begin(reader, static_cast<int>(chain));
+            DmaChain_Begin(reader, chain);
             int more;
             do
             {
@@ -775,7 +775,6 @@ namespace mm
     void A3D_Relocate(GuestPtr<A3DObject> model, int indexed)
     {
         port::GuestFrame<0xE0> frame;
-        const uint32_t sp = frame.ptr().address;
         // The model's data and a word offset in it, both read again for every use, as in the original.
         const auto data = [&]() { return model->model; };
         const auto address = [&](uint32_t words) { return data().address + 4u * words; };
@@ -795,7 +794,7 @@ namespace mm
             {
                 const int32_t index = meshIndex(node);
                 if (index == -1)
-                    node->mesh = GuestPtr<A3DMesh>{0u};
+                    node->mesh = null;
                 else
                     node->mesh = GuestPtr<A3DMesh>{address(data()->meshes[index])};
             }
@@ -812,7 +811,7 @@ namespace mm
         {
             const GuestPtr<A3DMesh> mesh{block};
             mesh->data = address(mesh->data);
-            relocateChain(GuestPtr<DmaChainReader>{sp + 0x50u}, addressOf(mesh->chain), data().address);
+            relocateChain(frame.local<DmaChainReader>(0x50), addressOf(mesh->chain), data().address);
             block += 4u * mesh->sizeWords;
         }
         if (data()->animationCount == 0)
@@ -831,7 +830,7 @@ namespace mm
                 for (int t = 0; t < model->trackCount; ++t)
                 {
                     const GuestPtr<A3DTrack> track{cursor};
-                    const uint32_t count = static_cast<uint32_t>(track->keyCount);
+                    const uint32_t count = track->keyCount;
                     track->node = GuestPtr<A3DNode>{address(track->node.address)};
                     keys += count;
                     track->keys = GuestPtr<A3DKey>{address(track->keys.address)};
@@ -844,7 +843,7 @@ namespace mm
         for (int i = 0; i < data()->chainCount; ++i)
         {
             const GuestPtr<A3DChainBlock> chain{block};
-            relocateChain(GuestPtr<DmaChainReader>{sp + 0x80u}, addressOf(chain->chain), data().address);
+            relocateChain(frame.local<DmaChainReader>(0x80), addressOf(chain->chain), data().address);
             block += 4u * chain->sizeWords;
         }
         uint32_t remaining = data()->textureWords;
@@ -854,7 +853,7 @@ namespace mm
             do
             {
                 const GuestPtr<A3DChainBlock> textures{at};
-                relocateChain(GuestPtr<DmaChainReader>{sp + 0xB0u}, addressOf(textures->chain), model->textures.address);
+                relocateChain(frame.local<DmaChainReader>(0xB0), addressOf(textures->chain), model->textures.address);
                 Dma_KickVif1Now(addressOf(textures->chain));
                 const uint32_t size = textures->sizeWords;
                 remaining -= size;
@@ -869,7 +868,7 @@ namespace mm
         {
             BaseObject_dtor(model, 0);
             if (0 < deleteFlag)
-                sdk::operator_delete(model.address);
+                sdk::operator_delete(model);
         }
         return model;
     }
@@ -936,9 +935,9 @@ namespace mm
     namespace
     {
         // A node's DMA call target: its draw packet, or its mesh's chain.
-        int packetOf(GuestPtr<A3DNode> node) { return static_cast<int>(addressOf(node->slot)); }
+        GuestPtr<void> packetOf(GuestPtr<A3DNode> node) { return GuestPtr<void>::of(node->slot); }
 
-        int chainOf(GuestPtr<A3DMesh> mesh) { return static_cast<int>(addressOf(mesh->chain)); }
+        GuestPtr<void> chainOf(GuestPtr<A3DMesh> mesh) { return GuestPtr<void>::of(mesh->chain); }
     }
 
     // A whole model: every node's world matrix is updated, then every node with a mesh is queued: its draw packet, then
@@ -994,62 +993,61 @@ namespace mm
     // still busy.
     int A3DObject_LoadAsync(GuestPtr<A3DObject> model, GuestPtr<GameFile> file, int indexed)
     {
-        const GuestPtr<A3DModel> header{globals::kAsyncModelHeader};
-        const auto done = [&]() { return FileQueue_IsDone(static_cast<int>(file.address), globals::modelLoadRequest.get()) != 0; };
-        switch (static_cast<uint32_t>(globals::modelLoadState.get()))
+        const GuestPtr<A3DModel> header{globals::asyncModelHeader};
+        const auto done = [&]() { return FileQueue_IsDone(file, globals::modelLoadRequest) != 0; };
+        switch (static_cast<uint32_t>(globals::modelLoadState))
         {
         case 0:
-            model->model = GuestPtr<A3DModel>{0u};
-            model->textures = GuestPtr<void>{0u};
-            model->animations = GuestPtr<uint32_t>{0u};
-            globals::modelLoadRequest.set(File_Read(file, header, 1, 0x10, 0));
-            globals::modelLoadState.set(globals::modelLoadState.get() + 1);
+            model->model = null;
+            model->textures = null;
+            model->animations = null;
+            globals::modelLoadRequest = File_Read(file, header, 1, 16, 0);
+            ++globals::modelLoadState;
             return 0;
         case 1:
             if (!done())
                 return 0;
             if (header->sizeWords == 0)
             {
-                globals::modelLoadState.set(0);
+                globals::modelLoadState = 0;
                 return -1;
             }
-            globals::modelLoadState.set(globals::modelLoadState.get() + 1);
+            ++globals::modelLoadState;
             return 0;
         case 2:
-            model->model = GuestPtr<A3DModel>{sdk::malloc(header->sizeWords << 2)};
-            sdk::memcpy(model->model.address, header.address, 0x10);
-            globals::modelLoadRequest.set(File_Read(file, GuestPtr<void>{model->model.address + 0x10u},
-                                                    static_cast<int32_t>(header->sizeWords) - 4, 4, 0));
-            globals::modelLoadState.set(globals::modelLoadState.get() + 1);
+            model->model = sdk::malloc(header->sizeWords << 2).as<A3DModel>();
+            sdk::memcpy(model->model, header, 16);
+            globals::modelLoadRequest = File_Read(file, GuestPtr<void>{model->model.address + 0x10u},
+                                                    static_cast<int32_t>(header->sizeWords) - 4, 4, 0);
+            ++globals::modelLoadState;
             return 0;
         case 3:
         case 5:
             if (!done())
                 return 0;
-            globals::modelLoadState.set(globals::modelLoadState.get() + 1);
+            ++globals::modelLoadState;
             return 0;
         case 4:
         {
             const int32_t animations = model->model->animationCount;
             if (animations != 0)
-                model->animations = GuestPtr<uint32_t>{sdk::mw_NewArray(static_cast<uint32_t>(animations) << 2)};
-            model->textures = GuestPtr<void>{sdk::malloc(header->textureWords << 2)};
-            globals::modelLoadRequest.set(File_Read(file, model->textures,
-                                                    static_cast<int32_t>(header->textureWords), 4, 0));
-            globals::modelLoadState.set(globals::modelLoadState.get() + 1);
+                model->animations = sdk::mw_NewArray(static_cast<uint32_t>(animations) << 2).as<uint32_t>();
+            model->textures = sdk::malloc(header->textureWords << 2);
+            globals::modelLoadRequest = File_Read(file, model->textures,
+                                                    header->textureWords, 4, 0);
+            ++globals::modelLoadState;
             return 0;
         }
         case 6:
         {
             A3D_Relocate(model, indexed);
-            const uint32_t textures = model->textures.address;
-            if (textures != 0u)
+            if (const GuestPtr<void> textures = model->textures)
             {
                 sdk::free(textures);
-                model->textures = GuestPtr<void>{0u};
+                model->textures = null;
             }
-            Mat4_Copy(GuestPtr<Vec4>::of(model->matrix[0]), GuestPtr<Vec4>{globals::kIdentityMatrix});
-            globals::modelLoadState.set(0);
+            Mat4_Copy(GuestPtr<Vec4>::of(model->matrix[0]), globals::kIdentityMatrix);
+            globals::modelLoadState = 0;
             return 1;
         }
         default:
@@ -1061,37 +1059,36 @@ namespace mm
     // is read and the file read again from its start into a block of its size; the table of the model's animations and the
     // texture block are made and the texture block read; the data is relocated (mm_A3D_Relocate), the texture block freed and the
     // model's matrix reset. The result is the model.
-    GuestPtr<int32_t> A3DObject_Load(GuestPtr<A3DObject> model, GuestPtr<char> path, int indexed)
+    GuestPtr<A3DObject> A3DObject_Load(GuestPtr<A3DObject> model, GuestPtr<char> path, int indexed)
     {
         port::GuestFrame<0x60> frame;
-        const uint32_t sp = frame.ptr().address;
-        const GuestPtr<GameFile> file{sp + 0x58u};
-        const GuestPtr<A3DModel> header{sp + 0x40u};
+        const GuestPtr<GameFile> file = frame.local<GameFile>(0x58);
+        const GuestPtr<A3DModel> header = frame.local<A3DModel>(0x40);
         BaseObject_ctor(model);
-        model->model = GuestPtr<A3DModel>{0u};
-        model->textures = GuestPtr<void>{0u};
-        model->animations = GuestPtr<uint32_t>{0u};
+        model->model = null;
+        model->textures = null;
+        model->animations = null;
         File_ctor(file, 0);
         File_Open(file, path);
-        File_Read(file, header, 1, 0x10, 0);
+        File_Read(file, header, 1, 16, 0);
         File_Seek(file, 0, 0, 0);
-        model->model = GuestPtr<A3DModel>{sdk::malloc(header->sizeWords << 2)};
-        File_Read(file, model->model, static_cast<int32_t>(header->sizeWords), 4, 0);
+        model->model = sdk::malloc(header->sizeWords << 2).as<A3DModel>();
+        File_Read(file, model->model, header->sizeWords, 4, 0);
         const int32_t animations = model->model->animationCount;
         if (animations != 0)
-            model->animations = GuestPtr<uint32_t>{sdk::mw_NewArray(static_cast<uint32_t>(animations) << 2)};
-        model->textures = GuestPtr<void>{sdk::malloc(header->textureWords << 2)};
-        File_Read(file, model->textures, static_cast<int32_t>(header->textureWords), 4, 0);
+            model->animations = sdk::mw_NewArray(static_cast<uint32_t>(animations) << 2).as<uint32_t>();
+        model->textures = sdk::malloc(header->textureWords << 2);
+        File_Read(file, model->textures, header->textureWords, 4, 0);
         File_Close(file);
         A3D_Relocate(model, indexed);
         if (model->textures)
         {
-            sdk::free(model->textures.address);
-            model->textures = GuestPtr<void>{0u};
+            sdk::free(model->textures);
+            model->textures = null;
         }
-        Mat4_Copy(GuestPtr<Vec4>::of(model->matrix[0]), GuestPtr<Vec4>{globals::kIdentityMatrix});
+        Mat4_Copy(GuestPtr<Vec4>::of(model->matrix[0]), globals::kIdentityMatrix);
         File_dtor(file, -1);
-        return GuestPtr<int32_t>{model.address};
+        return model;
     }
 
     // Frees the model data and the mesh table, then the base object (and the object itself when the flag is positive).
@@ -1101,17 +1098,17 @@ namespace mm
         {
             if (model->model)
             {
-                sdk::free(model->model.address);
-                model->model = GuestPtr<A3DModel>{0u};
+                sdk::free(model->model);
+                model->model = null;
             }
             if (model->animations)
             {
-                sdk::operator_delete(model->animations.address);
-                model->animations = GuestPtr<uint32_t>{0u};
+                sdk::operator_delete(model->animations);
+                model->animations = null;
             }
             BaseObject_dtor(model, 0);
             if (0 < deleteFlag)
-                sdk::operator_delete(model.address);
+                sdk::operator_delete(model);
         }
         return model;
     }
@@ -1129,7 +1126,7 @@ namespace mm
     {
         const int result = A3DObject_LoadAsync(model, file, indexed);
         if (result == 1 && indexed == 0)
-            GuestPtr<CharPartModel>{model.address}->groupSize = divide(meshIndex(model->model->nodes), 13);
+            model.as<CharPartModel>()->groupSize = divide(meshIndex(model->model->nodes), 13);
         return result;
     }
 
@@ -1138,7 +1135,7 @@ namespace mm
     GuestPtr<A3DObject> InstanceBase_ctor(GuestPtr<A3DObject> model)
     {
         BaseObject_ctor(model);
-        globals::modelLoadState.set(0);
+        globals::modelLoadState = 0;
         return model;
     }
 
@@ -1146,9 +1143,9 @@ namespace mm
     GuestPtr<A3DObject> InstanceModel_ctor(GuestPtr<A3DObject> model)
     {
         InstanceBase_ctor(model);
-        if (globals::modelCount.get() == 0)
+        if (globals::modelCount == 0)
             InstanceBuf_Init();
-        globals::modelCount.set(globals::modelCount.get() + 1);
+        ++globals::modelCount;
         return model;
     }
 
@@ -1157,14 +1154,14 @@ namespace mm
     // (0x60000000) and a VIF UNPACK header (0x14000000, 0x11000000).
     void InstanceBuf_Init()
     {
-        const uint32_t first = sdk::mw_NewArray(0x31380u);
+        const GuestPtr<InstanceSlot> first = sdk::mw_NewArray(0x31380u).as<InstanceSlot>();
         globals::instanceBuffers[0] = first;
-        const uint32_t second = sdk::mw_NewArray(0x31380u);
+        const GuestPtr<InstanceSlot> second = sdk::mw_NewArray(0x31380u).as<InstanceSlot>();
         globals::instanceBuffers[1] = second;
-        for (int i = 0; i < 0x708; ++i)
-            for (const uint32_t base : {first, second})
+        for (int i = 0; i < 1800; ++i)
+            for (const GuestPtr<InstanceSlot> base : {first, second})
             {
-                const GuestPtr<InstanceSlot> slot = GuestPtr<InstanceSlot>{base} + i;
+                const GuestPtr<InstanceSlot> slot = base + i;
                 putWords(slot->header, {0x10000005u, 0u, 0x1000101u, 0x6C05002Bu}); // CNT 5; STCYCL, UNPACK to 0x2B
                 putWords(slot->trailer, {0x60000000u, 0u, 0x14000000u, 0x11000000u}); // RET; MSCAL 0, FLUSH
             }
@@ -1179,13 +1176,12 @@ namespace mm
         // 0x1A4780 fogs for 2, clips the triangles that cross the view volume for 1 (CityRender_CollectObjects).
         void queueSlot(GuestPtr<Vec4> matrix, GuestPtr<Vec4> colour, int mode)
         {
-            const uint32_t buffer = globals::instanceBuffers[globals::instanceBuffer.get()];
-            const GuestPtr<InstanceSlot> slot = GuestPtr<InstanceSlot>{buffer} + globals::instanceCount.get();
+            const GuestPtr<InstanceSlot> buffer = globals::instanceBuffers[globals::instanceBuffer], slot = buffer + globals::instanceCount;
             for (int row = 0; row < 4; ++row)
                 slot->matrix[row] = matrix[row];
             port::store<int32_t>(addressOf(slot->matrix[3].w), mode);
             slot->colour = *colour;
-            Dma_AppendCall(static_cast<int>(slot.address));
+            Dma_AppendCall(slot);
         }
 
         // An instance slot, then the mesh of node `node`, when it has one (models whose nodes hold mesh addresses).
@@ -1195,13 +1191,13 @@ namespace mm
             const GuestPtr<A3DMesh> mesh = model->model->nodes[node].mesh;
             if (mesh)
                 Dma_AppendCall(chainOf(mesh));
-            globals::instanceCount.set(globals::instanceCount.get() + 1);
+            ++globals::instanceCount;
         }
     }
 
     void Instance_DrawMesh(GuestPtr<A3DObject> model, GuestPtr<Vec4> matrix, GuestPtr<Vec4> colour, int mesh, int mode)
     {
-        if (globals::instanceCount.get() < kMaxInstances)
+        if (globals::instanceCount < kMaxInstances)
             queueInstance(model, matrix, colour, mesh, mode);
     }
 
@@ -1213,7 +1209,7 @@ namespace mm
 
     void Instance_DrawNode(GuestPtr<A3DObject> model, GuestPtr<Vec4> colour, int node, int mode)
     {
-        if (globals::instanceCount.get() < kMaxInstances)
+        if (globals::instanceCount < kMaxInstances)
             queueInstance(model, nodeMatrix(model, node), colour, node, mode);
     }
 
@@ -1221,7 +1217,7 @@ namespace mm
     // updated, then every node with a mesh queued with its world matrix, until the slots run out.
     void Instance_DrawModel(GuestPtr<A3DObject> model, GuestPtr<Vec4> colour, int reserve, int mode)
     {
-        if (model->model->nodeCount + reserve >= kMaxInstances - globals::instanceCount.get())
+        if (model->model->nodeCount + reserve >= kMaxInstances - globals::instanceCount)
             return;
         A3DObject_UpdateMatrices(model);
         const GuestPtr<A3DNode> nodes = model->model->nodes;
@@ -1231,7 +1227,7 @@ namespace mm
             if (!node->mesh)
                 continue;
             queueInstance(model, worldMatrix(node), colour, i, mode);
-            if (globals::instanceCount.get() >= kMaxInstances)
+            if (globals::instanceCount >= kMaxInstances)
                 return;
         }
     }
@@ -1243,7 +1239,7 @@ namespace mm
         {
             queueSlot(matrix, colour, mode);
             Dma_AppendCall(chainOf(GuestPtr<A3DMesh>{model->model->meshes[index]}));
-            globals::instanceCount.set(globals::instanceCount.get() + 1);
+            ++globals::instanceCount;
         }
     }
 
@@ -1269,7 +1265,7 @@ namespace mm
             queueTableMesh(model, matrix(3 + i), colour, mesh, 0);
             ++mesh;
         }
-        globals::instanceLimitedCount.set(globals::instanceLimitedCount.get() + count());
+        globals::instanceLimitedCount += count();
     }
 
     // The same kind of model with the offsets passed in, all with `mode`: node 0 with its mesh + `offset0`;
@@ -1290,7 +1286,7 @@ namespace mm
         if (cult != 0)
         {
             const uint32_t part = globals::attachedPartModel.get().address;
-            globals::lastAttachedPart.set(GuestPtr<A3DObject>{part});
+            globals::lastAttachedPart = GuestPtr<A3DObject>{part};
             Instance_DrawMesh(GuestPtr<A3DObject>{part}, matrix(2), colour, 0, mode);
         }
         queueTableMesh(model, matrix(3), colour, meshOf(3) + offset3, mode);
@@ -1298,18 +1294,18 @@ namespace mm
         {
             if (meshOf(4 + i) == -1)
                 continue;
-            queueTableMesh(model, matrix(4 + i), colour, i + group * GuestPtr<CharPartModel>{model.address}->groupSize, mode);
+            queueTableMesh(model, matrix(4 + i), colour, i + group * model.as<CharPartModel>()->groupSize, mode);
         }
-        globals::instanceLimitedCount.set(globals::instanceLimitedCount.get() + count());
+        globals::instanceLimitedCount += count();
     }
 
     // As Instance_DrawNode, also within a second count and limit.
     void Instance_DrawNodeLimited(GuestPtr<A3DObject> model, GuestPtr<Vec4> colour, int node, int mode)
     {
-        if (globals::instanceCount.get() >= kMaxInstances || globals::instanceLimitedCount.get() >= globals::instanceLimit.get())
+        if (globals::instanceCount >= kMaxInstances || globals::instanceLimitedCount >= globals::instanceLimit)
             return;
         queueInstance(model, nodeMatrix(model, node), colour, node, mode);
-        globals::instanceLimitedCount.set(globals::instanceLimitedCount.get() + 1);
+        ++globals::instanceLimitedCount;
     }
 
     // ---- lights
@@ -1324,7 +1320,7 @@ namespace mm
     // or for 0x1A3C80 (people, the player, the menus' models).
     void LightSet_SelectProgram(GuestPtr<LightSet> lights, int buildings)
     {
-        Dma_AppendCall(static_cast<int>(lights->packets[buildings == 0 ? 0 : 1]));
+        Dma_AppendCall(lights->packets[buildings == 0 ? 0 : 1]);
     }
 
     // The light set's two VU1 packets, one per model program: each uploads the colour table and what follows (26
@@ -1333,7 +1329,7 @@ namespace mm
     {
         const uint32_t data = tagAddress(lights->groupA);
         const auto build = [&](uint32_t chain, uint32_t base, uint32_t offset) {
-            const GuestPtr<uint32_t> p{static_cast<uint32_t>(PacketBuf_Tell())};
+            const GuestPtr<uint32_t> p = PacketBuf_Tell();
             const uint32_t words[20] = {
                 0x10000000u, 0, 0, 0x11000000u,                   // cnt 0; VIF flush
                 0x3000001Au, data, 0x01000101u, 0x6C1A0012u,      // ref 26 quadwords; stcycl, unpack v4-32 to 0x12
@@ -1343,8 +1339,8 @@ namespace mm
             };
             for (uint32_t i = 0; i < 20; ++i)
                 p[i] = words[i];
-            PacketBuf_Seek(static_cast<int>((p + 20).address));
-            return p.address;
+            PacketBuf_Seek(p + 20);
+            return p;
         };
         lights->packets[0] = build(globals::kVu1PeopleProgram, 0x42, 0x1DF);
         lights->packets[1] = build(globals::kVu1BuildingProgram, 0xEA, 0x18B);
@@ -1352,7 +1348,7 @@ namespace mm
 
     // Light set base setup: the two programs' output offsets (0x110 and 0xE0), every colour of both groups and the
     // instance colour set to 1, then its packets. Returns the set.
-    int LightSet_Init(GuestPtr<LightSet> lights)
+    GuestPtr<LightSet> LightSet_Init(GuestPtr<LightSet> lights)
     {
         BaseObject_ctor(lights);
         lights->outputOffsets[0] = 0x110;
@@ -1371,7 +1367,7 @@ namespace mm
         last.y = 1.0f;
         last.x = 1.0f;
         LightSet_BuildPackets(lights);
-        return static_cast<int>(lights.address);
+        return lights;
     }
 
     // The light colours for the time of day: blended between the colours at the start of the current 2-hour
@@ -1413,9 +1409,9 @@ namespace mm
     {
         if (lights)
         {
-            A3DObjectBase_DeletingDtor(GuestPtr<A3DObject>{lights.address}, 0);
+            A3DObjectBase_DeletingDtor(lights.as<A3DObject>(), 0);
             if (0 < deleteFlag)
-                sdk::operator_delete(lights.address);
+                sdk::operator_delete(lights);
         }
         return lights;
     }
@@ -1437,20 +1433,16 @@ namespace mm
         map->terrainBuffers[1] = GuestPtr<void>{sdk::malloc(0x9C00u)};
         CityRender_InitParams(map);
         Terrain_InitParams(map);
-        PacketBuf_Seek(static_cast<int>(Terrain_BuildGroundPackets(map, GuestPtr<uint32_t>{static_cast<uint32_t>(PacketBuf_Tell())}).address));
-        PacketBuf_Seek(static_cast<int>(Terrain_BuildSidePackets(map, GuestPtr<uint32_t>{static_cast<uint32_t>(PacketBuf_Tell())}).address));
+        PacketBuf_Seek(Terrain_BuildGroundPackets(map, PacketBuf_Tell()));
+        PacketBuf_Seek(Terrain_BuildSidePackets(map, PacketBuf_Tell()));
         const GuestPtr<int32_t> buffers{addressOf(map->terrainBuffers)};
-        const auto make = [&](uint32_t size, auto &field, auto construct) {
-            const uint32_t memory = sdk::operator_new(size);
-            port::store<uint32_t>(addressOf(field), memory != 0u ? construct(memory) : 0u);
-        };
-        make(0x410, map->rain, [&](uint32_t o) { return RainLayer_ctor(GuestPtr<RainLayer>{o}, buffers).address; });
-        make(0x6E0, map->snow, [&](uint32_t o) { return SnowLayer_ctor(GuestPtr<SnowLayer>{o}, buffers).address; });
-        make(0x140, map->litRoads, [&](uint32_t o) { return LitRoadLayer_ctor(GuestPtr<LitRoadLayer>{o}).address; });
-        make(0x2E0, map->water, [&](uint32_t o) { return WaterLayer_ctor(GuestPtr<WaterLayer>{o}, buffers).address; });
-        make(0x240, map->placement, [&](uint32_t o) { return PlacementLayer_ctor(GuestPtr<PlacementLayer>{o}).address; });
-        make(0x230, map->waterBottom, [&](uint32_t o) { return WaterBottomLayer_ctor(GuestPtr<WaterBottomLayer>{o}).address; });
-        make(0x2440, map->claimMet, [&](uint32_t o) { return ClaimMetLayer_ctor(GuestPtr<ClaimMetLayer>{o}).address; });
+        map->rain = lifetime::create(RainLayer_ctor, buffers);
+        map->snow = lifetime::create(SnowLayer_ctor, buffers);
+        map->litRoads = lifetime::create(LitRoadLayer_ctor);
+        map->water = lifetime::create(WaterLayer_ctor, buffers);
+        map->placement = lifetime::create(PlacementLayer_ctor);
+        map->waterBottom = lifetime::create(WaterBottomLayer_ctor);
+        map->claimMet = lifetime::create(ClaimMetLayer_ctor);
         return map;
     }
 
@@ -1459,24 +1451,24 @@ namespace mm
 
     void CityRender_DrawWater(GuestPtr<CityMap> map, GuestPtr<CityScene> city)
     {
-        WaterLayer_Draw(map->water, static_cast<int>(globals::frameParity.get() & 1u), city->waterLevel);
+        WaterLayer_Draw(map->water, globals::frameParity & 1u, city->waterLevel);
     }
 
     void CityRender_DrawPlacement(GuestPtr<CityMap> map, int pass)
     {
-        const uint32_t parity = globals::frameParity.get() & 1u;
-        PlacementLayer_Draw(map->placement, static_cast<int>(map->chunkPackets[parity]), map, pass);
+        const uint32_t parity = globals::frameParity & 1u;
+        PlacementLayer_Draw(map->placement, map->chunkPackets[parity], map, pass);
     }
 
     // The terrain: the base ground pass over this frame's chunk packet, the cliff sides, then the water bottom
     // (layer B) and the lit roads (layer F) over the same chunk packet.
     void CityRender_DrawTerrain(GuestPtr<CityMap> map, GuestPtr<CityScene>)
     {
-        const uint32_t parity = globals::frameParity.get() & 1u;
-        const int packet = static_cast<int>(map->chunkPackets[parity]);
-        Dma_AppendCall(static_cast<int>(map->groundPacket));
+        const uint32_t parity = globals::frameParity & 1u;
+        const GuestPtr<uint32_t> packet = map->chunkPackets[parity];
+        Dma_AppendCall(map->groundPacket);
         Dma_AppendCall(packet);
-        Dma_AppendCall(static_cast<int>(map->sidePackets[parity]));
+        Dma_AppendCall(map->sidePackets[parity]);
         WaterBottomLayer_Draw(map->waterBottom, packet);
         LitRoadLayer_Draw(map->litRoads, packet);
     }
@@ -1485,12 +1477,12 @@ namespace mm
     // 0x1BDCD0). The city calls it only in rain (2) or snow (3).
     void CityRender_DrawWeather(GuestPtr<CityMap> map, GuestPtr<CityScene> city, int pass, GuestPtr<Vec4> view)
     {
-        const uint32_t parity = globals::frameParity.get() & 1u;
-        const int packet = static_cast<int>(map->chunkPackets[parity]);
+        const uint32_t parity = globals::frameParity & 1u;
+        const GuestPtr<uint32_t> packet = map->chunkPackets[parity];
         if (pass != 0)
-            SnowLayer_Draw(map->snow, static_cast<int>(parity), packet, city->clock, view);
+            SnowLayer_Draw(map->snow, parity, packet, city->clock, view);
         else
-            RainLayer_Draw(map->rain, static_cast<int>(parity), packet, city->clock);
+            RainLayer_Draw(map->rain, parity, packet, city->clock);
     }
 
     // The base ground pass's parameters: mask 1.
@@ -1515,11 +1507,10 @@ namespace mm
             }
         }
 
-        // The tile's centre of the object's footprint: x = tile x - 64 + size / 2, z = 64 - tile z' - size / 2 (z' counted
-        // from the other side, 128 - z).
-        ps2f footprintX(uint32_t tile, ps2f half) { return (fromInt(static_cast<int32_t>(tile & 0x7F)) - ps2f(64.0f)) + half; }
+        // The middle of an object's footprint, `half` a side away from its corner tile.
+        ps2f footprintX(uint32_t tile, ps2f half) { return worldX(xOf(tile)) + half; }
 
-        ps2f footprintZ(uint32_t tile, ps2f half) { return (fromInt(0x80 - static_cast<int32_t>(tile >> 7)) - ps2f(64.0f)) - half; }
+        ps2f footprintZ(uint32_t tile, ps2f half) { return worldZ(zOf(tile)) - half; }
     }
 
     // Every object in view that is not drawn yet this frame (flag 4 marks it) has its type's drawPeople slot
@@ -1578,7 +1569,7 @@ namespace mm
         const uint32_t flagsAt = frame.ptr().address + 0xDCu;
         const GuestPtr<CityCamera> camera = city->cityCamera;
         const ps2f fogNear = camera->base.fogNear;
-        ClaimMetLayer_BeginFrame(map->claimMet, static_cast<int>(globals::frameParity.get() & 1u));
+        ClaimMetLayer_BeginFrame(map->claimMet, globals::frameParity & 1u);
         GuestPtr<BuildingType> lastType;
         ps2f bestHeight = 0.0f;
         GuestPtr<TerrainEntry> node = GuestPtr<TerrainEntry>{addressOf(map->buckets[149])}; // the far end, walked back
@@ -1602,7 +1593,7 @@ namespace mm
                         const ps2f x = footprintX(tile, half);
                         const ps2f z = footprintZ(tile, half);
                         uint32_t reached = node->object;
-                        port::store<uint32_t>(flagsAt, 1);
+                        port::store<uint32_t>(flagsAt, stack_part::kBottom);
                         const ps2f distance = node->distance;
                         int mode;
                         if (camera->base.eye.y < ps2f(-10.0f) || fogNear < distance + half)
@@ -1618,10 +1609,10 @@ namespace mm
                             if (level->nextOnTile == kNoObject)
                             {
                                 const uint32_t flags = port::load<uint32_t>(flagsAt);
-                                if ((flags & 7u) == 1)
-                                    port::store<uint32_t>(flagsAt, flags & 8u);
+                                if ((flags & stack_part::kMask) == stack_part::kBottom)
+                                    port::store<uint32_t>(flagsAt, flags & stack_part::kRoofSign);
                                 else
-                                    port::store<uint32_t>(flagsAt, (flags & 8u) | (depth == lastType->maxStack ? 3u : 4u));
+                                    port::store<uint32_t>(flagsAt, (flags & stack_part::kRoofSign) | (depth == lastType->maxStack ? stack_part::kTopOfFull : stack_part::kTop));
                             }
                             lastType = typeOf(level);
                             port::callGuest<void>(lastType->vtable->draw, x, y, z, lastType, facing, city, level, flagsAt, mode);
@@ -1638,16 +1629,16 @@ namespace mm
                                     }
                                     const uint32_t next = (count + 1u) & 0xFFu;
                                     port::store<uint8_t>(addressOf(after->variant), static_cast<uint8_t>(next)); // the low byte
-                                    if (next >= 0x2E)
+                                    if (next >= 46)
                                         port::store<uint8_t>(addressOf(after->variant), 0);
                                 }
                             }
-                            port::store<uint32_t>(flagsAt, (port::load<uint32_t>(flagsAt) & 8u) | 2u);
+                            port::store<uint32_t>(flagsAt, (port::load<uint32_t>(flagsAt) & stack_part::kRoofSign) | stack_part::kMiddle);
                             y = y - ps2f(0.8f);
                             reached = (map->objects + reached)->nextOnTile;
                         }
                         if (best != 0)
-                            ClaimMetLayer_AddInstance(map->claimMet, lastType->size, static_cast<int>(best), x, bestHeight, z);
+                            ClaimMetLayer_AddInstance(map->claimMet, lastType->size, best, x, bestHeight, z);
                     }
                 }
             }
@@ -1662,19 +1653,22 @@ namespace mm
         if (map)
         {
             map->vtable = globals::kCityRenderVtable;
-            lifetime::deleteWith(addressOf(map->claimMet), [](uint32_t o) { ClaimMetLayer_DeletingDtor(GuestPtr<ClaimMetLayer>{o}, 1); });
-            lifetime::deleteWith(addressOf(map->rain), [](uint32_t o) { RainLayer_DeletingDtor(GuestPtr<RainLayer>{o}, 1); });
-            lifetime::deleteWith(addressOf(map->snow), [](uint32_t o) { SnowLayer_DeletingDtor(GuestPtr<SnowLayer>{o}, 1); });
-            lifetime::deleteWith(addressOf(map->litRoads), [](uint32_t o) { LitRoadLayer_DeletingDtor(GuestPtr<LitRoadLayer>{o}, 1); });
-            lifetime::deleteWith(addressOf(map->water), [](uint32_t o) { WaterLayer_DeletingDtor(GuestPtr<WaterLayer>{o}, 1); });
-            lifetime::deleteWith(addressOf(map->placement), [](uint32_t o) { PlacementLayer_DeletingDtor(GuestPtr<PlacementLayer>{o}, 1); });
-            lifetime::deleteWith(addressOf(map->waterBottom), [](uint32_t o) { WaterBottomLayer_DeletingDtor(GuestPtr<WaterBottomLayer>{o}, 1); });
-            for (const uint32_t field : {addressOf(map->terrainBuffers[0]), addressOf(map->terrainBuffers[1]), addressOf(map->sideBuffers[0]),
-                                         addressOf(map->sideBuffers[1])})
-                lifetime::deleteWith(field, [](uint32_t o) { sdk::free(o); });
+            lifetime::destroy(map->claimMet, ClaimMetLayer_DeletingDtor);
+            lifetime::destroy(map->rain, RainLayer_DeletingDtor);
+            lifetime::destroy(map->snow, SnowLayer_DeletingDtor);
+            lifetime::destroy(map->litRoads, LitRoadLayer_DeletingDtor);
+            lifetime::destroy(map->water, WaterLayer_DeletingDtor);
+            lifetime::destroy(map->placement, PlacementLayer_DeletingDtor);
+            lifetime::destroy(map->waterBottom, WaterBottomLayer_DeletingDtor);
+            for (GuestPtr<void> *buffer : {&map->terrainBuffers[0], &map->terrainBuffers[1], &map->sideBuffers[0], &map->sideBuffers[1]})
+                if (*buffer)
+                {
+                    sdk::free(*buffer);
+                    *buffer = null;
+                }
             MapPeople_dtor(map, 0);
             if (0 < deleteFlag)
-                sdk::operator_delete(map.address);
+                sdk::operator_delete(map);
         }
         return map;
     }

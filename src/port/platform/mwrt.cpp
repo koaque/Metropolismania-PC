@@ -33,8 +33,8 @@ namespace mm
             size = 1;
         for (;;)
         {
-            if (const uint32_t block = sdk::malloc(size))
-                return GuestPtr<void>{block};
+            if (const GuestPtr<void> block = sdk::malloc(size))
+                return block;
             if (const uint32_t handler = port::load<uint32_t>(kNewHandler))
             {
                 port::callGuest<void>(handler);
@@ -47,7 +47,7 @@ namespace mm
     }
 
     // operator delete: frees the block.
-    void sdk_operator_delete(GuestPtr<void> block) { sdk::free(block.address); }
+    void sdk_operator_delete(GuestPtr<void> block) { sdk::free(block); }
 
     // The compiler's array new and delete are operator new and delete.
     GuestPtr<void> sdk_mw_NewArray(uint32_t size) { return sdk_operator_new(size); }

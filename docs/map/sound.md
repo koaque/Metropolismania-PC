@@ -80,7 +80,7 @@ Sound on the EE side; the driver is YYSOUND on the IOP.
 | `0x0018E030` | `int mm_SoundCmd_WaveClose(uint32_t bank, uint32_t id)` | 168 | no | (bank, id) queues cmd 2, sent as YYSOUND CmdWaveClose (0x2003) |
 | `0x0018E0E0` | `int mm_SoundCmd_WaveOpen(uint32_t bank, uint32_t type, char *hdName, char *bdName, uint32_t id)` | 204 | no | (bank, type, hdName, bdName, id) queues cmd 1, sent as YYSOUND CmdWaveOpen (0x2001): the HD and BD file names (with the path prefix) into bank `bank` |
 | `0x0018E1B0` | `void mm_SoundCmd_Flush(void)` | 4164 | yes | (was mm_SetSoundDataPaths) sends the queued commands to YYSOUND over SIF RPC 0x12346 (paths cdrom0:\DATA\SOUND\SQ\|HD\|BD\), drops commands when too many are pending ("URGENT CUT", "ManyRequest") and refreshes the status block |
-| `0x0018F200` | `int mm_Sound_GetStatus(void)` | 124 | no | refreshes the status copy at 0x20B840 (merged with the pending masks) and returns it |
+| `0x0018F200` | `SoundStatus *mm_Sound_GetStatus(void)` | 124 | no | refreshes the status copy at 0x20B840 (merged with the pending masks) and returns it |
 | `0x0018F280` | `void mm_Sound_LoadModules(void)` | 452 | yes | (was mm_LoadSoundModules) loads LIBSD, SDRDRV, MODMIDI, MODHSYN, MODSEIN, YYSOUND, retrying each until it loads |
 | `0x0018F450` | `void mm_Sound_Shutdown(void)` | 80 | yes | YYSound RPC function 0 |
 | `0x0018F4A0` | `void mm_Sound_Init(void)` | 300 | yes | (was mm_InitSound) loads the modules, binds RPC 0x12346, sends function 1 with the status block address, clears the command ring |

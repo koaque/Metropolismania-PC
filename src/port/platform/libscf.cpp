@@ -20,9 +20,9 @@ namespace mm
         constexpr uint32_t kToolTimeZone = 0x001B38C0u;  // on a development tool the library keeps these two itself
         constexpr uint32_t kToolSummerTime = 0x001B38C6u;
         constexpr uint32_t kDaysInMonth = 0x001BAE48u;   // 31 28 31 30 31 30 31 31 30 31 30 31
-        constexpr uint32_t kRomVerPath = 0x001BAE08u;    // "rom0:ROMVER"
-        constexpr uint32_t kOpenFailed = 0x001BAE18u;    // messages printed when the file cannot be opened or read
-        constexpr uint32_t kReadFailed = 0x001BAE30u;
+        constexpr GuestPtr<char> kRomVerPath{0x001BAE08u};    // "rom0:ROMVER"
+        constexpr GuestPtr<char> kOpenFailed{0x001BAE18u};    // messages printed when the file cannot be opened or read
+        constexpr GuestPtr<char> kReadFailed{0x001BAE30u};
         constexpr uint32_t kGetOsdConfigParam = 0x0010DE10u;  // runtime handlers
         constexpr uint32_t kSyscallGetOsdConfigParam2 = 0x6Fu; // the kernel call behind the library's wrapper at 0x0010E070
         constexpr int kJapanMinutes = 540;               // the RTC runs on JST, UTC+9
@@ -160,7 +160,7 @@ namespace mm
             const int file = sdk::sceOpen(kRomVerPath, 1);
             if (file == -1)
                 sdk::printf(kOpenFailed);
-            if (sdk::sceRead(file, kRomName, 14) == -1)
+            if (sdk::sceRead(file, GuestPtr<void>{kRomName}, 14) == -1)
                 sdk::printf(kReadFailed);
             sdk::sceClose(file);
         }

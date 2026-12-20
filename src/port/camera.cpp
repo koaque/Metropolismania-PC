@@ -4,6 +4,7 @@
 #include "enhance.h"
 #include "game_functions.h"
 #include "game_globals.h"
+#include "lifetime.h"
 #include "render.h"
 #include "sdk.h"
 #include "vu0.h"
@@ -15,6 +16,12 @@
 
 namespace mm
 {
+    namespace
+    {
+        // What a save keeps of the camera: the eye up to the fog's near distance.
+        constexpr int kSavedCameraBytes = offsetof(Camera, fogFar) - offsetof(Camera, eye);
+    }
+
     using packet::addressOf;
     using packet::putWords;
     using packet::tagAddress;
@@ -30,8 +37,8 @@ namespace mm
     {
         using namespace vu0;
         port::GuestFrame<0x30> frame;
-        const GuestPtr<Vec4> direction{frame.ptr().address + 0x20u};
-        const auto at = [&](const Vec4 &v) { return GuestPtr<Vec4>::of(v).address; };
+        const GuestPtr<Vec4> direction = frame.local<Vec4>(0x20);
+        const auto at = [](const Vec4 &v) { return GuestPtr<Vec4>::of(v); };
         const auto set4 = [](Vec4 &v, float x, float y, float z, float w) {
             v.x = x;
             v.y = y;
@@ -69,7 +76,7 @@ namespace mm
         set(vf(4), sub(vf(4), vf(5)), XYZW);
         store(direction, vf(4));
         Vec3_Normalize(direction, direction);
-        sdk::sceVu0CameraMatrix(at(camera->view[0]), at(camera->eye), direction.address, at(camera->up));
+        sdk::sceVu0CameraMatrix(at(camera->view[0]), at(camera->eye), direction, at(camera->up));
         sdk::sceVu0MulMatrix(at(camera->worldScreenA[0]), at(camera->screenA[0]), at(camera->view[0]));
         sdk::sceVu0MulMatrix(at(camera->worldScreenB[0]), at(camera->screenB[0]), at(camera->view[0]));
         camera->fogNear = 24.0f;
@@ -90,7 +97,7 @@ namespace mm
     // cleared afterwards).
     void Camera_UpdateLightMatrices(GuestPtr<Camera> camera)
     {
-        const auto at = [&](const Vec4 &v) { return GuestPtr<Vec4>::of(v).address; };
+        const auto at = [](const Vec4 &v) { return GuestPtr<Vec4>::of(v); };
         sdk::sceVu0NormalLightMatrix(at(camera->normalLight[0]), at(camera->lightDir[0]), at(camera->lightDir[1]), at(camera->lightDir[2]));
         sdk::sceVu0LightColorMatrix(at(camera->lightColour[0]), at(camera->lightRgb[0]), at(camera->lightRgb[1]), at(camera->lightRgb[2]),
                                     at(camera->ambient));
@@ -104,7 +111,7 @@ namespace mm
     void Camera_UpdateMatrices(GuestPtr<Camera> camera)
     {
         using namespace vu0;
-        const auto at = [&](const Vec4 &v) { return GuestPtr<Vec4>::of(v).address; };
+        const auto at = [](const Vec4 &v) { return GuestPtr<Vec4>::of(v); };
         port::GuestLocal<Vec4> direction;
         vf(4) = load(GuestPtr<Vec4>::of(camera->target));
         vf(5) = load(GuestPtr<Vec4>::of(camera->eye));
@@ -117,7 +124,7 @@ namespace mm
         q() = rsqrt(x(vf(2)));
         set(vf(2), mul(vf(1), _mm_set1_ps(q())), XYZ);
         store(direction, vf(2));
-        sdk::sceVu0CameraMatrix(at(camera->view[0]), at(camera->eye), direction.ptr().address, at(camera->up));
+        sdk::sceVu0CameraMatrix(at(camera->view[0]), at(camera->eye), direction.ptr(), at(camera->up));
         sdk::sceVu0MulMatrix(at(camera->worldScreenA[0]), at(camera->screenA[0]), at(camera->view[0]));
         sdk::sceVu0MulMatrix(at(camera->worldScreenB[0]), at(camera->screenB[0]), at(camera->view[0]));
     }
@@ -137,7 +144,7 @@ namespace mm
         const ps2f halfWidth = zNear * camera->viewWidth / camera->distance;
         const ps2f span = -zNear + zFar;
         const ps2f depthOffset = (-depthMin * zNear + depthMax * zFar) / span;
-        const auto matrix = [](Vec4 &row0Of) { return GuestPtr<Vec4>::of(row0Of).address; };
+        const auto matrix = [](Vec4 &row0Of) { return GuestPtr<Vec4>::of(row0Of); };
 
         sdk::sceVu0UnitMatrix(matrix(camera->screenA[0]));
         camera->screenA[0].x = camera->distance;
@@ -147,14 +154,14 @@ namespace mm
         camera->screenA[3].z = 1.0f;
         camera->screenA[2].w = 1.0f;
         const GuestPtr<Vec4> scale = row0.ptr();
-        sdk::sceVu0UnitMatrix(scale.address);
+        sdk::sceVu0UnitMatrix(scale);
         scale[0].x = camera->scaleX;
         scale[1].y = camera->scaleY;
         scale[2].z = zFar * zNear * (-depthMax + depthMin) / span;
         scale[3].x = camera->centreX;
         scale[3].y = camera->centreY;
         scale[3].z = depthOffset;
-        sdk::sceVu0MulMatrix(matrix(camera->screenA[0]), scale.address, matrix(camera->screenA[0]));
+        sdk::sceVu0MulMatrix(matrix(camera->screenA[0]), scale, matrix(camera->screenA[0]));
 
         sdk::sceVu0UnitMatrix(matrix(camera->screenB[0]));
         camera->screenB[0].x = ps2f(2.0f) * camera->zNear / (halfWidth + halfWidth);
@@ -196,8 +203,8 @@ namespace mm
     // first screen matrix (both screen matrices, the light matrices, the fog vectors) unpacked to VU1 address 0, and a ret.
     void Camera_BuildPacket(GuestPtr<Camera> camera)
     {
-        camera->packet = static_cast<uint32_t>(PacketBuf_Tell());
-        const GuestPtr<uint32_t> p{camera->packet};
+        camera->packet = PacketBuf_Tell();
+        const GuestPtr<uint32_t> p = camera->packet;
         const uint32_t words[20] = {
             0x10000002u, 0, 0x11000000u, 0x50000002u,                       // cnt 2; VIF flush, direct 2
             0x00008001u, 0x10000000u, 0x0000000Eu, 0,                       // GIF tag: 1 loop, eop, A+D
@@ -207,11 +214,11 @@ namespace mm
         };
         for (uint32_t i = 0; i < 20; ++i)
             p[i] = words[i];
-        PacketBuf_Seek(static_cast<int>((p + 20).address));
+        PacketBuf_Seek(p + 20);
     }
 
     // Word 8 of the camera's packet (mm_Camera_BuildPacket): the data of the GS register 0x3D (FOGCOL), the fog colour.
-    void Camera_SetFogColour(GuestPtr<Camera> camera, int colour) { port::store<int32_t>(camera->packet + 0x20u, colour); }
+    void Camera_SetFogColour(GuestPtr<Camera> camera, int colour) { camera->packet[8] = static_cast<uint32_t>(colour); }
 
     GuestPtr<Camera> Camera_DeletingDtor(GuestPtr<Camera> camera, int16_t deleteFlag)
     {
@@ -219,7 +226,7 @@ namespace mm
         {
             BaseObject_dtor(camera, 0);
             if (0 < deleteFlag)
-                sdk::operator_delete(camera.address);
+                sdk::operator_delete(camera);
         }
         return camera;
     }
@@ -230,7 +237,7 @@ namespace mm
     GuestPtr<CityCamera> CityCamera_BaseCtor(GuestPtr<CityCamera> camera)
     {
         port::GuestFrame<0x20> frame; // the original's frame: the sky packet's address lands in the DMA chain
-        Camera_ctor(GuestPtr<Camera>{camera.address});
+        Camera_ctor(camera.as<Camera>());
         Sky_Load();
         Sky_BuildPackets(camera);
         return camera;
@@ -278,12 +285,12 @@ namespace mm
         // The float constants of the original: pi, 2 pi, pi/8, the scroll step (2 pi per 69120 frames) and 3/pi.
         const ps2f pi = 3.1415927f, twoPi = 6.2831855f, eighthPi = 0.3926991f;
         const ps2f scrollStep = 0.00009090257f, toUnits = 0.95492965f, one = 1.0f;
-        if (globals::timeOfDayStarted.get() == 0)
+        if (globals::timeOfDayStarted == 0)
         {
-            globals::timeOfDayFrames.set(0);
-            globals::timeOfDayStarted.set(1);
+            globals::timeOfDayFrames = 0;
+            globals::timeOfDayStarted = 1;
         }
-        globals::timeOfDayFrames.set(globals::timeOfDayFrames.get() + 1);
+        ++globals::timeOfDayFrames;
         const ps2f slotLength = 7200.0f;
         const ps2f t = sdk::fmodf(fromInt(city->clock), slotLength);
         int slot = city->clock / 7200;
@@ -307,10 +314,10 @@ namespace mm
             out.w = one;
         };
 
-        *dir0 = *GuestPtr<Vec4>{globals::kSunDirections};
-        *dir1 = *GuestPtr<Vec4>{globals::kSunDirections + 0x10u};
-        sdk::sceVu0RotMatrixZ(turn.address, identity.address, (twoPi * fromInt(city->clock)) / ps2f(86400.0f) - pi);
-        sdk::sceVu0RotMatrixX(tilt.address, identity.address, eighthPi);
+        *dir0 = *globals::kSunDirections;
+        *dir1 = *(globals::kSunDirections + 1);
+        sdk::sceVu0RotMatrixZ(turn, identity, (twoPi * fromInt(city->clock)) / ps2f(86400.0f) - pi);
+        sdk::sceVu0RotMatrixX(tilt, identity, eighthPi);
         Mat4_MulVu0(turn, tilt, turn);
         Math_MulMatVecVu0(dir0, turn, dir0);
         Math_MulMatVecVu0(dir1, turn, dir1);
@@ -328,7 +335,7 @@ namespace mm
         base.lightRgb[2].z = 0.2f;
         base.lightRgb[2].w = one;
         setColour(base.ambient, globals::kAmbientBySlot);
-        Camera_UpdateLightMatrices(GuestPtr<Camera>{camera.address});
+        Camera_UpdateLightMatrices(camera.as<Camera>());
 
         const auto skyByte = [&](uint32_t table, uint32_t lane) { return sdk::fptoui(ps2f(256.0f) * blend(table, lane)); };
         const uint32_t topR = skyByte(globals::kSkyColourBySlotA, 0);
@@ -343,17 +350,17 @@ namespace mm
         const uint32_t lowColour = lowR | lowG << 8 | lowB << 16 | 0x80000000u;
         bands[12] = topR | topG << 8 | topB << 16 | 0x80000000u; // RGBAQ: the top colour
         bands[24] = lowColour;                                   // RGBAQ: the low colour
-        Camera_SetFogColour(GuestPtr<Camera>{camera.address}, static_cast<int32_t>(bands[24]));
+        Camera_SetFogColour(camera.as<Camera>(), bands[24]);
 
         vf(4) = load(GuestPtr<Vec4>::of(base.target));
         vf(5) = load(GuestPtr<Vec4>::of(base.eye));
         set(vf(4), sub(vf(4), vf(5)), XYZW);
         store(view, vf(4));
         Vec3_Normalize(view, view);
-        int horizon = static_cast<int>(0u - static_cast<uint32_t>(sdk::fptosi(ps2f(2048.0f) * view->y)));
+        int horizon = 0u - static_cast<uint32_t>(sdk::fptosi(ps2f(2048.0f) * view->y));
         if (horizon < -0x400)
             horizon = -0x400;
-        else if (!(horizon < 0x201))
+        else if (!(horizon < 513))
             horizon = 0x200;
         const uint32_t high = static_cast<uint32_t>(horizon) << 16;
         bands[16] = high + 0x77006C00u; // XYZ2: the band edges, raised by the pitch
@@ -361,7 +368,7 @@ namespace mm
         bands[28] = high + 0x7E006C00u;
         bands[32] = high + 0x7E009400u;
 
-        const int scroll = globals::timeOfDayFrames.get() % 0x10E00;
+        const int scroll = globals::timeOfDayFrames % 69120;
         const ps2f heading = sdk::atan2f(-view->x, -view->z);
         ps2f angle = (scrollStep * fromInt(scroll) - pi) + heading;
         if (!(angle <= pi))
@@ -380,7 +387,7 @@ namespace mm
         const ps2f turnUnits = toUnits * heading;
         putFloat(glow[24], turnUnits); // ST: the glow turns with the view
         putFloat(glow[32], one + turnUnits);
-        int shimmer = globals::timeOfDayFrames.get() % 30;
+        int shimmer = globals::timeOfDayFrames % 30;
         if (!(shimmer < 15))
             shimmer = 30 - shimmer;
         const uint32_t grey = 0xEAu - (topB + static_cast<uint32_t>(shimmer) * 2u);
@@ -576,7 +583,7 @@ namespace mm
         }
         else
         {
-            *ahead = *GuestPtr<Vec4>{globals::kCameraLookAhead};
+            *ahead = *globals::kCameraLookAhead;
             Math_MulMatVecVu0(ahead, turn, ahead);
             base.target.x = position->x + ahead->x;
             base.target.z = position->z + ahead->z;
@@ -639,22 +646,22 @@ namespace mm
     void CityCamera_SaveState(GuestPtr<CityCamera> camera, GuestPtr<McManager> mc)
     {
         SaveFile_Write(mc, camera.field(&CityCamera::zoomLevel), 4);
-        SaveFile_Write(mc, camera.field(&CityCamera::base).field(&Camera::eye), 0x1D4);
+        SaveFile_Write(mc, camera.field(&CityCamera::base).field(&Camera::eye), kSavedCameraBytes);
     }
 
     void CityCamera_LoadState(GuestPtr<CityCamera> camera, GuestPtr<McManager> mc)
     {
         SaveFile_Read(mc, GuestPtr<int32_t>::of(camera->zoomLevel), 4);
-        SaveFile_Read(mc, GuestPtr<Vec4>::of(camera->base.eye), 0x1D4);
+        SaveFile_Read(mc, GuestPtr<Vec4>::of(camera->base.eye), kSavedCameraBytes);
     }
 
     GuestPtr<CityCamera> CityCamera_DeletingDtor(GuestPtr<CityCamera> camera, int16_t deleteFlag)
     {
         if (camera)
         {
-            Camera_DeletingDtor(GuestPtr<Camera>{camera.address}, 0);
+            Camera_DeletingDtor(camera.as<Camera>(), 0);
             if (0 < deleteFlag)
-                sdk::operator_delete(camera.address);
+                sdk::operator_delete(camera);
         }
         return camera;
     }
@@ -672,9 +679,9 @@ namespace mm
             return block | (static_cast<uint64_t>(width) << 14) | (0x14ull << 20) | (static_cast<uint64_t>(log2W & 0xF) << 26) |
                    (static_cast<uint64_t>(log2H & 0xF) << 30) | (1ull << 34) | (static_cast<uint64_t>(palette) << 37) | (1ull << 61);
         };
-        const int skyW = Math_Log2(0x200), skyH = Math_Log2(0x80);
+        const int skyW = Math_Log2(512), skyH = Math_Log2(128);
         const uint64_t skyTex = tex0(0x3EAE, 8, skyW, skyH, 0x3F2E);
-        const int glowW = Math_Log2(0x100), glowH = Math_Log2(0x80);
+        const int glowW = Math_Log2(256), glowH = Math_Log2(128);
         const uint64_t glowTex = tex0(0x3F2F, 4, glowW, glowH, 0x3F6F);
         const uint32_t words[] = {
             // skyBands: the bands
@@ -723,9 +730,9 @@ namespace mm
     // The three sky packets built into the city camera.
     void Sky_Draw(GuestPtr<CityCamera> camera)
     {
-        Dma_AppendCall(static_cast<int>(addressOf(camera->skyBands)));
-        Dma_AppendCall(static_cast<int>(addressOf(camera->skyGlow)));
-        Dma_AppendCall(static_cast<int>(addressOf(camera->skyPicture)));
+        Dma_AppendCall(GuestPtr<void>::of(camera->skyBands));
+        Dma_AppendCall(GuestPtr<void>::of(camera->skyGlow));
+        Dma_AppendCall(GuestPtr<void>::of(camera->skyPicture));
     }
 
     // Loads the sky model (file 0x1B7F50) and drops it again at once, then sends an image transfer to the GS (BITBLTBUF,
@@ -734,10 +741,8 @@ namespace mm
     {
         port::GuestFrame<0xA0> frame;
         const uint32_t packet = frame.ptr().address + 0x10u;
-        uint32_t model = sdk::operator_new(0x60u);
-        if (model != 0u)
-            model = A3DObject_Load(GuestPtr<A3DObject>{model}, GuestPtr<char>{globals::kPathSkyA3d}, 1).address;
-        A3DObject_dtor(GuestPtr<A3DObject>{model}, 1);
+        const GuestPtr<A3DObject> model = lifetime::create(A3DObject_Load, globals::kPathSkyA3d, 1);
+        A3DObject_dtor(model, 1);
         const uint32_t words[] = {0x10000006u, 0u, 0x11000000u, 0x50000006u,
                                   4u, 0x10000000u, 0xEu, 0u,
                                   0u, 0u, 0x51u, 0u,

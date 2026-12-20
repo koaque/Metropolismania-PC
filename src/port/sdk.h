@@ -235,24 +235,24 @@ namespace mm::sdk
 
     // The GIF packet builder of libgraph (`pk` is the packet structure's address): the game calls Cnt and End with three zero
     // arguments after the packet, Ref with a count of quadwords and three zeros, and gives OpenGifTag the whole 16-byte tag.
-    inline void sceGifPkInit(uint32_t pk, uint32_t address) { route<&sdk_sceGifPkInit, mm::addr::sdk_sceGifPkInit>(GuestPtr<GifPacket>{pk}, GuestPtr<uint32_t>{address}); }
-    inline void sceGifPkReset(uint32_t pk) { route<&sdk_sceGifPkReset, mm::addr::sdk_sceGifPkReset>(GuestPtr<GifPacket>{pk}); }
-    inline void sceGifPkTerminate(uint32_t pk) { route<&sdk_sceGifPkTerminate, mm::addr::sdk_sceGifPkTerminate>(GuestPtr<GifPacket>{pk}); }
-    inline void sceGifPkCnt(uint32_t pk) { route<&sdk_sceGifPkCnt, mm::addr::sdk_sceGifPkCnt>(GuestPtr<GifPacket>{pk}, 0, 0, 0); }
-    inline void sceGifPkRef(uint32_t pk, uint32_t address, int qwc) { route<&sdk_sceGifPkRef, mm::addr::sdk_sceGifPkRef>(GuestPtr<GifPacket>{pk}, address, static_cast<uint32_t>(qwc), 0, 0, 0); }
-    inline void sceGifPkEnd(uint32_t pk) { route<&sdk_sceGifPkEnd, mm::addr::sdk_sceGifPkEnd>(GuestPtr<GifPacket>{pk}, 0, 0, 0); }
-    inline uint32_t sceGifPkReserve(uint32_t pk, int qwc) { return route<&sdk_sceGifPkReserve, mm::addr::sdk_sceGifPkReserve>(GuestPtr<GifPacket>{pk}, qwc).address; }
-    inline void sceGifPkOpenGifTag(uint32_t pk, port::Quad tag) { route<&sdk_sceGifPkOpenGifTag, mm::addr::sdk_sceGifPkOpenGifTag>(GuestPtr<GifPacket>{pk}, tag); }
-    inline void sceGifPkCloseGifTag(uint32_t pk) { route<&sdk_sceGifPkCloseGifTag, mm::addr::sdk_sceGifPkCloseGifTag>(GuestPtr<GifPacket>{pk}); }
-    inline void sceGifPkAddGsAD(uint32_t pk, int reg, uint64_t data) { route<&sdk_sceGifPkAddGsAD, mm::addr::sdk_sceGifPkAddGsAD>(GuestPtr<GifPacket>{pk}, static_cast<uint32_t>(reg), data); }
+    inline void sceGifPkInit(GuestPtr<GifPacket> pk, GuestPtr<uint32_t> address) { route<&sdk_sceGifPkInit, mm::addr::sdk_sceGifPkInit>(pk, address); }
+    inline void sceGifPkReset(GuestPtr<GifPacket> pk) { route<&sdk_sceGifPkReset, mm::addr::sdk_sceGifPkReset>(pk); }
+    inline void sceGifPkTerminate(GuestPtr<GifPacket> pk) { route<&sdk_sceGifPkTerminate, mm::addr::sdk_sceGifPkTerminate>(pk); }
+    inline void sceGifPkCnt(GuestPtr<GifPacket> pk) { route<&sdk_sceGifPkCnt, mm::addr::sdk_sceGifPkCnt>(pk, 0, 0, 0); }
+    inline void sceGifPkRef(GuestPtr<GifPacket> pk, uint32_t address, int qwc) { route<&sdk_sceGifPkRef, mm::addr::sdk_sceGifPkRef>(pk, address, static_cast<uint32_t>(qwc), 0, 0, 0); }
+    inline void sceGifPkEnd(GuestPtr<GifPacket> pk) { route<&sdk_sceGifPkEnd, mm::addr::sdk_sceGifPkEnd>(pk, 0, 0, 0); }
+    inline GuestPtr<uint32_t> sceGifPkReserve(GuestPtr<GifPacket> pk, int qwc) { return route<&sdk_sceGifPkReserve, mm::addr::sdk_sceGifPkReserve>(pk, qwc); }
+    inline void sceGifPkOpenGifTag(GuestPtr<GifPacket> pk, port::Quad tag) { route<&sdk_sceGifPkOpenGifTag, mm::addr::sdk_sceGifPkOpenGifTag>(pk, tag); }
+    inline void sceGifPkCloseGifTag(GuestPtr<GifPacket> pk) { route<&sdk_sceGifPkCloseGifTag, mm::addr::sdk_sceGifPkCloseGifTag>(pk); }
+    inline void sceGifPkAddGsAD(GuestPtr<GifPacket> pk, int reg, uint64_t data) { route<&sdk_sceGifPkAddGsAD, mm::addr::sdk_sceGifPkAddGsAD>(pk, static_cast<uint32_t>(reg), data); }
 
-    // Kernel: interrupts off and on, and semaphores (the parameter block's address; the id).
+    // Kernel: interrupts off and on, and semaphores (the parameter block; the id).
     inline int DIntr() { return route<&sdk_DIntr, mm::addr::sdk_DIntr>(); }
     inline int EIntr() { return route<&sdk_EIntr, mm::addr::sdk_EIntr>(); }
-    inline int CreateSema(uint32_t param) { return port::callGuest<int>(addr::CreateSema, param); }
+    inline int CreateSema(GuestPtr<void> param) { return port::callGuest<int>(addr::CreateSema, param); }
     inline int DeleteSema(int sema) { return port::callGuest<int>(addr::DeleteSema, sema); }
     // The SIF DMA to the IOP: the transfer descriptors' address and count give an id, whose status is negative once done.
-    inline uint32_t sceSifSetDma(uint32_t descriptors, int count) { return port::callGuest<uint32_t>(addr::sceSifSetDma, descriptors, count); }
+    inline uint32_t sceSifSetDma(GuestPtr<void> descriptors, int count) { return port::callGuest<uint32_t>(addr::sceSifSetDma, descriptors, count); }
     inline int64_t sceSifDmaStat(uint32_t id) { return port::callGuest<int64_t>(addr::sceSifDmaStat, id); }
     // The MPEG library.
     inline int sceMpegAddStrCallback(int mpeg, int stream, int id, int function, int argument)
@@ -261,26 +261,26 @@ namespace mm::sdk
     }
     inline int sceMpegDelete(int mpeg) { return route<&sdk_sceMpegDelete, mm::addr::sdk_sceMpegDelete>(mpeg); }
 
-    // libc: the guest addresses of the buffers.
-    inline uint32_t memcpy(uint32_t dst, uint32_t src, int size) { return port::callGuest<uint32_t>(addr::memcpy, dst, src, size); }
-    inline uint32_t memmove(uint32_t dst, uint32_t src, int size) { return port::callGuest<uint32_t>(addr::memmove, dst, src, size); }
-    inline uint32_t memset(uint32_t dst, int value, int size) { return port::callGuest<uint32_t>(addr::memset, dst, value, size); }
-    inline int strcmp(uint32_t a, uint32_t b) { return port::callGuest<int>(addr::strcmp, a, b); }
+    // libc.
+    inline GuestPtr<void> memcpy(GuestPtr<void> dst, GuestPtr<void> src, int size) { return port::callGuest<GuestPtr<void>>(addr::memcpy, dst, src, size); }
+    inline GuestPtr<void> memmove(GuestPtr<void> dst, GuestPtr<void> src, int size) { return port::callGuest<GuestPtr<void>>(addr::memmove, dst, src, size); }
+    inline GuestPtr<void> memset(GuestPtr<void> dst, int value, int size) { return port::callGuest<GuestPtr<void>>(addr::memset, dst, value, size); }
+    inline int strcmp(GuestPtr<char> a, GuestPtr<char> b) { return port::callGuest<int>(addr::strcmp, a, b); }
     inline int abs(int value) { return route<&sdk_abs, mm::addr::sdk_abs>(value); }
-    inline uint32_t strcpy(uint32_t dst, uint32_t src) { return port::callGuest<uint32_t>(addr::strcpy, dst, src); }
-    inline uint32_t strcat(uint32_t dst, uint32_t src) { return port::callGuest<uint32_t>(addr::strcat, dst, src); }
+    inline GuestPtr<char> strcpy(GuestPtr<char> dst, GuestPtr<char> src) { return port::callGuest<GuestPtr<char>>(addr::strcpy, dst, src); }
+    inline GuestPtr<char> strcat(GuestPtr<char> dst, GuestPtr<char> src) { return port::callGuest<GuestPtr<char>>(addr::strcat, dst, src); }
     inline ps2f atanf(ps2f x) { return route<&sdk_atanf, mm::addr::sdk_atanf>(x); }
-    inline uint32_t malloc(uint32_t size) { return port::callGuest<uint32_t>(addr::malloc, size); }
-    inline void free(uint32_t block) { port::callGuest<void>(addr::free, block); }
-    inline void operator_delete(uint32_t object) { route<&sdk_operator_delete, mm::addr::sdk_operator_delete>(GuestPtr<void>{object}); }
+    inline GuestPtr<void> malloc(uint32_t size) { return port::callGuest<GuestPtr<void>>(addr::malloc, size); }
+    inline void free(GuestPtr<void> block) { port::callGuest<void>(addr::free, block); }
+    inline void operator_delete(GuestPtr<void> object) { route<&sdk_operator_delete, mm::addr::sdk_operator_delete>(object); }
     // operator new (0 when the allocation fails is not expected), and the compiler runtime's array new and delete.
-    inline uint32_t operator_new(uint32_t size) { return route<&sdk_operator_new, mm::addr::sdk_operator_new>(size).address; }
-    inline uint32_t mw_NewArray(uint32_t size) { return route<&sdk_mw_NewArray, mm::addr::sdk_mw_NewArray>(size).address; }
-    inline void mw_DeleteArray(uint32_t block) { route<&sdk_mw_DeleteArray, mm::addr::sdk_mw_DeleteArray>(GuestPtr<void>{block}); }
+    inline GuestPtr<void> operator_new(uint32_t size) { return route<&sdk_operator_new, mm::addr::sdk_operator_new>(size); }
+    inline GuestPtr<void> mw_NewArray(uint32_t size) { return route<&sdk_mw_NewArray, mm::addr::sdk_mw_NewArray>(size); }
+    inline void mw_DeleteArray(GuestPtr<void> block) { route<&sdk_mw_DeleteArray, mm::addr::sdk_mw_DeleteArray>(block); }
     // Constructs `count` elements of `elementSize` bytes in the block with the constructor at `ctor` (and registers `dtor`).
-    inline uint32_t construct_new_array(uint32_t block, uint32_t ctor, uint32_t dtor, uint32_t elementSize, uint32_t count)
+    inline GuestPtr<void> construct_new_array(GuestPtr<void> block, uint32_t ctor, uint32_t dtor, uint32_t elementSize, uint32_t count)
     {
-        return route<&sdk_construct_new_array, mm::addr::sdk_construct_new_array>(GuestPtr<void>{block}, GuestPtr<void>{ctor}, GuestPtr<void>{dtor}, elementSize, count).address;
+        return route<&sdk_construct_new_array, mm::addr::sdk_construct_new_array>(block, GuestPtr<void>{ctor}, GuestPtr<void>{dtor}, elementSize, count);
     }
     // Waits for the GS paths (mode 0, timeout 0: until the transfers are done).
     inline int sceGsSyncPath(int mode, int timeout) { return port::callGuest<int>(addr::sceGsSyncPath, mode, timeout); }
@@ -288,61 +288,61 @@ namespace mm::sdk
     inline int sceMcInit() { return port::callGuest<int>(addr::sceMcInit); }
     // The console's clock in local time: `clock` is the 8 bytes of status, second, minute, hour, padding, day, month and year (each a BCD
     // byte, the year without its century), which the call converts from the BIOS clock's time zone.
-    inline int sceScfGetLocalTimefromRTC(uint32_t clock)
+    inline int sceScfGetLocalTimefromRTC(GuestPtr<uint8_t> clock)
     {
-        route<&sdk_sceScfGetLocalTimefromRTC, mm::addr::sdk_sceScfGetLocalTimefromRTC>(GuestPtr<uint8_t>{clock});
+        route<&sdk_sceScfGetLocalTimefromRTC, mm::addr::sdk_sceScfGetLocalTimefromRTC>(clock);
         return 0;
     }
     // Starts the RPC layer (mode 0), and binds the client at `client` to the IOP server `number` (negative when the server is not there yet).
     inline void sceSifInitRpc(int mode) { port::callGuest<void>(addr::sceSifInitRpc, mode); }
-    inline int sceSifBindRpc(uint32_t client, int number, int mode) { return port::callGuest<int>(addr::sceSifBindRpc, client, number, mode); }
+    inline int sceSifBindRpc(GuestPtr<void> client, int number, int mode) { return port::callGuest<int>(addr::sceSifBindRpc, client, number, mode); }
     // libc's aligned allocation, and the channel, display and draw environment calls of libdma and libgraph.
-    inline uint32_t memalign(int alignment, int size) { return route<&sdk_memalign, mm::addr::sdk_memalign>(alignment, size).address; }
+    inline GuestPtr<void> memalign(int alignment, int size) { return route<&sdk_memalign, mm::addr::sdk_memalign>(alignment, size); }
     inline int sceDmaGetChan(int channel) { return port::callGuest<int>(addr::sceDmaGetChan, channel); }
-    inline void sceGsSetDefDrawEnv(uint32_t env, int psm, int width, int height, int ztest, int zpsm)
+    inline void sceGsSetDefDrawEnv(GuestPtr<void> env, int psm, int width, int height, int ztest, int zpsm)
     {
         port::callGuest<void>(addr::sceGsSetDefDrawEnv, env, psm, width, height, ztest, zpsm);
     }
-    inline void sceGsPutDispEnv(uint32_t env) { port::callGuest<void>(addr::sceGsPutDispEnv, env); }
-    inline void sceGsSetDefDBuff(uint32_t buffer, int psm, int width, int height, int ztest, int zpsm, int clear)
+    inline void sceGsPutDispEnv(GuestPtr<void> env) { port::callGuest<void>(addr::sceGsPutDispEnv, env); }
+    inline void sceGsSetDefDBuff(GuestPtr<void> buffer, int psm, int width, int height, int ztest, int zpsm, int clear)
     {
         port::callGuest<void>(addr::sceGsSetDefDBuff, buffer, psm, width, height, ztest, zpsm, clear);
     }
     // Non-zero while the client's last asynchronous call is still running.
-    inline int sceSifCheckStatRpc(uint32_t client) { return port::callGuest<int>(addr::sceSifCheckStatRpc, client); }
+    inline int sceSifCheckStatRpc(GuestPtr<void> client) { return port::callGuest<int>(addr::sceSifCheckStatRpc, client); }
     // An RPC to the IOP: client, function number, mode (0 = wait for the reply), send buffer and size, receive buffer and
     // size, end function and its argument.
-    inline int sceSifCallRpc(uint32_t client, int number, int mode, uint32_t send, int sendSize, uint32_t receive, int receiveSize,
+    inline int sceSifCallRpc(GuestPtr<void> client, int number, int mode, GuestPtr<void> send, int sendSize, GuestPtr<void> receive, int receiveSize,
                              uint32_t endFunction, uint32_t endArgument)
     {
         return port::callGuest<int>(addr::sceSifCallRpc, client, number, mode, send, sendSize, receive, receiveSize, endFunction, endArgument);
     }
     // printf with a format string and integer or pointer arguments (the game's debug messages; the guest addresses of strings).
     template <typename... Args>
-    inline int printf(uint32_t format, Args... args)
+    inline int printf(GuestPtr<char> format, Args... args)
     {
         return port::callGuest<int>(addr::printf, format, args...);
     }
     // sprintf with integer or pointer arguments after the format (the guest addresses of the buffers).
     template <typename... Args>
-    inline int sprintf(uint32_t dst, uint32_t format, Args... args)
+    inline int sprintf(GuestPtr<char> dst, GuestPtr<char> format, Args... args)
     {
         static_assert(sizeof...(Args) <= 8, "sprintf: the native takes eight variadic arguments at most");
         uint64_t slots[8] = {};
         size_t next = 0;
         ((slots[next++] = port::toGuestInt(args)), ...);
-        return route<&sdk_sprintf, mm::addr::sdk_sprintf>(GuestPtr<char>{dst}, GuestPtr<char>{format}, slots[0], slots[1], slots[2], slots[3], slots[4], slots[5], slots[6], slots[7]);
+        return route<&sdk_sprintf, mm::addr::sdk_sprintf>(dst, format, slots[0], slots[1], slots[2], slots[3], slots[4], slots[5], slots[6], slots[7]);
     }
     // The kernel's file calls (the runtime's file I/O; descriptors are small non-negative ints, errors are negative).
-    inline int sceOpen(uint32_t path, int flags) { return port::callGuest<int>(addr::sceOpen, path, flags); }
+    inline int sceOpen(GuestPtr<char> path, int flags) { return port::callGuest<int>(addr::sceOpen, path, flags); }
     inline int sceClose(int fd) { return port::callGuest<int>(addr::sceClose, fd); }
     inline int sceLseek(int fd, int offset, int whence) { return port::callGuest<int>(addr::sceLseek, fd, offset, whence); }
-    inline int sceRead(int fd, uint32_t buffer, int bytes) { return port::callGuest<int>(addr::sceRead, fd, buffer, bytes); }
-    inline int sceIoctl(int fd, int command, uint32_t argument) { return port::callGuest<int>(addr::sceIoctl, fd, command, argument); }
+    inline int sceRead(int fd, GuestPtr<void> buffer, int bytes) { return port::callGuest<int>(addr::sceRead, fd, buffer, bytes); }
+    inline int sceIoctl(int fd, int command, GuestPtr<void> argument) { return port::callGuest<int>(addr::sceIoctl, fd, command, argument); }
     inline int64_t sceCdDiskReady(int mode) { return port::callGuest<int64_t>(addr::sceCdDiskReady, mode); }
-    inline int strlen(uint32_t s) { return port::callGuest<int>(addr::strlen, s); }
-    inline int strncmp(uint32_t a, uint32_t b, int count) { return port::callGuest<int>(addr::strncmp, a, b, count); }
-    inline int strcspn(uint32_t s, uint32_t reject) { return static_cast<int>(route<&sdk_strcspn, mm::addr::sdk_strcspn>(GuestPtr<char>{s}, GuestPtr<char>{reject})); }
+    inline int strlen(GuestPtr<char> s) { return port::callGuest<int>(addr::strlen, s); }
+    inline int strncmp(GuestPtr<char> a, GuestPtr<char> b, int count) { return port::callGuest<int>(addr::strncmp, a, b, count); }
+    inline int strcspn(GuestPtr<char> s, GuestPtr<char> reject) { return static_cast<int>(route<&sdk_strcspn, mm::addr::sdk_strcspn>(s, reject)); }
 
     // Kernel calls through the SDK's syscall stubs: semaphores (the id the game keeps), and a yield of the thread's priority level.
     inline int WaitSema(int sema) { return port::callGuest<int>(addr::WaitSema, sema); }
@@ -351,7 +351,7 @@ namespace mm::sdk
     // Threads and interrupt handlers (the movie player makes and removes its own): the ids are the kernel's.
     inline int GetThreadId() { return port::callGuest<int>(addr::GetThreadId); }
     inline int ChangeThreadPriority(int thread, int priority) { return port::callGuest<int>(addr::ChangeThreadPriority, thread, priority); }
-    inline int CreateThread(uint32_t param) { return port::callGuest<int>(addr::CreateThread, param); }
+    inline int CreateThread(GuestPtr<void> param) { return port::callGuest<int>(addr::CreateThread, param); }
     inline int StartThread(int thread, int argument) { return port::callGuest<int>(addr::StartThread, thread, argument); }
     inline int TerminateThread(int thread) { return port::callGuest<int>(addr::TerminateThread, thread); }
     inline int DeleteThread(int thread) { return port::callGuest<int>(addr::DeleteThread, thread); }
@@ -373,13 +373,13 @@ namespace mm::sdk
     inline int sceMpegReset(int mpeg) { return port::callGuest<int>(addr::sceMpegReset, mpeg); }
     inline int sceSdRemoteInit() { return route<&sdk_sceSdRemoteInit, mm::addr::sdk_sceSdRemoteInit>(); }
     // The double-buffered display of the movie player's graphics environments.
-    inline void sceGsSetDefDBuffDc(uint32_t buffer, int psm, int width, int height, int ztest, int zpsm, int clear)
+    inline void sceGsSetDefDBuffDc(GuestPtr<void> buffer, int psm, int width, int height, int ztest, int zpsm, int clear)
     {
         port::callGuest<void>(addr::sceGsSetDefDBuffDc, buffer, psm, width, height, ztest, zpsm, clear);
     }
-    inline void sceGsSetHalfOffset(uint32_t environment, int centreX, int centreY, int field) { route<&sdk_sceGsSetHalfOffset, mm::addr::sdk_sceGsSetHalfOffset>(GuestPtr<GsDrawEnv>{environment}, centreX, centreY, field); }
-    inline void sceGsSetHalfOffset2(uint32_t environment, int centreX, int centreY, int field) { route<&sdk_sceGsSetHalfOffset2, mm::addr::sdk_sceGsSetHalfOffset2>(GuestPtr<GsDrawEnv>{environment}, centreX, centreY, field); }
-    inline void sceGsSwapDBuffDc(uint32_t buffer, int field) { port::callGuest<void>(addr::sceGsSwapDBuffDc, buffer, field); }
+    inline void sceGsSetHalfOffset(GuestPtr<GsDrawEnv> environment, int centreX, int centreY, int field) { route<&sdk_sceGsSetHalfOffset, mm::addr::sdk_sceGsSetHalfOffset>(environment, centreX, centreY, field); }
+    inline void sceGsSetHalfOffset2(GuestPtr<GsDrawEnv> environment, int centreX, int centreY, int field) { route<&sdk_sceGsSetHalfOffset2, mm::addr::sdk_sceGsSetHalfOffset2>(environment, centreX, centreY, field); }
+    inline void sceGsSwapDBuffDc(GuestPtr<void> buffer, int field) { port::callGuest<void>(addr::sceGsSwapDBuffDc, buffer, field); }
     // The sound driver's remote call on the IOP: a command and up to five more words; the 64-bit result is the driver's.
     template <typename... Args>
     inline int64_t sceSdRemote(int mode, int command, Args... args)
@@ -396,22 +396,22 @@ namespace mm::sdk
     // Waits for the next vertical sync of the given kind and returns the field now shown.
     inline int64_t sceGsSyncV(int mode) { return port::callGuest<int64_t>(addr::sceGsSyncV, mode); }
     // libc: the first occurrence of a character in a string (the address, 0 when absent), bounded copy, and upper case.
-    inline uint32_t index(uint32_t string, int character) { return route<&sdk_index, mm::addr::sdk_index>(GuestPtr<char>{string}, character).address; }
-    inline uint32_t strchr(uint32_t string, int character) { return port::callGuest<uint32_t>(addr::strchr, string, character); }
-    inline uint32_t strncpy(uint32_t dst, uint32_t src, int count) { return port::callGuest<uint32_t>(addr::strncpy, dst, src, count); }
+    inline GuestPtr<char> index(GuestPtr<char> string, int character) { return route<&sdk_index, mm::addr::sdk_index>(string, character); }
+    inline GuestPtr<char> strchr(GuestPtr<char> string, int character) { return port::callGuest<GuestPtr<char>>(addr::strchr, string, character); }
+    inline GuestPtr<char> strncpy(GuestPtr<char> dst, GuestPtr<char> src, int count) { return port::callGuest<GuestPtr<char>>(addr::strncpy, dst, src, count); }
     inline int toupper(int character) { return route<&sdk_toupper, mm::addr::sdk_toupper>(character); }
     // The disc library: initialise, set the media mode, wait for the disc; start the stream (buffer size and count, then the
     // buffer), search a file (the record is filled at `record`; 0 when absent) and start streaming from its sector.
     inline int sceCdInit(int mode) { return port::callGuest<int>(addr::sceCdInit, mode); }
     inline int sceCdMmode(int mode) { return port::callGuest<int>(addr::sceCdMmode, mode); }
-    inline int sceCdStInit(int bufferMax, int bankMax, uint32_t buffer) { return port::callGuest<int>(addr::sceCdStInit, bufferMax, bankMax, buffer); }
+    inline int sceCdStInit(int bufferMax, int bankMax, GuestPtr<void> buffer) { return port::callGuest<int>(addr::sceCdStInit, bufferMax, bankMax, buffer); }
     inline int sceCdStStart(uint32_t sector, uint32_t mode) { return port::callGuest<int>(addr::sceCdStStart, sector, mode); }
-    inline int64_t sceCdSearchFile(uint32_t record, uint32_t path) { return port::callGuest<int64_t>(addr::sceCdSearchFile, record, path); }
+    inline int64_t sceCdSearchFile(GuestPtr<void> record, GuestPtr<char> path) { return port::callGuest<int64_t>(addr::sceCdSearchFile, record, path); }
     // Loads an IOP module from a path (the IRX id, negative on failure).
-    inline int64_t sceSifLoadModule(uint32_t path, int argc, uint32_t args) { return port::callGuest<int64_t>(addr::sceSifLoadModule, path, argc, args); }
+    inline int64_t sceSifLoadModule(GuestPtr<char> path, int argc, GuestPtr<void> args) { return port::callGuest<int64_t>(addr::sceSifLoadModule, path, argc, args); }
     // Restarts the IOP with the image at `path` (0 until the request is accepted), then waits for it (0 until it is up again);
     // the IOP heap's RPC server is bound for the allocation calls; the file system library's state is cleared.
-    inline int64_t sceSifRebootIop(uint32_t image) { return port::callGuest<int64_t>(addr::sceSifRebootIop, image); }
+    inline int64_t sceSifRebootIop(GuestPtr<char> image) { return port::callGuest<int64_t>(addr::sceSifRebootIop, image); }
     inline int64_t sceSifSyncIop() { return port::callGuest<int64_t>(addr::sceSifSyncIop); }
     inline int sceSifInitIopHeap() { return port::callGuest<int>(addr::sceSifInitIopHeap); }
     inline int sceFsReset() { return port::callGuest<int>(addr::sceFsReset); }
@@ -427,38 +427,38 @@ namespace mm::sdk
     inline void kernel_Exit(int status) { route<&sdk_kernel_Exit, mm::addr::sdk_kernel_Exit>(status); }
     // The memory card library: every call is started and returns 0 when accepted (the 64-bit result of the SDK), then
     // sceMcSync reports its end. Port and slot come first; addresses are guest addresses of the game's buffers.
-    inline int64_t sceMcGetInfo(int portNumber, int slot, uint32_t type, uint32_t freeBlocks, uint32_t format)
+    inline int64_t sceMcGetInfo(int portNumber, int slot, GuestPtr<int32_t> type, GuestPtr<int32_t> freeBlocks, GuestPtr<int32_t> format)
     {
         return port::callGuest<int64_t>(addr::sceMcGetInfo, portNumber, slot, type, freeBlocks, format);
     }
-    inline int64_t sceMcGetDir(int portNumber, int slot, uint32_t name, int mode, int maxEntries, uint32_t table)
+    inline int64_t sceMcGetDir(int portNumber, int slot, GuestPtr<char> name, int mode, int maxEntries, GuestPtr<void> table)
     {
         return port::callGuest<int64_t>(addr::sceMcGetDir, portNumber, slot, name, mode, maxEntries, table);
     }
     inline int64_t sceMcFormat(int portNumber, int slot) { return port::callGuest<int64_t>(addr::sceMcFormat, portNumber, slot); }
     inline int64_t sceMcUnformat(int portNumber, int slot) { return port::callGuest<int64_t>(addr::sceMcUnformat, portNumber, slot); }
-    inline int64_t sceMcMkdir(int portNumber, int slot, uint32_t name) { return port::callGuest<int64_t>(addr::sceMcMkdir, portNumber, slot, name); }
-    inline int64_t sceMcDelete(int portNumber, int slot, uint32_t name) { return port::callGuest<int64_t>(addr::sceMcDelete, portNumber, slot, name); }
-    inline int64_t sceMcChdir(int portNumber, int slot, uint32_t newDir, uint32_t oldDir)
+    inline int64_t sceMcMkdir(int portNumber, int slot, GuestPtr<char> name) { return port::callGuest<int64_t>(addr::sceMcMkdir, portNumber, slot, name); }
+    inline int64_t sceMcDelete(int portNumber, int slot, GuestPtr<char> name) { return port::callGuest<int64_t>(addr::sceMcDelete, portNumber, slot, name); }
+    inline int64_t sceMcChdir(int portNumber, int slot, GuestPtr<char> newDir, GuestPtr<char> oldDir)
     {
         return port::callGuest<int64_t>(addr::sceMcChdir, portNumber, slot, newDir, oldDir);
     }
-    inline int64_t sceMcOpen(int portNumber, int slot, uint32_t name, int mode) { return port::callGuest<int64_t>(addr::sceMcOpen, portNumber, slot, name, mode); }
+    inline int64_t sceMcOpen(int portNumber, int slot, GuestPtr<char> name, int mode) { return port::callGuest<int64_t>(addr::sceMcOpen, portNumber, slot, name, mode); }
     inline int64_t sceMcClose(int fd) { return port::callGuest<int64_t>(addr::sceMcClose, fd); }
-    inline int64_t sceMcRead(int fd, uint32_t buffer, int size) { return port::callGuest<int64_t>(addr::sceMcRead, fd, buffer, size); }
-    inline int64_t sceMcWrite(int fd, uint32_t buffer, int size) { return port::callGuest<int64_t>(addr::sceMcWrite, fd, buffer, size); }
+    inline int64_t sceMcRead(int fd, GuestPtr<void> buffer, int size) { return port::callGuest<int64_t>(addr::sceMcRead, fd, buffer, size); }
+    inline int64_t sceMcWrite(int fd, GuestPtr<void> buffer, int size) { return port::callGuest<int64_t>(addr::sceMcWrite, fd, buffer, size); }
     inline int64_t sceMcSeek(int fd, int offset, int mode) { return port::callGuest<int64_t>(addr::sceMcSeek, fd, offset, mode); }
-    inline int64_t sceMcSync(int mode, uint32_t command, uint32_t result) { return port::callGuest<int64_t>(addr::sceMcSync, mode, command, result); }
+    inline int64_t sceMcSync(int mode, GuestPtr<int32_t> command, GuestPtr<int32_t> result) { return port::callGuest<int64_t>(addr::sceMcSync, mode, command, result); }
     // Registers a static object with the runtime so its destructor (`dtor`, run on `record`'s turn) runs at exit.
     inline void mw_register_global_object(uint32_t object, uint32_t dtor, uint32_t record)
     {
         route<&sdk_mw_register_global_object, mm::addr::sdk_mw_register_global_object>(GuestPtr<void>{object}, GuestPtr<void>{dtor}, GuestPtr<void>{record});
     }
     // Reads the console clock into 8 bytes at `buffer` (status, then BCD seconds, minutes, hours, a pad byte, day, month, year); 0 when it fails.
-    inline int64_t sceCdReadClock(uint32_t buffer) { return port::callGuest<int64_t>(addr::sceCdReadClock, buffer); }
+    inline int64_t sceCdReadClock(GuestPtr<void> buffer) { return port::callGuest<int64_t>(addr::sceCdReadClock, buffer); }
     // The disc stream: stop it, and read sectors into a buffer (the error word is written to `errorAddress`).
     inline int sceCdStStop() { return port::callGuest<int>(addr::sceCdStStop); }
-    inline int sceCdStRead(int sectors, uint32_t buffer, int mode, uint32_t errorAddress)
+    inline int sceCdStRead(int sectors, GuestPtr<void> buffer, int mode, GuestPtr<void> errorAddress)
     {
         return port::callGuest<int>(addr::sceCdStRead, sectors, buffer, mode, errorAddress);
     }
@@ -471,40 +471,39 @@ namespace mm::sdk
     inline int sceMpegIsRefBuffEmpty(int mpeg) { return route<&sdk_sceMpegIsRefBuffEmpty, mm::addr::sdk_sceMpegIsRefBuffEmpty>(mpeg); }
 
     // libdma: starts a packet (at the guest address) on a DMA channel's descriptor (`channel`).
-    inline int sceDmaSend(int channel, uint32_t packet) { return port::callGuest<int>(addr::sceDmaSend, channel, packet); }
+    inline int sceDmaSend(int channel, GuestPtr<void> packet) { return port::callGuest<int>(addr::sceDmaSend, channel, packet); }
 
     // libpad: the SDK's state calls return a 64-bit value that the game compares as a whole (the port and slot are 0 and 0 in
     // practice). Pad data is read into the buffer at `buffer`.
     inline void scePadInit(int mode) { port::callGuest<void>(addr::scePadInit, mode); }
-    inline int64_t scePadPortOpen(int portNumber, int slot, uint32_t buffer) { return port::callGuest<int64_t>(addr::scePadPortOpen, portNumber, slot, buffer); }
-    inline int64_t scePadRead(int portNumber, int slot, uint32_t buffer) { return port::callGuest<int64_t>(addr::scePadRead, portNumber, slot, buffer); }
+    inline int64_t scePadPortOpen(int portNumber, int slot, GuestPtr<void> buffer) { return port::callGuest<int64_t>(addr::scePadPortOpen, portNumber, slot, buffer); }
+    inline int64_t scePadRead(int portNumber, int slot, GuestPtr<void> buffer) { return port::callGuest<int64_t>(addr::scePadRead, portNumber, slot, buffer); }
     inline int64_t scePadGetState(int portNumber, int slot) { return port::callGuest<int64_t>(addr::scePadGetState, portNumber, slot); }
     inline int64_t scePadGetReqState(int portNumber, int slot) { return port::callGuest<int64_t>(addr::scePadGetReqState, portNumber, slot); }
     inline int64_t scePadInfoMode(int portNumber, int slot, int term, int offset) { return port::callGuest<int64_t>(addr::scePadInfoMode, portNumber, slot, term, offset); }
     inline int64_t scePadSetMainMode(int portNumber, int slot, int mode, int lock) { return port::callGuest<int64_t>(addr::scePadSetMainMode, portNumber, slot, mode, lock); }
-    inline int64_t scePadSetActAlign(int portNumber, int slot, uint32_t data) { return port::callGuest<int64_t>(addr::scePadSetActAlign, portNumber, slot, data); }
+    inline int64_t scePadSetActAlign(int portNumber, int slot, GuestPtr<void> data) { return port::callGuest<int64_t>(addr::scePadSetActAlign, portNumber, slot, data); }
     inline int64_t scePadInfoPressMode(int portNumber, int slot) { return port::callGuest<int64_t>(addr::scePadInfoPressMode, portNumber, slot); }
     inline int64_t scePadEnterPressMode(int portNumber, int slot) { return port::callGuest<int64_t>(addr::scePadEnterPressMode, portNumber, slot); }
 
     // libvu0 (matrices are 4 Vec4 rows).
-    inline GuestPtr<Vec4> vec(uint32_t address) { return GuestPtr<Vec4>{address}; }
-    inline void sceVu0ApplyMatrix(uint32_t out, uint32_t matrix, uint32_t in) { route<&sdk_sceVu0ApplyMatrix, mm::addr::sdk_sceVu0ApplyMatrix>(vec(out), vec(matrix), vec(in)); }
-    inline void sceVu0MulMatrix(uint32_t out, uint32_t a, uint32_t b) { route<&sdk_sceVu0MulMatrix, mm::addr::sdk_sceVu0MulMatrix>(vec(out), vec(a), vec(b)); }
-    inline void sceVu0UnitMatrix(uint32_t out) { route<&sdk_sceVu0UnitMatrix, mm::addr::sdk_sceVu0UnitMatrix>(vec(out)); }
-    inline void sceVu0InversMatrix(uint32_t out, uint32_t in) { route<&sdk_sceVu0InversMatrix, mm::addr::sdk_sceVu0InversMatrix>(vec(out), vec(in)); }
-    inline void sceVu0RotMatrixZ(uint32_t out, uint32_t in, ps2f angle) { route<&sdk_sceVu0RotMatrixZ, mm::addr::sdk_sceVu0RotMatrixZ>(vec(out), vec(in), angle); }
-    inline void sceVu0RotMatrixY(uint32_t out, uint32_t in, ps2f angle) { route<&sdk_sceVu0RotMatrixY, mm::addr::sdk_sceVu0RotMatrixY>(vec(out), vec(in), angle); }
-    inline void sceVu0RotMatrixX(uint32_t out, uint32_t in, ps2f angle) { route<&sdk_sceVu0RotMatrixX, mm::addr::sdk_sceVu0RotMatrixX>(vec(out), vec(in), angle); }
-    inline void sceVu0CameraMatrix(uint32_t out, uint32_t eye, uint32_t direction, uint32_t up)
+    inline void sceVu0ApplyMatrix(GuestPtr<Vec4> out, GuestPtr<Vec4> matrix, GuestPtr<Vec4> in) { route<&sdk_sceVu0ApplyMatrix, mm::addr::sdk_sceVu0ApplyMatrix>(out, matrix, in); }
+    inline void sceVu0MulMatrix(GuestPtr<Vec4> out, GuestPtr<Vec4> a, GuestPtr<Vec4> b) { route<&sdk_sceVu0MulMatrix, mm::addr::sdk_sceVu0MulMatrix>(out, a, b); }
+    inline void sceVu0UnitMatrix(GuestPtr<Vec4> out) { route<&sdk_sceVu0UnitMatrix, mm::addr::sdk_sceVu0UnitMatrix>(out); }
+    inline void sceVu0InversMatrix(GuestPtr<Vec4> out, GuestPtr<Vec4> in) { route<&sdk_sceVu0InversMatrix, mm::addr::sdk_sceVu0InversMatrix>(out, in); }
+    inline void sceVu0RotMatrixZ(GuestPtr<Vec4> out, GuestPtr<Vec4> in, ps2f angle) { route<&sdk_sceVu0RotMatrixZ, mm::addr::sdk_sceVu0RotMatrixZ>(out, in, angle); }
+    inline void sceVu0RotMatrixY(GuestPtr<Vec4> out, GuestPtr<Vec4> in, ps2f angle) { route<&sdk_sceVu0RotMatrixY, mm::addr::sdk_sceVu0RotMatrixY>(out, in, angle); }
+    inline void sceVu0RotMatrixX(GuestPtr<Vec4> out, GuestPtr<Vec4> in, ps2f angle) { route<&sdk_sceVu0RotMatrixX, mm::addr::sdk_sceVu0RotMatrixX>(out, in, angle); }
+    inline void sceVu0CameraMatrix(GuestPtr<Vec4> out, GuestPtr<Vec4> eye, GuestPtr<Vec4> direction, GuestPtr<Vec4> up)
     {
-        route<&sdk_sceVu0CameraMatrix, mm::addr::sdk_sceVu0CameraMatrix>(vec(out), vec(eye), vec(direction), vec(up));
+        route<&sdk_sceVu0CameraMatrix, mm::addr::sdk_sceVu0CameraMatrix>(out, eye, direction, up);
     }
-    inline void sceVu0NormalLightMatrix(uint32_t out, uint32_t light0, uint32_t light1, uint32_t light2)
+    inline void sceVu0NormalLightMatrix(GuestPtr<Vec4> out, GuestPtr<Vec4> light0, GuestPtr<Vec4> light1, GuestPtr<Vec4> light2)
     {
-        route<&sdk_sceVu0NormalLightMatrix, mm::addr::sdk_sceVu0NormalLightMatrix>(vec(out), vec(light0), vec(light1), vec(light2));
+        route<&sdk_sceVu0NormalLightMatrix, mm::addr::sdk_sceVu0NormalLightMatrix>(out, light0, light1, light2);
     }
-    inline void sceVu0LightColorMatrix(uint32_t out, uint32_t colour0, uint32_t colour1, uint32_t colour2, uint32_t ambient)
+    inline void sceVu0LightColorMatrix(GuestPtr<Vec4> out, GuestPtr<Vec4> colour0, GuestPtr<Vec4> colour1, GuestPtr<Vec4> colour2, GuestPtr<Vec4> ambient)
     {
-        route<&sdk_sceVu0LightColorMatrix, mm::addr::sdk_sceVu0LightColorMatrix>(vec(out), vec(colour0), vec(colour1), vec(colour2), vec(ambient));
+        route<&sdk_sceVu0LightColorMatrix, mm::addr::sdk_sceVu0LightColorMatrix>(out, colour0, colour1, colour2, ambient);
     }
 }

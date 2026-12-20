@@ -275,10 +275,10 @@ struct CityMap {
     uint32_t sideGifTag[4];    /* +0x2E80 VU1 0x1F: 36 loops of TEX0_1, then ST, RGBAQ, XYZF2 three times; PRIM 0xBB (triangles) */
     Vec4 sideScale;            /* +0x2E90 VU1 0x20 (0.25, 0.25, 0, 0) */
     Vec4 sideStq[12];          /* +0x2EA0 VU1 0x21..0x2C, along s only */
-    uint32_t chunkPackets[2];  /* +0x2F60 per terrain buffer: its quads to VU1 in chunks of 26 (0x680 bytes), each followed by MSCNT;
+    uint32_t *chunkPackets[2]; /* +0x2F60 per terrain buffer: its quads to VU1 in chunks of 26 (0x680 bytes), each followed by MSCNT;
                                   CALLed once per pass after the pass's own packet */
-    uint32_t groundPacket;     /* +0x2F68 the program 0x1A5EB0 and groundParams */
-    uint32_t sidePackets[2];   /* +0x2F6C per side buffer: the program 0x1A76F0, the parameters and the triangles. The game stores the
+    uint32_t *groundPacket;    /* +0x2F68 the program 0x1A5EB0 and groundParams */
+    uint32_t *sidePackets[2];  /* +0x2F6C per side buffer: the program 0x1A76F0, the parameters and the triangles. The game stores the
                                   first's address in both (mm_Terrain_BuildSidePackets), so odd frames draw the even frame's buffer */
     RainLayer *rain;           /* +0x2F74 */
     SnowLayer *snow;           /* +0x2F78 */
@@ -878,16 +878,16 @@ struct SoundCmdPair {
 };
 /* command 1: built into ST_WAVE_OPEN with the path prefix when sent (0x10 bytes). */
 struct SoundCmdWaveOpen {
-    uint32_t hdName;           /* +0x00 the file names (addresses) */
-    uint32_t bdName;           /* +0x04 */
+    char *hdName;              /* +0x00 the file names (addresses) */
+    char *bdName;              /* +0x04 */
     uint32_t id;               /* +0x08 its low half is sent */
     uint32_t type;             /* +0x0C its low byte is sent */
 };
 /* command 9: built into ST_MIDI_OPEN with the path prefixes when sent (0x10 bytes). */
 struct SoundCmdMidiOpen {
-    uint32_t sqName;           /* +0x00 the file names (addresses) */
-    uint32_t hdName;           /* +0x04 */
-    uint32_t bdName;           /* +0x08 */
+    char *sqName;              /* +0x00 the file names (addresses) */
+    char *hdName;              /* +0x04 */
+    char *bdName;              /* +0x08 */
     uint32_t id;               /* +0x0C its low half is sent */
 };
 /* A sound command in the ring at 0x1FE6C0 (0xD0 bytes, 256 of them): queued by mm_SoundCmd_*, sent one a call by

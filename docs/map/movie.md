@@ -46,7 +46,7 @@ registers and DMA channels the player programs are plain registers.
 | `0x0019DE10` | `int mm_PlayMissionMovie(char mission)` | 400 | yes | plays DATA\MPEG\MISSION<n>.PSS with its .BIN subtitles (n = mission), or ENDING.PSS for 6 (no skipping, and cut at its picture 1716 of 1743), once the sound driver is idle |
 | `0x0019DFA0` | `int mm_PlayOpeningMovie(void)` | 116 | yes | plays DATA\MPEG\OPENING.PSS at 640x448 once the sound driver is idle; unreachable in play (the title menu has at most two choices, so its third answer never comes); one Movie_Play call, as the verified PlayMissionMovie makes |
 | `0x0019E020` | `void mm_Movie_SetFadeSpeed(uint16_t speed)` | 8 | no | the fade overlay's speed (0x1BDD80) = speed |
-| `0x0019E030` | `void mm_Movie_Error(int message)` | 16 | yes | logs an error message |
+| `0x0019E030` | `void mm_Movie_Error(char *message)` | 16 | yes | logs an error message |
 | `0x0019E060` | `void mm_Movie_Yield(void)` | 8 | yes | RotateThreadReadyQueue: the other threads of the same priority run |
 | `0x0019E070` | `void mm_Movie_Close(void)` | 348 | yes | ends the movie: the sequence end code queued and the decoder waited on, display and sound stopped, the threads and the handlers removed, the decoder, the sound and the file closed |
 | `0x0019E1D0` | `int mm_Movie_Update(void)` | 172 | yes | one step of playback: pumps the demux until the decoder reports the end, then terminates |
@@ -61,7 +61,7 @@ registers and DMA channels the player programs are plain registers.
 | `0x0019EC40` | `int mm_Movie_ReadRingSpace(MovieReadRing *ring, int32_t *where)` | 60 | no | where the next bytes go (unless full) and the room |
 | `0x0019EC80` | `void mm_Movie_ReadRingRelease(void)` | 8 | no | empty |
 | `0x0019EC90` | `void mm_Movie_ReadRingInit(MovieReadRing *ring)` | 44 | no | an empty ring of 0x50000 bytes |
-| `0x0019ECC0` | `int mm_Movie_FileRead(MovieFile *file, int buffer, int size)` | 80 | yes | reads size bytes: from the disc stream in sectors (a read error flagged at 0x1BDDCC), or with sceRead |
+| `0x0019ECC0` | `int mm_Movie_FileRead(MovieFile *file, void *buffer, int size)` | 80 | yes | reads size bytes: from the disc stream in sectors (a read error flagged at 0x1BDDCC), or with sceRead |
 | `0x0019ED10` | `int mm_Movie_FileClose(MovieFile *file)` | 76 | yes | stops the disc stream and frees its buffer, or sceClose |
 | `0x0019ED60` | `int mm_Movie_FileOpen(MovieFile *file, char *name)` | 756 | yes | cdrom0: files through sceCdSearchFile and CD streaming, other devices through sceOpen (was mm_OpenDiscFile) |
 | `0x0019F060` | `int mm_Movie_VideoRingTakeStamp(MovieVideoRing *ring, MovieStamp *stamp)` | 436 | yes | the time stamps of the data the IPU reads now (from its DMA position), taken off the list; all ones when none |

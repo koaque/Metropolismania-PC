@@ -11,21 +11,21 @@ namespace mm
     {
         uint32_t withoutFocus(uint32_t buttons, int owner)
         {
-            const int32_t focus = globals::padFocusOwner.get();
-            return focus != 0 && focus != owner ? buttons & ~globals::padFocusMask.get() : buttons;
+            const int32_t focus = globals::padFocusOwner;
+            return focus != 0 && focus != owner ? buttons & ~globals::padFocusMask : buttons;
         }
     }
 
-    uint32_t Pad_Pressed(int owner) { return withoutFocus(globals::padPressed.get(), owner); }
-    uint32_t Pad_Held(int owner) { return withoutFocus(globals::padHeld.get(), owner); }
+    uint32_t Pad_Pressed(int owner) { return withoutFocus(globals::padPressed, owner); }
+    uint32_t Pad_Held(int owner) { return withoutFocus(globals::padHeld, owner); }
 
     // Drops the focus if `owner` holds it (-1: whoever holds it).
     void Pad_ReleaseFocus(int owner)
     {
-        if (owner == -1 || globals::padFocusOwner.get() == owner)
+        if (owner == -1 || globals::padFocusOwner == owner)
         {
-            globals::padFocusOwner.set(0);
-            globals::padFocusMask.set(0);
+            globals::padFocusOwner = 0;
+            globals::padFocusMask = 0;
         }
     }
 
@@ -33,43 +33,43 @@ namespace mm
     // then every 5 frames while held; 0 in between.
     int Pad_GetRepeat()
     {
-        globals::padRepeat.set(0);
-        if (globals::padPressed.get() != 0)
+        globals::padRepeat = 0;
+        if (globals::padPressed != 0)
         {
-            const uint32_t held = globals::padHeld.get();
+            const uint32_t held = globals::padHeld;
             if (held != 0)
-                globals::padRepeatTimer.set(30);
-            globals::padRepeat.set(held);
+                globals::padRepeatTimer = 30;
+            globals::padRepeat = held;
         }
         else
         {
-            if (globals::padRepeatTimer.get() != 0)
-                globals::padRepeatTimer.set(globals::padRepeatTimer.get() - 1);
-            if (globals::padRepeatTimer.get() == 0)
+            if (globals::padRepeatTimer != 0)
+                --globals::padRepeatTimer;
+            if (globals::padRepeatTimer == 0)
             {
-                globals::padRepeatTimer.set(5);
-                globals::padRepeat.set(globals::padHeld.get());
+                globals::padRepeatTimer = 5;
+                globals::padRepeat = globals::padHeld;
             }
         }
-        return static_cast<int>(globals::padRepeat.get());
+        return globals::padRepeat;
     }
 
     // Consumes a Cross press (0x40): it disappears from this frame's buttons and stays out of the held ones
     // until it is released, so the next screen does not see it again.
     void Pad_SwallowCross()
     {
-        globals::padSwallowCross.set(1);
-        globals::padHeld.set(globals::padHeld.get() & ~0x40u);
-        globals::padPressed.set(globals::padPressed.get() & ~0x40u);
+        globals::padSwallowCross = 1;
+        globals::padHeld &= ~0x40u;
+        globals::padPressed &= ~0x40u;
     }
 
     // The port's pad buffer once the pad is ready (state 100), else 0.
     int Pad_GetData(int padPort)
     {
-        const uint32_t index = static_cast<uint32_t>(padPort);
+        const uint32_t index = padPort;
         if (globals::padPortStates[index] != 100)
             return 0;
-        return static_cast<int>(globals::kPadBuffers + 0x20u * index);
+        return globals::kPadBuffers + 0x20u * index;
     }
 
     PORT_FN(Pad_SwallowCross);
@@ -82,10 +82,10 @@ namespace mm
     // Takes the pad focus for `owner` (buttons in `mask` hidden from others) unless someone holds it.
     void Pad_TakeFocus(int owner, int mask)
     {
-        if (globals::padFocusOwner.get() != 0)
+        if (globals::padFocusOwner != 0)
             return;
-        globals::padFocusOwner.set(owner);
-        globals::padFocusMask.set(static_cast<uint32_t>(mask));
+        globals::padFocusOwner = owner;
+        globals::padFocusMask = mask;
     }
 
     PORT_FN(Pad_TakeFocus);
@@ -125,7 +125,7 @@ namespace mm
             globals::padLastFrame[port] = 0;
             globals::padFault[port] = 0;
             globals::padUnused[port] = 0;
-            sdk::scePadPortOpen(static_cast<int>(port), 0, globals::kPadPortBuffers + 0x100u * port);
+            sdk::scePadPortOpen(port, 0, GuestPtr<void>{globals::kPadPortBuffers + 0x100u * port});
         }
         sdk::sceGsSyncPath(0, 0);
     }
@@ -175,7 +175,7 @@ namespace mm
                 globals::padActAlignData[1] = 1;
                 for (uint32_t i = 2; i < 6u; ++i)
                     globals::padActAlignData[i] = 0xFF;
-                if (sdk::scePadSetActAlign(0, 0, globals::padActAlignData.address) != 0)
+                if (sdk::scePadSetActAlign(0, 0, globals::padActAlignData) != 0)
                     state = state + 1;
                 break;
             case SetModeWait:
@@ -226,7 +226,7 @@ namespace mm
                 if (status == 6 || status == 2)
                 {
                     state = Ready;
-                    sdk::scePadRead(port, 0, globals::kPadBuffers + 0x20u * static_cast<uint32_t>(port));
+                    sdk::scePadRead(port, 0, GuestPtr<void>{globals::kPadBuffers + 0x20u * static_cast<uint32_t>(port)});
                     const int32_t last = globals::padLastFrame[port];
                     if (last != 0 && globals::padFrame[port] != last)
                     {
@@ -253,7 +253,7 @@ namespace mm
     {
         Pad_Poll();
         const int data = Pad_GetData(0);
-        globals::padData.set(static_cast<uint32_t>(data));
+        globals::padData = data;
         uint32_t held = 0;
         if (data != 0)
         {
@@ -263,9 +263,9 @@ namespace mm
             {
                 const auto axis = [&](int32_t at, uint32_t low, uint32_t high) {
                     const uint32_t value = buffer[at];
-                    if (value < 0x40u)
+                    if (value < 64u)
                         held |= low;
-                    else if (value >= 0xC1u)
+                    else if (value >= 193u)
                         held |= high;
                 };
                 axis(4, 0x800000u, 0x200000u);
@@ -274,13 +274,13 @@ namespace mm
                 axis(7, 0x1000u, 0x4000u);
             }
         }
-        globals::padHeld.set(held);
-        globals::padPressed.set(held & ~globals::padHeldBefore.get());
-        globals::padHeldBefore.set(held);
+        globals::padHeld = held;
+        globals::padPressed = held & ~globals::padHeldBefore;
+        globals::padHeldBefore = held;
         if ((held & 0x40u) == 0)
-            globals::padSwallowCross.set(0);
-        if (globals::padSwallowCross.get() != 0)
-            globals::padHeld.set(globals::padHeld.get() & ~0x40u);
+            globals::padSwallowCross = 0;
+        if (globals::padSwallowCross != 0)
+            globals::padHeld &= ~0x40u;
         return data;
     }
 

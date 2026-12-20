@@ -2,6 +2,7 @@
 
 #include "game_functions.h"
 #include "game_globals.h"
+#include "lifetime.h"
 #include "sdk.h"
 
 namespace mm
@@ -14,10 +15,10 @@ namespace mm
     // lose their keys.
     void CityAssets_BuildCharParts()
     {
-        for (uint32_t slot = 0; slot < 0x51; ++slot)
+        for (uint32_t slot = 0; slot < 81; ++slot)
         {
-            const GuestPtr<A3DObject> model{globals::charParts[slot]};
-            const int32_t per = GuestPtr<CharPartModel>{model.address}->groupSize;
+            const GuestPtr<A3DObject> model = globals::charParts[slot];
+            const int32_t per = model.as<CharPartModel>()->groupSize;
             const GuestPtr<A3DModel> data = model->model;
             int32_t first = 0;
             for (int group = 0; group < 13; ++group, first += per)
@@ -58,38 +59,38 @@ namespace mm
     // on to the next file, and after the third the whole load counts as done.
     void CityAssets_LoadMyHome()
     {
-        const int32_t state = globals::myHomeLoadState.get();
+        const int32_t state = globals::myHomeLoadState;
         if (state == 2)
         {
-            globals::myHomeLoadIndex.set(globals::myHomeLoadIndex.get() + 1);
-            if (globals::myHomeLoadIndex.get() < 3)
+            ++globals::myHomeLoadIndex;
+            if (globals::myHomeLoadIndex < 3)
             {
-                globals::myHomeLoadState.set(0);
+                globals::myHomeLoadState = 0;
             }
             else
             {
-                globals::myHomeLoadState.set(0);
-                globals::myHomeLoadIndex.set(0);
-                globals::myHomeLoadsDone.set(globals::myHomeLoadsDone.get() + 1);
+                globals::myHomeLoadState = 0;
+                globals::myHomeLoadIndex = 0;
+                ++globals::myHomeLoadsDone;
             }
         }
         else if (state == 1)
         {
-            if (FileQueue_IsDone(static_cast<int>(globals::myHomeFile.get()), globals::myHomeRequest.get()) != 0)
-                globals::myHomeLoadState.set(globals::myHomeLoadState.get() + 1);
+            if (FileQueue_IsDone(globals::myHomeFile, globals::myHomeRequest) != 0)
+                ++globals::myHomeLoadState;
         }
         else if (state == 0)
         {
-            const int32_t index = globals::myHomeLoadIndex.get();
-            const uint32_t block = sdk::malloc(globals::myHomeSizes[index]);
-            globals::myHomeBlocks[globals::myHomeLoadIndex.get()] = block;
-            const GuestPtr<GameFile> file{globals::myHomeFile.get()};
-            File_Open(file, GuestPtr<char>{globals::kMyHomePaths + static_cast<uint32_t>(index) * 0x20u});
-            const int32_t current = globals::myHomeLoadIndex.get();
-            File_Read(file, GuestPtr<void>{globals::myHomeBlocks[current]}, 1, static_cast<int>(globals::myHomeSizes[current]), 0);
-            globals::myHomeRequest.set(File_Close(file));
-            globals::myHomeLoadState.set(globals::myHomeLoadState.get() + 1);
-            globals::myHomeReads.set(globals::myHomeReads.get() + 1);
+            const int32_t index = globals::myHomeLoadIndex;
+            const GuestPtr<void> block = sdk::malloc(globals::myHomeSizes[index]);
+            globals::myHomeBlocks[globals::myHomeLoadIndex] = block;
+            const GuestPtr<GameFile> file = globals::myHomeFile;
+            File_Open(file, globals::kMyHomePaths + index * 32);
+            const int32_t current = globals::myHomeLoadIndex;
+            File_Read(file, globals::myHomeBlocks[current], 1, globals::myHomeSizes[current], 0);
+            globals::myHomeRequest = File_Close(file);
+            ++globals::myHomeLoadState;
+            ++globals::myHomeReads;
         }
     }
 
@@ -99,73 +100,66 @@ namespace mm
     {
         void assetStepOn()
         {
-            globals::assetLoadStep.set(globals::assetLoadStep.get() + 1);
+            ++globals::assetLoadStep;
         }
 
         // The first step of a list load: the shared file opens `path` and the request is kept.
-        void assetOpenFile(uint32_t path)
+        void assetOpenFile(GuestPtr<char> path)
         {
-            const int request = File_Open(GuestPtr<GameFile>{globals::assetLoadFile.get()}, GuestPtr<char>{path});
-            globals::assetLoadRequest.set(request);
+            globals::assetLoadRequest = File_Open(globals::assetLoadFile, path);
             assetStepOn();
         }
 
         // Whether the request queued last (the open or the close) is finished.
         bool assetRequestDone()
         {
-            return FileQueue_IsDone(static_cast<int>(globals::assetLoadFile.get()), globals::assetLoadRequest.get()) != 0;
+            return FileQueue_IsDone(globals::assetLoadFile, globals::assetLoadRequest) != 0;
         }
 
         // The step that closes the file; the request is kept.
         void assetCloseFile()
         {
-            globals::assetLoadRequest.set(File_Close(GuestPtr<GameFile>{globals::assetLoadFile.get()}));
+            globals::assetLoadRequest = File_Close(globals::assetLoadFile);
             assetStepOn();
         }
 
         // The last step: back to the first step and file for the next load, and this load counts as done.
         void assetLoadDone()
         {
-            const int32_t done = globals::assetLoadsDone.get();
-            globals::assetLoadStep.set(0);
-            globals::assetLoadIndex.set(0);
-            globals::assetLoadsDone.set(done + 1);
+            const int32_t done = globals::assetLoadsDone;
+            globals::assetLoadStep = 0;
+            globals::assetLoadIndex = 0;
+            globals::assetLoadsDone = done + 1;
         }
 
-        // OBJECT.A3D and CHAROBJ.A3D load the same way: a model is made for each entry of the table (by `construct`, 0 when there
-        // is no memory) and filled from the file one per call. A result of 1 means it is complete and the next model is made, -1
+        // OBJECT.A3D and CHAROBJ.A3D load the same way: a model is made for each entry of the table (by `constructor`, null when
+        // there is no memory) and filled from the file one per call. A result of 1 means it is complete and the next model is made, -1
         // that the file has no more, and the load goes on to closing the file.
-        template <typename Construct>
-        void loadModelList(uint32_t path, GuestPtr<uint32_t> models, Construct construct)
+        void loadModelList(GuestPtr<char> path, GuestPtr<GuestPtr<A3DObject>> models, GuestPtr<A3DObject> (*constructor)(GuestPtr<A3DObject>))
         {
-            switch (globals::assetLoadStep.get())
+            switch (globals::assetLoadStep)
             {
             case 0:
-            {
-                const uint32_t model = construct();
-                models[globals::assetLoadIndex.get()] = model;
+                models[globals::assetLoadIndex] = lifetime::create(constructor);
                 assetOpenFile(path);
                 break;
-            }
             case 1:
                 if (assetRequestDone())
                     assetStepOn();
                 break;
             case 2:
             {
-                const int result = A3DObject_LoadAsync(GuestPtr<A3DObject>{models[globals::assetLoadIndex.get()]},
-                                                       GuestPtr<GameFile>{globals::assetLoadFile.get()}, 1);
+                const int result = A3DObject_LoadAsync(models[globals::assetLoadIndex], globals::assetLoadFile, 1);
                 if (result == 1)
                 {
-                    globals::assetLoadIndex.set(globals::assetLoadIndex.get() + 1);
-                    const uint32_t model = construct();
-                    models[globals::assetLoadIndex.get()] = model;
-                    globals::assetLoadCount.set(globals::assetLoadCount.get() + 1);
+                    ++globals::assetLoadIndex;
+                    models[globals::assetLoadIndex] = lifetime::create(constructor);
+                    ++globals::assetLoadCount;
                 }
                 else if (result == -1)
                 {
                     assetStepOn();
-                    globals::assetLoadCount.set(globals::assetLoadCount.get() + 1);
+                    ++globals::assetLoadCount;
                 }
                 break;
             }
@@ -182,45 +176,43 @@ namespace mm
         }
     }
 
+    namespace
+    {
+        // A character part's model: the model's struct and 0x10 bytes more.
+        GuestPtr<A3DObject> newCharPartModel() { return lifetime::createSized(0x70u, CharPartModel_ctor); }
+    }
+
     // Loads DATA\A3D\CHAR.A3D: 81 character part models into the table at 0x1F3B90 (the model being filled is kept in 0x1BDB58;
     // the call for the last file index passes a flag that keeps the frame count). The steps: 0 make the first model and open the
     // file, 1 wait for the open, 2 load the models, 3 close, 4 wait for the close; then the part table is built.
     void CityAssets_LoadChars()
     {
-        switch (globals::assetLoadStep.get())
+        switch (globals::assetLoadStep)
         {
         case 0:
-        {
-            uint32_t model = sdk::operator_new(0x70u);
-            if (model != 0u)
-                model = CharPartModel_ctor(GuestPtr<A3DObject>{model}).address;
-            globals::assetLoadModel.set(model);
+            globals::assetLoadModel = newCharPartModel();
             assetOpenFile(globals::kPathCharA3d);
             break;
-        }
         case 1:
             if (assetRequestDone())
                 assetStepOn();
             break;
         case 2:
         {
-            const int result = CharPartModel_LoadAsync(GuestPtr<A3DObject>{globals::assetLoadModel.get()}, GuestPtr<GameFile>{globals::assetLoadFile.get()},
-                                                       globals::assetLoadIndex.get() == 0x52 ? 1 : 0);
+            const int result = CharPartModel_LoadAsync(globals::assetLoadModel, globals::assetLoadFile,
+                                                       globals::assetLoadIndex == 0x52 ? 1 : 0);
             if (result == 1)
             {
-                globals::charParts[globals::assetLoadIndex.get()] = globals::assetLoadModel.get();
-                globals::assetLoadIndex.set(globals::assetLoadIndex.get() + 1);
-                uint32_t model = sdk::operator_new(0x70u);
-                if (model != 0u)
-                    model = CharPartModel_ctor(GuestPtr<A3DObject>{model}).address;
-                globals::assetLoadModel.set(model);
-                globals::assetLoadCount.set(globals::assetLoadCount.get() + 1);
+                globals::charParts[globals::assetLoadIndex] = globals::assetLoadModel.get();
+                ++globals::assetLoadIndex;
+                globals::assetLoadModel = newCharPartModel();
+                ++globals::assetLoadCount;
             }
             else if (result == -1)
             {
-                globals::charParts[globals::assetLoadIndex.get()] = globals::assetLoadModel.get();
+                globals::charParts[globals::assetLoadIndex] = globals::assetLoadModel.get();
                 assetStepOn();
-                globals::assetLoadCount.set(globals::assetLoadCount.get() + 1);
+                ++globals::assetLoadCount;
             }
             break;
         }
@@ -244,12 +236,7 @@ namespace mm
     // Loads DATA\A3D\CHAROBJ.A3D into the table at 0x1F3B40 (models of 0x60 bytes).
     void CityAssets_LoadCharObjs()
     {
-        loadModelList(globals::kPathCharObjA3d, GuestPtr<uint32_t>{globals::kCharObjectModels}, []() {
-            uint32_t model = sdk::operator_new(0x60u);
-            if (model != 0u)
-                model = InstanceModel_ctor(GuestPtr<A3DObject>{model}).address;
-            return model;
-        });
+        loadModelList(globals::kPathCharObjA3d, globals::charObjectModels, InstanceModel_ctor);
     }
 
     PORT_FN(CityAssets_LoadCharObjs);
@@ -257,12 +244,7 @@ namespace mm
     // Loads DATA\A3D\OBJECT.A3D into the table at 0x1F3B00 (base objects of 0x60 bytes).
     void CityAssets_LoadObjects()
     {
-        loadModelList(globals::kPathObjectA3d, GuestPtr<uint32_t>{globals::kObjectModels}, []() {
-            uint32_t model = sdk::operator_new(0x60u);
-            if (model != 0u)
-                model = InstanceBase_ctor(GuestPtr<A3DObject>{model}).address;
-            return model;
-        });
+        loadModelList(globals::kPathObjectA3d, globals::objectModels, InstanceBase_ctor);
     }
 
     PORT_FN(CityAssets_LoadObjects);
@@ -272,24 +254,22 @@ namespace mm
     // 5 deletes the file object. Gives 1 while there is more to do, 0 after the last.
     int CityAssets_LoadStep()
     {
-        const uint32_t load = static_cast<uint32_t>(globals::assetLoadsDone.get());
+        const uint32_t load = globals::assetLoadsDone;
         if (load >= 6u)
             return 0;
         switch (load)
         {
         case 0:
         {
-            uint32_t file = sdk::operator_new(8u);
-            if (file != 0u)
-                file = File_ctor(GuestPtr<GameFile>{file}, 0x8000).address;
-            const int32_t done = globals::assetLoadsDone.get();
-            globals::assetLoadFile.set(file);
-            globals::assetLoadStep.set(0);
-            globals::assetLoadIndex.set(0);
-            globals::assetLoadsDone.set(done + 1);
-            globals::assetLoadCount.set(0);
-            for (uint32_t slot = 0; slot < 0x53u; ++slot)
-                globals::charParts[slot] = 0u;
+            const GuestPtr<GameFile> file = lifetime::create(File_ctor, 0x8000);
+            const int32_t done = globals::assetLoadsDone;
+            globals::assetLoadFile = file;
+            globals::assetLoadStep = 0;
+            globals::assetLoadIndex = 0;
+            globals::assetLoadsDone = done + 1;
+            globals::assetLoadCount = 0;
+            for (uint32_t slot = 0; slot < 83u; ++slot)
+                globals::charParts[slot] = null;
             break;
         }
         case 1:
@@ -306,13 +286,8 @@ namespace mm
             break;
         default:
         {
-            const uint32_t file = globals::assetLoadFile.get();
-            if (file != 0u)
-            {
-                File_dtor(GuestPtr<GameFile>{file}, 1);
-                globals::assetLoadFile.set(0u);
-            }
-            globals::assetLoadsDone.set(globals::assetLoadsDone.get() + 1);
+            lifetime::destroy(*globals::assetLoadFile.ptr(), File_dtor);
+            ++globals::assetLoadsDone;
             break;
         }
         }

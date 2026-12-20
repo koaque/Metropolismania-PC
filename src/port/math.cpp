@@ -124,7 +124,7 @@ namespace mm
         set(vf(2), mul(vf(1), _mm_set1_ps(q())), XYZ);
         const ps2f dx = x(vf(2)), dy = x(lane(vf(2), 1)), dz = x(lane(vf(2), 2));
         const ps2f d = ((-dx) * planePoint->x - dy * planePoint->y) - dz * planePoint->z;
-        Math_LinePlaneIntersect(GuestPtr<ps2f>{from.address}, GuestPtr<ps2f>{hit.address}, dx, dy, dz, dx, dy, dz, d);
+        Math_LinePlaneIntersect(from.as<ps2f>(), hit.as<ps2f>(), dx, dy, dz, dx, dy, dz, d);
         vf(4) = load(hit);
         vf(5) = load(planePoint);
         set(vf(6), sub(vf(5), vf(4)), XYZW);
@@ -145,7 +145,7 @@ namespace mm
     {
         const ps2f halfWidth = zNear * screen[0] / distance;
         const ps2f halfHeight = zNear * screen[1] / distance;
-        sdk::sceVu0UnitMatrix(matrix.address);
+        sdk::sceVu0UnitMatrix(matrix.as<Vec4>());
         const ps2f twoNear = ps2f(2.0f) * zNear;
         matrix[0] = twoNear / (halfWidth + halfWidth);
         matrix[5] = twoNear / (halfHeight + halfHeight);
@@ -312,7 +312,7 @@ namespace mm
         port::GuestLocal<Vec4> plane;
         Math_TriangleNormal(plane, a, b, c);
         plane->w = (-plane->x * a->x - plane->y * a->y) - plane->z * a->z;
-        if (Math_LinePlaneIntersect(GuestPtr<ps2f>{origin.address}, GuestPtr<ps2f>{hit.address}, -plane->x, -plane->y, -plane->z,
+        if (Math_LinePlaneIntersect(origin.as<ps2f>(), hit.as<ps2f>(), -plane->x, -plane->y, -plane->z,
                                     plane->x, plane->y, plane->z, plane->w) == 0)
             return 0;
         vf(4) = load(hit);
@@ -356,7 +356,7 @@ namespace mm
         store(direction, vf(2));
         Math_TriangleNormal(plane, a, b, c);
         plane->w = (-plane->x * a->x - plane->y * a->y) - plane->z * a->z;
-        if (Math_LinePlaneIntersect(GuestPtr<ps2f>{start.address}, GuestPtr<ps2f>{hit.address}, direction->x, direction->y, direction->z,
+        if (Math_LinePlaneIntersect(start.as<ps2f>(), hit.as<ps2f>(), direction->x, direction->y, direction->z,
                                     plane->x, plane->y, plane->z, plane->w) == 0)
             return 0;
         vf(4) = load(hit);

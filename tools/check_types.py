@@ -59,7 +59,7 @@ def main() -> None:
                                    f"\"{current}.{n.group('name')}\");")
                 f = FIELD.match(line)
                 if f:
-                    line = f"{f.group('indent')}uint32_t {f.group('name')}{f.group('arr') or ''};"
+                    line = f"{f.group('indent')}uint32_t {f.group('name')}{f.group('arr') or ''};" + line[f.end():]  # with its comment, which may go on over the next lines
             body.append(line)
     src = "#include <stddef.h>\n" + "\n".join(body) + "\n" + "\n".join(asserts) + "\nint main(void) { return 0; }\n"
     from pipeline import msvc_env  # noqa: E402 (needs the tools dir on sys.path)
