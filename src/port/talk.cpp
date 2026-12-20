@@ -16,6 +16,18 @@
 
 namespace mm
 {
+    namespace
+    {
+        // TalkView.scrollMode
+        enum : int32_t
+        {
+            kViewRests = 0,
+            kRowScrolls = 1,
+            kCursorMoves = 2,
+            kWaitsForAnswer = 3, // until the conversation is idle
+        };
+    }
+
     // ---- the talk session
 
     GuestPtr<TalkSession> Talk_ctor(GuestPtr<TalkSession> talk)
@@ -172,7 +184,7 @@ namespace mm
         }
     }
 
-    // Updates the view and the conversation window through their vtables, lets the view's scroll mode 3 (scrollMode) end when
+    // Updates the view and the conversation window through their vtables, lets the view's kWaitsForAnswer (scrollMode) end when
     // the conversation says it is idle, then updates the session itself; while choosing, the session takes the input
     // (mm_Talk_ChooseInput) and the view stops choosing (choosing 0), in any other state the view is choosing (1). The state is
     // returned.
@@ -183,8 +195,8 @@ namespace mm
         if (talk->conversation)
         {
             callVirtual(talk->conversation, &WidgetVtable::update);
-            if (talk->view->scrollMode == 3 && callVirtual(talk->conversation, &WidgetVtable::getState) == widget_state::kIdle)
-                talk->view->scrollMode = 0;
+            if (talk->view->scrollMode == kWaitsForAnswer && callVirtual(talk->conversation, &WidgetVtable::getState) == widget_state::kIdle)
+                talk->view->scrollMode = kViewRests;
         }
         const int state = Widget_Update(talk.as<Widget>());
         if (state == widget_state::kChoosing)
@@ -228,7 +240,7 @@ namespace mm
             TalkConv_Start(talk->conversation.as<TalkConv>(), 0, talk->person, talk->building, talk->slot,
                            talk->origin);
         }
-        talk->view->scrollMode = 3;
+        talk->view->scrollMode = kWaitsForAnswer;
         talk->base.state = widget_state::kOpened;
     }
 
@@ -270,7 +282,7 @@ namespace mm
                     talk->singleTarget = 1;
                 }
             }
-            else if (talk->member == 6)
+            else if (talk->member == kWholeFamily)
             {
                 talk->view = lifetime::createSized(0x270, TalkPhoneFamily_ctor, talk->city, talk->family);
                 talk->singleTarget = 0;
@@ -284,7 +296,7 @@ namespace mm
     }
 
     // Starts a talk (once: a session already running answers 0) and makes the view for it. `byFamily` 0 talks to a building
-    // (target) and the person (member, kNoPerson for none), 1 to a family (target) and its member (6 = the whole family): the family
+    // (target) and the person (member, kNoPerson for none), 1 to a family (target) and its member (or kWholeFamily): the family
     // and the member of a building talk are those of the person; a family talk looks up the family's home and the member's entry on
     // the map when the family is in the city. The view depends on whether the building is within 20 of the camera (the distance
     // in the ground plane, from the camera's eye to the building's centre; a talk with no building counts as near) and what is
@@ -318,7 +330,7 @@ namespace mm
             if (talk->person == kNoPerson)
             {
                 talk->family = 0;
-                talk->member = 6;
+                talk->member = kWholeFamily;
             }
             else
             {
@@ -342,7 +354,7 @@ namespace mm
             {
                 const GuestPtr<CityMap> map = talk->city->map;
                 talk->building = Map_FindFamilyHome(map, talk->family)->id;
-                if (talk->member != 6)
+                if (talk->member != kWholeFamily)
                 {
                     const GuestPtr<CityMap> inCity = talk->city->map;
                     const GuestPtr<MapPerson> entry = Map_FindPersonEntry(inCity, talk->family,
@@ -1060,29 +1072,29 @@ namespace mm
     void TalkView_HandleInput(GuestPtr<TalkView> view)
     {
         const int mode = view->scrollMode;
-        if (mode == 2)
+        if (mode == kCursorMoves)
         {
             view->cursorX += view->scrollDir == 1 ? 16 : -16;
             if (++view->scrollStep >= 10)
-                view->scrollMode = 0;
+                view->scrollMode = kViewRests;
         }
-        else if (mode == 1)
+        else if (mode == kRowScrolls)
         {
             if (view->scrollDir == 1)
                 view->rowX += 0.03f;
             else
                 view->rowX -= 0.03f;
             if (++view->scrollStep >= 10)
-                view->scrollMode = 0;
+                view->scrollMode = kViewRests;
         }
-        else if (mode == 0)
+        else if (mode == kViewRests)
         {
             const bool left = view->forcedChoice < 0 ? padRepeats(pad::kLeft) : view->forcedChoice < view->cursorSlot;
             if (left)
             {
                 if (view->choiceSlot > 0)
                 {
-                    view->scrollMode = 2;
+                    view->scrollMode = kCursorMoves;
                     --view->choiceSlot;
                     view->scrollDir = -1;
                     view->scrollStep = 0;
@@ -1090,7 +1102,7 @@ namespace mm
                 }
                 else if (view->firstShown > 0)
                 {
-                    view->scrollMode = 1;
+                    view->scrollMode = kRowScrolls;
                     view->scrollStep = 0;
                     view->scrollDir = 1;
                     --view->firstShown;
@@ -1101,7 +1113,7 @@ namespace mm
             {
                 if (view->choiceSlot < 2 && view->choiceSlot < view->peopleCount - 1)
                 {
-                    view->scrollMode = 2;
+                    view->scrollMode = kCursorMoves;
                     ++view->choiceSlot;
                     view->scrollDir = 1;
                     view->scrollStep = 0;
@@ -1109,7 +1121,7 @@ namespace mm
                 }
                 else if (view->firstShown < view->peopleCount - 3)
                 {
-                    view->scrollMode = 1;
+                    view->scrollMode = kRowScrolls;
                     view->scrollStep = 0;
                     view->scrollDir = -1;
                     ++view->firstShown;
@@ -1300,7 +1312,7 @@ namespace mm
     // slot becomes the chosen one.
     int TalkView_GetChoice(GuestPtr<TalkView> view, GuestPtr<uint32_t> person, GuestPtr<uint32_t> slot)
     {
-        if (view->scrollMode != 0)
+        if (view->scrollMode != kViewRests)
             return 0;
         if (view->forcedChoice >= 0 && view->cursorSlot != view->forcedChoice)
             return 0;
@@ -1436,7 +1448,7 @@ namespace mm
         view->awayModel = globals::awayModel;
         view->rowX = -0.3f;
         view->idleTime = 0.0f;
-        view->scrollMode = 0;
+        view->scrollMode = kViewRests;
         view->scrollDir = 0;
         view->scrollStep = 0;
         view->cursorSlot = 0;

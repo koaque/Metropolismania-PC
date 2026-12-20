@@ -246,6 +246,13 @@ namespace mm
 
     namespace
     {
+        // SeVoice.flags: what has to be sent to the driver for a voice.
+        namespace voice_change
+        {
+            constexpr uint8_t kVolume = 1, kPitch = 2, kBoth = kVolume | kPitch;
+            constexpr uint8_t kRequested = 0x80; // asked for this frame: the voice is kept
+        }
+
         // A wave voice goes down to silence in quick steps.
         void stopWave(uint32_t voice)
         {
@@ -526,15 +533,15 @@ namespace mm
             else
             {
                 if (voice.volumeLeft != request.volumeLeft || voice.volumeRight != request.volumeRight)
-                    voice.flags = 1;
+                    voice.flags = voice_change::kVolume;
                 if (groupA && voice.pitch != request.pitch)
-                    voice.flags |= 2;
+                    voice.flags |= voice_change::kPitch;
                 voice.volumeLeft = request.volumeLeft;
                 voice.volumeRight = request.volumeRight;
                 if (groupA)
                     voice.pitch = request.pitch;
             }
-            voice.flags |= 0x80;
+            voice.flags |= voice_change::kRequested;
         }
 
         // The request starts in `voice`; group A voices also take the pitch and rest 20 frames once freed.
@@ -596,7 +603,7 @@ namespace mm
                     continue;
                 const bool pitched = request.pitch != 0;
                 startVoice(voice, request, groupA);
-                voice.flags = groupA && pitched ? 3 : 1;
+                voice.flags = groupA && pitched ? voice_change::kBoth : voice_change::kVolume;
                 return true;
             }
             int victim = -1;
@@ -617,7 +624,7 @@ namespace mm
             if (victim < 0)
                 return false;
             startVoice(voices[victim], request, groupA);
-            voices[victim].flags = groupA ? 3 : 1;
+            voices[victim].flags = groupA ? voice_change::kBoth : voice_change::kVolume;
             return true;
         }
     }
@@ -713,9 +720,9 @@ namespace mm
                     continue;
                 const bool groupA = index < kGroupA;
                 if (voice.volumeLeft != voice.heldLeft || voice.volumeRight != voice.heldRight)
-                    voice.flags = 1;
+                    voice.flags = voice_change::kVolume;
                 if (groupA && voice.pitch != voice.heldPitch)
-                    voice.flags = 2;
+                    voice.flags = voice_change::kPitch;
                 voice.volumeLeft = voice.heldLeft;
                 voice.volumeRight = voice.heldRight;
                 if (groupA)
@@ -725,7 +732,7 @@ namespace mm
                 }
                 voice.heldLeft = 0;
                 voice.heldRight = 0;
-                voice.flags |= 0x80;
+                voice.flags |= voice_change::kRequested;
             }
         globals::seRequestCount = 0;
     }
@@ -825,7 +832,7 @@ namespace mm
                 }
                 return;
             case script_op::kStart:
-                voice.flags = 3;
+                voice.flags = voice_change::kBoth;
                 Se_ApplyVoiceParams(index);
                 SoundCmd_WavePlay(index, 0, 0, voice.voice, voice.note, playCount(step.arg), (voice.voiceParam & voice_param::kOwned) != 0 ? 1 : 0, 0);
                 ++voice.scriptStep;
@@ -889,7 +896,7 @@ namespace mm
         {
             const ScriptStep step = scriptStep(voice);
             const auto sendVolume = [&] {
-                if (sounding && (voice.flags & 1) != 0)
+                if (sounding && (voice.flags & voice_change::kVolume) != 0)
                     sendVolumeB(index, voice);
             };
             switch (step.op)
@@ -902,7 +909,7 @@ namespace mm
                 }
                 return;
             case script_op::kStart:
-                voice.flags = 1;
+                voice.flags = voice_change::kVolume;
                 sendVolumeB(index, voice);
                 SoundCmd_MidiPlay(index, voice.voice + 0x38, playCount(step.arg),
                                       (voice.voiceParam & voice_param::kOwned) != 0 ? 1 : 0, 0);

@@ -14,6 +14,7 @@ namespace mm
     inline constexpr uint16_t kNoObject = 0x3F80;
     // No tile (MapPerson.walkTile, .previousTile, MapObject.roadLinks): one past the 128 x 128 tiles.
     inline constexpr uint16_t kNoTile = 0x4000;
+    inline constexpr int kWholeFamily = 6; // in place of a member (0 to 5)
 
     // The map is 128 by 128 tiles; a tile's number (MapObject.tile) is its column plus 128 for each row.
     inline constexpr int kMapSize = 128;
@@ -134,6 +135,17 @@ namespace mm
     namespace city_part
     {
         inline constexpr int kBuildings = 0, kPeople = 1, kCursor = 2, kMinimap = 3; // the player is one of the people
+    }
+
+    // EventType.group: what an event is. An event's id is its group and its number within it (number << 8 | group).
+    namespace event_group
+    {
+        inline constexpr uint8_t kRequests = 1;      // of the residents
+        inline constexpr uint8_t kVisitors = 2;      // and incidents
+        inline constexpr uint8_t kFarewellParty = 3; // no second event starts while it runs
+        inline constexpr uint8_t kNews = 4;          // of the city, and trends
+        inline constexpr uint8_t kPastimes = 5;      // of the residents, and gossip
+        inline constexpr uint8_t kGamesOwn = 6;      // paydays, population milestones, the mission's end
     }
 
     // The events the code starts itself (EventType.id, mm_Event_Trigger).

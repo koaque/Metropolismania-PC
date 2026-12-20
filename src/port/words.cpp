@@ -646,17 +646,17 @@ namespace mm
         return type;
     }
 
-    // The stage of the event in the talk's slot (its type's number in its group); for group 5 plus the queue
-    // position of event 5 less that of event 4 (the queue's length for one that is not queued).
+    // The stage of the event in the talk's slot (its type's number in its group); the residents' pastimes are
+    // numbered on from the city's news (the first pastime's place in the list of event types less the first news item's).
     int WordsFn_EventStage(GuestPtr<WordsCtx> ctx)
     {
         const GuestPtr<EventMgr> events = eventsOf(ctx);
         const GuestPtr<EventType> type = globals::eventType(events->slots[ctx->eventSlot].kind);
         const int stage = type->number;
-        if (type->group != 5)
+        if (type->group != event_group::kPastimes)
             return stage;
-        const int at5 = EventMgr_FindType(events, 5);
-        return stage + at5 - EventMgr_FindType(events, 4);
+        const int firstPastime = EventMgr_FindType(events, event_group::kPastimes);
+        return stage + firstPastime - EventMgr_FindType(events, event_group::kNews);
     }
 
     // ---- third group: buildings, people and goods

@@ -568,7 +568,7 @@ namespace mm
     //   meter of the home, the home types, and where the person stands (place: 1 in its home, 2 in its
     //   target, 3 away from the building it is between, 4 outside its home at least 8 from its middle), then the
     //   score tiers and the approval tier, and finally the handler's own Check slot (the handler of level 2 and of
-    //   types of group 6 pass the actor of the talk event 2 or 1, else the first).
+    //   types of group kGamesOwn pass the actor of the talk event 2 or 1, else the first).
     int64_t Event_CheckCondition(GuestPtr<EventMgr> events, GuestPtr<CityScene> city, GuestPtr<uint8_t> type, GuestPtr<MapPerson> person)
     {
         // The original's frame: the vectors keep their leftover y and w lanes.
@@ -698,7 +698,7 @@ namespace mm
         const uint32_t handler = row->handler;
         if (handler == 0)
             return 1;
-        const uint32_t which = level == 2 ? 2 : row->group == 6 ? 1 : 0;
+        const uint32_t which = level == 2 ? 2 : row->group == event_group::kGamesOwn ? 1 : 0;
         const uint32_t check = eventHandler(handler)->check;
         if (check == 0)
             return 1;
@@ -774,7 +774,7 @@ namespace mm
             if (events->minute % 60 == 0 && talkKind(cellB) == 0)
             {
                 const uint8_t running = talkKind(cellA);
-                if (running == 0 || (types + running)->group != 3)
+                if (running == 0 || (types + running)->group != event_group::kFarewellParty)
                     startFromBucket(events, city, cellB, 0);
             }
         }
@@ -845,7 +845,7 @@ namespace mm
             if (!talkBDone)
             {
                 const uint8_t running = talkKind(cellA);
-                if (running == 0 || (types + running)->group != 3)
+                if (running == 0 || (types + running)->group != event_group::kFarewellParty)
                     startFromBucket(events, city, cellB, 0);
             }
             // The first talk event: while it runs the same countdown; when free, one from the next bucket, else a
@@ -865,7 +865,7 @@ namespace mm
                             if (kind == 0 || slot->joined[4].family == 0)
                                 continue;
                             const GuestPtr<EventType> row = types + kind;
-                            if (row->group != 4)
+                            if (row->group != event_group::kNews)
                                 continue;
                             now->kind = kind;
                             now->days = row->days;

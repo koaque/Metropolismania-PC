@@ -67,10 +67,12 @@ namespace mm
         namespace delivery_cast
         {
             constexpr int kShop = 0, kCustomer = 1;
+            constexpr int32_t kNothingDelivered = 0, kMoneyCameLate = 1, kWentWell = 2; // EvDeliveryData.outcome
         }
         namespace missing_cast
         {
             constexpr int kParent = 0, kChild = 1, kFirstMember = 2; // of one family
+            constexpr int32_t kCameAlone = 0, kMetOnTheWay = 1, kBroughtHome = 2; // EvMissingChildrenData.outcome
         }
         namespace noodle_cast
         {
@@ -101,6 +103,8 @@ namespace mm
         namespace together_cast
         {
             constexpr int kResident = 0, kShop = 1;
+            // EvShoppingTogetherData.outcome
+            constexpr int32_t kInGoodTime = 0, kSlowly = 1, kAtLast = 2, kWentAlone = 3;
         }
     }
 
@@ -1764,7 +1768,7 @@ namespace mm
         const GuestPtr<EvDeliveryData> delivery = data.as<EvDeliveryData>();
         markBuilding(city, actorAt(data, delivery_cast::kShop)->object);
         const GuestPtr<MapObject> customer = markBuilding(city, actorAt(data, delivery_cast::kCustomer)->object);
-        delivery->outcome = 2;
+        delivery->outcome = delivery_cast::kWentWell;
         return customer;
     }
 
@@ -1779,7 +1783,7 @@ namespace mm
             EvActor_MoveTo(city, actorAt(data, delivery_cast::kCustomer), actorAt(data, delivery_cast::kCustomer), 0);
             if (tick(delivery->deliveryMinutes) < 120)
                 break;
-            delivery->outcome = 0;
+            delivery->outcome = delivery_cast::kNothingDelivered;
             ++data->var;
             break;
         case 2:
@@ -1801,7 +1805,7 @@ namespace mm
         case 4: // delivered: an hour to bring the money back
             if (tick(delivery->moneyMinutes) < 60)
                 break;
-            delivery->outcome = 1;
+            delivery->outcome = delivery_cast::kMoneyCameLate;
             ++data->var;
             break;
         case 7: // the end
@@ -2324,7 +2328,7 @@ namespace mm
                 {
                     EvActor_StopFollowing(city, child);
                     EvActor_Follow(city, parent, child);
-                    ev->outcome = 2;
+                    ev->outcome = missing_cast::kBroughtHome;
                     advance(1);
                 }
                 ev->counter = 0;
@@ -2336,7 +2340,7 @@ namespace mm
             EvActor_StartTalk(city, child);
             ev->counter = 0;
             break;
-        case 8: // near home (outcome 2) the parent comes out; the child goes to them
+        case 8: // near home (kBroughtHome) the parent comes out; the child goes to them
         {
             EvActor_Stand(city, child);
             if (!(Person_Distance(city, parent, child) <= 1.0f))
@@ -2366,7 +2370,7 @@ namespace mm
             if (EvActor_StartTalk(city, child) != 0)
                 advance(1);
             break;
-        case 12: // the parent meets the two on the way (outcome 1)
+        case 12: // the parent meets the two on the way (kMetOnTheWay)
             ++ev->counter;
             if (ev->counter < 10)
                 break;
@@ -2379,7 +2383,7 @@ namespace mm
                 parentPerson->follow = child->person;
                 EvActor_Follow(city, child, parent);
                 advance(1);
-                ev->outcome = 1;
+                ev->outcome = missing_cast::kMetOnTheWay;
             }
             ev->counter = 0;
             break;
@@ -3609,9 +3613,9 @@ namespace mm
     }
 
     // The resident follows the player, who has 180 minutes (countdown; the phase in var). 1: near the shop with the player they say thank
-    // you (in the open, or after ten minutes wherever they are; outcome 0, or 1 with 120 minutes or less left; phase 5), else they call
+    // you (in the open, or after ten minutes wherever they are; kInGoodTime, or kSlowly with 120 minutes or less left; phase 5), else they call
     // after a player three tiles ahead or more every tenth minute; with 60 left they ask whether it is far (phase 2). 3: the same for what
-    // is left (outcome 2), then they have had enough and run there alone (outcome 3, phase 4). 6 ends the event after 180 minutes.
+    // is left (kAtLast), then they have had enough and run there alone (kWentAlone, phase 4). 6 ends the event after 180 minutes.
     void EvShoppingTogether_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         const GuestPtr<EvShoppingTogetherData> ev = data.as<EvShoppingTogetherData>();
@@ -3648,7 +3652,7 @@ namespace mm
                 ev->farCalls = 0;
                 return;
             }
-            ev->outcome = outcome >= 0 ? outcome : (ev->countdown < 121 ? 1 : 0);
+            ev->outcome = outcome >= 0 ? outcome : (ev->countdown < 121 ? together_cast::kSlowly : together_cast::kInGoodTime);
             data->var = 5;
             ev->farCalls = 0;
         };
@@ -3671,7 +3675,7 @@ namespace mm
             if (ev->countdown > 0)
             {
                 if (arrived())
-                    thank(2);
+                    thank(together_cast::kAtLast);
                 else
                     farOff();
             }
@@ -3681,7 +3685,7 @@ namespace mm
                 EvActor_MoveTo(city, resident, shop, 1);
                 const GuestPtr<MapPerson> person = city->map->people + resident->person;
                 person->flags |= person_flag::kRuns;
-                ev->outcome = 3;
+                ev->outcome = together_cast::kWentAlone;
                 ++data->var;
             }
             break;

@@ -522,7 +522,7 @@ struct TalkView {
     A3DObject *personModel;    /* +0xA0 the talk person model (0x1F3B7C), under classes with flag 2 */
     float rowX;                /* +0xA4 the people row's x (-0.3 at the start), scrolled 0.03 a frame */
     float idleTime;            /* +0xA8 counts frames, wraps at 180 */
-    int32_t scrollMode;        /* +0xAC 1 zoom, 2 scroll */
+    int32_t scrollMode;        /* +0xAC 1 the row of people scrolls, 2 the cursor moves, 3 waits for the conversation */
     int32_t scrollDir;         /* +0xB0 */
     int32_t scrollStep;        /* +0xB4 */
     int32_t forcedChoice;      /* +0xB8 -1 = none */
