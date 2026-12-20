@@ -54,12 +54,11 @@ namespace mm
         {
             using namespace vu0;
             port::GuestFrame<0x1A0> frame;
-            const uint32_t sp = frame.ptr().address;
-            const uint32_t farTable = variant == 0 ? globals::kTerrainFarA : globals::kTerrainFarB;
-            const uint32_t heights = variant == 0 ? globals::kTerrainZoomHeightsA : globals::kTerrainZoomHeightsB;
-            const GuestPtr<Vec4> screen{sp + 0x80u}, offset{sp + 0x90u}, result{sp + 0xA0u};
-            const GuestPtr<Vec4> projection{sp + 0xB0u}, projectionWide{sp + 0xF0u}, inverse{sp + 0x140u};
-            const GuestPtr<Vec4> here{sp + 0x180u}, centre{sp + 0x190u};
+            const GuestPtr<ps2f> farTable = variant == 0 ? globals::kTerrainFarA : globals::kTerrainFarB;
+            const GuestPtr<ps2f> heights = variant == 0 ? globals::kTerrainZoomHeightsA : globals::kTerrainZoomHeightsB;
+            const GuestPtr<Vec4> screen = frame.local<Vec4>(0x80), offset = frame.local<Vec4>(0x90), result = frame.local<Vec4>(0xA0);
+            const GuestPtr<Vec4> projection = frame.local<Vec4>(0xB0), projectionWide = frame.local<Vec4>(0xF0), inverse = frame.local<Vec4>(0x140);
+            const GuestPtr<Vec4> here = frame.local<Vec4>(0x180), centre = frame.local<Vec4>(0x190);
             screen->z = ps2f(1.0f);
             screen->w = ps2f(1.0f);
             offset->x = ps2f(0.0f);
@@ -70,31 +69,26 @@ namespace mm
             int reach;
             if (zoom < 2)
             {
-                const uint32_t i = 4u * static_cast<uint32_t>(zoom);
-                screen->x = port::load<float>(globals::kTerrainScreenX + i);
-                screen->y = port::load<float>(globals::kTerrainScreenY + i);
-                offset->z = port::load<float>(globals::kTerrainCameraZ + i);
-                farDistance = port::load<float>(farTable + i);
-                reach = port::load<int32_t>(globals::kTerrainReach + i);
+                screen->x = globals::kTerrainScreenX[zoom];
+                screen->y = globals::kTerrainScreenY[zoom];
+                offset->z = globals::kTerrainCameraZ[zoom];
+                farDistance = farTable[zoom];
+                reach = globals::kTerrainReach[zoom];
             }
             else
             {
                 int k = 1;
-                while (camera->y < port::load<float>(heights + 4u * static_cast<uint32_t>(k + 1)))
+                while (camera->y < heights[k + 1])
                     ++k;
-                const uint32_t i = 4u * static_cast<uint32_t>(k);
-                const ps2f low = port::load<float>(heights + i), high = port::load<float>(heights + i + 4u);
-                const ps2f t = (ps2f(camera->y) - low) / (high - low);
-                const ps2f rest = ps2f(1.0f) - t;
-                const auto blend = [&](uint32_t table) {
-                    return (rest * port::load<float>(table + i)) + t * port::load<float>(table + i + 4u);
-                };
+                const ps2f low = heights[k], high = heights[k + 1];
+                const ps2f t = (camera->y - low) / (high - low);
+                const ps2f rest = 1.0f - t;
+                const auto blend = [&](GuestPtr<ps2f> table) { return rest * table[k] + t * table[k + 1]; };
                 screen->x = blend(globals::kTerrainScreenX);
                 screen->y = blend(globals::kTerrainScreenY);
                 farDistance = blend(farTable);
                 offset->z = blend(globals::kTerrainCameraZ);
-                reach = t < ps2f(0.5f) ? port::load<int32_t>(globals::kTerrainReach + i)
-                                           : port::load<int32_t>(globals::kTerrainReach + i + 4u);
+                reach = globals::kTerrainReach[t < 0.5f ? k : k + 1];
             }
             screen->x = ps2f(screen->x) * ps2f(wide);
             farDistance = farDistance * ps2f(distance);

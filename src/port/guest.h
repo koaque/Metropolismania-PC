@@ -218,6 +218,9 @@ namespace mm
     inline int32_t toIntRound(ps2f a) { return FPU_CVT_W_S(a.v); }
     inline int32_t toIntTrunc(ps2f a) { return FPU_TRUNC_W_S(a.v); }
     inline ps2f fromInt(int32_t i) { return FPU_CVT_S_W(i); }
+    // A float's 32 bits, and the float with the given bits: a vector's lane that holds a colour table entry or a draw word.
+    inline uint32_t bitsOf(ps2f a) { return std::bit_cast<uint32_t>(a.v); }
+    inline ps2f fromBits(uint32_t bits) { return std::bit_cast<float>(bits); }
 
     static_assert(sizeof(ps2f) == 4 && std::is_trivially_copyable_v<ps2f>);
 

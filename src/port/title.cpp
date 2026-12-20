@@ -204,12 +204,7 @@ namespace mm
         const int step = scene->pressStep;
         if (step == 4)
         {
-            const uint32_t sprite = scene->logoSprite.address;
-            if (sprite != 0u)
-            {
-                port::callGuest<void>(port::load<uint32_t>(port::load<uint32_t>(sprite) + 8u), sprite, 1);
-                scene->logoSprite = null;
-            }
+            lifetime::destroyVirtual(scene->logoSprite);
             return 1;
         }
         if (step == 3)
@@ -221,7 +216,7 @@ namespace mm
         {
             TexSprite_Draw(scene->logoSprite);
             --scene->introFrame;
-            if (!(scene->introFrame > 0))
+            if (scene->introFrame <= 0)
                 ++scene->pressStep;
         }
         else if (step == 1)
@@ -266,7 +261,7 @@ namespace mm
         scene->loadStep = CityAssets_LoadStep();
         const auto next = [&]() { scene->pressStep = scene->pressStep + 1; };
         const auto draw = [&]() { return Title_DrawCommon(scene, (loaded != 0 ? kLayersLoadMenu : kLayersMenu) | 1); };
-        switch (static_cast<uint32_t>(scene->pressStep))
+        switch (scene->pressStep)
         {
         case 0:
             SoundCmd_MidiFade(music::kVoice, 0, 16, 0);
@@ -762,10 +757,10 @@ namespace mm
     // was shown before). Returns the menu input's result, its idle restart (-2) as -1 with the timer restarted.
     int Title_PressStart(GuestPtr<TitleScene> scene)
     {
-        if (port::load<int8_t>(globals::kPressStartStatic + 4u) == 0)
+        if (globals::pressStartIdleSet == 0)
         {
-            port::store<int32_t>(globals::kPressStartStatic, 0);
-            port::store<int8_t>(globals::kPressStartStatic + 4u, 1);
+            globals::pressStartIdle = 0;
+            globals::pressStartIdleSet = 1;
         }
         TexSprite_Draw(scene->titleSprite);
         if (scene->showHint != 0)
@@ -881,17 +876,17 @@ namespace mm
         if (scene->introFrame >= 200)
             return 1;
         const int step = scene->introFrame % 40 / 5;
-        for (uint32_t i = 0; i < 3; ++i)
+        for (int i = 0; i < 3; ++i)
         {
             if (i == 2 && scene->introFrame < 11)
                 return 0;
             if (i == 2 && scene->introFrame >= 185)
                 break;
-            const uint16_t size = port::load<uint16_t>(globals::kLogoLetterSteps + 0x10u * i + 2u * static_cast<uint32_t>(step));
+            const uint16_t size = globals::kLogoLetterSteps[8 * i + step];
             if (size == 0)
                 continue;
-            const uint32_t place = globals::kLogoLetterPlaces + 0x14u * i + 4u * static_cast<uint32_t>(scene->introFrame / 40 % 5);
-            int x = port::load<uint16_t>(place), y = port::load<uint16_t>(place + 2u);
+            const GuestPtr<uint16_t> place = globals::kLogoLetterPlaces + 2 * (5 * i + scene->introFrame / 40 % 5);
+            int x = place[0], y = place[1];
             ps2f scale = 1.0f;
             if (size == 1)
             {
@@ -919,8 +914,8 @@ namespace mm
     void Title_DrawChoicesIdle(GuestPtr<TitleScene> scene)
     {
         port::GuestFrame<0xF0> frame;
-        const uint32_t sp = frame.ptr().address;
-        const GuestPtr<Vec4> small{sp + 0x50u}, large{sp + 0x60u}, turnSmall{sp + 0x70u}, turnLarge{sp + 0xB0u};
+        const GuestPtr<Vec4> small = frame.local<Vec4>(0x50), large = frame.local<Vec4>(0x60), turnSmall = frame.local<Vec4>(0x70),
+                             turnLarge = frame.local<Vec4>(0xB0);
         ++scene->pulseFrame;
         *small = *globals::kChoiceWobbleSmall;
         *large = *globals::kChoiceWobbleLarge;
@@ -1004,7 +999,7 @@ namespace mm
         }
         if (pressed == pad::kUp || pressed == pad::kDown)
             result = -2;
-        if (!(scene->choice < scene->choiceCount))
+        if (scene->choice >= scene->choiceCount)
             scene->choice = scene->choiceCount - 1;
         Title_DrawChoicesIdle(scene);
         if (pressed == pad::kCross || pressed == pad::kStart) // cross, start
@@ -1104,8 +1099,7 @@ namespace mm
         if (Title_RandomCharParts(scene) == 0)
             return;
         port::GuestFrame<0xB0> frame;
-        const uint32_t sp = frame.ptr().address;
-        const GuestPtr<Vec4> colour{sp + 0x20u}, matrix{sp + 0x30u}, turnMatrix{sp + 0x70u};
+        const GuestPtr<Vec4> colour = frame.local<Vec4>(0x20), matrix = frame.local<Vec4>(0x30), turnMatrix = frame.local<Vec4>(0x70);
         const auto rowOf = [](GuestPtr<Vec4> base, int i) { return base + i; };
         *colour = *globals::kDefaultColour;
         Mat4_Copy(matrix, globals::kIdentityMatrix);
@@ -1185,7 +1179,7 @@ namespace mm
     {
         const int drawn = Title_DrawCommon(scene, kLayersTitle | 1);
         const auto next = [&]() { scene->pressStep = scene->pressStep + 1; };
-        switch (static_cast<uint32_t>(scene->pressStep))
+        switch (scene->pressStep)
         {
         case 0:
             SoundCmd_MidiFade(music::kVoice, 0, 16, 0);
@@ -1290,7 +1284,7 @@ namespace mm
         }
         const int32_t listed = scene->savesListed;
         if (listed != 0)
-            for (int stale = listed - 1; !(stale < count); --stale)
+            for (int stale = listed - 1; stale >= count; --stale)
                 ListMenu_ClearItem(menu(), stale);
         scene->savesListed = count;
         if (count == 0)

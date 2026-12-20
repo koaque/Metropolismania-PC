@@ -33,8 +33,7 @@ namespace mm
     {
         using namespace vu0;
         port::GuestFrame<0xC0> frame;
-        const uint32_t sp = frame.ptr().address;
-        const GuestPtr<Vec4> centre{sp + 0x80u}, point{sp + 0x90u}, distance{sp + 0xB0u};
+        const GuestPtr<Vec4> centre = frame.local<Vec4>(0x80), point = frame.local<Vec4>(0x90), distance = frame.local<Vec4>(0xB0);
         const ps2f half = 0.5f, middle = 64.0f;
         const auto toFloat = [](int v) { return fromInt(v); };
         const auto place = [&](GuestPtr<Vec4> at, int tx, int tz) {
@@ -84,7 +83,7 @@ namespace mm
                 {
                     const int chance = sdk::fptosi(ps2f(10.0f) * (1.0f - d / radius));
                     const int roll = static_cast<int32_t>(Random_Next()) % 10;
-                    if (!(chance < roll))
+                    if (chance >= roll)
                         *mark = static_cast<uint8_t>(kind);
                 }
             }
@@ -120,8 +119,7 @@ namespace mm
     {
         using namespace vu0;
         port::GuestFrame<0x90> frame;
-        const uint32_t sp = frame.ptr().address;
-        const GuestPtr<Vec4> centre{sp + 0x50u}, point{sp + 0x60u}, distance{sp + 0x80u};
+        const GuestPtr<Vec4> centre = frame.local<Vec4>(0x50), point = frame.local<Vec4>(0x60), distance = frame.local<Vec4>(0x80);
         const ps2f half = 0.5f, middle = 64.0f;
         const auto place = [&](GuestPtr<Vec4> at, int tx, int tz) {
             at->x = half + (fromInt(tx) - middle);
@@ -183,8 +181,7 @@ namespace mm
     {
         using namespace vu0;
         port::GuestFrame<0xD0> frame;
-        const uint32_t sp = frame.ptr().address;
-        const GuestPtr<Vec4> centre{sp + 0x90u}, point{sp + 0xA0u}, distance{sp + 0xC0u};
+        const GuestPtr<Vec4> centre = frame.local<Vec4>(0x90), point = frame.local<Vec4>(0xA0), distance = frame.local<Vec4>(0xC0);
         const ps2f half = 0.5f, middle = 64.0f;
         const auto place = [&](GuestPtr<Vec4> at, int tx, int tz) {
             at->x = half + (fromInt(tx) - middle);
@@ -322,9 +319,8 @@ namespace mm
     {
         using namespace vu0;
         port::GuestFrame<0x190> frame;
-        const uint32_t sp = frame.ptr().address;
-        const GuestPtr<Vec4> position{sp + 0x160u}, step{sp + 0x170u}, moved{sp + 0x180u};
-        const GuestPtr<Vec4> turnA{sp + 0xE0u}, turnB{sp + 0x120u};
+        const GuestPtr<Vec4> position = frame.local<Vec4>(0x160), step = frame.local<Vec4>(0x170), moved = frame.local<Vec4>(0x180);
+        const GuestPtr<Vec4> turnA = frame.local<Vec4>(0xE0), turnB = frame.local<Vec4>(0x120);
         const ps2f widthF = fromInt(width);
         position->x = 0.5f + worldX(start << 5);
         position->y = 0.0f;
@@ -603,10 +599,10 @@ namespace mm
             const GuestPtr<Vec4> dst = map->terrainWrite.as<Vec4>();
             *dst = *src;
             if (w)
-                port::store<uint32_t>(addressOf(dst->w), *w);
+                dst->w = fromBits(*w);
             map->terrainWrite.address += 16u;
         };
-        const uint32_t w0 = port::load<uint32_t>(globals::kTerrainQuadWord) | static_cast<uint32_t>((texture - 1) * 64 / 4 + 0x2588);
+        const uint32_t w0 = globals::kTerrainQuadWord | static_cast<uint32_t>((texture - 1) * 64 / 4 + 0x2588);
         const uint32_t w1 = globals::terrainCoordSets[coordSet] + 0x21u;
         const uint32_t w2 = flags;
         put(a, &w0);
@@ -635,13 +631,13 @@ namespace mm
             const auto triangle = [&](const Vec4 &v0, const Vec4 &v1, uint32_t w1, const Vec4 &v2) {
                 if (map->sideVertices >= 2158)
                     return;
-                const uint32_t w[3] = {port::load<uint32_t>(globals::kTerrainQuadWord) | 0x2698u, w1, 1u};
+                const uint32_t w[3] = {globals::kTerrainQuadWord | 0x2698u, w1, 1u};
                 const Vec4 *v[3] = {&v0, &v1, &v2};
                 for (int i = 0; i < 3; ++i)
                 {
                     const GuestPtr<Vec4> dst = map->sideWrite.as<Vec4>();
                     *dst = *v[i];
-                    port::store<uint32_t>(addressOf(dst->w), w[i]);
+                    dst->w = fromBits(w[i]);
                     map->sideWrite.address += 16u;
                 }
                 map->sideVertices += 3;
@@ -703,8 +699,8 @@ namespace mm
     void Terrain_DrawPatch(GuestPtr<CityMap> map, int x, int z, int object, ps2f centreX, ps2f centreZ, ps2f level)
     {
         port::GuestFrame<0xE0> frame;
-        const uint32_t sp = frame.ptr().address;
-        const GuestPtr<Vec4> a{sp + 0xA0u}, b{sp + 0xB0u}, c{sp + 0xC0u}, d{sp + 0xD0u};
+        const GuestPtr<Vec4> a = frame.local<Vec4>(0xA0), b = frame.local<Vec4>(0xB0), c = frame.local<Vec4>(0xC0),
+                             d = frame.local<Vec4>(0xD0);
         const ps2f half = 0.5f;
         const ps2f left = centreX - half, right = half + centreX, near = half + centreZ, far = centreZ - half;
         *a = Vec4{left, 0.0f, near, 1.0f};
@@ -793,12 +789,11 @@ namespace mm
         using namespace vu0;
         (void)extra;
         port::GuestFrame<0x1A0> frame;
-        const uint32_t sp = frame.ptr().address;
-        const uint32_t farTable = variant == 0 ? globals::kTerrainFarA : globals::kTerrainFarB;
-        const uint32_t heights = variant == 0 ? globals::kTerrainZoomHeightsA : globals::kTerrainZoomHeightsB;
-        const GuestPtr<Vec4> screen{sp + 0x80u}, offset{sp + 0x90u}, distance{sp + 0xA0u};
-        const GuestPtr<Vec4> projection{sp + 0xB0u}, projectionWide{sp + 0xF0u}, inverse{sp + 0x140u};
-        const GuestPtr<Vec4> here{sp + 0x180u}, centre{sp + 0x190u};
+        const GuestPtr<ps2f> farTable = variant == 0 ? globals::kTerrainFarA : globals::kTerrainFarB;
+        const GuestPtr<ps2f> heights = variant == 0 ? globals::kTerrainZoomHeightsA : globals::kTerrainZoomHeightsB;
+        const GuestPtr<Vec4> screen = frame.local<Vec4>(0x80), offset = frame.local<Vec4>(0x90), distance = frame.local<Vec4>(0xA0);
+        const GuestPtr<Vec4> projection = frame.local<Vec4>(0xB0), projectionWide = frame.local<Vec4>(0xF0), inverse = frame.local<Vec4>(0x140);
+        const GuestPtr<Vec4> here = frame.local<Vec4>(0x180), centre = frame.local<Vec4>(0x190);
         screen->z = ps2f(1.0f);
         screen->w = ps2f(1.0f);
         offset->x = ps2f(0.0f);
@@ -809,32 +804,27 @@ namespace mm
         int reach;
         if (zoom < 2)
         {
-            const uint32_t i = 4u * static_cast<uint32_t>(zoom);
-            screen->x = port::load<float>(globals::kTerrainScreenX + i);
-            screen->y = port::load<float>(globals::kTerrainScreenY + i);
-            offset->z = port::load<float>(globals::kTerrainCameraZ + i);
-            farDistance = port::load<float>(farTable + i);
-            reach = port::load<int32_t>(globals::kTerrainReach + i);
+            screen->x = globals::kTerrainScreenX[zoom];
+            screen->y = globals::kTerrainScreenY[zoom];
+            offset->z = globals::kTerrainCameraZ[zoom];
+            farDistance = farTable[zoom];
+            reach = globals::kTerrainReach[zoom];
         }
         else
         {
             // The first step whose height the camera has reached; the blend runs from there to the next.
             int k = 1;
-            while (camera->y < port::load<float>(heights + 4u * static_cast<uint32_t>(k + 1)))
+            while (camera->y < heights[k + 1])
                 ++k;
-            const uint32_t i = 4u * static_cast<uint32_t>(k);
-            const ps2f low = port::load<float>(heights + i), high = port::load<float>(heights + i + 4u);
+            const ps2f low = heights[k], high = heights[k + 1];
             const ps2f t = (camera->y - low) / (high - low);
             const ps2f rest = 1.0f - t;
-            const auto blend = [&](uint32_t table) {
-                return (rest * port::load<float>(table + i)) + t * port::load<float>(table + i + 4u);
-            };
+            const auto blend = [&](GuestPtr<ps2f> table) { return rest * table[k] + t * table[k + 1]; };
             screen->x = blend(globals::kTerrainScreenX);
             screen->y = blend(globals::kTerrainScreenY);
             farDistance = blend(farTable);
             offset->z = blend(globals::kTerrainCameraZ);
-            reach = t < 0.5f ? port::load<int32_t>(globals::kTerrainReach + i)
-                                       : port::load<int32_t>(globals::kTerrainReach + i + 4u);
+            reach = globals::kTerrainReach[t < 0.5f ? k : k + 1];
         }
         // Enhancements (widescreen, view distance) leave this walk as the original's, so the game's logic stays the PS2's:
         // they record its tiles here, and the extras pass draws the rest of the wider or longer view (extras.cpp).
@@ -972,13 +962,13 @@ namespace mm
         // (vertex 2's w) are cleared.
         for (int quads = map->terrainQuads; quads < 2496; quads += 4)
         {
-            port::store<uint32_t>(addressOf(map->terrainWrite.as<Vec4>()[2].w), 0u);
-            map->terrainWrite = GuestPtr<void>{map->terrainWrite.address + 0x40u};
+            map->terrainWrite.as<Vec4>()[2].w = fromBits(0u);
+            map->terrainWrite.address += 4u * sizeof(Vec4);
         }
         for (int sides = map->sideVertices; sides < 2160; sides += 3)
         {
-            port::store<uint32_t>(addressOf(map->sideWrite.as<Vec4>()[2].w), 0u);
-            map->sideWrite = GuestPtr<void>{map->sideWrite.address + 0x30u};
+            map->sideWrite.as<Vec4>()[2].w = fromBits(0u);
+            map->sideWrite.address += 3u * sizeof(Vec4);
         }
     }
 

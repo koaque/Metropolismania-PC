@@ -794,7 +794,7 @@ address,name,kind,source
 0x001356F0,mm_Event_RemoveClaims,func,manual
 0x00135770,mm_Event_AddClaims,func,manual
 0x001357F0,mm_ClaimIcon_GetColor,func,manual
-0x00135860,mm_Claim_PickVariant,func,manual
+0x00135860,mm_Claim_GetText,func,manual
 0x001358C0,mm_Claim_GetLine,func,manual
 0x00135940,mm_Claim_GetSupplies,func,manual
 0x00135960,mm_Claim_GetGroup,func,manual

@@ -131,7 +131,7 @@ namespace mm
         if (slot->state == 0)
         {
             int64_t result = -1;
-            switch (static_cast<uint32_t>(command))
+            switch (command)
             {
             case kGetInfo:
                 result = sdk::sceMcGetInfo(arg(0), 0, words(1), words(2), words(3));
@@ -184,7 +184,7 @@ namespace mm
             slot->state = 0;
             slot->command = kFree;
             ++globals::mcQueueHead;
-            if (!(globals::mcQueueHead < 64))
+            if (globals::mcQueueHead >= 64)
                 globals::mcQueueHead = 0;
         }
     }

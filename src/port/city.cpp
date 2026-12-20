@@ -219,7 +219,7 @@ namespace mm
     int CityScene_MissionProgress(GuestPtr<CityScene> city)
     {
         int32_t value = port::guestV0();
-        switch (static_cast<uint32_t>(globals::stageState->missionKind))
+        switch (globals::stageState->missionKind)
         {
         case mission::kNone:
             return 100;
@@ -477,10 +477,7 @@ namespace mm
     uint32_t CityScene_Update(GuestPtr<CityScene> city)
     {
         port::GuestFrame<0x50> frame;
-        // Widget methods (talk session) and the overlay's methods by vtable slot (neither vtable has a layout yet).
-        const auto virtualCall = [](uint32_t object, uint32_t vtableAt, uint32_t slot, auto... args) {
-            return port::callGuest<int64_t>(port::load<uint32_t>(port::load<uint32_t>(object + vtableAt) + slot), object, args...);
-        };
+        const auto drawTalk = [&](int pass) { port::callGuest<int64_t>(city->talk->base.vtable->draw, city->talk, pass); };
         const auto updateMap = [&]() { port::callGuest<int64_t>(city->map->vtable->tick, city->map, city); };
         BldgType_CallAll(city->clock);
         const int32_t mode = city->modeStack[0];
@@ -559,7 +556,7 @@ namespace mm
             break;
         case city_mode::kTalk:
             CityCamera_UpdateTimeOfDay(city->cityCamera, city);
-            virtualCall(city->talk.address, 8u, 0x14u); // Update
+            port::callGuest<int64_t>(city->talk->base.vtable->update, city->talk);
             StatusPanel_Update(city->statusPanel, city);
             break;
         case city_mode::kPause:
@@ -588,7 +585,7 @@ namespace mm
             break;
         case city_mode::kFirstMorning:
             CityScene_TickClock(city);
-            if (!(city->clock < clockTime(6, 14)))
+            if (city->clock >= clockTime(6, 14))
             {
                 city->modeStack[0] = city_mode::kWalk;
                 Pad_ReleaseFocus(2);
@@ -628,7 +625,7 @@ namespace mm
             CityRender_CollectObjects(city->map, city);
         }
         if (city->modeStack[0] == city_mode::kTalk)
-            virtualCall(city->talk.address, 8u, 0x20u, 0); // Draw
+            drawTalk(0);
         LightSet_SelectProgram(city->lights, 0);
         Perf_AdaptDrawRange();
         if (city->hudVisible[1] != 0)
@@ -637,7 +634,7 @@ namespace mm
             Player_Draw(city->player, city);
         }
         if (city->modeStack[0] == city_mode::kTalk)
-            virtualCall(city->talk.address, 8u, 0x20u, 1);
+            drawTalk(1);
         CityRender_DrawWater(city->map, city);
         const int32_t today = city->weatherToday;
         if (today == weather::kRain)
@@ -664,7 +661,7 @@ namespace mm
             Laptop_Draw(city->laptop);
             break;
         case city_mode::kTalk:
-            virtualCall(city->talk.address, 8u, 0x20u, 2);
+            drawTalk(2);
             break;
         case city_mode::kTownPages:
             TownPages_Draw(city->townPages);
@@ -809,7 +806,7 @@ namespace mm
             if (status == 2)
             {
                 WaitText_Set(globals::kLoadTextNoCard);
-                WaitText_Append(GuestPtr<char>{globals::loadGameCard != 0 ? globals::kLoadTextSlot2 : globals::kLoadTextSlot1});
+                WaitText_Append(globals::loadGameCard != 0 ? globals::kLoadTextSlot2 : globals::kLoadTextSlot1);
                 globals::loadGameTimer = 0;
                 setState(0x14);
                 break;
@@ -938,7 +935,7 @@ namespace mm
         }
         case 0x14:
             ++globals::loadGameTimer;
-            if (!(globals::loadGameTimer < 201))
+            if (globals::loadGameTimer >= 201)
                 setState(0x15);
             draw = true;
             break;
@@ -1033,21 +1030,13 @@ namespace mm
                 (*city).*member = null;
             }
         };
-        // A child deleted through its own vtable (at `vtableAt` in it; slot +8, the deleting destructor).
-        const auto virtualDelete = [&]<typename T>(GuestPtr<T> CityScene::*member, uint32_t vtableAt) {
-            if (const GuestPtr<T> object = (*city).*member)
-            {
-                port::callGuest<void>(port::load<uint32_t>(port::load<uint32_t>(object.address + vtableAt) + 8u), object, 1);
-                (*city).*member = null;
-            }
-        };
         direct(&CityScene::pauseMenu, PauseMenu_dtor);
         direct(&CityScene::minimap, Minimap_DeletingDtor);
         direct(&CityScene::cursor, CityCursor_dtor);
         direct(&CityScene::phoneCalls, PhoneCall_DeletingDtor);
         direct(&CityScene::events, EventMgr_dtor);
         direct(&CityScene::wants, WantsWin_dtor);
-        virtualDelete(&CityScene::applicants, offsetof(Applicants, vtable));
+        lifetime::destroyVirtual(city->applicants);
         direct(&CityScene::player, Player_DeletingDtor);
         direct(&CityScene::map, CityMap_DeletingDtor);
         direct(&CityScene::lights, LightSet_DeletingDtor);
@@ -1056,10 +1045,10 @@ namespace mm
         direct(&CityScene::townPages, TownPages_dtor);
         direct(&CityScene::camera, Camera_DeletingDtor);
         direct(&CityScene::statusPanel, StatusPanel_dtor);
-        virtualDelete(&CityScene::talk, offsetof(Widget, vtable));
-        virtualDelete(&CityScene::markers, offsetof(Markers, vtable));
+        lifetime::destroyVirtual(city->talk);
+        lifetime::destroyVirtual(city->markers);
         direct(&CityScene::notice, Notice_dtor);
-        virtualDelete(&CityScene::overlay, 0u);
+        lifetime::destroyVirtual(city->overlay);
         BldgType_DeleteAll();
         Stage_DeletingDtor(city, 0);
         if (0 < deleteFlag)

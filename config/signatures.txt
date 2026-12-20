@@ -148,8 +148,8 @@
 0x001356F0 void mm_Event_RemoveClaims(int listIndex);
 0x00135770 void mm_Event_AddClaims(int listIndex);
 0x001357F0 void mm_ClaimIcon_GetColor(uint32_t icon, int level, Vec4 *colour);
-0x00135860 int mm_Claim_PickVariant(uint32_t claim);
-0x001358C0 int mm_Claim_GetLine(int claim, int line);
+0x00135860 char *mm_Claim_GetText(uint32_t claim);
+0x001358C0 char *mm_Claim_GetLine(int claim, int line);
 0x00135940 ClaimSupply *mm_Claim_GetSupplies(int index);
 0x00135960 uint16_t *mm_Claim_GetGroup(uint32_t index);
 0x00135990 ClaimEntry *mm_Claim_GetList(int index);
@@ -482,7 +482,7 @@
 0x001550F0 void mm_Applicants_LoadState(Applicants *applicants, McManager *mc);
 0x00155110 void mm_Applicants_SaveState(Applicants *applicants, McManager *mc);
 0x00155130 int mm_Applicants_Find(Applicants *applicants, uint32_t family);
-0x00155170 int mm_Applicants_FindFrom(Applicants *applicants, uint32_t *iterator, uint32_t state);
+0x00155170 ApplicantEntry *mm_Applicants_FindFrom(Applicants *applicants, uint32_t *iterator, uint32_t state);
 0x001551E0 int mm_Applicants_Add(Applicants *applicants, int family, int month, uint16_t state);
 0x001552A0 Applicants *mm_Applicants_Clear(Applicants *applicants);
 0x00155330 void mm_Applicants_Layout(Applicants *applicants);
@@ -1320,7 +1320,7 @@
 0x001942B0 void mm_EvCrazyCult_Update(EventData *data, CityScene *city);
 0x00194690 int64_t mm_EvCrazyCult_Start(EventData *data, CityScene *city);
 0x00194720 int mm_EvAdoption_Answer(EventData *data, CityScene *city, ActorRef *actor, int mode);
-0x001949F0 int mm_EvAdoption_Text(EventData *data, CityScene *city, int index);
+0x001949F0 char *mm_EvAdoption_Text(EventData *data, CityScene *city, int index);
 0x00194A30 void mm_EvAdoption_Update(EventData *data, CityScene *city);
 0x00194FE0 uint32_t mm_EvAdoption_Start(EventData *data, CityScene *city);
 0x001950A0 uint32_t mm_EvUselessMiddleAged_Answer(EventData *data, CityScene *city, ActorRef *actor, int mode);

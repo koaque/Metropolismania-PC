@@ -533,10 +533,10 @@ namespace mm
         port::setGuestS0(callerS0);
         if (result != 7)
             return result;
-        const uint32_t menu = conv->menu.address;
-        if (callSlot(menu) != 0)
+        const GuestPtr<MenuWin> menu = conv->menu;
+        if (callSlot(menu.address) != 0)
             return result;
-        int32_t choice = GuestPtr<MenuWin>{menu}->choice;
+        int32_t choice = menu->choice;
         if (choice == -1)
             choice = Words_CountChoices(conv->script, conv->city, conv->code) - 1;
         Words_ApplyChoice(conv->script, conv->city, conv->code, choice);
@@ -676,7 +676,7 @@ namespace mm
             conv->nameEntry = lifetime::create(NameEntry_ctor);
             const GuestPtr<NameEntry> entry = conv->nameEntry;
             if (conv->code < talk_code::kAnswers)
-                NameEntry_Setup(entry, 0, 15, 0, GuestPtr<char>{0u}, globals::stageName(conv->code - talk_code::kNames));
+                NameEntry_Setup(entry, 0, 15, 0, null, globals::stageName(conv->code - talk_code::kNames));
             else
             {
                 const GuestPtr<char> text = Words_GetEntryDefault();
@@ -689,7 +689,7 @@ namespace mm
                     *last = 0;
                 }
                 const uint32_t mode = static_cast<uint32_t>(Words_GetEntryMode()) & 0xFFu;
-                NameEntry_Setup(entry, mode, static_cast<uint8_t>(sdk::strlen(text)), 0, GuestPtr<char>{0u},
+                NameEntry_Setup(entry, mode, static_cast<uint8_t>(sdk::strlen(text)), 0, null,
                                 globals::talkNameBuffer);
             }
             conv->base.base.state = widget_state::kNameEntry;
@@ -739,8 +739,8 @@ namespace mm
         card->base.vtable = globals::kTalkCardVtable;
         card->city = city;
         card->model = globals::talkSceneModel;
-        card->lowerText = GuestPtr<TextBox>{newBox(9, 6)};
-        card->upperText = GuestPtr<TextBox>{newBox(0xE, 2)};
+        card->lowerText = newBox(9, 6);
+        card->upperText = newBox(14, 2);
         const GuestPtr<Frame> frame = lifetime::create(Frame_ctor, 0, 0, 0, 24, 12, 0x10000000u);
         card->frame = frame;
         return card;
@@ -853,8 +853,8 @@ namespace mm
         Mat4_Copy(matrix, globals::kIdentityMatrix);
         const ps2f length = along / span;
         matrix[3].x = cardX(card->slot);
-        port::store<uint32_t>(addressOf(matrix[3].y), 0xBD79DB23u);
-        port::store<uint32_t>(addressOf(matrix[3].z), 0xC08CCCCDu);
+        matrix[3].y = -0.061f;
+        matrix[3].z = -4.4f;
         matrix[0].x = length; // the gauge's length as its x scale
         matrix[0].x *= 1.5f;
         matrix[1].y *= 1.3f;
@@ -916,18 +916,13 @@ namespace mm
     {
         if (pass != 2 || card->base.state != widget_state::kActive)
             return;
-        const uint32_t node = worldMatrix(modelNode(card->model, 8)).address;
-        Mat4_Copy(GuestPtr<Vec4>{node}, globals::kIdentityMatrix);
-        const GuestPtr<Vec4> place = GuestPtr<Vec4>{node} + 3;
-        place->x = cardX(card->slot);
-        place->y = -0.061f; // -0.0608
-        place->z = -4.4f;
-        const auto scale = [&](uint32_t offset, ps2f factor) {
-            const ps2f value = ps2f(std::bit_cast<float>(port::load<uint32_t>(node + offset))) * factor;
-            port::store<uint32_t>(node + offset, std::bit_cast<uint32_t>(value.v));
-        };
-        scale(0, 1.5f);
-        scale(0x14, 1.3f);
+        const GuestPtr<Vec4> matrix = worldMatrix(modelNode(card->model, 8));
+        Mat4_Copy(matrix, globals::kIdentityMatrix);
+        matrix[3].x = cardX(card->slot);
+        matrix[3].y = -0.061f;
+        matrix[3].z = -4.4f;
+        matrix[0].x *= 1.5f;
+        matrix[1].y *= 1.3f;
         A3DObject_DrawNode(card->model, 8);
         TalkCard_FillText(card);
         TextBox_Draw(card->upperText);
@@ -1170,8 +1165,7 @@ namespace mm
     {
         using namespace vu0;
         port::GuestFrame<0xE0> frame;
-        const uint32_t sp = frame.ptr().address;
-        const GuestPtr<Vec4> direction{sp + 0x80u}, back{sp + 0x90u}, turn{sp + 0xA0u};
+        const GuestPtr<Vec4> direction = frame.local<Vec4>(0x80), back = frame.local<Vec4>(0x90), turn = frame.local<Vec4>(0xA0);
         const GuestPtr<MapObject> obj = Map_GetRecord(view->city->map, object);
         const GuestPtr<BuildingType> btype = typeOf(obj);
         const ps2f size = fromInt(btype->size);
@@ -1606,7 +1600,7 @@ namespace mm
             const GuestPtr<A3DObject> model = view->buildingModel;
             const bool allAsleep = TalkView_AllAsleep(view, byFamily, target) != 0;
             A3DObject_ChangeLuminosity(model,
-                                       GuestPtr<Vec4>{allAsleep ? globals::kTalkAsleepColour : globals::kDefaultColour},
+                                       allAsleep ? globals::kTalkAsleepColour : globals::kDefaultColour,
                                        node);
             const GuestPtr<Vec4> matrix = worldMatrix(modelNode(model, node));
             Mat4_Copy(matrix, globals::kIdentityMatrix);
@@ -1657,8 +1651,7 @@ namespace mm
     {
         using namespace vu0;
         port::GuestFrame<0x140> frame;
-        const uint32_t sp = frame.ptr().address;
-        const GuestPtr<Vec4> matrix{sp + 0xB0u}, pos{sp + 0xF0u}, colour{sp + 0x100u};
+        const GuestPtr<Vec4> matrix = frame.local<Vec4>(0xB0), pos = frame.local<Vec4>(0xF0), colour = frame.local<Vec4>(0x100);
         Vec4 &row3 = matrix[3];
         const ps2f step = 0.3f;
         const ps2f leftEdge = -0.8f, rightEdge = 0.8f;
@@ -1688,21 +1681,21 @@ namespace mm
 
         // Someone away: the second model at the position, swaying with a phase of the view's idle time plus a number of frames from the
         // seed (the square root of its float through VU0, whose bits modulo 90 give the frames).
-        const auto drawAway = [&](int seed, uint32_t slotAt) {
+        const auto drawAway = [&](int seed, GuestPtr<Vec4> phaseAt) {
             const GuestPtr<A3DObject> model = view->awayModel;
             Mat4_Copy(GuestPtr<Vec4>::of(model->matrix[0]), globals::kIdentityMatrix);
             copyPlace(model->matrix[3], *pos);
-            port::store<int32_t>(slotAt, seed);
-            vf(4) = load(GuestPtr<Vec4>{slotAt});
+            phaseAt->x = fromBits(seed);
+            vf(4) = load(phaseAt);
             set(vf(4), itof0(vf(4)), XYZW);
             q() = sqrtQ(x(vf(4)));
             set(vf(9), add(vf(0), _mm_set1_ps(q())), XYZW);
-            store(GuestPtr<Vec4>{slotAt}, vf(9));
-            ps2f phase = view->idleTime + fromInt(port::load<int32_t>(slotAt) % 90);
+            store(phaseAt, vf(9));
+            ps2f phase = view->idleTime + fromInt(static_cast<int32_t>(bitsOf(phaseAt->x)) % 90);
             if (!(phase < 180.0f))
                 phase -= 180.0f;
             A3D_AnimateIfRoom(view->awayModel, 0, phase);
-            Instance_DrawModel(view->awayModel, GuestPtr<Vec4>{allAsleep ? globals::kTalkDimAway : globals::kDefaultColour}, 0, 0);
+            Instance_DrawModel(view->awayModel, allAsleep ? globals::kTalkDimAway : globals::kDefaultColour, 0, 0);
         };
         // Someone there: the class draws it (for a family member the person is 0 and the family and member are given, for a person on
         // the map it is the record).
@@ -1723,7 +1716,7 @@ namespace mm
                 const GuestPtr<A3DObject> model = view->personModel;
                 Mat4_Copy(GuestPtr<Vec4>::of(model->matrix[0]), globals::kIdentityMatrix);
                 copyPlace(model->matrix[3], *pos);
-                Instance_DrawModel(model, GuestPtr<Vec4>{allAsleep ? globals::kTalkDimPerson : globals::kDefaultColour}, 0, 0);
+                Instance_DrawModel(model, allAsleep ? globals::kTalkDimPerson : globals::kDefaultColour, 0, 0);
                 const ps2f lowered = row3.y - 0.15f;
                 row3.y = lowered;
             }
@@ -1732,10 +1725,9 @@ namespace mm
             if (view->animTime[slot] == 0.0f && view->anim[slot] != 7)
                 view->anim[slot] = 7;
         };
-        // The name of the member at `record` in the next name box, and its friendship frame when the band is not 0.
-        const auto drawLabel = [&](uint32_t record, int row, int depth, int family, int member) {
+        // The member's name in the next name box, and its friendship frame when the band is not 0.
+        const auto drawLabel = [&](GuestPtr<FamilyMember> who, int row, int depth, int family, int member) {
             const GuestPtr<TextBox> box = view->nameBoxes[drawn];
-            const GuestPtr<FamilyMember> who{record};
             TextBox_SetPos(box, screenX(0x7060), screen::y(row), depth);
             TextBox_SetText(box, GuestPtr<char>::of(who->givenName[0]), 0);
             TextBox_AppendText(box, globals::kTalkTextSeparator, 0);
@@ -1759,19 +1751,19 @@ namespace mm
             int member = 0;
             while (posX() < leftEdge)
             {
-                if (!(member < family->memberCount))
+                if (member >= family->memberCount)
                     return;
                 ++member;
                 advance();
             }
             while (posX() <= rightEdge)
             {
-                if (!(member < family->memberCount))
+                if (member >= family->memberCount)
                     return;
-                const uint32_t record = (family.field(&Family::members) + static_cast<int32_t>(member)).address;
-                const GuestPtr<CharClass> cls = classOf(port::load<uint16_t>(record));
+                const GuestPtr<FamilyMember> record = family.field(&Family::members) + member;
+                const GuestPtr<CharClass> cls = classOf(record->charType);
                 if (Schedule_MemberActivity(view->city, view->family, member) == 5)
-                    drawAway(family->memberCount + 6 * view->family, sp + 0x110u);
+                    drawAway(family->memberCount + 6 * view->family, frame.local<Vec4>(0x110));
                 else
                     drawNormal(cls, 0, view->family, member);
                 if (!(posX() < cullEdge) && drawn < 4)
@@ -1815,13 +1807,13 @@ namespace mm
                 continue;
             ++seen;
             if (person->activity == 5)
-                drawAway(person->index, sp + 0x120u);
+                drawAway(person->index, frame.local<Vec4>(0x120));
             else
                 drawNormal(cls, person.address, 0, 0);
             if (!(posX() < cullEdge) && drawn < 4)
             {
                 const GuestPtr<Family> family = Family_Get(person->family, 0);
-                const uint32_t record = (family.field(&Family::members) + person->member).address;
+                const GuestPtr<FamilyMember> record = family.field(&Family::members) + person->member;
                 if (view->choosing == 0)
                     drawLabel(record, seen % 2 == 0 ? 0xBA : 0xAA, 0x200000, person->family, person->member);
                 ++drawn;
@@ -2041,22 +2033,20 @@ namespace mm
         // opening from the first to the second, closing back (a and b swapped). The vectors are built in the
         // caller's 0x40-byte frame (eye at sp + 0x20, target at sp + 0x30), w 1.0; then the camera is set and updated
         // and the city's talkOverlay raised.
-        void blendNearCamera(GuestPtr<TalkView> view, bool opening, uint32_t eyeAt, uint32_t targetAt)
+        void blendNearCamera(GuestPtr<TalkView> view, bool opening, GuestPtr<Vec4> eye, GuestPtr<Vec4> target)
         {
-            const auto blend = [&](uint32_t out, uint32_t current, uint32_t dest) {
-                for (uint32_t lane = 0; lane < 12; lane += 4)
-                {
-                    const ps2f t = view->base.timer;
-                    const ps2f u = 1.0f - t;
-                    const ps2f from = port::load<float>((opening ? current : dest) + lane);
-                    const ps2f to = port::load<float>((opening ? dest : current) + lane);
-                    port::store<float>(out + lane, static_cast<float>(u * from + t * to));
-                }
-                GuestPtr<Vec4>{out}->w = 1.0f;
+            const auto blend = [&](Vec4 &out, const Vec4 &current, const Vec4 &dest) {
+                const Vec4 &from = opening ? current : dest, &to = opening ? dest : current;
+                const ps2f t = view->base.timer;
+                const ps2f u = 1.0f - t;
+                out.x = u * from.x + t * to.x;
+                out.y = u * from.y + t * to.y;
+                out.z = u * from.z + t * to.z;
+                out.w = 1.0f;
             };
-            blend(eyeAt, GuestPtr<Vec4>::of(view->eye).address, ownEye(view).address);
-            blend(targetAt, GuestPtr<Vec4>::of(view->target).address, ownTarget(view).address);
-            cameraAt(view, GuestPtr<Vec4>{eyeAt}, GuestPtr<Vec4>{targetAt});
+            blend(*eye, view->eye, *ownEye(view));
+            blend(*target, view->target, *ownTarget(view));
+            cameraAt(view, eye, target);
             view->city->talkOverlay = 1;
         }
 
@@ -2065,7 +2055,7 @@ namespace mm
         void openNearView(GuestPtr<TalkView> view)
         {
             port::GuestFrame<0x40> frame;
-            blendNearCamera(view, true, frame.ptr().address + 0x20u, frame.ptr().address + 0x30u);
+            blendNearCamera(view, true, frame.local<Vec4>(0x20), frame.local<Vec4>(0x30));
             stepNearView(view);
         }
     }
@@ -2078,7 +2068,7 @@ namespace mm
         void closeNearView(GuestPtr<TalkView> view)
         {
             port::GuestFrame<0x40> frame;
-            blendNearCamera(view, false, frame.ptr().address + 0x20u, frame.ptr().address + 0x30u);
+            blendNearCamera(view, false, frame.local<Vec4>(0x20), frame.local<Vec4>(0x30));
             if (stepNearView(view) != 0)
             {
                 view->city->talkOverlay = 0;
@@ -2399,7 +2389,7 @@ namespace mm
     void TalkPersonNear_Opening(GuestPtr<TalkView> view)
     {
         port::GuestFrame<0x40> frame;
-        blendNearCamera(view, true, frame.ptr().address + 0x20u, frame.ptr().address + 0x30u);
+        blendNearCamera(view, true, frame.local<Vec4>(0x20), frame.local<Vec4>(0x30));
         if (stepNearView(view) != 0)
             view->base.state = widget_state::kActive;
     }

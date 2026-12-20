@@ -43,6 +43,34 @@ namespace mm
             kCommand2 = 23,
             kSetLoadPause = 24,
         };
+
+        // What the driver is sent to open files (YYSOUND's ST_WAVE_OPEN and ST_MIDI_OPEN).
+        struct WaveOpenRequest
+        {
+            uint16_t id;               // +0x00
+            uint8_t target;            // +0x02 the bank, track or slot
+            uint8_t type;              // +0x03
+            char hdPath[0x40];         // +0x04
+            char bdPath[0x40];         // +0x44
+        };
+        struct MidiOpenRequest
+        {
+            uint16_t id;               // +0x00
+            uint8_t target;            // +0x02
+            char sqPath[0x40];         // +0x03
+            char hdPath[0x40];         // +0x43
+            char bdPath[0x40];         // +0x83
+            uint8_t unk_C3;
+            uint8_t unk_C4;
+        };
+        static_assert(offsetof(WaveOpenRequest, hdPath) == 4 && offsetof(WaveOpenRequest, bdPath) == 0x44 && offsetof(MidiOpenRequest, sqPath) == 3 &&
+                      offsetof(MidiOpenRequest, hdPath) == 0x43 && offsetof(MidiOpenRequest, bdPath) == 0x83 && offsetof(MidiOpenRequest, unk_C4) == 0xC4);
+        struct SqOpenArguments
+        {
+            GuestPtr<char> sqName;     // +0x00
+            uint32_t slot;             // +0x04 its low byte is sent
+            uint32_t id;               // +0x08 its low half is sent
+        };
     }
 
     namespace
@@ -351,43 +379,40 @@ namespace mm
             }
             else
             {
-                const uint32_t args = cmd.address + static_cast<uint32_t>(offsetof(SoundCmd, args));
+                const GuestPtr<uint8_t> args = cmd.field(&SoundCmd::args);
                 const auto call = [&](int number) {
                     sdk::FlushCache(0);
                     sdk::FlushCache(0);
-                    sdk::sceSifCallRpc(globals::soundRpcClient, number, 1, GuestPtr<void>{globals::kSoundRpcSend}, 0x100, globals::soundRpcReply,
+                    sdk::sceSifCallRpc(globals::soundRpcClient, number, 1, globals::soundRpcSend, 0x100, globals::soundRpcReply,
                                        64, 0u, 0u);
                 };
                 const auto copyArguments = [&](uint32_t bytes, int number) {
-                    sdk::memcpy(GuestPtr<void>{globals::kSoundRpcSend}, GuestPtr<void>{args}, bytes);
+                    sdk::memcpy(globals::soundRpcSend, args, bytes);
                     call(number);
                 };
-                // The track or file byte at +2 and the request id at +0 of the send buffer, from a SoundCmdPair.
+                const GuestPtr<WaveOpenRequest> wave = globals::soundRpcSend.as<WaveOpenRequest>();
+                const GuestPtr<MidiOpenRequest> midi = globals::soundRpcSend.as<MidiOpenRequest>();
+                // A track or a file and the request's id, from a SoundCmdPair: every request begins with them.
                 const auto sendPair = [&](int number) {
-                    port::store<uint8_t>(globals::kSoundRpcSend + 2u, static_cast<uint8_t>(cmd->pair.target));
-                    port::store<uint16_t>(globals::kSoundRpcSend, static_cast<uint16_t>(cmd->pair.id));
+                    wave->target = static_cast<uint8_t>(cmd->pair.target);
+                    wave->id = static_cast<uint16_t>(cmd->pair.id);
                     call(number);
                 };
-                // A text in the send buffer.
-                const auto text = [](uint32_t offset) { return GuestPtr<char>{globals::kSoundRpcSend + offset}; };
-                // A path: prefix, then the name string, then "..".
-                const auto path = [&](GuestPtr<char> at, GuestPtr<char> prefix, GuestPtr<char> name) {
-                    sdk::strcpy(at, prefix);
+                // A path: the folder, the file's name, then ";1".
+                const auto path = [](char (&out)[0x40], GuestPtr<char> folder, GuestPtr<char> name) {
+                    const GuestPtr<char> at = GuestPtr<char>::of(out[0]);
+                    sdk::strcpy(at, folder);
                     sdk::strcat(at, name);
                     sdk::strcat(at, globals::kSoundPathVersion);
                 };
-                switch (static_cast<uint32_t>(cmd->command))
+                switch (cmd->command)
                 {
                 case kWaveOpen:
-                    sdk::strcpy(text(4), globals::kSoundPathRoot);
-                    sdk::strcpy(text(0x44), globals::kSoundPathRoot);
-                    sdk::strcat(text(4), cmd->waveOpen.hdName);
-                    sdk::strcat(text(0x44), cmd->waveOpen.bdName);
-                    sdk::strcat(text(4), globals::kSoundPathVersion);
-                    sdk::strcat(text(0x44), globals::kSoundPathVersion);
-                    port::store<uint8_t>(globals::kSoundRpcSend + 2u, static_cast<uint8_t>(cmd->openFile));
-                    port::store<uint16_t>(globals::kSoundRpcSend, static_cast<uint16_t>(cmd->waveOpen.id));
-                    port::store<uint8_t>(globals::kSoundRpcSend + 3u, static_cast<uint8_t>(cmd->waveOpen.type));
+                    path(wave->hdPath, globals::kSoundPathRoot, cmd->waveOpen.hdName);
+                    path(wave->bdPath, globals::kSoundPathRoot, cmd->waveOpen.bdName);
+                    wave->target = static_cast<uint8_t>(cmd->openFile);
+                    wave->id = static_cast<uint16_t>(cmd->waveOpen.id);
+                    wave->type = static_cast<uint8_t>(cmd->waveOpen.type);
                     call(0x2001);
                     break;
                 case kWaveClose:
@@ -412,24 +437,18 @@ namespace mm
                     copyArguments(6, 0x2022);
                     break;
                 case kMidiOpen:
-                    sdk::strcpy(text(3), globals::kSoundPathSq);
-                    sdk::strcpy(text(0x43), globals::kSoundPathHd);
-                    sdk::strcpy(text(0x83), globals::kSoundPathBd);
-                    sdk::strcat(text(3), cmd->midiOpen.sqName);
-                    sdk::strcat(text(0x43), cmd->midiOpen.hdName);
-                    sdk::strcat(text(0x83), cmd->midiOpen.bdName);
-                    sdk::strcat(text(3), globals::kSoundPathVersion);
-                    sdk::strcat(text(0x43), globals::kSoundPathVersion);
-                    sdk::strcat(text(0x83), globals::kSoundPathVersion);
-                    port::store<uint8_t>(globals::kSoundRpcSend + 2u, static_cast<uint8_t>(cmd->openFile));
-                    port::store<uint8_t>(globals::kSoundRpcSend + 0xC4u, 0);
-                    port::store<uint16_t>(globals::kSoundRpcSend, static_cast<uint16_t>(cmd->midiOpen.id));
+                    path(midi->sqPath, globals::kSoundPathSq, cmd->midiOpen.sqName);
+                    path(midi->hdPath, globals::kSoundPathHd, cmd->midiOpen.hdName);
+                    path(midi->bdPath, globals::kSoundPathBd, cmd->midiOpen.bdName);
+                    midi->target = static_cast<uint8_t>(cmd->openFile);
+                    midi->unk_C4 = 0;
+                    midi->id = static_cast<uint16_t>(cmd->midiOpen.id);
                     call(0x1001);
                     break;
                 case kSqOpen:
-                    path(text(3), globals::kSoundPathSq, GuestPtr<char>{port::load<uint32_t>(args)});
-                    port::store<uint8_t>(globals::kSoundRpcSend + 0x43u, port::load<uint8_t>(args + 4u));
-                    port::store<uint16_t>(globals::kSoundRpcSend, port::load<uint16_t>(args + 8u));
+                    path(midi->sqPath, globals::kSoundPathSq, args.as<SqOpenArguments>()->sqName);
+                    midi->hdPath[0] = static_cast<char>(args.as<SqOpenArguments>()->slot); // the byte after the one path
+                    midi->id = static_cast<uint16_t>(args.as<SqOpenArguments>()->id);
                     call(0x2002);
                     break;
                 case kMidiClose:
@@ -454,7 +473,7 @@ namespace mm
                     copyArguments(6, 0x1026);
                     break;
                 case kSetCheckId:
-                    port::store<uint16_t>(globals::kSoundRpcSend, port::load<uint16_t>(args));
+                    wave->id = *args.as<uint16_t>();
                     call(0x3000);
                     break;
                 case kVoiceFile:
@@ -470,11 +489,11 @@ namespace mm
                     copyArguments(6, 0x2201);
                     break;
                 case kCommand2:
-                    port::store<uint8_t>(globals::kSoundRpcSend, port::load<uint8_t>(args));
+                    globals::soundRpcSend[0] = args[0];
                     call(2);
                     break;
                 case kSetLoadPause:
-                    port::store<uint8_t>(globals::kSoundRpcSend, static_cast<uint8_t>(cmd->loadPause));
+                    globals::soundRpcSend[0] = static_cast<uint8_t>(cmd->loadPause);
                     call(0x3001);
                     break;
                 default:

@@ -41,11 +41,12 @@ namespace mm
         btype->vtable = globals::kBldgTypeVtable;
         if (globals::buildingTypeInstances == 0)
         {
-            const uint32_t models[] = {globals::charObjBusiness.address, globals::charObjBlock.address,
-                                       globals::charObjWasteland.address, globals::charObjCityParts.address,
-                                       globals::charObjProps.address, globals::charObjField.address};
-            for (uint32_t i = 0; i < 6u; ++i)
-                port::store<uint32_t>(globals::businessModel.address + 4u * i, port::load<uint32_t>(models[i]));
+            globals::businessModel = globals::charObjBusiness;
+            globals::blockModel = globals::charObjBlock;
+            globals::wastelandModel = globals::charObjWasteland;
+            globals::cityPartsModel = globals::charObjCityParts;
+            globals::propsModel = globals::charObjProps;
+            globals::fieldModel = globals::charObjField;
             globals::collisionData = globals::colliBlock;
             const GuestPtr<GameFile> file = frame.at(&BaseCtorFrame::file);
             File_ctor(file, 0);
@@ -369,7 +370,7 @@ namespace mm
         set(vf(9), sub(vf(10), vf(9)), XYZW);
         set(vf(9), add(vf(9), lane(vf(0), 3)), XYZW);
         store(colour, vf(9));
-        port::store<int32_t>(colour.field(&Vec4::w).address, 12); // colour table entry 12: lit
+        colour->w = fromBits(12); // colour table entry 12: lit
     }
 
     namespace
@@ -552,17 +553,17 @@ namespace mm
         }
         if ((obj->flags & object_flag::kBuilt) != 0)
         {
-            if (!(city->clock < clockTime(23) + 1))
+            if (city->clock >= clockTime(23) + 1)
                 obj->occupants = 0;
             const uint16_t flags = obj->flags;
-            if ((flags & object_flag::kNewlyBuilt) != 0 && city->clock < clockTime(7) && !(city->clock < clockTime(6)))
+            if ((flags & object_flag::kNewlyBuilt) != 0 && city->clock < clockTime(7) && city->clock >= clockTime(6))
             {
                 obj->flags = static_cast<uint16_t>(flags & ~object_flag::kNewlyBuilt);
                 Minimap_Plot(city->minimap, obj->tile, btype->size, 5, 0);
             }
             result = BldgClaims_Evaluate(btype, city, obj, timeFlags);
         }
-        else if (!(city->clock < clockTime(7)) && city->clock < clockTime(19))
+        else if (city->clock >= clockTime(7) && city->clock < clockTime(19))
         {
             ++obj->variant; // the construction work
             if (obj->variant >= 24)
@@ -766,7 +767,7 @@ namespace mm
         }
 
         // A lit instance: colour w word 12.
-        void setLit(GuestPtr<Vec4> colour) { port::store<int32_t>(colour.field(&Vec4::w).address, 12); } // colour table entry 12
+        void setLit(GuestPtr<Vec4> colour) { colour->w = fromBits(12); } // colour table entry 12
 
         // Business hours lighting: unlit 4:00..16:59 and while closed, by the object's shifted clock.
         bool litAfterDark(int time, int open, int close)
@@ -937,8 +938,7 @@ namespace mm
         const auto setStyle = [](GuestPtr<MapObject> o, uint8_t style) { o->style = style; };
 
         port::GuestFrame<0xF0> frame;
-        const uint32_t sp = frame.ptr().address;
-        const GuestPtr<uint32_t> isUnitA{sp + 0xE8u}, isUnitB{sp + 0xECu};
+        const GuestPtr<uint32_t> isUnitA = frame.local<uint32_t>(0xE8), isUnitB = frame.local<uint32_t>(0xEC);
         const uint8_t oldShape = shapeOf(obj);
         const int x = xOf(obj->tile), z = zOf(obj->tile);
         const int count = Map_CountObjectsBefore(city->map, x, z, obj->id);
@@ -1235,7 +1235,7 @@ namespace mm
         *colour = *globals::kDefaultColour;
         const int time = Clock_AddWrap(btype.address, city->clock, obj->id);
         if (time >= 61200 || time < 14400)
-            port::store<int32_t>(colour.ptr().field(&Vec4::w).address, 12); // colour table entry 12: lit
+            colour.ptr()->w = fromBits(12); // colour table entry 12: lit
         Instance_DrawMesh(globals::propsModel, matrix, colour, obj->goodsMesh, mode);
     }
 
@@ -1780,7 +1780,7 @@ namespace mm
             return;
         port::GuestLocal<Vec4> colour;
         *colour = *globals::kDefaultColour;
-        const auto drawLit = [&] { port::store<int32_t>(colour.ptr().field(&Vec4::w).address, 12); }; // colour table entry 12
+        const auto drawLit = [&] { colour.ptr()->w = fromBits(12); }; // colour table entry 12
         obj->flags &= ~object_flag::kLit;
         const int mesh = obj->roadMesh;
         const int lamps = btype.as<RoadType>()->lampMesh;
@@ -1949,7 +1949,7 @@ namespace mm
                     break;
                 }
                 ++place;
-                if (!(place < count))
+                if (place >= count)
                     break;
             }
             list[place] = person->index;
@@ -2083,21 +2083,20 @@ namespace mm
             Map_SetTileHeight(city->map, obj->tile, height);
         const GuestPtr<uint32_t> cursor = frame.local<uint32_t>(0xBC);
         *cursor = 0;
-        for (uint32_t applicant = Applicants_FindFrom(city->applicants, cursor, 2); applicant != 0;
-             applicant = static_cast<uint32_t>(Applicants_FindFrom(city->applicants, cursor, 2)))
+        while (const GuestPtr<ApplicantEntry> applicant = Applicants_FindFrom(city->applicants, cursor, 2))
         {
-            const uint32_t family = GuestPtr<ApplicantEntry>{applicant}->family;
+            const uint32_t family = applicant->family;
             const GuestPtr<BuildingType> home = globals::buildingType(static_cast<uint16_t>(Family_GetTypeIndex(family)));
             const uint32_t claim = obj->openSize;
-            if (!(home->size <= claim))
+            if (home->size > claim)
                 continue;
             if (BldgLeveled_CheckArea(btype, city, x, z, home->size, home->flags & type_flag::kEntrance) == 0)
                 continue;
-            if (Map_CanPlace(city->map, family, GuestPtr<ApplicantEntry>{applicant}->type, x, z) == 0)
+            if (Map_CanPlace(city->map, family, applicant->type, x, z) == 0)
                 continue;
             Map_HighlightArea(city->map, x, z, home->size);
-            GuestPtr<ApplicantEntry>{applicant}->state = 3;
-            GuestPtr<ApplicantEntry>{applicant}->tile = obj->tile;
+            applicant->state = 3;
+            applicant->tile = obj->tile;
         }
         Minimap_Plot(city->minimap, obj->tile, btype->size, 4, 0);
         return 0;

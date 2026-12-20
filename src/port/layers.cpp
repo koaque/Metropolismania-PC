@@ -512,7 +512,7 @@ namespace mm
         using namespace vu0;
         port::GuestFrame<0x90> frame; // the scale matrix at +0x50
         const GuestPtr<Vec4> scale = frame.local<Vec4>(0x50);
-        if (!(layer->count < 32))
+        if (layer->count >= 32)
             return;
         // The instance is looked up again for every use, as in the original.
         const auto instance = [&] { return claimMetInstance(layer, layer->count); };
@@ -543,11 +543,11 @@ namespace mm
         instance()->matrix[3].y = y;
         instance()->matrix[3].z = z;
         int32_t fade = 0x40 - tens;
-        port::store<uint32_t>(addressOf(instance()->matrix[3].w), 0);
+        instance()->matrix[3].w = fromBits(0);
         if (fade < 0)
             fade = 0;
         instance()->fade = fade;
-        if (!(age - 1 < 25))
+        if (age - 1 >= 25)
             instance()->matrix[3].y -= 0.12f * (step - 24.0f);
         ++layer->count;
     }
@@ -678,9 +678,9 @@ namespace mm
         else
             clock = std::abs(clock - kSecondsPerDay);
         layer->lowerColour.w = fromInt(clock) / 450.0f;
-        port::store<uint32_t>(addressOf(layer->lowerColour.z), 0x443F4000u); // 765.0
-        port::store<uint32_t>(addressOf(layer->lowerColour.y), 0x443F4000u);
-        port::store<uint32_t>(addressOf(layer->lowerColour.x), 0x443F4000u);
+        layer->lowerColour.z = 765.0f; // 765.0
+        layer->lowerColour.y = 765.0f;
+        layer->lowerColour.x = 765.0f;
         layer->groundPackets[pass][9] = static_cast<uint32_t>(clock / 600); // ALPHA_1's FIX in the packet
         // Enhancement (extras.cpp): the extras pass's batches take the frame's drops and splash page as they are, so they
         // match the game's own rain instead of running a step ahead each batch (the pass is undone either way).

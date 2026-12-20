@@ -74,7 +74,7 @@ over a 13 x 13 grid of weights at `0x001B8060`. Claim slot 0x18 means none, id 0
 | `0x001550F0` | `void mm_Applicants_LoadState(Applicants *applicants, McManager *mc)` | 20 | no | reads 0x284 bytes from the save file |
 | `0x00155110` | `void mm_Applicants_SaveState(Applicants *applicants, McManager *mc)` | 20 | no | writes 0x284 bytes |
 | `0x00155130` | `int mm_Applicants_Find(Applicants *applicants, uint32_t family)` | 60 | no | (applicants, family) index of the applicant for family `family` |
-| `0x00155170` | `int mm_Applicants_FindFrom(Applicants *applicants, uint32_t *iterator, uint32_t state)` | 100 | no | (applicants, iterator, state) next applicant from iterator *`iterator` whose state (+2) is `state` (32 entries) |
+| `0x00155170` | `ApplicantEntry *mm_Applicants_FindFrom(Applicants *applicants, uint32_t *iterator, uint32_t state)` | 100 | no | (applicants, iterator, state) next applicant from iterator *`iterator` whose state (+2) is `state` (32 entries) |
 | `0x001551E0` | `int mm_Applicants_Add(Applicants *applicants, int family, int month, uint16_t state)` | 184 | yes | (applicants, family, month, state) adds family `family` (max 32 entries of 0x14 bytes) |
 | `0x001552A0` | `Applicants *mm_Applicants_Clear(Applicants *applicants)` | 132 | no | empties the list |
 | `0x00156C50` | `int mm_Applicants_AnyWaiting(Applicants *applicants)` | 52 | no | whether any applicant entry is waiting (state 2) |

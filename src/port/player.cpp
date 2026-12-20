@@ -149,9 +149,9 @@ namespace mm
     {
         using namespace vu0;
         port::GuestFrame<0x170> frame;
-        const uint32_t sp = frame.ptr().address;
-        const GuestPtr<Vec4> aim{sp + 0x90u}, from{sp + 0xB0u}, to{sp + 0xC0u}, walk{sp + 0xD0u}, hit{sp + 0xE0u};
-        const GuestPtr<Vec4> turn{sp + 0xF0u}, step{sp + 0x130u};
+        const GuestPtr<Vec4> aim = frame.local<Vec4>(0x90), from = frame.local<Vec4>(0xB0), to = frame.local<Vec4>(0xC0),
+                             walk = frame.local<Vec4>(0xD0), hit = frame.local<Vec4>(0xE0);
+        const GuestPtr<Vec4> turn = frame.local<Vec4>(0xF0), step = frame.local<Vec4>(0x130);
         const GuestPtr<uint32_t> hitData = frame.local<uint32_t>(0x140);
         const GuestPtr<ps2f> distance = frame.local<ps2f>(0x168);
         const GuestPtr<uint16_t> cursor = frame.local<uint16_t>(0x16E);
@@ -227,11 +227,11 @@ namespace mm
 
         sdk::sceVu0RotMatrixY(turn, globals::kIdentityMatrix, player->heading);
         from->x = player->position.x;
-        port::store<uint32_t>(from.address + 4u, 0);
+        from->y = 0.0f;
         from->z = player->position.z;
         from->w = 1.0f;
-        port::store<uint32_t>(to.address, 0);
-        port::store<uint32_t>(to.address + 4u, 0);
+        to->x = 0.0f;
+        to->y = 0.0f;
         to->z = -8.0f;
         to->w = 1.0f;
         Math_MulMatVecVu0(to, turn, to);
@@ -775,7 +775,7 @@ namespace mm
         const auto showHighlight = [&]() {
             Map_SetPlacementHighlight(map(), 0, frame.at(&PlayerUpdateFrame::idleRect), frame.at(&PlayerUpdateFrame::idleColour));
         };
-        switch (static_cast<uint32_t>(player->mode))
+        switch (player->mode)
         {
         case player_mode::kPhone:
             Player_Turn(player, move.as<ps2f>());
@@ -947,16 +947,15 @@ namespace mm
         // kept in the caller's frame at `list`), the stack's objects from the bottom up. For each the tile's placement
         // matrix (the matrix of the tile's facing, its position row set to the footprint's middle, the ground height
         // 0.8 higher for each object above the first (heights grow downwards) and the footprint's far edge) is built at
-        // `matrix`, and a part word at `flagsAt` is kept: 1 for the first object, 2 for those above it, 3 for the top of
+        // `matrix`, and a part word at `part` is kept: 1 for the first object, 2 for those above it, 3 for the top of
         // a full stack (its depth equals the type's maxStack), 4 for the top of a lower one and 0 for a lone object, the
         // 8 bit carried over. `visit(btype, obj)` returns true to stop the walk.
         template <typename Visit>
-        bool eachObjectNear(GuestPtr<CityMap> map, GuestPtr<ps2f> position, uint32_t list, uint32_t matrix, uint32_t flagsAt, Visit visit)
+        bool eachObjectNear(GuestPtr<CityMap> map, GuestPtr<ps2f> position, GuestPtr<uint16_t> list, GuestPtr<Vec4> matrix, GuestPtr<uint32_t> part, Visit visit)
         {
             const int tileX = sdk::fptosi(64.0f + position[0]);
             const int tileZ = sdk::fptosi(64.0f - position[2]);
             int count = 0;
-            uint32_t listEnd = list;
             for (int dz = -1; dz < 2; ++dz)
             {
                 const int z = tileZ + dz;
@@ -968,7 +967,7 @@ namespace mm
                     const GuestPtr<BuildingType> firstType = globals::buildingType(obj->type);
                     bool seen = false;
                     for (int k = 0; k < count; ++k)
-                        if (obj->id == port::load<uint16_t>(list + 2u * static_cast<uint32_t>(k)))
+                        if (obj->id == list[k])
                         {
                             seen = true;
                             break;
@@ -976,29 +975,28 @@ namespace mm
                     if (seen)
                         continue;
                     ps2f lift = 0.0f;
+                    list[count] = obj->id;
                     ++count;
                     uint32_t depth = 0;
-                    port::store<uint16_t>(listEnd, obj->id);
-                    listEnd += 2u;
-                    port::store<uint32_t>(flagsAt, stack_part::kBottom);
+                    *part = stack_part::kBottom;
                     for (;;)
                     {
                         ++depth;
                         if (obj->nextOnTile == kNoObject)
                         {
-                            const uint32_t flags = port::load<uint32_t>(flagsAt);
-                            if ((flags & stack_part::kMask) == stack_part::kBottom)
-                                port::store<uint32_t>(flagsAt, flags & stack_part::kRoofSign);
+                            const uint32_t sign = *part & stack_part::kRoofSign;
+                            if ((*part & stack_part::kMask) == stack_part::kBottom)
+                                *part = sign | stack_part::kAlone;
                             else
-                                port::store<uint32_t>(flagsAt, (flags & stack_part::kRoofSign) | (depth == firstType->maxStack ? stack_part::kTopOfFull : stack_part::kTop));
+                                *part = sign | (depth == firstType->maxStack ? stack_part::kTopOfFull : stack_part::kTop);
                         }
                         const int facing = Map_GetTileFacing(map, obj->tile);
                         for (int row = 0; row < 4; ++row)
-                            GuestPtr<Vec4>{matrix}[row] = globals::buildingMatrices[4 * facing + row];
+                            matrix[row] = globals::buildingMatrices[4 * facing + row];
                         const GuestPtr<BuildingType> btype = typeOf(obj);
                         const ps2f half = fromInt(btype->size) / 2.0f;
                         const uint32_t tile = obj->tile;
-                        Vec4 &position = GuestPtr<Vec4>{matrix}[3];
+                        Vec4 &position = matrix[3];
                         position.x = worldX(xOf(tile)) + half;
                         position.y = lift + Map_GetHeightAt(map, tileX + dx, z);
                         position.z = worldZ(zOf(tile)) - half;
@@ -1008,7 +1006,7 @@ namespace mm
                             break;
                         lift -= 0.8f;
                         obj = map->objects + obj->nextOnTile;
-                        port::store<uint32_t>(flagsAt, (port::load<uint32_t>(flagsAt) & stack_part::kRoofSign) | stack_part::kMiddle);
+                        *part = (*part & stack_part::kRoofSign) | stack_part::kMiddle;
                     }
                 }
             }
@@ -1036,8 +1034,8 @@ namespace mm
         port::GuestFrameOf<FloorBelowFrame> frame;
         const GuestPtr<Vec4> matrix = frame.at(&FloorBelowFrame::matrix);
         const GuestPtr<uint32_t> part = frame.at(&FloorBelowFrame::part);
-        const bool found = eachObjectNear(map, position, frame.at(&FloorBelowFrame::seen).address, matrix.address,
-                                          part.address, [&](GuestPtr<BuildingType> btype, GuestPtr<MapObject> obj) {
+        const bool found = eachObjectNear(map, position, GuestPtr<uint16_t>::of(frame->seen[0]), matrix,
+                                          part, [&](GuestPtr<BuildingType> btype, GuestPtr<MapObject> obj) {
             return port::callGuest<int64_t>(btype->vtable->floorBelow, btype, obj, position, matrix, hit, part, lift) != 0;
         });
         return found ? 1 : 0;
@@ -1070,7 +1068,7 @@ namespace mm
         const GuestPtr<Vec4> matrix = frame.at(&NearestObjectFrame::matrix);
         const GuestPtr<uint32_t> part = frame.at(&NearestObjectFrame::part);
         *distance = 100.0f;
-        eachObjectNear(map, position, frame.at(&NearestObjectFrame::seen).address, matrix.address, part.address,
+        eachObjectNear(map, position, GuestPtr<uint16_t>::of(frame->seen[0]), matrix, part,
                        [&](GuestPtr<BuildingType> btype, GuestPtr<MapObject> obj) {
             const int64_t answer = port::callGuest<int64_t>(btype->vtable->nearestHit, btype, obj, position, matrix,
                                                             frame.at(&NearestObjectFrame::hit),

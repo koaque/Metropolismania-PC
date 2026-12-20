@@ -262,7 +262,7 @@ namespace mm
                 nextStep();
             return false;
         };
-        switch (static_cast<uint32_t>(pause->waitFrames))
+        switch (pause->waitFrames)
         {
         case 0:
             if (McManagerUpdate(mc()) < 2)
@@ -323,7 +323,7 @@ namespace mm
         pause->blink = blink;
         if ((blink & 0xF) == 0)
             TextBox_SetText(pause->message,
-                            GuestPtr<char>{(blink & 0x10) != 0 ? globals::kPauseTextSaving : globals::kPauseTextDoNotRemove}, 0);
+                            (blink & 0x10) != 0 ? globals::kPauseTextSaving : globals::kPauseTextDoNotRemove, 0);
         return 0;
     }
 
@@ -416,7 +416,7 @@ namespace mm
                 return;
             TextBox_SetPos(message(), screen::x(160), screen::y(60), -0x100000);
             TextBox_SetText(message(),
-                            GuestPtr<char>{(blink & 0x10) != 0 ? globals::kPauseTextFormatting : globals::kPauseTextDoNotRemove},
+                            (blink & 0x10) != 0 ? globals::kPauseTextFormatting : globals::kPauseTextDoNotRemove,
                             0);
             return;
         }
@@ -469,7 +469,7 @@ namespace mm
         if ((second == card_status::kReady || second == card_status::kUnformatted) && McManager_PrepareNewSlot(mc(), 1))
             ListMenu_SetItemText(slots(), globals::kPauseTextNewSaveAgain, count++);
         if (pause->itemsListed != 0)
-            for (int stale = pause->itemsListed - 1; !(stale < count); --stale)
+            for (int stale = pause->itemsListed - 1; stale >= count; --stale)
                 ListMenu_ClearItem(slots(), stale);
         pause->itemsListed = count;
         if (pause->itemsListed == 0)
@@ -500,7 +500,7 @@ namespace mm
             return newest;
         }
         const int32_t listed = pause->savesListed;
-        if (!(choice < listed))
+        if (choice >= listed)
         {
             pause->cardPort = choice - listed;
             if (first != card_status::kReady && first != card_status::kUnformatted)
@@ -515,7 +515,7 @@ namespace mm
                 pause->waitFrames = 0;
                 TextBox_SetText(message(), globals::kPauseTextSlotNeeds, 0);
                 TextBox_AppendText(message(),
-                                   GuestPtr<char>{pause->cardPort != 0 ? globals::kPauseTextDigit2 : globals::kPauseTextDigit1}, 0);
+                                   pause->cardPort != 0 ? globals::kPauseTextDigit2 : globals::kPauseTextDigit1, 0);
                 TextBox_AppendText(message(), globals::kPauseTextNeedsFormat, 0);
                 TextBox_SetPos(message(), screen::x(110), screen::y(60), -0x100000);
                 TextBox_SetCharSize(message(), 0, screen::size(13), 0, screen::size(14));
@@ -608,7 +608,7 @@ namespace mm
                 pause->state = kStarts;
             CityScene_PopMode(city);
         };
-        switch (static_cast<uint32_t>(pause->state))
+        switch (pause->state)
         {
         case kStarts:
         {
@@ -743,7 +743,7 @@ namespace mm
             const int busy = McManagerUpdate(mc());
             city->fadeLevel += 2;
             bool done = false;
-            if (!(city->fadeLevel < 129))
+            if (city->fadeLevel >= 129)
             {
                 city->fadeLevel = 0x80;
                 done = busy < 2;

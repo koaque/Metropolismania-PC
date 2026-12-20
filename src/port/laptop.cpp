@@ -223,13 +223,13 @@ namespace mm
             if (laptop->state == kPicking && i == laptop->selected)
             {
                 frame->selected = *globals::kLaptopSelectedColour;
-                port::store<int32_t>(packet::addressOf(frame->selected.w), 0xC);
+                frame->selected.w = fromBits(12);
                 A3DObject_ChangeLuminosity(laptop->model, frame.at(&Locals::selected), globals::laptopEntries[i]);
             }
             else
             {
                 frame->other = *globals::kLaptopOtherColour;
-                port::store<int32_t>(packet::addressOf(frame->other.w), 0);
+                frame->other.w = fromBits(0);
                 A3DObject_ChangeLuminosity(laptop->model, frame.at(&Locals::other), globals::laptopEntries[i]);
             }
         }
@@ -244,8 +244,6 @@ namespace mm
     // stays, any other is pushed.
     int Laptop_Update(GuestPtr<Laptop> laptop, GuestPtr<CityScene> city)
     {
-        const auto loadF = [](uint32_t at) { return ps2f(std::bit_cast<float>(port::load<uint32_t>(at))); };
-        const auto storeF = [](uint32_t at, ps2f value) { port::store<uint32_t>(at, std::bit_cast<uint32_t>(value.v)); };
         // The angle of an entry: a full turn over the entries, folded into -pi..pi.
         const auto angleOf = [&](int32_t index) {
             ps2f angle = (6.2831855f / fromInt(globals::laptopEntryCount)) * fromInt(index);
@@ -322,7 +320,7 @@ namespace mm
             {
                 TextBox_SetText(box(), globals::kLaptopEmptyText, 0);
                 ++laptop->selected;
-                if (!(laptop->selected < globals::laptopEntryCount))
+                if (laptop->selected >= globals::laptopEntryCount)
                     laptop->selected = 0;
                 laptop->turnTarget = angleOf(laptop->selected);
                 laptop->turnDir = 1;
@@ -408,9 +406,8 @@ namespace mm
     {
         using namespace vu0;
         port::GuestFrame<0x160> frame;
-        const uint32_t sp = frame.ptr().address;
-        const GuestPtr<Vec4> turnY{sp + 0x40u}, tilt{sp + 0x80u}, scale{sp + 0xC0u}, unused{sp + 0x100u}, place{sp + 0x140u},
-            radius{sp + 0x150u};
+        const GuestPtr<Vec4> turnY = frame.local<Vec4>(0x40), tilt = frame.local<Vec4>(0x80), scale = frame.local<Vec4>(0xC0),
+                             unused = frame.local<Vec4>(0x100), place = frame.local<Vec4>(0x140), radius = frame.local<Vec4>(0x150);
         const GuestPtr<Vec4> identity{globals::kIdentityMatrix};
         // The float constants of the original: pi, 2 pi and pi/12.
         const ps2f pi = 3.1415927f, twoPi = 6.2831855f, tiltAngle = 0.2617994f;
@@ -697,29 +694,20 @@ namespace mm
     // flip plays the model out and back, the page changed at 23.
     void TownPages_Update(GuestPtr<TownPages> pages, GuestPtr<CityScene> city)
     {
-        const uint32_t p = pages.address, c = city.address;
-        const auto loadF = [](uint32_t at) { return ps2f(std::bit_cast<float>(port::load<uint32_t>(at))); };
-        const auto storeF = [](uint32_t at, ps2f value) { port::store<uint32_t>(at, std::bit_cast<uint32_t>(value.v)); };
-        const auto box = [p](uint32_t at) { return GuestPtr<TextBox>{port::load<uint32_t>(p + at)}; };
         const auto book = [pages]() { return pages->book; };
         const auto state = [pages](int32_t value) { pages->mode = value; };
-        const auto place = [&](int32_t row, uint32_t axis) {
-            return (globals::kTownPagesCursor.as<uint8_t>() + axis).as<int32_t>()[2 * row];
-        };
+        const auto placeX = [](int32_t row) { return globals::kTownPagesCursor[2 * row]; };
+        const auto placeY = [](int32_t row) { return globals::kTownPagesCursor[2 * row + 1]; };
         const auto clearBoxes = [&]() {
-            for (const uint32_t at : {0x4u, 0x8u, 0xCu, 0x10u, 0x14u, 0x18u})
-                TextBox_SetText(box(at), globals::kTownPagesEmptyText, 0);
+            for (int i = 0; i < 6; ++i)
+                TextBox_SetText(pages->text[i], globals::kTownPagesEmptyText, 0);
         };
         // The book closes: the time 25, the boxes freed in their order, the index freed, sound 8.
         const auto closeBook = [&]() {
             state(kBookCloses);
             pages->openTime = 25.0f;
-            for (const uint32_t at : {0x8u, 0x4u, 0x14u, 0x10u, 0xCu, 0x18u})
-                if (box(at))
-                {
-                    TextBox_dtor(box(at), 1);
-                    port::store<uint32_t>(p + at, 0u);
-                }
+            for (const int i : {1, 0, 4, 3, 2, 5})
+                lifetime::destroy(pages->text[i]);
             if (pages->index)
             {
                 sdk::operator_delete(pages->index);
@@ -788,8 +776,8 @@ namespace mm
             const int row = TownPages_ClampCursor(pages, pages->row, 0);
             pages->targetRow = row;
             pages->row = row;
-            pages->cursorX = place(pages->row, 0);
-            pages->cursorY = place(pages->row, 4);
+            pages->cursorX = placeX(pages->row);
+            pages->cursorY = placeY(pages->row);
             return;
         }
         case kBookOpen:
@@ -848,7 +836,7 @@ namespace mm
             if ((Pad_Held(0) & pad::kLeft) != 0u)
             {
                 const int32_t row = pages->row;
-                if (place(row, 0) != 0)
+                if (placeX(row) != 0)
                 {
                     const int target = TownPages_ClampCursor(pages, row == 10 ? 4 : row - 5, 3);
                     pages->targetRow = target;
@@ -867,9 +855,9 @@ namespace mm
             if ((Pad_Held(0) & pad::kRight) != 0u)
             {
                 const int32_t row = pages->row;
-                if (place(row, 0) != 0)
+                if (placeX(row) != 0)
                 {
-                    if (!(pages->page < pages->pageCount - 1))
+                    if (pages->page >= pages->pageCount - 1)
                         return;
                     state(kTurnsPage);
                     pages->turnBack = 0;
@@ -964,12 +952,12 @@ namespace mm
         case kCursorSlides:
         {
             const int32_t row = pages->targetRow;
-            const int32_t targetX = place(row, 0);
+            const int32_t targetX = placeX(row);
             const int32_t x = pages->cursorX;
             int32_t xDiff = targetX - x;
             if (x == targetX)
             {
-                if (pages->cursorY == place(row, 4))
+                if (pages->cursorY == placeY(row))
                 {
                     pages->row = row;
                     state(kBookOpen);
@@ -978,14 +966,14 @@ namespace mm
                 xDiff = 0;
             }
             const int32_t stepX = xDiff / 2;
-            const int32_t yDiff = place(row, 4) - pages->cursorY;
+            const int32_t yDiff = placeY(row) - pages->cursorY;
             const int32_t stepY = yDiff / 2;
             if (stepX == 0)
                 pages->cursorX = targetX;
             else
                 pages->cursorX += stepX;
             if (stepY == 0)
-                pages->cursorY = place(pages->targetRow, 4);
+                pages->cursorY = placeY(pages->targetRow);
             else
                 pages->cursorY += stepY;
             return;
@@ -1113,7 +1101,7 @@ namespace mm
         for (; row < 10; ++row, ++type)
         {
             skipEmpty();
-            if (!(type < types))
+            if (type >= types)
                 break;
             const GuestPtr<char> name = globals::buildingType(type).field(&BuildingType::name);
             Text_FormatPadded(number, pages->index[type].startPage * 2 + 1, 4);
@@ -1189,7 +1177,7 @@ namespace mm
         TextBox_AppendText(box(), number, 0);
         TextBox_AppendText(box(), globals::kSoundTestTempo, 0); // "Tempo(+/-)"
         const int tempo = scene->tempo;
-        TextBox_AppendText(box(), GuestPtr<char>{tempo >= 0 ? globals::kSoundTestPlus : globals::kSoundTestMinus}, 0); // " " or "-"
+        TextBox_AppendText(box(), tempo >= 0 ? globals::kSoundTestPlus : globals::kSoundTestMinus, 0); // " " or "-"
         Text_FormatPadded(number, tempo >= 0 ? tempo : -tempo, 3);
         TextBox_AppendText(box(), number, 0);
         TextBox_AppendText(box(), globals::kSoundTestBgmNumber, 0); // "BGM No:"
@@ -1430,7 +1418,7 @@ namespace mm
             play();
             return changed;
         }
-        if ((port::load<uint32_t>(Sound_GetStatus().address + 4u) & 0x8000u) == 0)
+        if ((Sound_GetStatus()->midiPlaying & 0x8000u) == 0)
         {
             scene->bankLoading = 0;
             SoundCmd_MidiClose(music::kSlot, 0);
@@ -1495,7 +1483,7 @@ namespace mm
             }
             break;
         case kStartsBanks:
-            if ((port::load<uint32_t>(Sound_GetStatus().address + 4u) & 0x8000u) == 0)
+            if ((Sound_GetStatus()->midiPlaying & 0x8000u) == 0)
             {
                 SoundCmd_MidiClose(music::kSlot, 0);
                 SoundCmd_WaveCloseBankSet();

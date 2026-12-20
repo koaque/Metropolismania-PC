@@ -392,8 +392,6 @@ namespace mm
             return 0;
         }
 
-        uint32_t bitsOf(ps2f value) { return std::bit_cast<uint32_t>(static_cast<float>(value)); }
-        ps2f floatOf(uint32_t bits) { return ps2f{std::bit_cast<float>(bits)}; }
     }
 
     // ---------------------------------------------------------------- single to integer and double
@@ -439,7 +437,7 @@ namespace mm
         Parts p = unpackDouble(value);
         const uint32_t high = static_cast<uint32_t>(static_cast<int64_t>(p.fraction << 2) >> 32);
         p.fraction = (p.fraction & 0x3FFFFFFFull) != 0 ? (high | 1u) : high;
-        return floatOf(packSingle(p));
+        return fromBits(packSingle(p));
     }
 
     // Double to int, truncating; NaN and zero give 0, magnitudes of 2^31 and more saturate.

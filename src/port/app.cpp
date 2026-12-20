@@ -63,8 +63,8 @@ namespace mm
         sdk::sceDmaReset(1);
         sdk::sceGsResetGraph(0, 1, 2, 1);
         sdk::sceGsSetDefDBuffDc(globals::displayBuffers, 0, 640, 224, 3, 0x30, 1);
-        port::store<uint64_t>(globals::kClearQ0, 0x3F80000000000000ull);
-        port::store<uint64_t>(globals::kClearQ1, 0x3F80000000000000ull);
+        globals::clearRgbaq0 = 0x3F80000000000000ull; // black, Q 1.0
+        globals::clearRgbaq1 = 0x3F80000000000000ull;
         sdk::FlushCache(0);
         port::writeHardware32(kTimer0Mode, 0x82u);
         PadInit();
@@ -120,9 +120,6 @@ namespace mm
 
         constexpr uint32_t kSlotFrame = 0xCu;
 
-        // The vtable slot of an object whose vtable pointer is its first word.
-        uint32_t slotOf(GuestPtr<App> app, uint32_t offset) { return port::load<uint32_t>(port::load<uint32_t>(app.address) + offset); }
-
         // The count of a timer as a float the way the compiler converts an unsigned word: a word with the top bit set is halved
         // (keeping the low bit so it rounds right), converted and doubled.
         ps2f floatOfUnsigned(uint32_t count)
@@ -145,7 +142,7 @@ namespace mm
     void MainLoop(GuestPtr<App> app)
     {
         port::GuestFrame<0x30> frame;
-        port::callGuest<void>(slotOf(app, kSlotStart), app);
+        port::callGuest<void>(lifetime::virtualSlot(app, kSlotStart), app);
         Gs_InitDisplay(640, 448);
         globals::frameParity = 0u;
         sdk::sceGsSyncV(0);
@@ -163,7 +160,7 @@ namespace mm
             const int32_t buffer = globals::instanceBuffer;
             globals::instanceCount = 0;
             globals::instanceBuffer = buffer ^ 1;
-            port::callGuest<void>(slotOf(app, kSlotFrame), app);
+            port::callGuest<void>(lifetime::virtualSlot(app, kSlotFrame), app);
             sdk::FlushCache(0);
             globals::timerAfterUpdate = port::readHardware32(kTimer0Count);
             sdk::sceGsSyncPath(0, 0);
@@ -200,7 +197,7 @@ namespace mm
     {
         port::GuestFrame<0x30> frame; // the original's frame: what the scenes' callees read from unwritten stack depends on it
         Sound_Update();
-        switch (static_cast<uint32_t>(game->state))
+        switch (game->state)
         {
         case 0:
         case 1:
@@ -284,8 +281,8 @@ namespace mm
 
     GuestPtr<EventTypeId> Pair_ctor(GuestPtr<EventTypeId> pair)
     {
-        port::store<uint8_t>(pair.address, 0);
-        port::store<uint8_t>(pair.address + 1u, 0);
+        pair->group = 0;
+        pair->number = 0;
         return pair;
     }
 

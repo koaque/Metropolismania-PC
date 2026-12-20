@@ -94,7 +94,7 @@ namespace mm::sdk
         inline constexpr uint32_t memalign = 0x00120D90u;
         inline constexpr uint32_t sceDmaGetChan = 0x00103DA0u;
         inline constexpr uint32_t sceGsSetDefDrawEnv = 0x00102D10u;
-        inline constexpr uint32_t sceGsPutDispEnv = 0x00103000u;
+        inline constexpr uint32_t sceGsPutDrawEnv = 0x00103000u;
         inline constexpr uint32_t sceGsSetDefDBuff = 0x001030E8u;
         inline constexpr uint32_t sceSifInitRpc = 0x001106C0u;
         inline constexpr uint32_t sceScfGetLocalTimefromRTC = 0x001A3C10u;
@@ -303,7 +303,7 @@ namespace mm::sdk
     {
         port::callGuest<void>(addr::sceGsSetDefDrawEnv, env, psm, width, height, ztest, zpsm);
     }
-    inline void sceGsPutDispEnv(GuestPtr<void> env) { port::callGuest<void>(addr::sceGsPutDispEnv, env); }
+    inline void sceGsPutDrawEnv(GuestPtr<void> tag) { port::callGuest<void>(addr::sceGsPutDrawEnv, tag); }
     inline void sceGsSetDefDBuff(GuestPtr<void> buffer, int psm, int width, int height, int ztest, int zpsm, int clear)
     {
         port::callGuest<void>(addr::sceGsSetDefDBuff, buffer, psm, width, height, ztest, zpsm, clear);

@@ -369,8 +369,8 @@ namespace mm::globals
     // city camera (mm_CityCamera_Update): per zoom level the eye's offset in the player's frame, for clear
     // weather and for the rest (four Vec4 each); the near levels' target, 2 ahead of the player (0, 0, -2, 0);
     // the fog's far distance by level height, 29.5, 29.5, 32.5 and 40.5.
-    inline constexpr uint32_t kCameraLevelsClear = 0x001AEF30u;
-    inline constexpr uint32_t kCameraLevelsWeather = 0x001AEF70u;
+    inline constexpr GuestPtr<Vec4> kCameraLevelsClear{0x001AEF30u};
+    inline constexpr GuestPtr<Vec4> kCameraLevelsWeather{0x001AEF70u};
     inline constexpr GuestPtr<Vec4> kCameraLookAhead{0x001AEFB0u};
     inline constexpr GuestPtr<float> fogFarByLevel{0x001AEFC0u};
     inline constexpr GuestPtr<int32_t> pathStepX{0x001AEFD0u}; // int[4]: 0, 2, 0, -2 (the same steps, mm_Path_NextWaypoint's copy)
@@ -403,8 +403,8 @@ namespace mm::globals
 
     // title: the logo letters' size steps (uint16[3][8]: 0 hidden, 1 small, 2 medium, 3 full) and their five
     // places (uint16 x, y; 0x14 bytes per letter).
-    inline constexpr uint32_t kLogoLetterSteps = 0x001B1820u;
-    inline constexpr uint32_t kLogoLetterPlaces = 0x001B17E0u;
+    inline constexpr GuestPtr<uint16_t> kLogoLetterSteps{0x001B1820u};
+    inline constexpr GuestPtr<uint16_t> kLogoLetterPlaces{0x001B17E0u};
     // title: the logo intro's timed effects: the animation frame of each (float, 84 to 664, then 9000 as an
     // end mark) and its sound (uint8).
     inline constexpr GuestPtr<float> introSoundFrames{0x001B1A20u};
@@ -438,8 +438,8 @@ namespace mm::globals
 
     // gfx: light colours at the start of each 2-hour segment of the day (12 RGB float triples per table; a
     // second set 0x90 bytes on for bad weather).
-    inline constexpr uint32_t kLightColoursA = 0x001B0550u;
-    inline constexpr uint32_t kLightColoursB = 0x001B0670u;
+    inline constexpr GuestPtr<ps2f> kLightColoursA{0x001B0550u};
+    inline constexpr GuestPtr<ps2f> kLightColoursB{0x001B0670u};
 
     // gfx: the water wave animation's function statics, each a float and its "initialised" byte 4 bytes on:
     // the phase (-pi/2 .. pi/2), the sway direction (+1 / -1) and the two scroll offsets.
@@ -514,7 +514,8 @@ namespace mm::globals
 
     // title: the "[SELECT]SoundTest" hint, and a function static of mm_Title_PressStart (word, then its byte flag).
     inline constexpr GuestPtr<char> kSoundTestHint{0x001B89E0u};
-    inline constexpr uint32_t kPressStartStatic = 0x001BDC0Cu;
+    inline constexpr GuestVar<int32_t> pressStartIdle{0x001BDC0Cu}; // a function's static in the original, set up at its first call
+    inline constexpr GuestVar<int8_t> pressStartIdleSet{0x001BDC10u};
     // boot: the memory card check (mm_TitleScene_MemoryCardCheck): each slot's status as last shown (mm_McManager_GetCardStatus:
     // 0 and 3 fine, 1 not enough space, 2 no card, 4 still being read) and the warning's pieces: heading, no card
     // in either slot, "the card in slot", then "s" (both), " 1" or " 2", "has not enough space", the closing line
@@ -545,14 +546,14 @@ namespace mm::globals
     // terrain drawing (mm_Terrain_Draw), by camera zoom step: the projection's x and y extent, the camera's z offset (floats),
     // the reach in tiles (ints) and the far distance in two sets (picked by the caller), plus the camera heights where
     // the zoom steps change, in two sets.
-    inline constexpr uint32_t kTerrainScreenX = 0x001AF300u;
-    inline constexpr uint32_t kTerrainScreenY = 0x001AF310u;
-    inline constexpr uint32_t kTerrainCameraZ = 0x001AF320u;
-    inline constexpr uint32_t kTerrainReach = 0x001AF330u;
-    inline constexpr uint32_t kTerrainFarA = 0x001AF2E0u;
-    inline constexpr uint32_t kTerrainFarB = 0x001AF2F0u;
-    inline constexpr uint32_t kTerrainZoomHeightsA = 0x001AF340u;
-    inline constexpr uint32_t kTerrainZoomHeightsB = 0x001AF350u;
+    inline constexpr GuestPtr<ps2f> kTerrainScreenX{0x001AF300u};
+    inline constexpr GuestPtr<ps2f> kTerrainScreenY{0x001AF310u};
+    inline constexpr GuestPtr<ps2f> kTerrainCameraZ{0x001AF320u};
+    inline constexpr GuestPtr<int32_t> kTerrainReach{0x001AF330u};
+    inline constexpr GuestPtr<ps2f> kTerrainFarA{0x001AF2E0u};
+    inline constexpr GuestPtr<ps2f> kTerrainFarB{0x001AF2F0u};
+    inline constexpr GuestPtr<ps2f> kTerrainZoomHeightsA{0x001AF340u};
+    inline constexpr GuestPtr<ps2f> kTerrainZoomHeightsB{0x001AF350u};
     // talk: the eye's offset from a building object still being built (no flag 0x20; 1.01, -0.59, 0.01, 1), turned
     // by the tile's facing (mm_TalkView_BuildingCamera).
     inline constexpr GuestPtr<Vec4> kTalkEyeOffset{0x001B1AF0u};
@@ -726,7 +727,7 @@ namespace mm::globals
 
     // ui: the status panel: four sprites' screen corners inside kStatusPanelSprites (the XY pairs at +0x10 and +0x18 of
     // sprites 8, 9 and 10), the digit glyphs after the sprites, and the theme words by mission kind.
-    inline constexpr uint32_t kStatusPanelGlyphs = 0x001AF610u; // the digit glyphs' sprite words
+    inline constexpr GuestPtr<uint32_t> kStatusPanelGlyphs{0x001AF610u}; // the digit glyphs' sprite words
     inline constexpr GuestPtr<GuestPtr<char>> themeNames{0x001B6470u};        // pointers by mission kind ("", offices, ..., up-scale)
 
     // ui: the laptop: the selected and other entries' colours (Vec4), and each entry's description (0x80 bytes per
@@ -797,7 +798,7 @@ namespace mm::globals
     // markers' x offsets, the card nodes' luminosity groups (bytes per node), its text buffer and the bytes it cuts.
     inline constexpr GuestPtr<uint8_t> applicantStateColours{0x001BD998u};
     inline constexpr GuestPtr<uint8_t> applicantNodeGroups{0x001B7A10u};
-    inline constexpr uint32_t kApplicantFrameNodes = 0x001B7A18u;
+    inline constexpr GuestPtr<uint8_t> kApplicantFrameNodes{0x001B7A18u};
     inline constexpr GuestPtr<ps2f> kApplicantMarkerX{0x001B7A20u};
     inline constexpr GuestPtr<char> applicantText{0x001F3790u};
 
@@ -894,7 +895,7 @@ namespace mm::globals
     inline constexpr GuestVar<int32_t> saveFilePort{0x001BDB94u};
     inline constexpr GuestVar<GuestPtr<char>> saveFileName{0x001BDB98u};
     inline constexpr GuestVar<int32_t> formatResult{0x001BDBA8u};
-    inline constexpr uint32_t kIconSysImage = 0x001F65F0u;        // the icon.sys written with a save (0x3C4 bytes)
+    inline constexpr GuestPtr<char> iconSysImage{0x001F65F0u};        // the icon.sys written with a save (0x3C4 bytes)
     inline constexpr GuestPtr<int32_t> kIconSysFile{0x001BDCDCu};         // its file number (McQueue_Open)
 
     // gfx: the frame counter whose low bit picks the double buffers (counted by mm_MainLoop).
@@ -910,8 +911,7 @@ namespace mm::globals
     inline constexpr GuestVar<uint32_t> fadeColourA{0x001B2830u};
     inline constexpr uint32_t kFadePacketB = 0x001B2870u;
     inline constexpr GuestVar<uint32_t> fadeColourB{0x001B28A0u};
-    inline constexpr uint32_t kDisplayGifTagA = 0x001B2540u;
-    inline constexpr uint32_t kDisplayGifTagB = 0x001B2548u;
+    inline constexpr GuestPtr<uint64_t> kDisplayGifTag{0x001B2540u};
     // Mm_A3DObject_LoadAsync's step (mm_InstanceBase_ctor clears it)
     inline constexpr GuestVar<int32_t> modelLoadState{0x001BDA10u};
     inline constexpr GuestVar<int32_t> modelLoadRequest{0x001BDA14u};
@@ -923,8 +923,8 @@ namespace mm::globals
     inline constexpr uint32_t kSkyUpload = 0x001B0DD0u;               // the chain the sky packet calls
     // Mm_Gs_InitDisplay's blocks: the setup packet, the display settings, the draw environment
     inline constexpr GuestPtr<void> kGsSetupBuffer{0x001F5AC0u};
-    inline constexpr uint32_t kGsDisplaySetup = 0x001F5B10u;
-    inline constexpr GuestPtr<void> kGsDrawEnv{0x001F5B20u};
+    inline constexpr GuestPtr<uint64_t> gsDrawEnvTag{0x001F5B10u};
+    inline constexpr GuestPtr<void> gsDrawEnv{0x001F5B20u};
     inline constexpr uint32_t kDmaKickChain = 0x001F8100u;            // the two-tag chain mm_Dma_KickVif1Now sends
     // The VU1 programs' upload packets (docs/RENDER_PIPELINE.md)
     inline constexpr uint32_t kVu1PeopleProgram = 0x001A3C80u;
@@ -940,12 +940,12 @@ namespace mm::globals
     inline constexpr GuestPtr<GsDrawEnv> kHalfOffsetA1{0x001F5960u};
     inline constexpr GuestPtr<GsDrawEnv> kHalfOffsetB0{0x001F5870u};
     inline constexpr GuestPtr<GsDrawEnv> kHalfOffsetB1{0x001F59E0u};
-    inline constexpr uint32_t kClearQ0 = 0x001F5910u;
-    inline constexpr uint32_t kClearQ1 = 0x001F5A80u;
+    inline constexpr GuestVar<uint64_t> clearRgbaq0{0x001F5910u}; // the two buffers' clears: their RGBAQ
+    inline constexpr GuestVar<uint64_t> clearRgbaq1{0x001F5A80u};
 
     // sound: the RPC client, send and reply buffers (YYSOUND), and the bound client's server word.
     inline constexpr GuestPtr<void> soundRpcClient{0x001FE690u};
-    inline constexpr uint32_t kSoundRpcSend = 0x0020B6C0u;
+    inline constexpr GuestPtr<uint8_t> soundRpcSend{0x0020B6C0u};
     inline constexpr GuestPtr<uint32_t> soundRpcReply{0x0020B800u};
 
     // event: the handler table (a pointer per EventType.handler), the shopping serial, the text buffers.
@@ -955,7 +955,7 @@ namespace mm::globals
     inline constexpr GuestPtr<char> eventText{0x0020B890u};
 
     // map: the terrain quad words (mm_Terrain_AddQuad): the first word's high bits and the texture coordinate sets.
-    inline constexpr uint32_t kTerrainQuadWord = 0x001BD990u;
+    inline constexpr GuestVar<uint32_t> kTerrainQuadWord{0x001BD990u};
     inline constexpr GuestPtr<uint32_t> terrainCoordSets{0x001AF360u};
 
     // pad: the frame counters, the fault flag and the unused word (mm_Pad_TakeFocus's statics), the act align data, the
@@ -1001,7 +1001,7 @@ namespace mm::globals
     inline constexpr GuestVar<int32_t> movieDiscReady{0x001BDDD8u};   // the disc and its streaming were set up (once a run)
     inline constexpr GuestVar<int32_t> movieSoundOn{0x001BD9E8u};
     inline constexpr GuestVar<int32_t> movieSubtitleNext{0x001BD9ECu}; // the next subtitle's index; -1 none
-    inline constexpr uint32_t kMovieSequenceEnd = 0x001BD9F0u;         // the four bytes of the MPEG sequence end code
+    inline constexpr GuestVar<uint32_t> kMovieSequenceEnd{0x001BD9F0u};         // the four bytes of the MPEG sequence end code
     // movie: the player's objects and buffers.
     inline constexpr GuestPtr<MovieFile> movieFile{0x00717C40u};
     inline constexpr GuestPtr<MovieDecoder> movieDecoder{0x00717C80u};
@@ -1031,10 +1031,10 @@ namespace mm::globals
     inline constexpr GuestPtr<char> movieSubtitleText{0x00215F00u};  // 3 x 52 characters and a zero
     inline constexpr uint32_t kMovieClearPacket = 0x007180F0u;
     // movie: the GIF tags its packets open with (the picture's upload and drawing, the fade, the clear).
-    inline constexpr uint32_t kMovieUploadTag = 0x001B3830u;
-    inline constexpr uint32_t kMovieDrawTag = 0x001B3840u;
-    inline constexpr uint32_t kMovieFadeTag = 0x001B3850u;
-    inline constexpr uint32_t kMovieClearTag = 0x001B38A0u;
+    inline constexpr GuestPtr<uint64_t> kMovieUploadTag{0x001B3830u};
+    inline constexpr GuestPtr<uint64_t> kMovieDrawTag{0x001B3840u};
+    inline constexpr GuestPtr<uint64_t> kMovieFadeTag{0x001B3850u};
+    inline constexpr GuestPtr<uint64_t> kMovieClearTag{0x001B38A0u};
     inline constexpr uint32_t kMovieGlyphSheet = 0x001B3860u;    // the subtitle font's upload
 }
 

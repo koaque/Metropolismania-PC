@@ -840,7 +840,7 @@ namespace mm
         if (map->refreshDelay > 0)
         {
             --map->refreshDelay;
-            if (!(map->refreshDelay > 0))
+            if (map->refreshDelay <= 0)
                 map->objectsChanged = 1;
         }
         if (map->objectsChanged != 0)
@@ -876,10 +876,10 @@ namespace mm
             map->tickSlice = 0;
             if (Applicants_AnyWaiting(city->applicants) == 0)
                 map->applicantWait = 0;
-            if (city->clock < clockTime(7) || !(city->clock < clockTime(19)))
+            if (city->clock < clockTime(7) || city->clock >= clockTime(19))
                 map->applicantWait = 0;
             ++map->applicantWait;
-            if (!(map->applicantWait < 5))
+            if (map->applicantWait >= 5)
                 map->applicantWait = 0;
         }
         if (map->claimRecheck > 0)
@@ -1036,7 +1036,7 @@ namespace mm
         const GuestPtr<BuildingType> btype = typeOf(obj);
         const ps2f half = fromInt(btype->size) / 2.0f;
         matrix[3].x = worldX(xOf(obj->tile)) + half;
-        port::store<uint32_t>(addressOf(matrix[3].y), 0);
+        matrix[3].y = 0.0f;
         matrix[3].z = worldZ(zOf(obj->tile)) - half;
         const uint32_t test = btype->vtable->rayHit;
         return port::callGuest<int64_t>(test, btype, obj, from, to, matrix, hit) != 0 ? 1 : 0;

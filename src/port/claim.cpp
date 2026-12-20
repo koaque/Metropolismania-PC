@@ -20,18 +20,13 @@ namespace mm
         return (globals::claimData.get() + static_cast<int32_t>(offset)).as<ClaimSupply>();
     }
 
-    namespace
+    // The text of a claim's line: an item, or with bit 15 an item group. The texts (0x1BDA74) start with two tables of offsets into them.
+    GuestPtr<char> Claim_GetText(uint32_t claim)
     {
-        // The claim texts (0x1BDA74): two halfword tables of offsets into the texts, the second for codes with bit 15.
-        int claimText(uint32_t code)
-        {
-            const GuestPtr<uint16_t> texts = globals::claimTexts;
-            const GuestPtr<uint16_t> table = texts + texts[(code & 0x8000u) != 0 ? 1 : 0];
-            return texts.address + table[code & 0xFFFF7FFFu];
-        }
+        const GuestPtr<uint16_t> texts = globals::claimTexts;
+        const GuestPtr<uint16_t> table = texts + texts[(claim & 0x8000u) != 0 ? 1 : 0];
+        return texts.as<char>() + table[claim & 0xFFFF7FFFu];
     }
-
-    int Claim_PickVariant(uint32_t claim) { return claimText(claim); }
 
     // Claim list `index` (CLAIM.BIN section B) and item group `index` (section D, from 0x8000; 0-ended ids).
     GuestPtr<ClaimEntry> Claim_GetList(int index)
@@ -45,9 +40,9 @@ namespace mm
     }
 
     // The text of the item of entry `line` of claim list `claim`.
-    int Claim_GetLine(int claim, int line)
+    GuestPtr<char> Claim_GetLine(int claim, int line)
     {
-        return claimText(Claim_GetList(claim)[line].id);
+        return Claim_GetText(Claim_GetList(claim)[line].id);
     }
 
     // Loads DATA\BIN\CLAIM.BIN whole; words 2 to 8 are offsets (in words) of its sections, kept as pointers.
@@ -137,7 +132,7 @@ namespace mm
         int claimBand(uint16_t meter)
         {
             const GuestPtr<ClaimThresholds> limits = globals::claimThresholds();
-            if (!(limits->low < meter))
+            if (limits->low >= meter)
                 return 0;
             return meter <= limits->high ? 1 : 2;
         }
@@ -409,7 +404,7 @@ namespace mm
         const int timer = obj->claimTimer;
         if (value < timer)
         {
-            if (!(globals::claimThresholds()->low < obj->claimMeter))
+            if (globals::claimThresholds()->low >= obj->claimMeter)
             {
                 obj->claimMeter = 0;
                 obj->claimSlot = kNoClaim;
@@ -532,7 +527,7 @@ namespace mm
         for (uint32_t i = 0; i < 192u; ++i)
         {
             const GuestPtr<ClaimTally> slot = globals::claimTallies + i;
-            if (slot->own == 0 || !(bestMeters < slot->meters))
+            if (slot->own == 0 || bestMeters >= slot->meters)
                 continue;
             bestId = i >> 1;
             bestFlag = i & 1u;
@@ -548,17 +543,17 @@ namespace mm
         {
             const uint32_t average = bestMeters / bestWeights;
             uint32_t step = limits->step;
-            if (!(static_cast<uint32_t>(obj->claimTimer) < step * 10u))
+            if (static_cast<uint32_t>(obj->claimTimer) >= step * 10u)
                 step = obj->claimTimer / 10u;
             const uint32_t meter = obj->claimMeter;
             const auto halfStep = static_cast<uint16_t>(static_cast<int32_t>(step) >> 1);
-            if (!(average < meter * 2u) || !(static_cast<int32_t>(average - (step >> 1)) < static_cast<int32_t>(meter)))
+            if (average >= meter * 2u || static_cast<int32_t>(average - (step >> 1)) >= static_cast<int32_t>(meter))
                 obj->claimMeter += halfStep;
             else if (average + step < meter)
                 obj->claimMeter -= halfStep;
             return;
         }
-        if (!(obj->claimMeter <= limits->high) || !(static_cast<uint32_t>(obj->claimMeter) * limits->switchFactor < bestMeters))
+        if (obj->claimMeter > limits->high || static_cast<uint32_t>(obj->claimMeter) * limits->switchFactor >= bestMeters)
             return;
         int index = 0;
         for (GuestPtr<ClaimEntry> entry = claims; entry->id != 0; ++entry, ++index)
@@ -600,7 +595,7 @@ namespace mm
             return 1;
         const int meter = obj->claimMeter;
         const GuestPtr<ClaimThresholds> thresholds = globals::claimThresholds();
-        if (!(thresholds->low < meter))
+        if (thresholds->low >= meter)
             return 2;
         if (want->called != 0)
             return 0;
@@ -690,8 +685,7 @@ namespace mm
             --wants->wordsUsed;
             for (int k = i; k + 1 < 64; ++k)
             {
-                port::store<uint32_t>(wants.address + 4u + 4u * static_cast<uint32_t>(k),
-                                      port::load<uint32_t>(wants.address + 8u + 4u * static_cast<uint32_t>(k)));
+                wants->index[k] = wants->index[k + 1];
                 if (wants->index[k].offset != 0)
                     --wants->index[k].offset;
             }
@@ -728,7 +722,7 @@ namespace mm
         for (;;)
         {
             const int32_t i = *iterator;
-            if (!(i < wants->count))
+            if (i >= wants->count)
                 return 0;
             *iterator = i + 1;
             if (wants->index[i].held != 0)
@@ -797,7 +791,7 @@ namespace mm
             return;
         }
         const GuestPtr<Family> family = Family_Get(want->family, 0);
-        const int claimLine = Claim_GetLine(globals::buildingType(family->homeType)->claimB, want->claimSlot);
+        const GuestPtr<char> claimLine = Claim_GetLine(globals::buildingType(family->homeType)->claimB, want->claimSlot);
         const GuestPtr<FamilyMember> member = GuestPtr<FamilyMember>::of(family->members[0]) + want->member;
         sdk::sprintf(out, globals::kWantsTextLine, GuestPtr<char>::of(member->givenName[0]).address,
                      GuestPtr<char>::of(member->surname[0]).address, claimLine);
@@ -1018,7 +1012,7 @@ namespace mm
     }
 
     PORT_FN(Claim_GetSupplies);
-    PORT_FN(Claim_PickVariant);
+    PORT_FN(Claim_GetText);
     PORT_FN(Claim_GetList);
     PORT_FN(Claim_GetGroup);
     PORT_FN(Claim_GetLine);

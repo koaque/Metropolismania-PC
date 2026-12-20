@@ -8,14 +8,9 @@ namespace mm
 {
     namespace
     {
-        // The collision blob: a table of (first, last) vertex indices per mesh, then the triangles, 12 floats each
-        // (three vertices of four).
-        uint32_t collisionBlob() { return globals::collisionData; }
-
-        void transformVertex(GuestPtr<Vec4> matrix, uint32_t vertex, uint32_t out)
-        {
-            vu0::applyMatrix(matrix, GuestPtr<Vec4>{vertex}, GuestPtr<Vec4>{out});
-        }
+        // The collision blob: a table of (floor start, wall start) indices per mesh, each range ending where the next starts, then
+        // the triangles they count words to, 12 floats each (three vertices of four).
+        GuestPtr<uint32_t> collisionBlob() { return GuestPtr<uint32_t>{globals::collisionData}; }
     }
 
     // Whether the segment from `point` up by `lift` (to y - lift; heights grow downwards) crosses a triangle of the
@@ -34,18 +29,15 @@ namespace mm
                       sizeof(Locals) == 0xF0);
         port::GuestFrameOf<Locals> frame;
         const GuestPtr<Vec4> corners = frame.at(&Locals::corners);
-        const uint32_t row = 4u * static_cast<uint32_t>(mesh);
-        uint32_t index = port::load<uint32_t>(collisionBlob() + row);
-        uint32_t offset = index * 4u;
+        uint32_t index = collisionBlob()[mesh];
         ps2f nearest(100.0f);
         frame->above = *point;
         frame->above.y -= lift;
-        while (index < port::load<uint32_t>(collisionBlob() + row + 4u))
+        while (index < collisionBlob()[mesh + 1])
         {
-            const uint32_t triangle = collisionBlob() + offset;
-            transformVertex(matrix, triangle, corners.address);
-            transformVertex(matrix, triangle + 0x10u, (corners + 1).address);
-            transformVertex(matrix, triangle + 0x20u, (corners + 2).address);
+            const GuestPtr<Vec4> triangle = (collisionBlob() + index).as<Vec4>();
+            for (int i = 0; i < 3; ++i)
+                vu0::applyMatrix(matrix, triangle + i, corners + i);
             if (Collide_SegmentTriangle(point, frame.at(&Locals::above), corners, corners + 1, corners + 2,
                                         frame.at(&Locals::crossing)) != 0)
             {
@@ -56,7 +48,6 @@ namespace mm
                     *hit = frame->crossing;
                 }
             }
-            offset += 0x30u;
             index += 12u;
         }
         return nearest == 100.0f ? 0 : 1;
@@ -80,15 +71,12 @@ namespace mm
         port::GuestFrameOf<Locals> frame;
         const GuestPtr<Vec4> corners = frame.at(&Locals::corners);
         *distance = 100.0f;
-        const uint32_t row = 4u * static_cast<uint32_t>(mesh);
-        uint32_t index = port::load<uint32_t>(collisionBlob() + row + 4u);
-        uint32_t offset = index * 4u;
-        while (index < port::load<uint32_t>(collisionBlob() + row + 8u))
+        uint32_t index = collisionBlob()[mesh + 1];
+        while (index < collisionBlob()[mesh + 2])
         {
-            const uint32_t triangle = collisionBlob() + offset;
-            transformVertex(matrix, triangle, corners.address);
-            transformVertex(matrix, triangle + 0x10u, (corners + 1).address);
-            transformVertex(matrix, triangle + 0x20u, (corners + 2).address);
+            const GuestPtr<Vec4> triangle = (collisionBlob() + index).as<Vec4>();
+            for (int i = 0; i < 3; ++i)
+                vu0::applyMatrix(matrix, triangle + i, corners + i);
             if (Collide_NormalRayTriangle(point, corners, corners + 1, corners + 2, frame.at(&Locals::crossing),
                                           frame.at(&Locals::found), range) != 0)
             {
@@ -99,7 +87,6 @@ namespace mm
                     *hit = frame->crossing;
                 }
             }
-            offset += 0x30u;
             index += 12u;
         }
         return *distance == 100.0f ? 0 : 1;

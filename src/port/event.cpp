@@ -4,6 +4,7 @@
 #include "game_functions.h"
 #include "game_globals.h"
 #include "render.h"
+#include "lifetime.h"
 #include "sdk.h"
 #include "vu0.h"
 
@@ -18,7 +19,7 @@ namespace mm
         // An event's data begins at its kind: what is cleared when it ends and saved with the city. Its class says how long it is
         // (vtable +8).
         GuestPtr<void> eventData(GuestPtr<EventData> event) { return event.field(&EventData::kind); }
-        int eventSize(GuestPtr<EventData> event) { return port::callGuest<int>(port::load<uint32_t>(event->vtable + 8u), event); }
+        int eventSize(GuestPtr<EventData> event) { return port::callGuest<int>(lifetime::virtualSlot(event, 8), event); }
 
         // A new event object of the base class (vtable 0x1BD908), its data cleared. Returns the object (0 when the allocation
         // failed, nothing is done then).
@@ -136,7 +137,7 @@ namespace mm
     void StaticInit_EventTypeIds()
     {
         for (uint32_t i = 0; i < 256; ++i)
-            Pair_ctor(GuestPtr<EventTypeId>{globals::eventTypeIds + static_cast<int32_t>(i)});
+            Pair_ctor(globals::eventTypeIds + static_cast<int32_t>(i));
     }
 
     // Talk slots in use: the slots are filled from the front, so the count stops at the first free one.
@@ -290,7 +291,7 @@ namespace mm
         for (uint32_t i = 0; i < 2; ++i)
         {
             const int size = eventSize(events->talks[i]);
-            SaveFile_Read(mc, GuestPtr<void>{eventData(events->talks[i])}, size);
+            SaveFile_Read(mc, eventData(events->talks[i]), size);
         }
     }
 
@@ -302,7 +303,7 @@ namespace mm
         for (uint32_t i = 0; i < 2; ++i)
         {
             const int size = eventSize(events->talks[i]);
-            SaveFile_Write(mc, GuestPtr<void>{eventData(events->talks[i])}, size);
+            SaveFile_Write(mc, eventData(events->talks[i]), size);
         }
     }
 
@@ -852,7 +853,7 @@ namespace mm
                 if (counted > 0)
                 {
                     talkB->days = static_cast<int8_t>(counted - 1);
-                    if (!(static_cast<int8_t>(counted - 1) > 0))
+                    if (static_cast<int8_t>(counted - 1) <= 0)
                         Event_Finish(events, city, 1);
                 }
                 talkBDone = true;
@@ -909,7 +910,7 @@ namespace mm
                 if (counted > 0)
                 {
                     talkA->days = static_cast<int8_t>(counted - 1);
-                    if (!(static_cast<int8_t>(counted - 1) > 0))
+                    if (static_cast<int8_t>(counted - 1) <= 0)
                         Event_Finish(events, city, 0);
                 }
             }
@@ -925,10 +926,10 @@ namespace mm
             const uint32_t now = events->minute;
             if (talk->var == 0)
             {
-                if (!(now < row->startFrom))
+                if (now >= row->startFrom)
                     beginEvent(row, events->talks[i], city);
             }
-            else if (talk->days == 1 && !(now < row->finishAt))
+            else if (talk->days == 1 && now >= row->finishAt)
                 Event_Finish(events, city, i);
             else if (const uint32_t update = talk->update)
                 port::callGuest<void>(update, talk, city);
@@ -1536,7 +1537,7 @@ namespace mm
             const GuestPtr<BuildingType> type = typeOf(building);
             if ((type->flags & type_flag::kPeopleInside) == 0)
                 return true;
-            if (arrive == 0 && !(building->occupants < type->capacity))
+            if (arrive == 0 && building->occupants >= type->capacity)
                 return false;
             ++building->occupants;
             return true;

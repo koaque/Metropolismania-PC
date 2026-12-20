@@ -279,8 +279,8 @@ namespace mm
     {
         using namespace vu0;
         port::GuestFrame<0x170> frame;
-        const uint32_t sp = frame.ptr().address;
-        const GuestPtr<Vec4> dir0{sp + 0xC0u}, dir1{sp + 0xD0u}, turn{sp + 0xE0u}, tilt{sp + 0x120u}, view{sp + 0x160u};
+        const GuestPtr<Vec4> dir0 = frame.local<Vec4>(0xC0), dir1 = frame.local<Vec4>(0xD0), turn = frame.local<Vec4>(0xE0),
+                             tilt = frame.local<Vec4>(0x120), view = frame.local<Vec4>(0x160);
         const GuestPtr<Vec4> identity{globals::kIdentityMatrix};
         // The float constants of the original: pi, 2 pi, pi/8, the scroll step (2 pi per 69120 frames) and 3/pi.
         const ps2f pi = 3.1415927f, twoPi = 6.2831855f, eighthPi = 0.3926991f;
@@ -295,7 +295,7 @@ namespace mm
         const ps2f t = sdk::fmodf(fromInt(city->clock), slotLength);
         int slot = city->clock / 7200;
         int next = slot + 1;
-        if (!(next < 12))
+        if (next >= 12)
             next -= 12;
         if (city->weatherToday != 0)
         {
@@ -360,7 +360,7 @@ namespace mm
         int horizon = 0u - static_cast<uint32_t>(sdk::fptosi(2048.0f * view->y));
         if (horizon < -0x400)
             horizon = -0x400;
-        else if (!(horizon < 513))
+        else if (horizon >= 513)
             horizon = 0x200;
         const uint32_t high = static_cast<uint32_t>(horizon) << 16;
         bands[16] = high + 0x77006C00u; // XYZ2: the band edges, raised by the pitch
@@ -388,7 +388,7 @@ namespace mm
         putFloat(glow[24], turnUnits); // ST: the glow turns with the view
         putFloat(glow[32], one + turnUnits);
         int shimmer = globals::timeOfDayFrames % 30;
-        if (!(shimmer < 15))
+        if (shimmer >= 15)
             shimmer = 30 - shimmer;
         const uint32_t grey = 0xEAu - (topB + static_cast<uint32_t>(shimmer) * 2u);
         glow[12] = grey << 24 | grey << 16 | grey << 8 | grey; // the glow's colour
@@ -411,9 +411,9 @@ namespace mm
     {
         using namespace vu0;
         port::GuestFrame<0x150> frame;
-        const uint32_t sp = frame.ptr().address;
-        const GuestPtr<Vec4> playerMatrix{sp + 0x50u}, turn{sp + 0x90u}, position{sp + 0xD0u}, wanted{sp + 0xE0u};
-        const GuestPtr<Vec4> levels{sp + 0xF0u}, ahead{sp + 0x130u}, distance{sp + 0x140u};
+        const GuestPtr<Vec4> playerMatrix = frame.local<Vec4>(0x50), turn = frame.local<Vec4>(0x90), position = frame.local<Vec4>(0xD0),
+                             wanted = frame.local<Vec4>(0xE0);
+        const GuestPtr<Vec4> levels = frame.local<Vec4>(0xF0), ahead = frame.local<Vec4>(0x130), distance = frame.local<Vec4>(0x140);
         Camera &base = camera->base;
         const GuestPtr<Camera> cam = GuestPtr<Camera>::of(base);
         base.viewWidth = 2046.0f;
@@ -427,7 +427,7 @@ namespace mm
         if ((Pad_Pressed(0) & pad::kL1) != 0 || (Pad_Pressed(0) & pad::kR1) != 0)
         {
             ++camera->zoomLevel;
-            if (!(camera->zoomLevel < 4))
+            if (camera->zoomLevel >= 4)
                 camera->zoomLevel = 3;
         }
         if ((Pad_Pressed(0) & pad::kL2) != 0 || (Pad_Pressed(0) & pad::kR2) != 0)
@@ -448,15 +448,15 @@ namespace mm
         }
 
         const ps2f slotLength = 7200.0f, one = 1.0f;
-        const auto copyLevels = [&](uint32_t table) {
+        const auto copyLevels = [&](GuestPtr<Vec4> table) {
             for (int i = 0; i < 4; ++i)
-                levels[i] = GuestPtr<Vec4>{table}[i];
+                levels[i] = table[i];
         };
-        const auto blendLevels = [&](uint32_t from, uint32_t to, ps2f t) {
+        const auto blendLevels = [&](GuestPtr<Vec4> from, GuestPtr<Vec4> to, ps2f t) {
             const ps2f keep = one - t;
             for (int i = 0; i < 4; ++i)
             {
-                const Vec4 &a = GuestPtr<Vec4>{from}[i], &b = GuestPtr<Vec4>{to}[i];
+                const Vec4 &a = from[i], &b = to[i];
                 levels[i].x = keep * a.x + t * b.x;
                 levels[i].y = keep * a.y + t * b.y;
                 levels[i].z = keep * a.z + t * b.z;
@@ -482,7 +482,7 @@ namespace mm
         *position = playerMatrix[3];
         const int zoom = camera->zoomLevel;
         *wanted = levels[zoom];
-        if (!(zoom < 2) && position->y < 0.0f)
+        if (zoom >= 2 && position->y < 0.0f)
         {
             const ps2f z = wanted->z + position->y;
             wanted->z = z;
@@ -576,7 +576,7 @@ namespace mm
         approach(base.eye.x, wanted->x);
         approach(base.eye.z, wanted->z);
 
-        if (!(zoom < 2))
+        if (zoom >= 2)
         {
             base.target = *position;
             base.target.y -= 0.7f;
@@ -753,7 +753,7 @@ namespace mm
                                   0x30000004u, globals::kSkyUpload, 0u, 0x50000004u,
                                   0x60000000u, 0u, 0u, 0u};
         for (uint32_t i = 0; i < 36u; ++i)
-            port::store<uint32_t>(packet + 4u * i, words[i]);
+            GuestPtr<uint32_t>{packet}[i] = words[i];
         Dma_KickVif1Now(packet);
     }
 

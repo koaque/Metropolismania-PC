@@ -649,7 +649,7 @@ namespace mm
             if (request.sound == 0xFF)
                 continue;
             SeSound &sound = sounds[request.sound];
-            if (!(sound.playing < sound.maxVoices) || sound.cooldown != 0)
+            if (sound.playing >= sound.maxVoices || sound.cooldown != 0)
                 continue;
             if (request.cooldown != 0)
                 sound.cooldown = request.cooldown;
@@ -751,8 +751,8 @@ namespace mm
 
         ScriptStep scriptStep(const SeVoice &voice)
         {
-            const uint32_t script = globals::kSeScripts + 0x18u * (voice.voiceParam & 0xFFu);
-            return {port::load<uint8_t>(script + voice.scriptStep), port::load<uint16_t>(script + 8u + 2u * voice.scriptStep)};
+            const GuestPtr<uint8_t> script{globals::kSeScripts + 0x18u * (voice.voiceParam & 0xFFu)};
+            return {script[voice.scriptStep], (script + 8).as<uint16_t>()[voice.scriptStep]};
         }
 
         // How many times a start step plays its sound (the driver's loop count, 0 until stopped): the argument's low
@@ -1877,7 +1877,7 @@ namespace mm
     void Sound_Shutdown()
     {
         sdk::FlushCache(0);
-        sdk::sceSifCallRpc(globals::soundRpcClient, 0, 0, GuestPtr<void>{globals::kSoundRpcSend}, 0x100, globals::soundRpcReply, 64, 0u, 0u);
+        sdk::sceSifCallRpc(globals::soundRpcClient, 0, 0, globals::soundRpcSend, 0x100, globals::soundRpcReply, 64, 0u, 0u);
     }
 
     PORT_FN(Sound_Shutdown);
@@ -1912,9 +1912,9 @@ namespace mm
             }
             port::accountCycles(10001u * 32u); // the original's 10000 empty turns: the IOP runs meanwhile and registers the server
         } while (port::load<uint32_t>(globals::soundRpcClient.address + 0x24u) == 0u);
-        port::store<uint32_t>(globals::kSoundRpcSend, globals::soundStatus.address);
+        *globals::soundRpcSend.as<uint32_t>() = globals::soundStatus.address;
         sdk::FlushCache(0);
-        sdk::sceSifCallRpc(globals::soundRpcClient, 1, 0, GuestPtr<void>{globals::kSoundRpcSend}, 0x100, globals::soundRpcReply, 64, 0u, 0u);
+        sdk::sceSifCallRpc(globals::soundRpcClient, 1, 0, globals::soundRpcSend, 0x100, globals::soundRpcReply, 64, 0u, 0u);
         globals::soundCmdIndex = 0;
         globals::soundCmdSent = 0;
         globals::soundVoicesQueued = 0;

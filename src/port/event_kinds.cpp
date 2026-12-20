@@ -293,13 +293,12 @@ namespace mm
     }
 
     // Text 0: the complaint the introduced specialist settles (pick), in one of its wordings; 0 for other indexes.
-    int EvAdoption_Text(GuestPtr<EventData> data, GuestPtr<CityScene>, int index)
+    GuestPtr<char> EvAdoption_Text(GuestPtr<EventData> data, GuestPtr<CityScene>, int index)
     {
         const GuestPtr<EvAdoptionData> adoption = data.as<EvAdoptionData>();
         if (index != 0)
-            return 0;
-        const uint32_t pick = adoption->pick;
-        return Claim_PickVariant((GuestPtr<ClaimSpecialist>::of(adoption->specialists[0]) + static_cast<int32_t>(pick))->claim);
+            return null;
+        return Claim_GetText(adoption->specialists[adoption->pick].claim);
     }
 
     // The talk's questions and actions. A specialist's family is the first of its building type (globals::firstFamily) that the city
@@ -321,7 +320,7 @@ namespace mm
                 family = (family + 1u) & 0xFFFFu;
             return family & 0xFFFFu;
         };
-        switch (static_cast<uint32_t>(mode))
+        switch (mode)
         {
         case 0:
         {
@@ -1263,7 +1262,7 @@ namespace mm
             CityScene_AddApplicantFamily(city, family, 1);
             Sound_PlaySe(se::kNewApplicant, 0, kOwnPitch, 0.0f, 0.0f);
         };
-        switch (static_cast<uint32_t>(mode))
+        switch (mode)
         {
         case 0:
         case 1:
@@ -1640,7 +1639,7 @@ namespace mm
         const GuestPtr<EvCultData> cult = data.as<EvCultData>();
         // The family of an actor applies to move in.
         const auto apply = [&](int index) { CityScene_AddApplicantFamily(city, cult->actors[index].family, 1); };
-        switch (static_cast<uint32_t>(mode))
+        switch (mode)
         {
         case 0:
             apply(cult_cast::kAsuka);
@@ -1861,7 +1860,7 @@ namespace mm
         const auto price = [&] {
             return static_cast<int32_t>(globals::deliveryItem(delivery->entry, delivery->month)->price);
         };
-        switch (static_cast<uint32_t>(mode))
+        switch (mode)
         {
         case 0:
             return delivery->entry;
@@ -2113,7 +2112,7 @@ namespace mm
             break;
         case 4:
         {
-            if (!(city->clock < party->partyTime))
+            if (city->clock >= party->partyTime)
             {
                 data->var = 5;
                 break;
@@ -2466,7 +2465,7 @@ namespace mm
     {
         if (city->map->population < globals::stageState->quota)
             return 0;
-        return !(CityScene_MissionProgress(city) < globals::stageState->missionTarget);
+        return CityScene_MissionProgress(city) >= globals::stageState->missionTarget;
     }
 
     // ---- msg
@@ -2556,14 +2555,14 @@ namespace mm
                 Sound_PlaySe(se::kPoorPayday, 0, kOwnPitch, 0.0f, 0.0f);
             else
             {
-                stage->salary = static_cast<uint32_t>(stage->salary) + 2500u;
+                stage->salary += 2500;
                 if (stage->salary < 0)
                     stage->salary = 0x7FFFFFFF;
                 Sound_PlaySe(se::kGoodPayday, 0, kOwnPitch, 0.0f, 0.0f);
                 result = 1;
             }
             const int32_t salary = stage->salary;
-            stage->money = static_cast<uint32_t>(stage->money) + static_cast<uint32_t>(salary);
+            stage->money += salary;
             if (stage->money < 0)
                 stage->money = salary > 0 ? 0x7FFFFFFF : 0;
             city->paydayScore = 0;
@@ -3290,12 +3289,12 @@ namespace mm
                                    4u * static_cast<uint32_t>(globals::familiesLeftSincePayday);
             if (static_cast<int32_t>(score) >= 100)
             {
-                stage->salary = static_cast<uint32_t>(stage->salary) + 1250u;
+                stage->salary += 1250;
                 if (stage->salary < 0)
                     stage->salary = 0x7FFFFFFF;
             }
             const int32_t salary = stage->salary;
-            stage->money = static_cast<uint32_t>(stage->money) + static_cast<uint32_t>(salary);
+            stage->money += salary;
             if (stage->money < 0)
                 stage->money = salary > 0 ? 0x7FFFFFFF : 0;
             city->paydayScore = 0;
@@ -3464,7 +3463,7 @@ namespace mm
         shopping->shop = serial;
         const GuestPtr<ShoppingList> list = globals::shoppingList(serial);
         globals::shoppingSerial = serial + 1;
-        if (!(serial + 1 < globals::shoppingListCount))
+        if (serial + 1 >= globals::shoppingListCount)
             globals::shoppingSerial = 0;
         sdk::memcpy(frame.at(&Locals::wanted), GuestPtr<uint16_t>::of(list->goods[0]), 8);
         int remaining = 0;
@@ -3510,7 +3509,7 @@ namespace mm
                         slot->person = seller->index;
                         shopping->prices[k] = Goods_GetPrice(goods);
                         --remaining;
-                        shopping->bill = static_cast<uint32_t>(shopping->bill) + static_cast<uint32_t>(Goods_GetPrice(goods));
+                        shopping->bill += Goods_GetPrice(goods);
                         if (remaining <= 0)
                         {
                             const uint32_t thousands = static_cast<uint32_t>(shopping->bill / 1000) + 1u;
@@ -3617,7 +3616,7 @@ namespace mm
         const GuestPtr<EvShoppingData> shopping = data.as<EvShoppingData>();
         const GuestPtr<uint16_t> goods = GuestPtr<uint16_t>::of(globals::shoppingList(shopping->shop)->goods[0]);
         const auto bag = [&] { return city->bag; };
-        switch (static_cast<uint32_t>(mode))
+        switch (mode)
         {
         case 0:
             return shopping->goodsCount - 1;
@@ -3650,7 +3649,7 @@ namespace mm
                 if (!slot)
                     continue;
                 const GuestPtr<GoodsRecord> record = globals::goodsAt(slot->group, slot->index);
-                shopping->refund = static_cast<uint32_t>(shopping->refund) + static_cast<uint32_t>(Goods_GetPrice(record));
+                shopping->refund += Goods_GetPrice(record);
                 Bag_RemoveSlot(bag(), slot);
             }
             return 0;

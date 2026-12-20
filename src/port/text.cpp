@@ -11,19 +11,22 @@ namespace mm
     // two digits).
     void Text_FormatTimeRange(GuestPtr<char> out, int fromMinute, int toMinute)
     {
-        const auto put = [](uint32_t at, int minute) {
+        const auto put = [](GuestPtr<char> at, int minute) {
             const int hour = minute / 60;
             if (hour / 10 != 0)
-                port::store<uint8_t>(at++, static_cast<uint8_t>('0' + hour / 10));
-            port::store<uint8_t>(at, static_cast<uint8_t>('0' + hour % 10));
-            port::store<uint8_t>(at + 1u, ':');
-            port::store<uint8_t>(at + 2u, static_cast<uint8_t>('0' + minute % 60 / 10));
-            port::store<uint8_t>(at + 3u, static_cast<uint8_t>('0' + minute % 60 % 10));
-            port::store<uint8_t>(at + 4u, 0);
+            {
+                *at = static_cast<char>('0' + hour / 10);
+                ++at;
+            }
+            at[0] = static_cast<char>('0' + hour % 10);
+            at[1] = ':';
+            at[2] = static_cast<char>('0' + minute % 60 / 10);
+            at[3] = static_cast<char>('0' + minute % 60 % 10);
+            at[4] = 0;
         };
-        put(out.address, fromMinute);
+        put(out, fromMinute);
         sdk::strcat(out, globals::kTimeRangeDash);
-        put(out.address + static_cast<uint32_t>(sdk::strlen(out)), toMinute);
+        put(out + sdk::strlen(out), toMinute);
     }
 
     namespace

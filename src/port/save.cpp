@@ -88,7 +88,7 @@ namespace mm
         const GuestPtr<int32_t> result = GuestPtr<int32_t>::of(mc->result);
         const auto advance = [&] { mc->state = mc->state + 1; };
         const auto isDone = [&] { return McQueue_IsDone(queue, mc->request) != 0; };
-        switch (static_cast<uint32_t>(mc->state))
+        switch (mc->state)
         {
         case 0:
         case 5:
@@ -368,7 +368,7 @@ namespace mm
             *card = i / 8;
             return globals::saveSlotFolder(i);
         }
-        return GuestPtr<char>{0u};
+        return null;
     }
 
     // A card is usable when it is a PS2 memory card (type 2) and its word at kCardFormatted is 0.
@@ -585,7 +585,7 @@ namespace mm
                 return globals::saveSlotFolder(i);
             }
         }
-        return GuestPtr<char>{0u};
+        return null;
     }
 
     // The load screen's slot list, one slot per call. The newest of the 16 slots is found first (a slot counts when its size is
@@ -682,12 +682,12 @@ namespace mm
         sdk::sceScfGetLocalTimefromRTC(frame.at(&Locals::clock).as<uint8_t>());
         const int32_t year = 2000 + fromBcd(clock.year);
         const int32_t day = fromBcd(clock.day);
-        const uint32_t yearText = frame.at(&Locals::yearText).address, dayText = frame.at(&Locals::dayText).address;
-        const uint32_t hourText = frame.at(&Locals::hourText).address, minuteText = frame.at(&Locals::minuteText).address;
-        Text_FormatPadded(GuestPtr<char>{yearText}, year, 4);
-        Text_FormatPadded(GuestPtr<char>{dayText}, day, 2);
-        Text_FormatPadded(GuestPtr<char>{hourText}, fromBcd(clock.hour), 2);
-        Text_FormatPadded(GuestPtr<char>{minuteText}, fromBcd(clock.minute), 2);
+        const GuestPtr<char> yearText = GuestPtr<char>::of(frame->yearText[0]), dayText = GuestPtr<char>::of(frame->dayText[0]);
+        const GuestPtr<char> hourText = GuestPtr<char>::of(frame->hourText[0]), minuteText = GuestPtr<char>::of(frame->minuteText[0]);
+        Text_FormatPadded(yearText, year, 4);
+        Text_FormatPadded(dayText, day, 2);
+        Text_FormatPadded(hourText, fromBcd(clock.hour), 2);
+        Text_FormatPadded(minuteText, fromBcd(clock.minute), 2);
         uint32_t suffix = 0;
         switch (day % 10)
         {
@@ -1003,7 +1003,28 @@ namespace mm
         }
         if (state == 0)
             return 0;
-        return state < 23 || !(state < 100) ? 1 : 2;
+        return state < 23 || state >= 100 ? 1 : 2;
+    }
+
+    namespace
+    {
+        // icon.sys, what the PS2's browser shows of a save folder.
+        struct IconSys
+        {
+            char magic[6];             // +0x000 "PS2D"
+            uint16_t lineBreak;        // +0x006 where the title's second line starts, in bytes
+            uint8_t unk_008[4];
+            uint32_t transparency;     // +0x00C of the background, 0x80 opaque
+            uint8_t background[0x40];  // +0x010 its four corners' colours, left black
+            Vec4 lightDirections[3];   // +0x050
+            Vec4 lightColours[3];      // +0x080
+            Vec4 ambient;              // +0x0B0
+            char title[0x44];          // +0x0C0
+            char iconFiles[3][0x40];   // +0x104 shown, while it is copied, while it is deleted
+            uint8_t unk_1C4[0x200];
+        };
+        static_assert(offsetof(IconSys, transparency) == 0xC && offsetof(IconSys, lightDirections) == 0x50 && offsetof(IconSys, ambient) == 0xB0 &&
+                      offsetof(IconSys, title) == 0xC0 && offsetof(IconSys, iconFiles) == 0x104 && sizeof(IconSys) == 0x3C4);
     }
 
     // Writes icon.sys of a save folder on the memory card: the PS2 icon description (the "PS2D" header, the title split at the line
@@ -1014,24 +1035,22 @@ namespace mm
     // `result`. The result is the queue position after the close.
     int McSave_WriteIconSys(GuestPtr<void> queue, int port, GuestPtr<void> title, GuestPtr<int32_t> result)
     {
-        const GuestPtr<char> image{globals::kIconSysImage};
-        sdk::memset(image, 0, 0x3C4);
-        sdk::strcpy(image, globals::kIconSysMagic);
-        port::store<uint16_t>(globals::kIconSysImage + 6u, static_cast<uint16_t>(sdk::strlen(globals::kIconSysTitle)));
-        port::store<uint32_t>(globals::kIconSysImage + 0xCu, 0x80u);
-        // Light directions (0x1F6640), light colours (0x1F6670) and the ambient colour (0x1F66A0), four floats each.
-        static constexpr uint32_t kLights[] = {
-            0x00000000u, 0x3FC00000u, 0x3F000000u, 0x3F800000u, 0x3FC00000u, 0xBF000000u, 0x3F000000u, 0x3F800000u,
-            0xBFC00000u, 0x3F000000u, 0x3F000000u, 0x3F800000u, 0x3F333333u, 0x3F333333u, 0x3F333333u, 0x3F800000u,
-            0x3E4CCCCDu, 0x3E4CCCCDu, 0x3E4CCCCDu, 0x3F800000u, 0x3E4CCCCDu, 0x3E4CCCCDu, 0x3E4CCCCDu, 0x3F800000u,
-            0x3EE66666u, 0x3EE66666u, 0x3EE66666u, 0x3F800000u};
-        for (uint32_t i = 0; i < 28; ++i)
-            port::store<uint32_t>(globals::kIconSysImage + 0x50u + 4u * i, kLights[i]);
-        sdk::memcpy(image + 0xC0, title, 68);
-        sdk::strcpy(image + 0x104, globals::kIconSysIconName);
-        sdk::strcpy(image + 0x144, globals::kIconSysIconName);
-        sdk::strcpy(image + 0x184, globals::kIconSysIconName);
-        const int opened = McQueue_Open(GuestPtr<void>{0u}, port, globals::kIconSysFileName, 0x203,
+        const GuestPtr<IconSys> icon = globals::iconSysImage.as<IconSys>();
+        sdk::memset(icon, 0, sizeof(IconSys));
+        sdk::strcpy(GuestPtr<char>::of(icon->magic[0]), globals::kIconSysMagic);
+        icon->lineBreak = static_cast<uint16_t>(sdk::strlen(globals::kIconSysTitle));
+        icon->transparency = 0x80;
+        icon->lightDirections[0] = Vec4{0.0f, 1.5f, 0.5f, 1.0f};
+        icon->lightDirections[1] = Vec4{1.5f, -0.5f, 0.5f, 1.0f};
+        icon->lightDirections[2] = Vec4{-1.5f, 0.5f, 0.5f, 1.0f};
+        icon->lightColours[0] = Vec4{0.7f, 0.7f, 0.7f, 1.0f};
+        icon->lightColours[1] = Vec4{0.2f, 0.2f, 0.2f, 1.0f};
+        icon->lightColours[2] = Vec4{0.2f, 0.2f, 0.2f, 1.0f};
+        icon->ambient = Vec4{0.45f, 0.45f, 0.45f, 1.0f};
+        sdk::memcpy(GuestPtr<char>::of(icon->title[0]), title, sizeof(IconSys::title));
+        for (int file = 0; file < 3; ++file)
+            sdk::strcpy(GuestPtr<char>::of(icon->iconFiles[file][0]), globals::kIconSysIconName);
+        const int opened = McQueue_Open(null, port, globals::kIconSysFileName, 0x203,
                                         globals::kIconSysFile);
         while (McQueue_IsDone(queue, opened) == 0)
         {
@@ -1039,8 +1058,8 @@ namespace mm
             port::checkpoint();
         }
         const int fd = *globals::kIconSysFile;
-        McQueue_Write(GuestPtr<void>{0u}, fd, image, 0x3C4, null);
-        McQueue_Close(GuestPtr<void>{0u}, fd, result);
+        McQueue_Write(null, fd, icon, sizeof(IconSys), null);
+        McQueue_Close(null, fd, result);
         return globals::mcQueueTail;
     }
 

@@ -239,13 +239,13 @@ namespace mm
         colour->x = 1.0f;
         colour->y = 1.0f;
         colour->z = 1.0f;
-        port::store<int32_t>(packet::addressOf(colour->w), 0);
+        colour->w = fromBits(0);
         ++phone->ringFrames;
         const int32_t frames = phone->ringFrames;
         if ((divide(frames, 0x54) & 1) == 0)
         {
             Sound_PlaySe(se::kPhoneRings, 0, kOwnPitch, 0.0f, 0.0f);
-            port::store<int32_t>(packet::addressOf(colour->w), ((frames >> 1) & 1) != 0 ? 0xC : 0);
+            colour->w = fromBits(((frames >> 1) & 1) != 0 ? 0xC : 0);
         }
         const int distance = sdk::abs(phone->iconSlide);
         const ps2f slide = fromInt(10 - distance) / 10.0f;

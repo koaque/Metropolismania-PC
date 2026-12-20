@@ -27,9 +27,9 @@ namespace mm
     void Vehicle_Draw(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> person, GuestPtr<Vec4> colour,
                     int flags, GuestPtr<Vec4> place)
     {
-        if (!(globals::instanceCount + 1 < 1800))
+        if (globals::instanceCount + 1 >= 1800)
             return;
-        if (!(globals::instanceLimitedCount + 1 < globals::instanceLimit))
+        if (globals::instanceLimitedCount + 1 >= globals::instanceLimit)
             return;
         person->flags |= person_flag::kDrawn;
         port::GuestFrame<0x70> frame; // Map_SampleHeight's stack vectors land where they did in the original
@@ -56,7 +56,7 @@ namespace mm
             return;
         const int clock = city->clock;
         const bool night = clock >= clockTime(17) || clock < clockTime(4);
-        port::store<int32_t>(colour.field(&Vec4::w).address, night && person->target != kNoPerson ? 12 : 0); // colour table entry
+        colour->w = fromBits(night && person->target != kNoPerson ? 12 : 0); // colour table entry
         const int homeType = Map_GetRecord(city->map, person->home)->type;
         const int node = homeType == types::kSpacemansHome ? 7 : homeType == types::kCavemansHome ? 8 : person->index % 7;
         const GuestPtr<A3DObject> model = cls->parts[0].as<A3DObject>();
@@ -86,8 +86,8 @@ namespace mm
         {
             using namespace vu0;
             port::GuestFrame<0xF0> frame;
-            const uint32_t sp = frame.ptr().address;
-            const GuestPtr<Vec4> turn{sp + 0x70u}, goal{sp + 0xB0u}, here{sp + 0xC0u}, way{sp + 0xD0u}, step{sp + 0xE0u};
+            const GuestPtr<Vec4> turn = frame.local<Vec4>(0x70), goal = frame.local<Vec4>(0xB0), here = frame.local<Vec4>(0xC0),
+                                 way = frame.local<Vec4>(0xD0), step = frame.local<Vec4>(0xE0);
             const ps2f pi = 3.1415927f, twoPi = 6.2831855f, halfPi = 1.5707964f;
             const ps2f quarterPi = 0.7853982f, threeQuartersPi = 2.3561945f;
             const ps2f eighthPi = 0.3926991f, threeEighthsPi = 1.1780972f;

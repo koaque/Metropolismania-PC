@@ -129,8 +129,8 @@ namespace mm
     {
         using namespace vu0;
         port::GuestFrame<0xF0> frame;
-        const uint32_t sp = frame.ptr().address;
-        const GuestPtr<Vec4> direction{sp + 0x40u}, facing{sp + 0x50u}, playerMatrix{sp + 0x60u}, turn{sp + 0xA0u}, dot{sp + 0xE0u};
+        const GuestPtr<Vec4> direction = frame.local<Vec4>(0x40), facing = frame.local<Vec4>(0x50), playerMatrix = frame.local<Vec4>(0x60),
+                             turn = frame.local<Vec4>(0xA0), dot = frame.local<Vec4>(0xE0);
         const int pose = static_cast<int16_t>(person->flags) & person_flag::kLook;
         const int part = (pose != 0 || (person->family & 1u) != 0) ? pose : 3;
         const GuestPtr<A3DObject> model = cls->parts[part].as<A3DObject>();
@@ -155,8 +155,8 @@ namespace mm
             direction->z = -root()->slot.matrix[0].x;
             Vec3_Normalize(direction, direction);
         }
-        const auto slotPerson = [](int i) { return GuestPtr<int32_t>{globals::charTypeSlots.address + 4u * static_cast<uint32_t>(i)}; };
-        const auto slotTimer = [](int i) { return GuestPtr<int32_t>{globals::charTypeTimers.address + 4u * static_cast<uint32_t>(i)}; };
+        const auto slotPerson = [](int i) { return globals::charTypeSlots + i; };
+        const auto slotTimer = [](int i) { return globals::charTypeTimers + i; };
         const auto slotFacing = [](int i) { return globals::charTypeFacings + i; };
         int slot = -1;
         for (int i = 0; i < 25; ++i)
@@ -449,9 +449,9 @@ namespace mm
     {
         using namespace vu0;
         port::GuestFrame<0x150> frame;
-        const uint32_t sp = frame.ptr().address;
-        const GuestPtr<Vec4> goal{sp + 0x80u}, here{sp + 0x90u}, way{sp + 0xA0u}, playerMatrix{sp + 0xB0u};
-        const GuestPtr<Vec4> turn{sp + 0xF0u}, moved{sp + 0x130u}, distance{sp + 0x140u};
+        const GuestPtr<Vec4> goal = frame.local<Vec4>(0x80), here = frame.local<Vec4>(0x90), way = frame.local<Vec4>(0xA0),
+                             playerMatrix = frame.local<Vec4>(0xB0);
+        const GuestPtr<Vec4> turn = frame.local<Vec4>(0xF0), moved = frame.local<Vec4>(0x130), distance = frame.local<Vec4>(0x140);
         const ps2f pi = 3.1415927f, twoPi = 6.2831855f, halfPi = 1.5707964f;
         const ps2f quarterPi = 0.7853982f, threeQuartersPi = 2.3561945f;
         const ps2f eighthPi = 0.3926991f, threeEighthsPi = 1.1780972f;
@@ -631,7 +631,7 @@ namespace mm
         *cursor = Map_GetTileObject(city->map, xOf(tile), zOf(tile))->firstPerson;
         while (const GuestPtr<MapPerson> other = People_Next(city->map, cursor))
         {
-            if (!(person->index < other->index))
+            if (person->index >= other->index)
                 return 0;
             if (groundDistance(*person, *other, offset) <= 0.25f)
                 return 1;
@@ -945,7 +945,7 @@ namespace mm
             }
             return static_cast<uint32_t>(person->target);
         };
-        switch (static_cast<uint32_t>(*activity))
+        switch (*activity)
         {
         case activity::kField:
             destination = Person_TargetField(city, person) & 0xFFFFu;
@@ -1040,19 +1040,19 @@ namespace mm
     {
         // The model of a person drawn with a class: part 0 to 3 by the low bits of the person's flags, else (flags 0) part 0 for an
         // odd family and part 3 for an even one.
-        uint32_t personPart(GuestPtr<CharClass> cls, GuestPtr<MapPerson> person)
+        GuestPtr<A3DObject> personPart(GuestPtr<CharClass> cls, GuestPtr<MapPerson> person)
         {
             uint32_t index = static_cast<uint32_t>(person->flags) & person_flag::kLook;
             if (index == 0)
                 index = (person->family & 1u) != 0 ? 0u : 3u;
-            return cls->parts[index].address;
+            return cls->parts[index].as<A3DObject>();
         }
 
         // Whether a model still fits the frame's draw budget (two counters, at 0x1BDA28 against 0x708 and at 0x1BDA34 against the
         // limit at 0x1BD980), by its node count.
-        bool withinDrawBudget(uint32_t model)
+        bool withinDrawBudget(GuestPtr<A3DObject> model)
         {
-            const int32_t cost = GuestPtr<A3DObject>{model}->model->nodeCount;
+            const int32_t cost = model->model->nodeCount;
             return cost + globals::instanceCount < 1800 && cost + globals::instanceLimitedCount < globals::instanceLimit;
         }
 
@@ -1072,7 +1072,7 @@ namespace mm
     void Person_Draw(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> person, GuestPtr<Vec4> colour, int mode, GuestPtr<int32_t> position, int animation)
     {
         port::GuestFrame<0xC0> frame; // the callees' frames land where they did under the original's
-        const uint32_t model = personPart(cls, person);
+        const GuestPtr<A3DObject> model = personPart(cls, person);
         if (!withinDrawBudget(model))
             return;
         person->flags |= person_flag::kDrawn;
@@ -1105,11 +1105,10 @@ namespace mm
         const GuestPtr<Vec4> place = position.as<Vec4>(); // x, y, z and the heading
         if (!(place->y <= 0.5f))
             return;
-        const GuestPtr<A3DObject> drawn{model};
-        sdk::sceVu0RotMatrixY(GuestPtr<Vec4>::of(drawn->matrix), globals::kIdentityMatrix, place->w);
-        drawn->matrix[3].x = place->x;
-        drawn->matrix[3].y = place->y;
-        drawn->matrix[3].z = place->z;
+        sdk::sceVu0RotMatrixY(GuestPtr<Vec4>::of(model->matrix), globals::kIdentityMatrix, place->w);
+        model->matrix[3].x = place->x;
+        model->matrix[3].y = place->y;
+        model->matrix[3].z = place->z;
         uint16_t &animFrame = person->animFrame;
         if ((person->flags & person_flag::kWalking) == 0)
         {
@@ -1118,9 +1117,9 @@ namespace mm
             else if (animation == 6)
                 animFrame = 0;
         }
-        const int length = sdk::fptosi(A3D_GetAnimLength(GuestPtr<A3DObject>{model}, animation));
+        const int length = sdk::fptosi(A3D_GetAnimLength(model, animation));
         animFrame += static_cast<uint16_t>(globals::animFrameSteps[animation]);
-        if (!(static_cast<int32_t>(animFrame) < length))
+        if (static_cast<int32_t>(animFrame) >= length)
         {
             const int32_t restart = globals::animRestarts[animation];
             if (restart == -1)
@@ -1135,11 +1134,11 @@ namespace mm
         const uint32_t activity = Schedule_GetActivity(city, person);
         const int shifted = (activity & 0x80u) != 0 ? 1 : 0;
         const int cult = (person->flags & person_flag::kCultRecruit) != 0 ? 1 : 0;
-        A3D_AnimateCharacter(GuestPtr<A3DObject>{model}, animation, fromInt(animFrame));
-        A3DObject_UpdateMatrices(GuestPtr<A3DObject>{model});
+        A3D_AnimateCharacter(model, animation, fromInt(animFrame));
+        A3DObject_UpdateMatrices(model);
         if (animation != 5 && Family_GetFriendship(person->family, person->member) >= 48)
             Person_TurnToPlayer(cls, city, person);
-        Instance_DrawModelEx(GuestPtr<A3DObject>{model}, colour, mode, claimed,
+        Instance_DrawModelEx(model, colour, mode, claimed,
                              activity & 0x7Fu, shifted, cult, umbrella);
     }
 
@@ -1158,7 +1157,7 @@ namespace mm
         };
         static_assert(sizeof(Locals) == 0xB0);
         port::GuestFrameOf<Locals> frame;
-        uint32_t model;
+        GuestPtr<A3DObject> model;
         uint32_t activity;
         if (person)
         {
@@ -1171,17 +1170,17 @@ namespace mm
         {
             const uint32_t part = Family_Get(family, 0)->members[member].look;
             const uint32_t index = part != 0 ? part : ((family & 1u) != 0 ? 0u : 3u); // any look, as the original reads it
-            model = (GuestPtr<GuestPtr<void>>::of(cls->parts[0]) + static_cast<int32_t>(index))->address;
+            model = GuestPtr<GuestPtr<void>>::of(cls->parts[0])[static_cast<int32_t>(index)].as<A3DObject>();
             activity = Schedule_BusinessActivity(city, family, member);
             frame->claimed = 0;
             Talk_LookupPose(city->talk, family, member, frame.at(&Locals::claimed));
         }
         for (int row = 0; row < 4; ++row)
-            GuestPtr<A3DObject>{model}->matrix[row] = matrix[row];
+            model->matrix[row] = matrix[row];
         const ps2f now = *phase;
         if (!(now < 0.0f))
         {
-            const ps2f length = A3D_GetAnimLength(GuestPtr<A3DObject>{model}, *mesh);
+            const ps2f length = A3D_GetAnimLength(model, *mesh);
             const ps2f next = *phase + 2.0f;
             *phase = next;
             if (!(next < length))
@@ -1194,9 +1193,9 @@ namespace mm
         const int cult = person && (person->flags & person_flag::kCultRecruit) != 0 ? 1 : 0;
         if (!withinDrawBudget(model))
             return;
-        A3D_AnimateCharacter(GuestPtr<A3DObject>{model}, *mesh, *phase);
-        A3DObject_UpdateMatrices(GuestPtr<A3DObject>{model});
-        Instance_DrawModelEx(GuestPtr<A3DObject>{model}, colour, 0, frame->claimed,
+        A3D_AnimateCharacter(model, *mesh, *phase);
+        A3DObject_UpdateMatrices(model);
+        Instance_DrawModelEx(model, colour, 0, frame->claimed,
                              activity & 0x7Fu, shifted, cult, 4);
     }
 
@@ -1689,7 +1688,6 @@ namespace mm
         port::GuestFrame<0xF0> frame;
         if ((person->index & 7) != (globals::frameCounter & 7))
             return kNoTile;
-        const uint32_t sp = frame.ptr().address;
         const GuestPtr<MapObject> dest = Map_GetRecord(city->map, person->inside);
         const auto links = [](GuestPtr<MapObject> block) { return block.field(&MapObject::roadLinks); };
         const auto linksTo = [&](GuestPtr<MapObject> block, uint16_t to) {
@@ -1766,7 +1764,7 @@ namespace mm
         here = Map_GetTileFirstObject(city->map, tile);
         if (peopleInside(here) && Map_TileIndexWalkable(city->map, here->entranceTile) != 0)
             return advance(here->entranceTile);
-        const GuestPtr<Vec4> from{sp + 0xE0u}, to{sp + 0xD0u}, result{sp + 0xC0u};
+        const GuestPtr<Vec4> from = frame.local<Vec4>(0xE0), to = frame.local<Vec4>(0xD0), result = frame.local<Vec4>(0xC0);
         if (tileDistanceIn(from, to, result, here->tile, dest->tile) < 8.0f)
             return advance(dest->tile);
         const int x = xOf(here->tile), z = zOf(here->tile);

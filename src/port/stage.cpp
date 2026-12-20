@@ -296,13 +296,13 @@ namespace mm
         port::GuestFrame<0x30> frame;
         if (scene->phase == 0)
         {
-            const uint32_t number = frame.ptr().address + 0x2Cu;
-            Text_FormatPadded(GuestPtr<char>{number}, scene->stage, 3);
+            const GuestPtr<char> number = frame.local<char>(0x2C);
+            Text_FormatPadded(number, scene->stage, 3);
             makeCaptionBox(scene, 0xD, 1);
             TextBox_SetCharSize(scene->caption, screen::size(18), screen::size(13), screen::size(21), screen::size(20));
             TextBox_SetPos(scene->caption, screen::x(200), screen::y(100), -0x100000);
             TextBox_SetText(scene->caption, globals::kStageTextStage, 0);
-            TextBox_AppendText(scene->caption, GuestPtr<char>{number}, 0);
+            TextBox_AppendText(scene->caption, number, 0);
             nextCaptionPhase(scene);
         }
         drawCaptionScene(scene);
@@ -539,7 +539,7 @@ namespace mm
             }
             case 1:
                 scene->fade -= 4;
-                if (!(scene->fade > 0))
+                if (scene->fade <= 0)
                     nextStep();
                 break;
             case 2:
@@ -624,7 +624,7 @@ namespace mm
         {
             scene->animTime = 0.0f;
             const int32_t following = scene->nextAnimation;
-            if (!(following < 0))
+            if (following >= 0)
             {
                 scene->animation = following;
                 scene->nextAnimation = -1;
@@ -645,17 +645,12 @@ namespace mm
         const int32_t stage = scene->stage;
         const uint32_t row = stage < 8 ? stage : 7;
         const uint32_t action = globals::stageSceneActions[(row << 3) + scene->step];
-        const auto nextPhase = [scene]() { scene->step = static_cast<uint8_t>(scene->step + 1); };
+        const auto nextPhase = [scene]() { ++scene->step; };
         // The caption box (caption) is deleted once the scene moves on.
         const auto goOn = [&]() {
             scene->phase = 0;
             nextPhase();
-            const uint32_t text = scene->caption.address;
-            if (text != 0u)
-            {
-                TextBox_dtor(GuestPtr<TextBox>{text}, 1);
-                scene->caption = null;
-            }
+            lifetime::destroy(scene->caption);
         };
         switch (action)
         {
@@ -828,7 +823,6 @@ namespace mm
     int LoadingScreen_Update(GuestPtr<LoadingScreen> loading, int fadeIn)
     {
         port::GuestFrame<0xA0> frame;
-        const uint32_t sp = frame.ptr().address;
         ++loading->frame;
         if (loading->frame < 20)
             return 0;
@@ -843,7 +837,7 @@ namespace mm
         else if (style == 0)
         {
             const ps2f pi = 3.1415927f;
-            const GuestPtr<Vec4> offset{sp + 0x50u}, turn{sp + 0x60u};
+            const GuestPtr<Vec4> offset = frame.local<Vec4>(0x50), turn = frame.local<Vec4>(0x60);
             *offset = *globals::kLoadingCircle;
             sdk::sceVu0RotMatrixZ(turn, globals::kIdentityMatrix, fromInt(loading->frame % 188) / 30.0f - pi);
             Math_MulMatVecVu0(offset, turn, offset);

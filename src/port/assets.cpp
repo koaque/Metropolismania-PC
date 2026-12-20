@@ -24,7 +24,7 @@ namespace mm
             for (int group = 0; group < 13; ++group, first += per)
             {
                 const GuestPtr<A3DMesh> mesh{data->meshes[first]};
-                if (!(static_cast<int32_t>(mesh->vertexCount) < 4))
+                if (static_cast<int32_t>(mesh->vertexCount) >= 4)
                     continue;
                 for (int32_t k = 0; k < per; ++k)
                 {

@@ -151,7 +151,7 @@ City events (visitors, requests, incidents, paydays).
 | `0x001942B0` | `void mm_EvCrazyCult_Update(EventData *data, CityScene *city)` | 992 | no | type 18: Update |
 | `0x00194690` | `int64_t mm_EvCrazyCult_Start(EventData *data, CityScene *city)` | 136 | no | type 18 "Crazy Cult": Start; the Zen Monk's and Shadow Monk's families and the first four Crazy Cult families as actors |
 | `0x00194720` | `int mm_EvAdoption_Answer(EventData *data, CityScene *city, ActorRef *actor, int mode)` | 116 | indirect | type 12: Answer; the specialists introduced by the boss apply (3 the one the town needs, 6 all that are left) |
-| `0x001949F0` | `int mm_EvAdoption_Text(EventData *data, CityScene *city, int index)` | 56 | no | type 12: Text; 0: the complaint the introduced specialist settles |
+| `0x001949F0` | `char *mm_EvAdoption_Text(EventData *data, CityScene *city, int index)` | 56 | no | type 12: Text; 0: the complaint the introduced specialist settles |
 | `0x00194A30` | `void mm_EvAdoption_Update(EventData *data, CityScene *city)` | 1452 | no | type 12: Update; the boss' lessons by phone: roads, applicants, talks, then the specialists who settle complaints |
 | `0x00194FE0` | `uint32_t mm_EvAdoption_Start(EventData *data, CityScene *city)` | 184 | no | type 12 "Adoption" (recruitment): Start; the boss (Boss' Home family, member 0) phones; the families with an application are listed, and the six specialists he can bring in copied |
 | `0x001950A0` | `uint32_t mm_EvUselessMiddleAged_Answer(EventData *data, CityScene *city, ActorRef *actor, int mode)` | 48 | indirect | type 7: Answer |

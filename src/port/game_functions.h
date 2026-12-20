@@ -155,7 +155,7 @@ inline constexpr uint32_t Person_ctor = 0x00135660u;
 inline constexpr uint32_t Event_RemoveClaims = 0x001356F0u;
 inline constexpr uint32_t Event_AddClaims = 0x00135770u;
 inline constexpr uint32_t ClaimIcon_GetColor = 0x001357F0u;
-inline constexpr uint32_t Claim_PickVariant = 0x00135860u;
+inline constexpr uint32_t Claim_GetText = 0x00135860u;
 inline constexpr uint32_t Claim_GetLine = 0x001358C0u;
 inline constexpr uint32_t Claim_GetSupplies = 0x00135940u;
 inline constexpr uint32_t Claim_GetGroup = 0x00135960u;
@@ -2348,8 +2348,8 @@ inline constexpr GameFunction kGameFunctions[] = {
     {"Claim_GetLine", addr::Claim_GetLine},
     {"Claim_GetList", addr::Claim_GetList},
     {"Claim_GetSupplies", addr::Claim_GetSupplies},
+    {"Claim_GetText", addr::Claim_GetText},
     {"Claim_Load", addr::Claim_Load},
-    {"Claim_PickVariant", addr::Claim_PickVariant},
     {"Clock_AddWrap", addr::Clock_AddWrap},
     {"Collide_MeshFloorBelow", addr::Collide_MeshFloorBelow},
     {"Collide_MeshNearestHit", addr::Collide_MeshNearestHit},
@@ -3825,8 +3825,8 @@ GuestPtr<PersonClass> Person_ctor(GuestPtr<PersonClass> cls, GuestPtr<CharTypeRe
 void Event_RemoveClaims(int listIndex);
 void Event_AddClaims(int listIndex);
 void ClaimIcon_GetColor(uint32_t icon, int level, GuestPtr<Vec4> colour);
-int Claim_PickVariant(uint32_t claim);
-int Claim_GetLine(int claim, int line);
+GuestPtr<char> Claim_GetText(uint32_t claim);
+GuestPtr<char> Claim_GetLine(int claim, int line);
 GuestPtr<ClaimSupply> Claim_GetSupplies(int index);
 GuestPtr<uint16_t> Claim_GetGroup(uint32_t index);
 GuestPtr<ClaimEntry> Claim_GetList(int index);
@@ -4159,7 +4159,7 @@ int Applicants_CountActive(GuestPtr<Applicants> applicants);
 void Applicants_LoadState(GuestPtr<Applicants> applicants, GuestPtr<McManager> mc);
 void Applicants_SaveState(GuestPtr<Applicants> applicants, GuestPtr<McManager> mc);
 int Applicants_Find(GuestPtr<Applicants> applicants, uint32_t family);
-int Applicants_FindFrom(GuestPtr<Applicants> applicants, GuestPtr<uint32_t> iterator, uint32_t state);
+GuestPtr<ApplicantEntry> Applicants_FindFrom(GuestPtr<Applicants> applicants, GuestPtr<uint32_t> iterator, uint32_t state);
 int Applicants_Add(GuestPtr<Applicants> applicants, int family, int month, uint16_t state);
 GuestPtr<Applicants> Applicants_Clear(GuestPtr<Applicants> applicants);
 void Applicants_Layout(GuestPtr<Applicants> applicants);
@@ -4997,7 +4997,7 @@ void EvCrazyCult_AsukaCalls(GuestPtr<EventData> data, GuestPtr<CityScene> city);
 void EvCrazyCult_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city);
 int64_t EvCrazyCult_Start(GuestPtr<EventData> data, GuestPtr<CityScene> city);
 int EvAdoption_Answer(GuestPtr<EventData> data, GuestPtr<CityScene> city, GuestPtr<ActorRef> actor, int mode);
-int EvAdoption_Text(GuestPtr<EventData> data, GuestPtr<CityScene> city, int index);
+GuestPtr<char> EvAdoption_Text(GuestPtr<EventData> data, GuestPtr<CityScene> city, int index);
 void EvAdoption_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city);
 uint32_t EvAdoption_Start(GuestPtr<EventData> data, GuestPtr<CityScene> city);
 uint32_t EvUselessMiddleAged_Answer(GuestPtr<EventData> data, GuestPtr<CityScene> city, GuestPtr<ActorRef> actor, int mode);

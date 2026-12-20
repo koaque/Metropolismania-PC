@@ -22,8 +22,8 @@ namespace mm
 
     // ---- the display
 
-    // Sets up the display: the display environment (0x1F5B10, a frame 8 units on: its first fields as the flag bits below), the draw
-    // environment (0x1F5B20) for the given width and a height worked out from the screen's, the double buffer (0x1F5AC0: width by
+    // Sets up the display: the draw environment (0x1F5B20, behind its GIF tag at 0x1F5B10) for the given width and a height worked
+    // out from the screen's, the double buffer (0x1F5AC0: width by
     // half the height, cleared) and a GIF packet made in a 0x60 byte block that sets five GS registers (the one tag at 0x1B2540
     // opens it; registers 6, 1, 5 and 5 again with 0x96002800) and is sent on DMA channel 2 before the block is freed.
     void Gs_InitDisplay(uint16_t width, int height)
@@ -31,28 +31,21 @@ namespace mm
         port::GuestFrame<0x80> frame;
         const GuestPtr<uint64_t> tag = frame.local<uint64_t>(0x60);
         const GuestPtr<GifPacket> packet = frame.local<GifPacket>(0x70);
-        tag[0] = port::load<uint64_t>(globals::kDisplayGifTagA);
-        tag[1] = port::load<uint64_t>(globals::kDisplayGifTagB);
+        tag[0] = globals::kDisplayGifTag[0];
+        tag[1] = globals::kDisplayGifTag[1];
         const GuestPtr<void> block = sdk::memalign(16, 96);
         const int channel = sdk::sceDmaGetChan(2);
-        port::store<uint64_t>(globals::kGsDisplaySetup, 0u);
-        port::store<uint64_t>(globals::kGsDisplaySetup + 8u, 0u);
-        port::store<uint16_t>(globals::kGsDisplaySetup,
-                              static_cast<uint16_t>((port::load<uint16_t>(globals::kGsDisplaySetup) & 0x8000u) | 0x8u));
-        port::store<uint8_t>(globals::kGsDisplaySetup + 1u,
-                             static_cast<uint8_t>((port::load<uint8_t>(globals::kGsDisplaySetup + 1u) & ~0x80u) | 0x80u));
-        port::store<uint8_t>(globals::kGsDisplaySetup + 7u,
-                             static_cast<uint8_t>((port::load<uint8_t>(globals::kGsDisplaySetup + 7u) & 0x0Fu) | 0x10u));
-        port::store<uint8_t>(globals::kGsDisplaySetup + 8u,
-                             static_cast<uint8_t>((port::load<uint8_t>(globals::kGsDisplaySetup + 8u) & 0xF0u) | 0xEu));
+        // The GIF tag over the draw environment: its 8 registers as address and data, the packet's end.
+        globals::gsDrawEnvTag[0] = 0x1000000000008008ull;
+        globals::gsDrawEnvTag[1] = 0xE;
         const int16_t wide = static_cast<int16_t>(width);
         const int half = height / 2;
         const int pages = ((half + 0x1F) / 32 + (height + 0x1F) / 32) << 6;
-        sdk::sceGsSetDefDrawEnv(globals::kGsDrawEnv, 0, wide, static_cast<int16_t>(pages), 0, 0);
-        port::store<uint64_t>(globals::kGsDisplaySetup + 0x30u, 0u);
+        sdk::sceGsSetDefDrawEnv(globals::gsDrawEnv, 0, wide, static_cast<int16_t>(pages), 0, 0);
+        globals::gsDrawEnvTag[6] = 0; // the environment's third register value
         sdk::FlushCache(0);
         sdk::sceGsSyncPath(0, 0);
-        sdk::sceGsPutDispEnv(GuestPtr<void>{globals::kGsDisplaySetup});
+        sdk::sceGsPutDrawEnv(globals::gsDrawEnvTag);
         sdk::sceGifPkInit(packet, block.as<uint32_t>());
         sdk::sceGifPkReset(packet);
         sdk::sceGifPkEnd(packet);
@@ -65,7 +58,7 @@ namespace mm
         sdk::sceGifPkTerminate(packet);
         sdk::FlushCache(0);
         sdk::sceGsSyncPath(0, 0);
-        sdk::sceDmaSend(channel, GuestPtr<void>{port::load<uint32_t>(packet.address + 4u)});
+        sdk::sceDmaSend(channel, packet->base);
         sdk::sceGsSyncPath(0, 0);
         sdk::free(block);
         sdk::sceGsSetDefDBuff(globals::kGsSetupBuffer, 0, wide, static_cast<int16_t>(half), 0, 0, 1);
@@ -133,7 +126,7 @@ namespace mm
         }
         const GuestPtr<uint32_t> tag{r->tag};
         r->id = tag[0] & 0x70000000u;
-        r->qwc = port::load<uint16_t>(tag.address);
+        r->qwc = tag[0] & 0xFFFFu;
         r->address = tag[1];
         r->vifCode0 = tag[2];
         r->vifCode1 = tag[3];
@@ -584,9 +577,9 @@ namespace mm
         const GuestPtr<TexFileHeader> image = sprite->image;
         sprite->frameX = static_cast<uint32_t>(frameX);
         sprite->frameY = static_cast<uint32_t>(frameY);
-        if (!(sprite->frameX < image->tilesAcross))
+        if (sprite->frameX >= image->tilesAcross)
             sprite->frameX = image->tilesAcross - 1u;
-        if (!(sprite->frameY < image->tilesDown))
+        if (sprite->frameY >= image->tilesDown)
             sprite->frameY = image->tilesDown - 1u;
         if (image->tilesAcross < sprite->frameX + sprite->clipWidth)
             sprite->clipWidth = image->tilesAcross - sprite->frameX;
@@ -820,7 +813,7 @@ namespace mm
         {
             // A 0x10-byte header with the track count, then each animation's tracks, then their keys (0x20 bytes each).
             uint32_t cursor = data()->animations.address;
-            model->trackCount = port::load<int32_t>(cursor);
+            model->trackCount = *data()->animations.as<int32_t>();
             cursor += 0x10u;
             data()->animations = GuestPtr<void>{cursor};
             for (int animation = 0; animation < data()->animationCount; ++animation)
@@ -909,7 +902,7 @@ namespace mm
 
     namespace
     {
-        void clearWorldMatrixDone(GuestPtr<A3DNode> node) { port::store<int32_t>(addressOf(node->slot.matrix[3].w), 0); }
+        void clearWorldMatrixDone(GuestPtr<A3DNode> node) { node->slot.matrix[3].w = fromBits(0); }
     }
 
     // Every node's world matrix: all marked not done, then each brought up to date after its parent.
@@ -977,7 +970,7 @@ namespace mm
         const int64_t entryV0 = port::guestV0Wide();
         const GuestPtr<A3DModel> data = model->model;
         const GuestPtr<A3DNode> nodes = data->nodes;
-        if (!(index < static_cast<int>(data->nodeCount)))
+        if (index >= static_cast<int>(data->nodeCount))
             return port::callGuest<int64_t>(sdk::addr::printf, globals::kChangeLuminosityError);
         const GuestPtr<A3DNode> node = nodes + index;
         if (node->mesh)
@@ -995,7 +988,7 @@ namespace mm
     {
         const GuestPtr<A3DModel> header{globals::asyncModelHeader};
         const auto done = [&]() { return FileQueue_IsDone(file, globals::modelLoadRequest) != 0; };
-        switch (static_cast<uint32_t>(globals::modelLoadState))
+        switch (globals::modelLoadState)
         {
         case 0:
             model->model = null;
@@ -1179,7 +1172,7 @@ namespace mm
             const GuestPtr<InstanceSlot> buffer = globals::instanceBuffers[globals::instanceBuffer], slot = buffer + globals::instanceCount;
             for (int row = 0; row < 4; ++row)
                 slot->matrix[row] = matrix[row];
-            port::store<int32_t>(addressOf(slot->matrix[3].w), mode);
+            slot->matrix[3].w = fromBits(mode);
             slot->colour = *colour;
             Dma_AppendCall(slot);
         }
@@ -1285,9 +1278,9 @@ namespace mm
             queueTableMesh(model, matrix(1), colour, meshOf(1) + umbrella, mode);
         if (cult != 0)
         {
-            const uint32_t part = globals::attachedPartModel.get().address;
-            globals::lastAttachedPart = GuestPtr<A3DObject>{part};
-            Instance_DrawMesh(GuestPtr<A3DObject>{part}, matrix(2), colour, 0, mode);
+            const GuestPtr<A3DObject> part = globals::attachedPartModel;
+            globals::lastAttachedPart = part;
+            Instance_DrawMesh(part, matrix(2), colour, 0, mode);
         }
         queueTableMesh(model, matrix(3), colour, meshOf(3) + offset3, mode);
         for (int i = 0; i < count() - 4; ++i)
@@ -1374,16 +1367,16 @@ namespace mm
     // segment and the next (the second table set in rain or snow). Both groups get fixed parameters.
     void LightSet_UpdateByClock(GuestPtr<LightSet> lights, int clock, int weather)
     {
-        const uint32_t set = weather != 0 ? 0x90u : 0u;
+        const int set = weather != 0 ? 12 : 0; // the second twelve rows, for rain and snow
         const ps2f t = sdk::fmodf(fromInt(clock), 7200.0f);
         const int segment = clock / 7200;
         int next = segment + 1;
         if (next >= 12)
             next -= 12;
         const ps2f rest = 7200.0f - t;
-        const auto blend = [&](uint32_t table, uint32_t component) {
-            const ps2f now = GuestPtr<ps2f>{table + set + 12u * static_cast<uint32_t>(segment) + 4u * component}[0];
-            const ps2f then = GuestPtr<ps2f>{table + set + 12u * static_cast<uint32_t>(next) + 4u * component}[0];
+        const auto blend = [&](GuestPtr<ps2f> table, int component) {
+            const ps2f now = table[3 * (set + segment) + component];
+            const ps2f then = table[3 * (set + next) + component];
             return (rest * now + t * then) / 7200.0f;
         };
         Vec4 &colourA = lights->groupA[1], &colourB = lights->groupB[1];
@@ -1519,7 +1512,7 @@ namespace mm
     void CityRender_UpdatePeople(GuestPtr<CityMap> map, GuestPtr<CityScene> city)
     {
         port::GuestFrame<0x70> frame; // the flag word at +0x6C
-        const uint32_t flagsAt = frame.ptr().address + 0x6Cu;
+        const GuestPtr<uint32_t> part = frame.local<uint32_t>(0x6C);
         const ps2f fogNear = city->cityCamera->base.fogNear;
         GuestPtr<TerrainEntry> node = GuestPtr<TerrainEntry>{addressOf(map->buckets[0])};
         do
@@ -1539,11 +1532,11 @@ namespace mm
                     const ps2f y = map->tiles[tile].height;
                     const ps2f z = footprintZ(tile, half);
                     const int mode = 1.0f + node->distance <= fogNear ? 0 : 2;
-                    port::store<uint32_t>(flagsAt, 0);
+                    *part = stack_part::kAlone;
                     const GuestPtr<MapObject> current = map->objects + node->object;
                     const GuestPtr<BuildingType> type = typeOf(current);
                     port::callGuest<void>(type->vtable->drawPeople,
-                                          x, y, z, type, facing, city, current, flagsAt, mode, map->people);
+                                          x, y, z, type, facing, city, current, part, mode, map->people);
                 }
             }
             node = GuestPtr<TerrainEntry>{node->next};
@@ -1566,7 +1559,7 @@ namespace mm
     void CityRender_CollectObjects(GuestPtr<CityMap> map, GuestPtr<CityScene> city)
     {
         port::GuestFrame<0xE0> frame; // the flag word at +0xDC
-        const uint32_t flagsAt = frame.ptr().address + 0xDCu;
+        const GuestPtr<uint32_t> part = frame.local<uint32_t>(0xDC);
         const GuestPtr<CityCamera> camera = city->cityCamera;
         const ps2f fogNear = camera->base.fogNear;
         ClaimMetLayer_BeginFrame(map->claimMet, globals::frameParity & 1u);
@@ -1593,7 +1586,7 @@ namespace mm
                         const ps2f x = footprintX(tile, half);
                         const ps2f z = footprintZ(tile, half);
                         uint32_t reached = node->object;
-                        port::store<uint32_t>(flagsAt, stack_part::kBottom);
+                        *part = stack_part::kBottom;
                         const ps2f distance = node->distance;
                         int mode;
                         if (camera->base.eye.y < -10.0f || fogNear < distance + half)
@@ -1608,18 +1601,18 @@ namespace mm
                             const GuestPtr<MapObject> level = map->objects + reached;
                             if (level->nextOnTile == kNoObject)
                             {
-                                const uint32_t flags = port::load<uint32_t>(flagsAt);
-                                if ((flags & stack_part::kMask) == stack_part::kBottom)
-                                    port::store<uint32_t>(flagsAt, flags & stack_part::kRoofSign);
+                                const uint32_t sign = *part & stack_part::kRoofSign;
+                                if ((*part & stack_part::kMask) == stack_part::kBottom)
+                                    *part = sign | stack_part::kAlone;
                                 else
-                                    port::store<uint32_t>(flagsAt, (flags & stack_part::kRoofSign) | (depth == lastType->maxStack ? stack_part::kTopOfFull : stack_part::kTop));
+                                    *part = sign | (depth == lastType->maxStack ? stack_part::kTopOfFull : stack_part::kTop);
                             }
                             lastType = typeOf(level);
-                            port::callGuest<void>(lastType->vtable->draw, x, y, z, lastType, facing, city, level, flagsAt, mode);
+                            port::callGuest<void>(lastType->vtable->draw, x, y, z, lastType, facing, city, level, part, mode);
                             const GuestPtr<MapObject> after = map->objects + reached;
                             if ((after->flags & object_flag::kClaimMet) != 0 && (after->flags & object_flag::kBuilt) != 0)
                             {
-                                const uint32_t count = after->variant & 0xFFu;
+                                const uint32_t count = after->variant;
                                 if (count != 0)
                                 {
                                     if (best < count)
@@ -1627,13 +1620,12 @@ namespace mm
                                         best = count;
                                         bestHeight = y;
                                     }
-                                    const uint32_t next = (count + 1u) & 0xFFu;
-                                    port::store<uint8_t>(addressOf(after->variant), static_cast<uint8_t>(next)); // the low byte
-                                    if (next >= 46)
-                                        port::store<uint8_t>(addressOf(after->variant), 0);
+                                    ++after->variant;
+                                    if (after->variant >= 46)
+                                        after->variant = 0;
                                 }
                             }
-                            port::store<uint32_t>(flagsAt, (port::load<uint32_t>(flagsAt) & stack_part::kRoofSign) | stack_part::kMiddle);
+                            *part = (*part & stack_part::kRoofSign) | stack_part::kMiddle;
                             y -= 0.8f;
                             reached = (map->objects + reached)->nextOnTile;
                         }

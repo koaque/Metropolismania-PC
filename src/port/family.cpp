@@ -351,7 +351,7 @@ namespace mm
             for (int32_t slot = 0; slot < 256; ++slot)
             {
                 const uint32_t usedAt = globals::familyUsedAt[slot];
-                if (!(oldest <= usedAt))
+                if (oldest > usedAt)
                 {
                     oldest = usedAt;
                     best = slot;
@@ -453,20 +453,20 @@ namespace mm
     {
         // The next free person record (one whose charType is 0) from the map's cursor (freePerson), which
         // moves on past the used ones and wraps at 6000. After 6001 used records in a row the answer is record 0, in use or not.
-        uint32_t nextFreePerson(uint32_t map)
+        uint32_t nextFreePerson(GuestPtr<CityMap> map)
         {
             int steps = 0;
             for (;;)
             {
-                const uint32_t cursor = GuestPtr<CityMap>{map}->freePerson;
-                if (GuestPtr<CityMap>{map}->people[cursor].charType == 0)
+                const uint32_t cursor = map->freePerson;
+                if (map->people[cursor].charType == 0)
                     return cursor;
                 ++steps;
-                GuestPtr<CityMap>{map}->freePerson = cursor + 1u;
+                map->freePerson = cursor + 1;
                 if (steps >= 6001)
                     return 0;
-                if (static_cast<int32_t>(GuestPtr<CityMap>{map}->freePerson) >= 6000)
-                    GuestPtr<CityMap>{map}->freePerson = 0u;
+                if (static_cast<int32_t>(map->freePerson) >= 6000)
+                    map->freePerson = 0;
             }
         }
     }
@@ -496,7 +496,7 @@ namespace mm
         for (int i = 0; i < record->memberCount; ++i)
         {
             const GuestPtr<FamilyMember> member = GuestPtr<FamilyMember>::of(record->members[0]) + i;
-            const uint32_t index = nextFreePerson(map.address);
+            const uint32_t index = nextFreePerson(map);
             const GuestPtr<MapPerson> person = place(index);
             person->charType = static_cast<uint8_t>(member->charType);
             person->nextHere = kNoPerson;
@@ -532,7 +532,7 @@ namespace mm
             extra = false;
         if (extra)
         {
-            const uint32_t index = nextFreePerson(map.address);
+            const uint32_t index = nextFreePerson(map);
             const GuestPtr<MapPerson> person = place(index);
             person->charType = char_type::kCar;
             person->nextHere = kNoPerson;

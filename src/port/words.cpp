@@ -451,7 +451,7 @@ namespace mm
     GuestPtr<char> WordsFn_TextClaimLine(GuestPtr<WordsCtx> ctx)
     {
         const GuestPtr<MapObject> building = buildingByArg(ctx);
-        return GuestPtr<char>{static_cast<uint32_t>(Claim_GetLine(typeOfObject(building)->claimB, building->claimSlot))};
+        return Claim_GetLine(typeOfObject(building)->claimB, building->claimSlot);
     }
 
     // The name of building type B (1), of family A's home type (0) or of the result's (other).
@@ -1008,7 +1008,7 @@ namespace mm
             if (i != ctx->wantIndex)
                 continue;
             const GuestPtr<MapObject> building = Map_GetRecord(ctx->city->map, want->object);
-            return GuestPtr<char>{static_cast<uint32_t>(Claim_GetLine(typeOfObject(building)->claimB, building->claimSlot))};
+            return Claim_GetLine(typeOfObject(building)->claimB, building->claimSlot);
         }
         return null;
     }
@@ -1743,7 +1743,7 @@ namespace mm
                     const int32_t at = ctx->candidateCount;
                     ctx->candidates[at] = record->id;
                     ctx->candidateCount = at + 1;
-                    if (!(at + 1 < kMapSize))
+                    if (at + 1 >= kMapSize)
                         return;
                 }
                 if (record->nextOnTile == kNoObject)
@@ -2566,8 +2566,7 @@ namespace mm
                     break;
             }
             const GuestPtr<MapObject> object = Map_GetRecord(city->map, want->object);
-            return GuestPtr<char>{static_cast<uint32_t>(
-                Claim_GetLine(typeOf(object)->claimB, object->claimSlot))};
+            return Claim_GetLine(typeOf(object)->claimB, object->claimSlot);
         }
         if (code == talk_code::kFood)
         {

@@ -854,7 +854,7 @@ address,name,size,origin,subsystem,status,blocking,callers,callees,notes
 0x001356F0,mm_Event_RemoveClaims,120,game,event,verified,no,2,0,"(listIndex) removes an event's claims again (EventClaimList): each slot gets the 8 bytes after it back, the claim list's end as before"
 0x00135770,mm_Event_AddClaims,120,game,event,verified,no,5,0,"(listIndex) adds the claims of CLAIM.BIN's event claim list `listIndex` (EventType.claimList - 1, EventClaimList): each claim is copied into its slot, the end of a building type's claim list, so the type claims it while the event runs"
 0x001357F0,mm_ClaimIcon_GetColor,100,game,city,verified,no,3,0,"(icon, level, colour) colour of a claim icon: id `icon` (bit 15 selects the second half), level `level` (0 = white 0x1B26C0)"
-0x00135860,mm_Claim_PickVariant,84,game,claim,verified,no,1,0,(claim) entry variant by bit 0x8000 of `claim` from the current speaker table (gp)
+0x00135860,mm_Claim_GetText,84,game,claim,verified,no,1,0,the text of a claim's line: an item
 0x001358C0,mm_Claim_GetLine,124,game,claim,verified,no,4,0,"(claim, line) line `line` of claim `claim` (8-byte items), variant by bit 0x8000"
 0x00135940,mm_Claim_GetSupplies,32,game,claim,verified,no,9,0,"supply list `index` (CLAIM.BIN section C, by BuildingType.claimC): the items a building type supplies and how much, ended by id 0"
 0x00135960,mm_Claim_GetGroup,40,game,claim,verified,no,5,0,item group `index` & 0x7FFF (CLAIM.BIN section D; a claim's id from 0x8000): 0-ended item ids

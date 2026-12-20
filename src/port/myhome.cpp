@@ -52,8 +52,7 @@ namespace mm
         view->target.w = 1.0f;
         view->position = view->target;
         const int facing = Map_GetTileFacing(view->base.city->map, record->tile);
-        port::store<uint32_t>(view.field(&MyHomeView::facing).address,
-                              globals::facingHeadings[facing]);
+        view->facing = fromBits(globals::facingHeadings[facing]);
         sdk::sceVu0RotMatrixY(turn, globals::kIdentityMatrix, view->facing);
         frame->step.x = ps2f(0.0f);
         frame->step.y = ps2f(0.0f);
@@ -156,7 +155,7 @@ namespace mm
         const int node = type->modelNode + 0x19;
         const GuestPtr<Vec4> matrix = worldMatrix(modelNode(model, node));
         MapObj_GetMatrix(viewCity(view)->map, viewObject(view), matrix);
-        port::store<int32_t>(packet::addressOf(matrix[3].w), 1); // the matrix is up to date
+        matrix[3].w = fromBits(1); // the matrix is up to date
         A3DObject_DrawNode(model, node);
     }
 
@@ -167,7 +166,7 @@ namespace mm
         // exterior collision meshes. The index of the next pair ends a range.
         uint32_t tableEntry(GuestPtr<MyHomeView> view, GuestPtr<BuildingType> btype, uint32_t word)
         {
-            return port::load<uint32_t>(view->collision.address + 8u * btype->modelNode + 4u * word);
+            return view->collision.as<uint32_t>()[2 * btype->modelNode + word];
         }
 
         GuestPtr<BuildingType> homeType(GuestPtr<MyHomeView> view)
@@ -198,16 +197,14 @@ namespace mm
         const GuestPtr<MyHomeView> view = home(talkView);
         const GuestPtr<BuildingType> btype = homeType(view);
         uint32_t index = tableEntry(view, btype, 0);
-        uint32_t offset = index * 4u;
         frame->below = view->position;
         frame->below.y += 0.51f;
         ps2f nearest(100.0f);
         while (index < tableEntry(view, btype, 1))
         {
-            const uint32_t triangle = view->collision.address + offset;
-            vu0::applyMatrix(matrix, GuestPtr<Vec4>{triangle}, corners);
-            vu0::applyMatrix(matrix, GuestPtr<Vec4>{triangle + 0x10u}, corners + 1);
-            vu0::applyMatrix(matrix, GuestPtr<Vec4>{triangle + 0x20u}, corners + 2);
+            const GuestPtr<Vec4> triangle = (view->collision.as<uint32_t>() + index).as<Vec4>();
+            for (int i = 0; i < 3; ++i)
+                vu0::applyMatrix(matrix, triangle + i, corners + i);
             if (Collide_SegmentTriangle(frame.at(&FloorHitFrame::below), view.field(&MyHomeView::position), corners,
                                         corners + 1, corners + 2, frame.at(&FloorHitFrame::crossing)) != 0)
             {
@@ -218,7 +215,6 @@ namespace mm
                     *hit = frame->crossing;
                 }
             }
-            offset += 0x30u;
             index += 12u;
         }
         return nearest == 100.0f ? 0 : 1;
@@ -249,13 +245,11 @@ namespace mm
         const GuestPtr<BuildingType> btype = homeType(view);
         *distance = 100.0f;
         uint32_t index = tableEntry(view, btype, 1);
-        uint32_t offset = index * 4u;
         while (index < tableEntry(view, btype, 2))
         {
-            const uint32_t triangle = view->collision.address + offset;
-            vu0::applyMatrix(matrix, GuestPtr<Vec4>{triangle}, corners);
-            vu0::applyMatrix(matrix, GuestPtr<Vec4>{triangle + 0x10u}, corners + 1);
-            vu0::applyMatrix(matrix, GuestPtr<Vec4>{triangle + 0x20u}, corners + 2);
+            const GuestPtr<Vec4> triangle = (view->collision.as<uint32_t>() + index).as<Vec4>();
+            for (int i = 0; i < 3; ++i)
+                vu0::applyMatrix(matrix, triangle + i, corners + i);
             if (Collide_NormalRayTriangle(view.field(&MyHomeView::position), corners, corners + 1, corners + 2,
                                           frame.at(&WallHitFrame::hit), frame.at(&WallHitFrame::distance),
                                           ps2f(0.2f)) != 0)
@@ -267,7 +261,6 @@ namespace mm
                     *hit = frame->hit;
                 }
             }
-            offset += 0x30u;
             index += 12u;
         }
         return *distance == 100.0f ? 0 : 1;
@@ -449,22 +442,20 @@ namespace mm
         // opening from the first to the second, closing back (a and b swapped). The vectors are built in the
         // caller's 0x40-byte frame (eye at sp + 0x20, target at sp + 0x30), w 1.0; then the camera is set and updated
         // and the city's talkOverlay raised.
-        void blendNearCamera(GuestPtr<TalkView> view, bool opening, uint32_t eyeAt, uint32_t targetAt)
+        void blendNearCamera(GuestPtr<TalkView> view, bool opening, GuestPtr<Vec4> eye, GuestPtr<Vec4> target)
         {
-            const auto blend = [&](uint32_t out, uint32_t current, uint32_t dest) {
-                for (uint32_t lane = 0; lane < 12; lane += 4)
-                {
-                    const ps2f t = view->base.timer;
-                    const ps2f u = 1.0f - t;
-                    const ps2f from = port::load<float>((opening ? current : dest) + lane);
-                    const ps2f to = port::load<float>((opening ? dest : current) + lane);
-                    port::store<float>(out + lane, static_cast<float>(u * from + t * to));
-                }
-                GuestPtr<Vec4>{out}->w = 1.0f;
+            const auto blend = [&](Vec4 &out, const Vec4 &current, const Vec4 &dest) {
+                const Vec4 &from = opening ? current : dest, &to = opening ? dest : current;
+                const ps2f t = view->base.timer;
+                const ps2f u = 1.0f - t;
+                out.x = u * from.x + t * to.x;
+                out.y = u * from.y + t * to.y;
+                out.z = u * from.z + t * to.z;
+                out.w = 1.0f;
             };
-            blend(eyeAt, GuestPtr<Vec4>::of(view->eye).address, ownEye(view).address);
-            blend(targetAt, GuestPtr<Vec4>::of(view->target).address, ownTarget(view).address);
-            cameraAt(view, GuestPtr<Vec4>{eyeAt}, GuestPtr<Vec4>{targetAt});
+            blend(*eye, view->eye, *ownEye(view));
+            blend(*target, view->target, *ownTarget(view));
+            cameraAt(view, eye, target);
             view->city->talkOverlay = 1;
         }
 
@@ -476,7 +467,7 @@ namespace mm
     void MyHome_Opening(GuestPtr<TalkView> view)
     {
         port::GuestFrame<0x40> frame;
-        blendNearCamera(view, true, frame.ptr().address + 0x20u, frame.ptr().address + 0x30u);
+        blendNearCamera(view, true, frame.local<Vec4>(0x20), frame.local<Vec4>(0x30));
         if (stepNearView(view) != 0 && (Map_GetRecord(view->city->map, view->targetObject)->flags & object_flag::kBuilt) != 0)
             MyHome_MarkEntrance(view, 1);
     }
@@ -484,7 +475,7 @@ namespace mm
     void MyHome_Closing(GuestPtr<TalkView> view)
     {
         port::GuestFrame<0x40> frame;
-        blendNearCamera(view, false, frame.ptr().address + 0x20u, frame.ptr().address + 0x30u);
+        blendNearCamera(view, false, frame.local<Vec4>(0x20), frame.local<Vec4>(0x30));
         view->city->hudVisible[0] = 1;
         if (stepNearView(view) != 0)
         {

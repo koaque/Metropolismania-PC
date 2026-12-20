@@ -20,8 +20,6 @@ namespace mm
     namespace
     {
         constexpr ps2f F(uint32_t bits) { return ps2f{std::bit_cast<float>(bits)}; }
-        uint32_t bitsOf(ps2f value) { return std::bit_cast<uint32_t>(static_cast<float>(value)); }
-        ps2f floatOf(uint32_t bits) { return ps2f{std::bit_cast<float>(bits)}; }
 
         constexpr uint32_t kKernelCosf = 0x00118E88u; // handlers of the runtime library
         constexpr uint32_t kRemPio2f = 0x00118A08u;
@@ -37,7 +35,7 @@ namespace mm
         constexpr ps2f kPiLow = F(0x34222168u);
         constexpr ps2f kPiOver2Low = F(0x33A22168u);
 
-        ps2f absolute(ps2f x) { return floatOf(bitsOf(x) & 0x7FFFFFFFu); }
+        ps2f absolute(ps2f x) { return fromBits(bitsOf(x) & 0x7FFFFFFFu); }
 
         // Square root, bit by bit. Zero and denormals come back as they are; a negative number gives (x - x) / (x - x).
         ps2f squareRoot(ps2f x)
@@ -70,7 +68,7 @@ namespace mm
                 q += q & 1;
             ix = (q >> 1) + 0x3F000000;
             ix += m << 23;
-            return floatOf(static_cast<uint32_t>(ix));
+            return fromBits(static_cast<uint32_t>(ix));
         }
 
         // Arc tangent: the argument is brought into [0, 0.4375] by one of four identities, then a polynomial in x^2.
@@ -170,7 +168,7 @@ namespace mm
             }
             const ps2f z = (kOne - x) * kHalf;
             const ps2f s = squareRoot(z);
-            const ps2f df = floatOf(bitsOf(s) & 0xFFFFF000u); // the high half of the root
+            const ps2f df = fromBits(bitsOf(s) & 0xFFFFF000u); // the high half of the root
             const ps2f c = (z - df * df) / (s + df);
             const ps2f p = numerator(z);
             const ps2f q = denominator(z);
@@ -212,7 +210,7 @@ namespace mm
             switch (m)
             {
             case 0: return z;
-            case 1: return floatOf(bitsOf(z) ^ 0x80000000u);
+            case 1: return fromBits(bitsOf(z) ^ 0x80000000u);
             case 2: return kPi - (z - kPiLow);
             default: return (z - kPiLow) - kPi;
             }
@@ -263,8 +261,8 @@ namespace mm
                 --iy;
             }
             if (iy >= -126)
-                return floatOf(static_cast<uint32_t>((hx - 0x800000) | ((iy + 127) << 23) | sx));
-            return floatOf(static_cast<uint32_t>((hx >> (-126 - iy)) | sx));
+                return fromBits(static_cast<uint32_t>((hx - 0x800000) | ((iy + 127) << 23) | sx));
+            return fromBits(static_cast<uint32_t>((hx >> (-126 - iy)) | sx));
         }
 
         // The sine and the cosine of y0 + y1 for an argument already reduced to [-pi/4, pi/4] (the runtime's handlers).

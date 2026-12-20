@@ -59,14 +59,18 @@ namespace mm::lifetime
             return address(object->base.base.vtable);
     }
 
-    // The same for an object whose destructor is virtual: the deleting destructor is the vtable's slot 2.
+    // The function in a slot of the object's vtable, by the slot's offset.
+    template <typename T>
+    inline uint32_t virtualSlot(GuestPtr<T> object, uint32_t offset) { return port::load<uint32_t>(vtableOf(object) + offset); }
+
+    // The same as destroy for an object whose destructor is virtual: the deleting destructor is the vtable's slot 2.
     template <typename T>
     inline void destroyVirtual(GuestPtr<T> &field)
     {
         const GuestPtr<T> object = field;
         if (object)
         {
-            port::callGuest<void>(port::load<uint32_t>(vtableOf(object) + 8u), object, 1);
+            port::callGuest<void>(virtualSlot(object, 8), object, 1);
             field = null;
         }
     }

@@ -413,7 +413,7 @@ namespace mm
             city->hudVisible[2] = 1;
             city->applicants->enabled = 1;
         };
-        switch (static_cast<uint32_t>(bag->state))
+        switch (bag->state)
         {
         case kShut:
             bag->slide = 0.0f;

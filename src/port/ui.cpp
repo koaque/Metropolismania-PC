@@ -588,12 +588,12 @@ namespace mm
         msgwin->base.state = widget_state::kTyping;
         msgwin->readAt = GuestPtr<char>::of(msgwin->source);
         const int length = sdk::strcspn(msgwin->readAt, globals::kMsgWinWordBreaks);
-        msgwin->wordEnd = GuestPtr<char>{msgwin->readAt.address + static_cast<uint32_t>(length)};
+        msgwin->wordEnd = msgwin->readAt + length;
         if (static_cast<int32_t>(msgwin->writeAt.address - port::guest(msgwin->lines)) / 36 >= 4)
         {
             sdk::memmove(GuestPtr<char>::of(msgwin->lines), GuestPtr<char>::of(msgwin->lines) + 0x24, 109);
             TextBox_SetText(msgwin->text, GuestPtr<char>::of(msgwin->lines), 1);
-            msgwin->writeAt = GuestPtr<char>{msgwin->writeAt.address - 0x24u};
+            msgwin->writeAt -= 36;
         }
         msgwin->typeDelay = 4;
         return 1;
@@ -1348,8 +1348,7 @@ namespace mm
         if (entry->state == kEntryShut)
             return;
         port::GuestFrame<0x150> frame;
-        const uint32_t sp = frame.ptr().address;
-        const GuestPtr<char> name{sp + 0x30u}, scroll{sp + 0x50u};
+        const GuestPtr<char> name = frame.local<char>(0x30), scroll = frame.local<char>(0x50);
         DmaList_QueueClearZ();
         const auto model = [entry] { return entry->model; };
         const auto mesh = [&](GuestPtr<Vec4> matrix, int index) {
@@ -1471,7 +1470,7 @@ namespace mm
         entry->rows = entry->keyCount / 6;
         if (entry->keyCount % 6 != 0)
             ++entry->rows;
-        TextBox_SetText(entry->keysText, GuestPtr<char>{keys + 6u * static_cast<uint32_t>(entry->firstRow)}, 1);
+        TextBox_SetText(entry->keysText, keys + 6 * entry->firstRow, 1);
         entry->markerMatrix[3].x = entry->markerX;
         entry->markerMatrix[3].y = entry->markerY;
         entry->moreAbove = entry->firstRow != 0 ? 1 : 0;
@@ -1497,7 +1496,7 @@ namespace mm
             entry->moreAbove = entry->firstRow != 0 ? 1 : 0;
             entry->moreBelow = entry->firstRow + 4 < entry->rows ? 1 : 0;
         };
-        const auto keysText = [&] { TextBox_SetText(entry->keysText, GuestPtr<char>{keys() + 6u * static_cast<uint32_t>(entry->firstRow)}, 1); };
+        const auto keysText = [&] { TextBox_SetText(entry->keysText, keys() + 6 * entry->firstRow, 1); };
         // A space: step over the character under the cursor, or put a space at the end if there is room.
         const auto space = [&] {
             if (entry->name[entry->length] != 0)
@@ -1512,7 +1511,7 @@ namespace mm
                 entry->length = at + 1;
                 entry->name[at] = static_cast<char>(' ');
             }
-            if (!(entry->length < entry->maxLength))
+            if (entry->length >= entry->maxLength)
                 --entry->length;
             click(0);
         };
@@ -1549,7 +1548,7 @@ namespace mm
             {
                 entry->blink = 0;
                 ++entry->row;
-                if (!(entry->column + entry->row * 6 < entry->keyCount))
+                if (entry->column + entry->row * 6 >= entry->keyCount)
                 {
                     moved = true;
                     entry->column = remainder(entry->keyCount - 1, 6);
@@ -1572,7 +1571,7 @@ namespace mm
             if (entry->column < 0)
             {
                 entry->column = 5;
-                if (!(entry->column + entry->row * 6 < entry->keyCount))
+                if (entry->column + entry->row * 6 >= entry->keyCount)
                     entry->column = remainder(entry->keyCount - 1, 6);
             }
             click(0);
@@ -1582,9 +1581,9 @@ namespace mm
         {
             entry->blink = 0;
             ++entry->column;
-            if (!(entry->column < 6))
+            if (entry->column >= 6)
                 entry->column = 0;
-            if (!(entry->column + entry->row * 6 < entry->keyCount))
+            if (entry->column + entry->row * 6 >= entry->keyCount)
                 entry->column = 0;
             click(0);
             moved = true;
@@ -1611,7 +1610,7 @@ namespace mm
                 const int32_t at = entry->length;
                 entry->length = at + 1;
                 entry->name[at] = static_cast<char>(code);
-                if (!(entry->length < entry->maxLength))
+                if (entry->length >= entry->maxLength)
                     --entry->length;
                 click(0);
             }
@@ -1817,8 +1816,8 @@ namespace mm
                                   0x8004u, 0x08000000u, 0u, 0u,
                                   0x30000004u, globals::alertColours.address, 0u, 0x50000004u,
                                   0x60000000u, 0u, 0u, 0u};
-        for (uint32_t i = 0; i < 36u; ++i)
-            port::store<uint32_t>(p + 4u * i, words[i]);
+        for (int i = 0; i < 36; ++i)
+            panel.as<uint32_t>()[i] = words[i];
         const auto box = [&](GuestPtr<TextBox> &text, int columns, int rows, int x, int y) {
             text = lifetime::newTextBox(columns, rows, -2);
             TextBox_SetPos(text, x, y, -0x100000);
@@ -1950,15 +1949,14 @@ namespace mm
         port::GuestFrameOf<Locals> frame;
         const GuestPtr<uint8_t> digits = frame.at(&Locals::digits);
         const uint32_t p = panel.address, c = city.address;
-        const auto word = [](uint32_t at) { return port::load<uint32_t>(at); };
         panel->detail = CityScene_GetMode(city) == 2 ? 1 : 0;
         panel->alert = (city->flags & city_flag::kPopular) != 0u ? 1 : 0;
         const int32_t seconds = city->clock;
         int32_t hour = (seconds / 3600) % 12;
         int32_t minuteSeconds = seconds % 3600;
-        if (!(hour + 6 < 12))
+        if (hour + 6 >= 12)
             hour -= 12;
-        if (!(minuteSeconds + 0x708 < 3600))
+        if (minuteSeconds + 0x708 >= 3600)
             minuteSeconds -= 0xE10;
         const GuestPtr<A3DNode> hourHand = modelNode(panel->model, 1), minuteHand = modelNode(panel->model, 2);
         const ps2f pi = ps2f(3.1415927f);
@@ -1967,25 +1965,26 @@ namespace mm
         sdk::sceVu0RotMatrixZ(GuestPtr<Vec4>::of(minuteHand->local[0]), globals::kIdentityMatrix,
                               (pi * fromInt(minuteSeconds)) / 1800.0f);
         hourHand->local[3].z = -0.01f; // -0.01, over the minute hand
-        const uint32_t quads = panel->panelPacket.address;
+        // A word of the panel's packet, by its offset.
+        const auto quad = [&](uint32_t at) -> uint32_t & { return panel->panelPacket[static_cast<int32_t>(at / 4)]; };
         // The two glyph floats of `digit` go to the quad words at `at` and at + 0x20.
         const auto glyph = [&](uint32_t at, int digit) {
-            port::store<uint32_t>(quads + at, word(globals::kStatusPanelGlyphs + 4u * static_cast<uint32_t>(digit)));
-            port::store<uint32_t>(quads + at + 0x20u, word(globals::kStatusPanelGlyphs + 4u + 4u * static_cast<uint32_t>(digit)));
+            quad(at) = globals::kStatusPanelGlyphs[digit];
+            quad(at + 0x20) = globals::kStatusPanelGlyphs[digit + 1];
         };
         const auto blank = [&](uint32_t at) {
-            port::store<uint32_t>(quads + at, word(globals::kStatusPanelGlyphs + 0x28u));
-            port::store<uint32_t>(quads + at + 0x20u, word(globals::kStatusPanelGlyphs + 0x2Cu));
+            quad(at) = globals::kStatusPanelGlyphs[10];
+            quad(at + 0x20) = globals::kStatusPanelGlyphs[11];
         };
         // Two words of the panel's sprite table (from word `from`) as one place word: the first plus `offset`, the second in the high
         // half.
         const auto place = [&](uint32_t at, int32_t from, uint32_t offset) {
-            port::store<uint32_t>(quads + at, (globals::kStatusPanelSprites[from] + offset) | (globals::kStatusPanelSprites[from + 1] << 16));
+            quad(at) = (globals::kStatusPanelSprites[from] + offset) | (globals::kStatusPanelSprites[from + 1] << 16);
         };
         const auto digitAt = [&](uint32_t index) { return static_cast<int>(static_cast<int8_t>(frame->digits[index])); };
         const int32_t month = city->monthCount % 12 + 1;
         Text_SplitDigits(digits, month, 2);
-        if (!(month < 10))
+        if (month >= 10)
         {
             glyph(0xD0u, digitAt(0));
             glyph(0x110u, digitAt(1));
@@ -1997,7 +1996,7 @@ namespace mm
         }
         const int32_t year = city->monthCount / 12 + 1;
         Text_SplitDigits(digits, year, 2);
-        if (!(year < 10))
+        if (year >= 10)
         {
             glyph(0x1D0u, digitAt(0));
             glyph(0x210u, digitAt(1));
@@ -2013,13 +2012,13 @@ namespace mm
         }
         if ((city->flags & city_flag::kHolidayMonth) == 0u)
         {
-            port::store<uint32_t>(quads + 0x250u, 0x3F100000u);
-            port::store<uint32_t>(quads + 0x270u, 0x3F280000u);
+            quad(0x250) = bitsOf(0.5625f);
+            quad(0x270) = bitsOf(0.65625f);
         }
         else
         {
-            port::store<uint32_t>(quads + 0x250u, 0x3F280000u);
-            port::store<uint32_t>(quads + 0x270u, 0x3F400000u);
+            quad(0x250) = bitsOf(0.65625f);
+            quad(0x270) = bitsOf(0.75f);
         }
         Text_SplitDigits(digits, city->map->population, 4);
         glyph(0x2D0u, digitAt(0));
@@ -2040,14 +2039,14 @@ namespace mm
         Text_SplitDigits(digits, std::abs(balance), 3);
         if (balance < 0)
         {
-            port::store<uint32_t>(quads + 0x410u, 0x80B48C00u);
-            port::store<uint32_t>(quads + 0x420u, 0x3F700000u);
-            port::store<uint32_t>(quads + 0x440u, 0x3F800000u);
+            quad(0x410) = 0x80B48C00u;
+            quad(0x420) = bitsOf(0.9375f);
+            quad(0x440) = bitsOf(1.0f);
             frame->digits[0] = 0;
         }
         else
         {
-            port::store<uint32_t>(quads + 0x410u, balance < 0x32 ? 0x80808058u : (balance < 0x64 ? 0x80808080u : 0x808080C0u));
+            quad(0x410) = balance < 50 ? 0x80808058u : (balance < 100 ? 0x80808080u : 0x808080C0u);
             glyph(0x420u, digitAt(0));
         }
         glyph(0x460u, digitAt(1));
@@ -2055,7 +2054,7 @@ namespace mm
         if (panel->detail != 0)
         {
             ++panel->infoFrames;
-            if (!(static_cast<uint32_t>(panel->infoFrames) < 960u))
+            if (static_cast<uint32_t>(panel->infoFrames) >= 960u)
                 panel->infoFrames = 0;
             const GuestPtr<char> text = frame.at(&Locals::text), money = frame.at(&Locals::money);
             if (static_cast<uint32_t>(panel->infoFrames) < 480u)
@@ -2134,8 +2133,7 @@ namespace mm
         cursor->lineCount = 0;
         cursor->mode = 0;
         const auto newFrame = [](int style, int x, int y) {
-            const GuestPtr<Frame> object = lifetime::create(Frame_ctor, style, x, y, 24, 12, 0xFFF00000u);
-            return object;
+            return lifetime::create(Frame_ctor, style, x, y, 24, 12, 0xFFF00000u);
         };
         for (int32_t parity = 0; parity < 2; ++parity)
         {
@@ -2144,10 +2142,10 @@ namespace mm
             {
                 const GuestPtr<TextBox> text = lifetime::create(TextBox_Init, 15, 1, -1);
                 view->lines[i] = text;
-                view->lineFrames[i] = GuestPtr<Frame>{newFrame(0, 0, 0)};
+                view->lineFrames[i] = newFrame(0, 0, 0);
             }
-            view->frame = GuestPtr<Frame>{newFrame(0x32, 0x64, 0x64)};
-            view->fadeFrame = GuestPtr<Frame>{newFrame(0x1E, 0x64, 0x64)};
+            view->frame = newFrame(50, 100, 100);
+            view->fadeFrame = newFrame(30, 100, 100);
             SpritePacket &sprite = view->sprite;
             packet::putWords(sprite.dmaTag, {packet::kCnt | 8u, 0u});
             packet::putWords(sprite.vifCodes, {0x11000000u, 0x50000008u});         // FLUSH, DIRECT 8
