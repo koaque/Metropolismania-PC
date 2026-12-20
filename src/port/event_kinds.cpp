@@ -464,32 +464,30 @@ namespace mm
         return 0;
     }
 
-    // The owner of a new shop asks the player to promote it around town: each resident told goes there (mm_EvAdvertise_Answer). The
-    // phases (var): 1 runs until the event type's time (finishAt); then the owner phones that it is enough (2, or 4 once fifteen have
-    // come), the call waits 60 minutes and comes again (3, 5); 6 ends the event after 240 minutes.
+    // The owner of a new shop asks the player to promote it around town: each resident told goes there (mm_EvAdvertise_Answer).
     void EvAdvertise_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         const GuestPtr<EvAdvertiseData> ad = data.as<EvAdvertiseData>();
         const uint8_t phase = data->var;
         switch (phase)
         {
-        case 1:
+        case 1: // until the event type's time (finishAt)
             if (city->clock / 60 >= globals::eventTypeCopy(data->kind)->finishAt)
                 data->var = static_cast<uint8_t>(phase + 1);
             break;
         case 2:
-        case 4:
+        case 4: // the owner phones that it is enough (4 once fifteen have come)
             if (EvActor_Phone(city, ptrTo(data->actor)) == 0)
                 break;
             ad->callMinutes = 60;
             ++data->var;
             break;
         case 3:
-        case 5:
+        case 5: // the call waits an hour and comes again
             if (--ad->callMinutes <= 0)
                 --data->var;
             break;
-        case 6:
+        case 6: // the end, 240 minutes on
         {
             const int32_t minutes = ad->endMinutes + 1;
             ad->endMinutes = minutes;
@@ -2000,14 +1998,8 @@ namespace mm
         }
     }
 
-    // The phases (phase in var). 1 and 2: the best friend phones between 6:00 and 23:00 (the call waits 60 minutes
-    // and comes again). 3 stages the party by stageStep: 0 fades out (and sets the two voice levels at bgmFadeCounter and after it to 100), 1 (when the
-    // fade is done) moves the clock to 10:00 (a day on when it was later), brings the people home, pushes the party mode (12), makes the
-    // party's overlay (an 8-byte object with a frame of 0xC0 bytes, the city's overlay) and starts the party sound, 2 fades back in with
-    // the music on, 3 (done) closes the overlay. 4 is the party, until its time: on the road, each good friend (band 4 or more) who comes
-    // within a tile of the player says goodbye, unless they were the last to. 5 and 6: after it the friend, or after the last mission
-    // (stage 4) the boss, talks to the player at night or phones by day, again after 60 minutes. 7 stages the end by endStep and finishes
-    // the event. The pending approval is limited so the approval stays within 100 on every call.
+    // The farewell party, from the best friend's call to the curtain. The pending approval is limited so the approval stays
+    // within 100 on every call.
     void EvFarewellParty_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         struct Locals
@@ -2026,27 +2018,27 @@ namespace mm
         };
         switch (data->var)
         {
-        case 1:
+        case 1: // the best friend phones between 6:00 and 23:00
             if (city->clock >= clockTime(6) && city->clock < clockTime(23) && EvActor_Phone(city, actorAt(data, party_cast::kFriend)) != 0)
             {
                 data->var = 2;
                 party->callMinutes = 60;
             }
             break;
-        case 2:
+        case 2: // the call waits an hour and comes again
             --party->callMinutes;
             if (party->callMinutes <= 0)
                 --data->var;
             break;
-        case 3:
+        case 3: // the party is staged
             switch (party->stageStep)
             {
-            case 0:
+            case 0: // fades out
                 CityScene_StartFade(city, 1);
                 ++party->stageStep;
                 setVoices();
                 break;
-            case 1:
+            case 1: // once dark: 10:00 (a day on when it was later), everyone home, the party mode and its popup, the party sound
             {
                 if (CityScene_GetFade(city) != 0)
                     break;
@@ -2069,12 +2061,12 @@ namespace mm
                 globals::ambienceEnabled = 0;
                 break;
             }
-            case 2:
+            case 2: // fades back in with the music on
                 CityScene_StartFade(city, 2);
                 ++party->stageStep;
                 Bgm_SetActive(1);
                 break;
-            case 3:
+            case 3: // once lit the popup closes
             {
                 if (CityScene_GetFade(city) != 0)
                     break;
@@ -2088,7 +2080,8 @@ namespace mm
                 break;
             }
             break;
-        case 4:
+        case 4: // the party, until its time: on the road, each good friend (band 4 or more) who comes within a tile of
+                // the player says goodbye, unless they were the last to
         {
             if (city->clock >= party->partyTime)
             {
@@ -2119,7 +2112,7 @@ namespace mm
             }
             break;
         }
-        case 5:
+        case 5: // after it the friend, or after the last mission (stage 4) the boss, talks to the player at night or phones by day
         {
             const uint32_t which = globals::stageState->stage == 4 ? party_cast::kBoss : party_cast::kFriend;
             const GuestPtr<ActorRef> caller = actorAt(data, which);
@@ -2131,12 +2124,12 @@ namespace mm
             }
             break;
         }
-        case 6:
+        case 6: // again after an hour
             --party->callMinutes;
             if (party->callMinutes <= 0)
                 data->var = 5;
             break;
-        case 7:
+        case 7: // the curtain
             if (party->endStep == 0)
             {
                 CityScene_StartFade(city, 1);
@@ -3439,9 +3432,7 @@ namespace mm
 
     int64_t EvShopping_Start(GuestPtr<EventData> data, GuestPtr<CityScene> city) { return markActorBuildings(city, data, shopping_cast::kCustomer, shopping_cast::kCount); }
 
-    // The resident stays at home for the shopping. By phase: 1 is the time to shop, until four hours before the event
-    // type's time (finishAt, minutes); then they phone to ask for it: 2 until two hours before it, 5 until it has passed, 8 for the last
-    // time. A call waits 60 minutes and comes again (3, 6, 9); 10 and 11 end the event after 240 minutes.
+    // The resident stays at home for the shopping and phones to ask for it as the event type's time (finishAt, minutes) comes near.
     void EvShopping_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         const GuestPtr<EvShoppingData> shopping = data.as<EvShoppingData>();
@@ -3457,11 +3448,11 @@ namespace mm
         const int minutes = city->clock / 60;
         switch (data->var)
         {
-        case 1:
+        case 1: // the time to shop, until four hours before the time
             if (time() - 240 < minutes)
                 ++data->var;
             break;
-        case 2:
+        case 2: // the first call, until two hours before it
             if (time() - 120 < minutes)
                 data->var = 5;
             else
@@ -3469,7 +3460,7 @@ namespace mm
             break;
         case 3:
         case 6:
-        case 9:
+        case 9: // a call waits an hour and comes again
         {
             const int32_t minutes = shopping->callMinutes - 1;
             shopping->callMinutes = minutes;
@@ -3477,17 +3468,17 @@ namespace mm
                 --data->var;
             break;
         }
-        case 5:
+        case 5: // the second, until the time has passed
             if (time() < minutes)
                 data->var = 8;
             else
                 phone();
             break;
-        case 8:
+        case 8: // the last
             phone();
             break;
         case 10:
-        case 11:
+        case 11: // the end, 240 minutes on
         {
             const int32_t minutes = shopping->endMinutes + 1;
             shopping->endMinutes = minutes;
@@ -3658,7 +3649,7 @@ namespace mm
         };
         switch (data->var)
         {
-        case 1:
+        case 1: // on the way, with more than an hour left
             --ev->countdown;
             if (ev->countdown < 61)
             {
@@ -3670,7 +3661,7 @@ namespace mm
             else
                 farOff();
             break;
-        case 3:
+        case 3: // the last hour, after they asked whether it is far
             --ev->countdown;
             if (ev->countdown > 0)
             {
@@ -3689,7 +3680,7 @@ namespace mm
                 ++data->var;
             }
             break;
-        case 6:
+        case 6: // the end, 180 minutes on
             ++ev->minutes;
             if (ev->minutes >= 180)
                 Event_Finish(city->events, city, 0);
@@ -3779,16 +3770,8 @@ namespace mm
         return null;
     }
 
-    // The thief event's phases (EvThiefData). The phase is var, which the talk scripts set and test by
-    // number too: the phases not here, or that only keep people in place, wait for a talk. 1 waits for the day, then looks for
-    // a building to rob (a home, else an office, not the thief's own) every 60 minutes and marks it; from 10:00 the victim
-    // calls (phase 2), and by 17:00, unanswered, the robbery is done: the mark goes, the claim meter is full, and the next
-    // strike is a day on. 2 and 11 wait 60 minutes for the player and go back to calling. 3 is the player's watch on the thief:
-    // who speaks to a player three tiles off or more every tenth minute, and within a tile from 180 minutes on. 5 has the thief call in
-    // the daytime; 6 to 8 keep them in place; after 180 minutes (9) the officer calls (10). 13 brings the officer to the
-    // thief's flat between 20:00 and 21:00, and 14 is the arrest: the sound, the thief asleep from then on, the officer back to
-    // the station. 18 and 19 bring the partner from the player to the flat, 22 back home; 23 waits for both officers at the
-    // station and the partner's call, 25 to 27 for the talks, and 29 ends the event after 720 minutes.
+    // The thief event's phases (EvThiefData.var), which the talk scripts set and test by number too: the phases not here, or
+    // that only keep people in place, wait for a talk.
     void EvThief_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         const GuestPtr<EvThiefData> ev = data.as<EvThiefData>();
@@ -3799,7 +3782,9 @@ namespace mm
         const auto stay = [&](GuestPtr<ActorRef> actor) { EvActor_MoveTo(city, actor, actor, 0); };
         switch (data->var)
         {
-        case 1:
+        case 1: // when the day has come (nextMonth) the thief looks every hour for a building to rob, a home or else an office, not
+                // their own. The victim calls from 10:00; by 17:00, unanswered, the robbery is done: the mark goes, the claim
+                // meter is full and the next strike is a day on
         {
             stay(thief);
             if (city->monthCount < ev->nextMonth)
@@ -3844,13 +3829,14 @@ namespace mm
             break;
         }
         case 2:
-        case 11:
+        case 11: // the call waits an hour and comes again
             stay(thief);
             --ev->callMinutes;
             if (ev->callMinutes <= 0)
                 advance(-1);
             break;
-        case 3:
+        case 3: // the player keeps watch: the thief speaks to them every tenth minute when three tiles off or more,
+                // and after 180 minutes within a tile
             ++ev->minutes;
             if (ev->minutes >= 180)
             {
@@ -3866,7 +3852,7 @@ namespace mm
                 break;
             EvActor_StartTalk(city, thief);
             break;
-        case 5:
+        case 5: // the next day, in the daytime, the thief calls
             stay(thief);
             if (city->monthCount >= ev->nextMonth && city->clock >= clockTime(10) && city->clock < clockTime(17) && EvActor_Phone(city, thief) != 0)
             {
@@ -3874,14 +3860,14 @@ namespace mm
                 ev->callMinutes = 60;
             }
             break;
-        case 6:
+        case 6: // that call waits an hour
             --ev->callMinutes;
             if (ev->callMinutes <= 0)
                 advance(-1);
             stay(thief);
             break;
         case 7:
-        case 8:
+        case 8: // waits for a talk
             stay(thief);
             break;
         case 9:
@@ -3889,7 +3875,7 @@ namespace mm
             advance(1);
             stay(thief);
             break;
-        case 10:
+        case 10: // after 180 minutes the officer calls
             stay(thief);
             --ev->timer;
             if (ev->timer > 0)
@@ -3900,18 +3886,18 @@ namespace mm
                 ev->callMinutes = 60;
             }
             break;
-        case 12:
+        case 12: // waits for a talk
             stay(thief);
             stay(officer);
             break;
-        case 13:
+        case 13: // between 20:00 and 21:00 the officer sets off for the thief's flat
             stay(thief);
             if (city->clock < clockTime(20) || city->clock >= clockTime(21))
                 break;
             if (EvActor_MoveTo(city, officer, thief, 1) != 0)
                 advance(1);
             break;
-        case 14:
+        case 14: // the arrest: the thief is asleep from then on, the officer goes back to the station
         {
             EvActor_MoveTo(city, officer, thief, 1);
             stay(thief);
@@ -3925,7 +3911,7 @@ namespace mm
             advance(1);
             break;
         }
-        case 18:
+        case 18: // the partner follows the player to the flat, calling after them every tenth minute
             ++ev->timer;
             if (ev->timer >= 10)
             {
@@ -3942,7 +3928,7 @@ namespace mm
                 ev->timer = 0;
             }
             break;
-        case 19:
+        case 19: // and speaks to the thief there
             if (Person_IsAtBuilding(city, partner, thief) != 0)
             {
                 if (EvActor_StartTalkAtBuilding(city, partner, thief) != 0)
@@ -3953,11 +3939,11 @@ namespace mm
             }
             EvActor_MoveTo(city, partner, thief, 1);
             break;
-        case 22:
+        case 22: // the partner goes back
             if (EvActor_MoveTo(city, partner, partner, 0) != 0)
                 advance(1);
             break;
-        case 23:
+        case 23: // once both officers are at the station the partner calls
             if (Person_IsAtBuilding(city, officer, officer) != 0 && Person_IsAtBuilding(city, partner, officer) != 0)
             {
                 if (EvActor_Phone(city, partner) != 0)
@@ -3970,7 +3956,7 @@ namespace mm
             stay(officer);
             stay(partner);
             break;
-        case 24:
+        case 24: // that call waits an hour
             --ev->callMinutes;
             if (ev->callMinutes <= 0)
                 advance(-1);
@@ -3979,7 +3965,7 @@ namespace mm
             break;
         case 25:
         case 26:
-        case 27:
+        case 27: // waits for the talks
             stay(officer);
             stay(partner);
             break;
@@ -3987,7 +3973,7 @@ namespace mm
             advance(1);
             ev->timer = 720;
             break;
-        case 29:
+        case 29: // the end, 720 minutes on
             --ev->timer;
             if (ev->timer <= 0)
                 Event_Finish(city->events, city, 0);
