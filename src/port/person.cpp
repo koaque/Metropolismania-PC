@@ -1191,23 +1191,6 @@ namespace mm
 
     namespace
     {
-        // char: one person's update; `timeFlags` says which of the periodic jobs are due: 1 the counters (mm_Person_TickCounters), 2 the
-        // check against the building's schedule, 4 a new day and 8 the friendship level. A new day clears the talks of the day from the
-        // talk status and, for a person from school age up (schedule state 3 and above) whose home type has flag 0x200, re-rolls flag
-        // 0x10, ill today (a byte of the timer's mix above 230, or above 200 in a month with a cold going round, city flag 0x20). A
-        // person with flag 4 (gone off in its car) is done. The person's tile comes from its position; then:
-        //  - Inside a building: on the building's tile the person leaves it (outside, the cool-down set from the type, no walk target),
-        //    unless it follows someone on that tile and is half a unit or more away, in which case it walks. Away from the building's
-        //    tile it takes the building's tile as its walk target once its cool-down is over and walks (the waypoint when it has no
-        //    target or the target is on its own tile), running (flag 0x80) while a followed person is further than 1.5.
-        //  - Outside: following someone, it enters the building at the followed position; else once every 64 frames, by its index, with
-        //    no cool-down, it picks a destination. For one on another tile the cool-down is 12, the occupant counts of the buildings
-        //    with people inside (type flag 0x40) move over, in rain and snow it opens an umbrella and otherwise one in eight
-        //    runs (0x80); with a car (flag 8) and a building tile that is its home or target (at least 9 apart, or a type with people
-        //    inside) or neither, the family's car on the tile without a driver (target 6000) takes the person's building and index
-        //    and the person is dropped from the tile (flag 4).
-        // Flag 0x800 keeps the person within 63 of the middle and files it under the building or tile object it is in. Walking uses
-        // Person_Walk with flag 0x1000, else Person_UpdatePose (flag 0x100 is set after either). Flag 0x1000 is cleared at the end.
         // The vectors of a distance in the plane worked out through VU0.
         struct PlaneDistance
         {
@@ -1231,7 +1214,24 @@ namespace mm
                       sizeof(PersonUpdateFrame) == 0x140);
     }
 
-    void Person_Update(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> person, uint32_t timeFlags)
+    // One person's update. `marks` (time_mark) says which of the periodic jobs are due: every ten minutes the counters
+    // (mm_Person_TickCounters), every hour the check against the building's schedule, then a new day and a new year of the talk status. A
+    // new day clears the talks of the day from the talk status and, for a person from school age up (schedule state 3 and above) whose
+    // home type has flag 0x200, re-rolls flag 0x10, ill today (a byte of the timer's mix above 230, or above 200 in a month with a cold
+    // going round, city flag 0x20). A person with flag 4 (gone off in its car) is done. The person's tile comes from its position; then:
+    //  - Inside a building: on the building's tile the person leaves it (outside, the cool-down set from the type, no walk target),
+    //    unless it follows someone on that tile and is half a unit or more away, in which case it walks. Away from the building's
+    //    tile it takes the building's tile as its walk target once its cool-down is over and walks (the waypoint when it has no
+    //    target or the target is on its own tile), running (flag 0x80) while a followed person is further than 1.5.
+    //  - Outside: following someone, it enters the building at the followed position; else once every 64 frames, by its index, with
+    //    no cool-down, it picks a destination. For one on another tile the cool-down is 12, the occupant counts of the buildings
+    //    with people inside (type flag 0x40) move over, in rain and snow it opens an umbrella and otherwise one in eight
+    //    runs (0x80); with a car (flag 8) and a building tile that is its home or target (at least 9 apart, or a type with people
+    //    inside) or neither, the family's car on the tile without a driver (target 6000) takes the person's building and index
+    //    and the person is dropped from the tile (flag 4).
+    // Flag 0x800 keeps the person within 63 of the middle and files it under the building or tile object it is in. Walking uses
+    // Person_Walk with flag 0x1000, else Person_UpdatePose (flag 0x100 is set after either). Flag 0x1000 is cleared at the end.
+    void Person_Update(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> person, uint32_t marks)
     {
         using namespace vu0;
         port::GuestFrameOf<PersonUpdateFrame> frame;
@@ -1239,11 +1239,11 @@ namespace mm
         const GuestPtr<Vec4> playerMatrix = frame.at(&PersonUpdateFrame::playerMatrix);
         const ps2f centre = 64.0f;
 
-        if ((timeFlags & 1) != 0)
+        if ((marks & time_mark::kTenMinutes) != 0)
             Person_TickCounters(cls, city, person);
-        if ((timeFlags & 2) != 0)
+        if ((marks & time_mark::kHour) != 0)
             Person_CheckBuilding(cls, city, person);
-        if ((timeFlags & 4) != 0)
+        if ((marks & time_mark::kDay) != 0)
         {
             TalkStatus_NewDay(ptrTo(person->status));
             // A new day: people from school age up in homes whose type has flag 0x200 may fall ill (flag 0x10, schedule row
@@ -1258,7 +1258,7 @@ namespace mm
                     person->flags |= person_flag::kIllToday;
             }
         }
-        if ((timeFlags & 8) != 0)
+        if ((marks & time_mark::kYear) != 0)
             TalkStatus_NewYear(ptrTo(person->status));
         if ((person->flags & person_flag::kAwayByCar) != 0)
             return;

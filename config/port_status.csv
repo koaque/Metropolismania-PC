@@ -834,7 +834,7 @@ address,name,size,origin,subsystem,status,blocking,callers,callees,notes
 0x00130FA0,mm_Vehicle_MoveUndrawn,2300,game,char,verified,no,1,8,"a vehicle not drawn since its last update (person flag 0x1000 clear): on one frame in four steers for the waypoint or, on road, back into its lane (turning up to 0.16), sets the speed (mm_Vehicle_UpdateSpeedUndrawn), then moves along its heading and leaves the old tile's list"
 0x001318A0,mm_Vehicle_MoveDrawn,2280,game,char,verified,no,1,8,"a vehicle drawn since its last update (flag 0x1000): the same steering every frame, turning up to 0.04, with mm_Vehicle_UpdateSpeedDrawn"
 0x00132190,mm_Vehicle_Draw,612,game,char,verified,no,0,4,"(cls, city, person, colour, flags, place) the vehicle class's draw slot: an instance of the vehicle on the terrain (height from mm_Map_SampleHeight), within the draw range (0x1BD980)"
-0x00132400,mm_Vehicle_Update,1048,game,char,verified,yes,0,10,"(cls, city, vehicle, timeFlags) the vehicle class's update slot: moves the vehicle (mm_Vehicle_MoveDrawn or mm_Vehicle_MoveUndrawn by the drawn flag) and updates its tile"
+0x00132400,mm_Vehicle_Update,1048,game,char,verified,yes,0,10,"(cls, city, vehicle, marks) the vehicle class's update slot: moves the vehicle (mm_Vehicle_MoveDrawn or mm_Vehicle_MoveUndrawn by the drawn flag) and updates its tile"
 0x00132820,mm_Vehicle_dtor,96,game,char,verified,yes,0,2,"vtable 0x1BCE90, then the base destructor"
 0x00132880,mm_Vehicle_ctor,52,game,char,verified,no,1,1,"(cls, record) the vehicle class (CHARTYPE.BIN records of kind 2, 0x24 bytes; mm_CharType_LoadAll): the base constructor, then vtable 0x1BCE90"
 0x001328C0,mm_CharType_LoadAll,416,game,char,verified,yes,1,11,"loads DATA\BIN\CHARTYPE.BIN and creates one class object per 0x18-byte record (kind 0 base, 1 people, 2 vehicles) in the table at gp 0x1BDA3C"
@@ -1398,7 +1398,7 @@ address,name,size,origin,subsystem,status,blocking,callers,callees,notes
 0x001674F0,mm_BldgPort_FloorBelow,84,game,city,verified,no,0,1,"(btype, obj, point, matrix, hit, lift) floorBelow slot: ports collide 2.5 higher (at ground level over their dug block): 2.5 comes off the matrix's translation y first, and stays off"
 0x00167550,mm_BldgPort_NearestHit,84,game,city,verified,no,0,1,"(btype, obj, point, matrix, hit, distance, range) nearestHit slot: the built or stage collision mesh, 2.5 higher as in mm_BldgPort_FloorBelow"
 0x001675B0,mm_BldgPort_Draw,504,game,city,verified,no,0,3,"(btype, facing, city, obj, part, mode, x, y, z) ports: like a business, lit after dark while open (hours of the object's own type), drawn 2.5 higher; once built from the business model"
-0x001677B0,mm_BldgPort_Tick,236,game,city,verified,no,0,3,"(btype, city, obj, timeFlags) ports dig their 3x3 block down to 2.5 (heights grow downwards) and rebuild the ground around it, four tiles beyond the building"
+0x001677B0,mm_BldgPort_Tick,236,game,city,verified,no,0,3,"(btype, city, obj, rise) ports dig their 3x3 block down to 2.5 (heights grow downwards) and rebuild the ground around it, four tiles beyond the building"
 0x001678A0,mm_BldgPort_ctor,52,game,city,verified,yes,1,1,"Building constructor, vtable 0x1BD180"
 0x001678E0,mm_Bldg_IsOpen,72,game,city,verified,no,0,1,isOpen slot: opening hours for a building or its type
 0x00167930,mm_Bldg_RayHit,8,game,city,verified,no,0,0,the building class's rayHit slot: always a hit (1)

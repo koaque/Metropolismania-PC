@@ -492,72 +492,36 @@ namespace mm
     }
 
     // Terrain packet A, the cliff sides (program 0x1A76F0): a header that uploads the side parameters, then the first side
-    // buffer in 20 chunks of 0x6C0 bytes (2 groups of 8, 4 singles) and a RET, the header again and the second buffer the
+    // buffer in 20 chunks of 0x6C0 bytes and a RET, the header again and the second buffer the
     // same. The map keeps the start in both side packet slots (the second section's start is never kept). Returns the end.
     GuestPtr<uint32_t> Terrain_BuildSidePackets(GuestPtr<CityMap> map, GuestPtr<uint32_t> packet)
     {
-        const uint32_t tag = tagAddress(map->sideColour);
-        const auto header = [&](uint32_t at) {
-            putWords(at, {
+        map->sidePackets[0] = packet;
+        map->sidePackets[1] = packet; // the game's: not the second section's start
+        GuestPtr<uint32_t> at = packet;
+        for (int section = 0; section < 2; ++section)
+        {
+            at = emitWords(at, {
                 cnt(), 0, 0, vif::kFlush,
                 kCall, globals::kVu1CliffProgram, 0, 0,
-                ref(17), tag, vif::kWhole, vif::unpack(17, 0x1C),
+                ref(17), tagAddress(map->sideColour), vif::kWhole, vif::unpack(17, 0x1C),
                 cnt(), 0, vif::base(0x56), vif::offset(0x1D5),
                 cnt(), 0, vif::kStart, vif::kFlush,
                 cnt(), 0, vif::kWhole, 0,
             });
-        };
-        const auto chunk = [](uint32_t at, uint32_t source) {
-            putWords(at, {
-                ref(108), dmaAddress(source), 0, vif::unpackNext(108),
-                cnt(), 0, 0, vif::kContinue,
-            });
-        };
-        uint32_t at = packet.address;
-        map->sidePackets[0] = packet;
-        header(at);
-        at += 0x60;
-        for (int section = 0; section < 2; ++section)
-        {
-            uint32_t source = map->sideBuffers[section].address;
-            uint32_t chunks = 0;
-            for (; chunks < 12; chunks += 8)
-            {
-                for (uint32_t k = 0; k < 8; ++k)
-                    chunk(at + 0x20 * k, source + 0x6C0 * k);
-                at += 0x100;
-                source += 0x3600;
-            }
-            for (; chunks < 20; ++chunks)
-            {
-                chunk(at, source);
-                at += 0x20;
-                source += 0x6C0;
-            }
-            putWords(at, {kRet, 0, 0, 0});
-            if (section == 1)
-                return GuestPtr<uint32_t>{at + 0x10};
-            map->sidePackets[1] = packet; // the game's: the first section's start again
-            header(at + 0x10);
-            at += 0x70;
+            at = emitChunks(at, map->sideBuffers[section].address, 20, 108);
+            at = emitWords(at, {kRet, 0, 0, 0});
         }
-        return GuestPtr<uint32_t>{at};
+        return at;
     }
 
     // Terrain packet B: the base ground pass (program 0x1A5EB0 and the ground parameters, ending in a RET), then for each
-    // terrain buffer the chunk packet that every pass CALLs: its quads in 24 chunks of 0x680 bytes (3 groups of 8, each
-    // chunk a REF, the UNPACK and an MSCNT) and a RET. Returns the end.
+    // terrain buffer the chunk packet that every pass CALLs: its quads in 24 chunks of 0x680 bytes (each
+    // a REF, the UNPACK and an MSCNT) and a RET. Returns the end.
     GuestPtr<uint32_t> Terrain_BuildGroundPackets(GuestPtr<CityMap> map, GuestPtr<uint32_t> packet)
     {
-        const auto chunk = [](uint32_t at, uint32_t source) {
-            putWords(at, {
-                ref(104), dmaAddress(source), 0, vif::unpackNext(104),
-                cnt(), 0, 0, vif::kContinue,
-            });
-        };
-        uint32_t at = packet.address;
         map->groundPacket = packet;
-        putWords(at, {
+        GuestPtr<uint32_t> at = emitWords(packet, {
             cnt(), 0, 0, vif::kFlush,
             kCall, globals::kVu1GroundProgram, 0, 0,
             ref(18), tagAddress(map->groundParams), vif::kWhole, vif::unpack(18, 0x1C),
@@ -565,25 +529,13 @@ namespace mm
             cnt(), 0, vif::kStart, vif::kFlush,
             kRet, 0, 0, 0,
         });
-        at += 0x60;
-        map->chunkPackets[0] = GuestPtr<uint32_t>{at};
         for (int section = 0; section < 2; ++section)
         {
-            uint32_t source = map->terrainBuffers[section].address;
-            for (uint32_t chunks = 0; chunks < 24; chunks += 8)
-            {
-                for (uint32_t k = 0; k < 8; ++k)
-                    chunk(at + 0x20 * k, source + 0x680 * k);
-                at += 0x100;
-                source += 0x3400;
-            }
-            putWords(at, {kRet, 0, 0, 0});
-            if (section == 1)
-                return GuestPtr<uint32_t>{at + 0x10};
-            at += 0x10;
-            map->chunkPackets[1] = GuestPtr<uint32_t>{at};
+            map->chunkPackets[section] = at;
+            at = emitChunks(at, map->terrainBuffers[section].address, 24, 104);
+            at = emitWords(at, {kRet, 0, 0, 0});
         }
-        return GuestPtr<uint32_t>{at};
+        return at;
     }
 
     // Appends a quad (four vertices) to the terrain buffer while there is room (0x9BD vertices). The w words carry draw
@@ -592,7 +544,7 @@ namespace mm
     // quad's `flags`; the fourth vertex is copied whole.
     void Terrain_AddQuad(GuestPtr<CityMap> map, GuestPtr<Vec4> a, GuestPtr<Vec4> b, GuestPtr<Vec4> c, GuestPtr<Vec4> d, int texture, int coordSet, int flags)
     {
-        if (map->terrainQuads >= 2493)
+        if (map->terrainQuads > kGroundVertices - 4)
             return;
         auto put = [&](GuestPtr<Vec4> src, const uint32_t *w)
         {
@@ -629,7 +581,7 @@ namespace mm
                 return v;
             };
             const auto triangle = [&](const Vec4 &v0, const Vec4 &v1, uint32_t w1, const Vec4 &v2) {
-                if (map->sideVertices >= 2158)
+                if (map->sideVertices > kCliffVertices - 3)
                     return;
                 const uint32_t w[3] = {globals::kTerrainQuadWord | 0x2698, w1, 1};
                 const Vec4 *v[3] = {&v0, &v1, &v2};
@@ -849,12 +801,11 @@ namespace mm
         const int left = tileX - reach, top = tileZ - reach, right = tileX + reach, bottom = tileZ + reach;
         const ps2f startX = worldX(left) - half;
         // The distance buckets: a chain of 150 empty nodes.
-        for (int i = 0; i < 150; ++i)
+        for (int i = 0; i < kDistanceBuckets; ++i)
         {
             TerrainNode &node = map->buckets[i];
-            const uint32_t at = ptrTo(node).address;
-            node.next = i == 149 ? 0 : at + sizeof(TerrainNode);
-            node.prev = i == 0 ? 0 : at - sizeof(TerrainNode);
+            node.next = i == kDistanceBuckets - 1 ? null : ptrTo(map->buckets[i + 1]).as<TerrainEntry>();
+            node.prev = i == 0 ? null : ptrTo(map->buckets[i - 1]).as<TerrainEntry>();
             node.object = 0;
         }
         map->sortedCount = 0;
@@ -940,9 +891,9 @@ namespace mm
                 node.object = object;
                 node.distance = dist;
                 int bucket = sdk::fptosi(4.0f * dist);
-                bucket = bucket < 0 ? 0 : bucket >= 150 ? 149 : bucket;
+                bucket = std::clamp(bucket, 0, kDistanceBuckets - 1);
                 TerrainNode &head = map->buckets[bucket];
-                const uint32_t at = ptrTo(node).address;
+                const GuestPtr<TerrainEntry> at = ptrTo(node);
                 node.next = head.next;
                 head.next = at;
                 node.prev = head.prev;
@@ -951,7 +902,7 @@ namespace mm
                 if (record)
                     port::enhance::notePs2Tile(col, row);
                 map->sortedCount = entry + 1;
-                if (map->sortedCount >= 600 || map->terrainQuads >= 2496)
+                if (map->sortedCount >= kDrawnTiles || map->terrainQuads >= kGroundVertices)
                 {
                     full = true;
                     break;
@@ -960,12 +911,12 @@ namespace mm
         }
         // What the frame did not fill is not drawn: each quad's flags (vertex 2's w) and each side triangle's draw word
         // (vertex 2's w) are cleared.
-        for (int quads = map->terrainQuads; quads < 2496; quads += 4)
+        for (int quads = map->terrainQuads; quads < kGroundVertices; quads += 4)
         {
             map->terrainWrite.as<Vec4>()[2].w = fromBits(0);
             map->terrainWrite.address += 4 * sizeof(Vec4);
         }
-        for (int sides = map->sideVertices; sides < 2160; sides += 3)
+        for (int sides = map->sideVertices; sides < kCliffVertices; sides += 3)
         {
             map->sideWrite.as<Vec4>()[2].w = fromBits(0);
             map->sideWrite.address += 3 * sizeof(Vec4);

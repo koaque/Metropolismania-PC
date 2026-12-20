@@ -3805,7 +3805,7 @@ void Vehicle_UpdateSpeedDrawn(GuestPtr<CharClass> cls, GuestPtr<CityScene> city,
 void Vehicle_MoveUndrawn(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> vehicle, GuestPtr<MapObject> obj, int tile);
 void Vehicle_MoveDrawn(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> vehicle, GuestPtr<MapObject> obj, int tile);
 void Vehicle_Draw(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> person, GuestPtr<Vec4> colour, int flags, GuestPtr<Vec4> place);
-void Vehicle_Update(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> vehicle, uint32_t timeFlags);
+void Vehicle_Update(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> vehicle, uint32_t marks);
 GuestPtr<CharClass> Vehicle_dtor(GuestPtr<CharClass> cls, int16_t deleteFlag);
 GuestPtr<CharClass> Vehicle_ctor(GuestPtr<CharClass> cls, GuestPtr<CharTypeRecord> record);
 void CharType_LoadAll();
@@ -3819,7 +3819,7 @@ void CharType_TickSlots();
 void CharType_ClearSlots();
 void Person_TurnToPlayer(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> person);
 void Person_Draw(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> person, GuestPtr<Vec4> colour, int mode, GuestPtr<int32_t> position, int animation);
-void Person_Update(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> person, uint32_t timeFlags);
+void Person_Update(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> person, uint32_t marks);
 GuestPtr<CharClass> Person_dtor(GuestPtr<CharClass> cls, int16_t deleteFlag);
 GuestPtr<PersonClass> Person_ctor(GuestPtr<PersonClass> cls, GuestPtr<CharTypeRecord> record);
 void Event_RemoveClaims(int listIndex);
@@ -4333,7 +4333,7 @@ GuestPtr<BuildingType> BldgOffice_dtor(GuestPtr<BuildingType> btype, int16_t del
 int BldgOffice_FloorBelow(GuestPtr<BuildingType> btype, GuestPtr<MapObject> obj, GuestPtr<Vec4> point, GuestPtr<Vec4> matrix, GuestPtr<Vec4> hit, GuestPtr<uint32_t> part, ps2f lift);
 int BldgOffice_NearestHit(GuestPtr<BuildingType> btype, GuestPtr<MapObject> obj, GuestPtr<Vec4> point, GuestPtr<Vec4> matrix, GuestPtr<Vec4> hit, GuestPtr<ps2f> distance, GuestPtr<uint32_t> part, ps2f range);
 void BldgOffice_Draw(GuestPtr<BuildingType> btype, int facing, GuestPtr<CityScene> city, GuestPtr<MapObject> obj, GuestPtr<uint32_t> part, int mode, ps2f x, ps2f y, ps2f z);
-int BldgOffice_Tick(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj, int timeFlags);
+int BldgOffice_Tick(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj, int rise);
 GuestPtr<BuildingType> BldgOffice_ctor(GuestPtr<BuildingType> btype, GuestPtr<BuildingRecord> record, int id);
 GuestPtr<BuildingType> BldgRanch_dtor(GuestPtr<BuildingType> btype, int16_t deleteFlag);
 void BldgRanch_DrawAnim(GuestPtr<BuildingType> btype, int time);
@@ -4360,7 +4360,7 @@ GuestPtr<BuildingType> BldgPort_dtor(GuestPtr<BuildingType> btype, int16_t delet
 int BldgPort_FloorBelow(GuestPtr<BuildingType> btype, GuestPtr<MapObject> obj, GuestPtr<Vec4> point, GuestPtr<Vec4> matrix, GuestPtr<Vec4> hit, ps2f lift);
 int BldgPort_NearestHit(GuestPtr<BuildingType> btype, GuestPtr<MapObject> obj, GuestPtr<Vec4> point, GuestPtr<Vec4> matrix, GuestPtr<Vec4> hit, GuestPtr<ps2f> distance, ps2f range);
 void BldgPort_Draw(GuestPtr<BuildingType> btype, int facing, GuestPtr<CityScene> city, GuestPtr<MapObject> obj, GuestPtr<uint32_t> part, int mode, ps2f x, ps2f y, ps2f z);
-int BldgPort_Tick(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj, int timeFlags);
+int BldgPort_Tick(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj, int rise);
 GuestPtr<BuildingType> BldgPort_ctor(GuestPtr<BuildingType> btype, GuestPtr<BuildingRecord> record, int id);
 int Bldg_IsOpen(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj);
 int Bldg_RayHit(GuestPtr<BuildingType> btype);
@@ -4369,7 +4369,7 @@ int Bldg_NearestHit(GuestPtr<BuildingType> btype, GuestPtr<MapObject> obj, Guest
 int BldgType_BuildingBeyondSide(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, int x, int z, int side);
 void Bldg_DrawPeople(GuestPtr<BuildingType> btype, int facing, GuestPtr<CityScene> city, GuestPtr<MapObject> obj, GuestPtr<uint32_t> part, int mode, GuestPtr<MapPerson> people, ps2f x, ps2f y, ps2f z);
 void BldgBusiness_Draw(GuestPtr<BuildingType> btype, int facing, GuestPtr<CityScene> city, GuestPtr<MapObject> obj, GuestPtr<uint32_t> part, int mode, ps2f x, ps2f y, ps2f z);
-int Bldg_Tick(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj, int timeFlags);
+int Bldg_Tick(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj, int rise);
 void Bldg_InitRecord(GuestPtr<BuildingType> btype, GuestPtr<MapObject> obj);
 GuestPtr<BuildingType> BldgBusiness_ctor(GuestPtr<BuildingType> btype, GuestPtr<BuildingRecord> record, int id);
 GuestPtr<BuildingType> BldgKeepOut_dtor(GuestPtr<BuildingType> btype, int16_t deleteFlag);
@@ -4390,7 +4390,7 @@ int BldgHousing_NearestHit(GuestPtr<BuildingType> btype, GuestPtr<MapObject> obj
 void BldgHousing_Draw(GuestPtr<BuildingType> btype, int facing, GuestPtr<CityScene> city, GuestPtr<MapObject> obj, GuestPtr<uint32_t> part, int mode, ps2f x, ps2f y, ps2f z);
 uint8_t BldgHousing_UnitAt(GuestPtr<BuildingType> btype, int facing, int x, int z, int count, uint16_t rule, GuestPtr<CityScene> city, GuestPtr<uint32_t> isUnit, ps2f height);
 void BldgHousing_CountUnits(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj);
-int BldgHousing_Tick(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj, int timeFlags);
+int BldgHousing_Tick(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj, int rise);
 void BldgHousing_InitRecord(GuestPtr<BuildingType> btype, GuestPtr<MapObject> obj);
 GuestPtr<BuildingType> BldgHousing_ctor(GuestPtr<BuildingType> btype, GuestPtr<BuildingRecord> record, int id);
 GuestPtr<BuildingType> BldgMyHome_dtor(GuestPtr<BuildingType> btype, int16_t deleteFlag);

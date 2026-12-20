@@ -35,6 +35,9 @@ namespace mm
                       offsetof(BaseCtorFrame, size) == 0xBC && sizeof(BaseCtorFrame) == 0xC0);
     }
 
+    // The base of every building type, from its STRTYPE.BIN record. The first one fetches what all share: the models, the collision
+    // meshes and the post names (DATA\BIN\POSTNAME.BIN). The places of the people round a building are worked out for the four facings
+    // here, so that the draws only look them up; a type that has any gets the flag for it.
     GuestPtr<BuildingType> BldgType_BaseCtor(GuestPtr<BuildingType> btype, GuestPtr<BuildingRecord> record, uint16_t id)
     {
         port::GuestFrameOf<BaseCtorFrame> frame;
@@ -495,7 +498,7 @@ namespace mm
     // to 18:59, and at 24 it is built and new (flags 0x120) and the count starts again. Last, the minimap colour by the
     // claim meter's level (2: 10, 1: 9, else 5). The original's frame is reserved whole: the side and the rectangle are
     // its slots.
-    int Bldg_Tick(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj, int timeFlags)
+    int Bldg_Tick(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj, int rise)
     {
         port::GuestFrame<0xB0> frame;
         const GuestPtr<int32_t> side = frame.local<int32_t>(0xAC);
@@ -560,7 +563,7 @@ namespace mm
                 obj->flags = flags & ~object_flag::kNewlyBuilt;
                 Minimap_Plot(city->minimap, obj->tile, btype->size, 5, 0);
             }
-            result = BldgClaims_Evaluate(btype, city, obj, timeFlags);
+            result = BldgClaims_Evaluate(btype, city, obj, rise);
         }
         else if (city->clock >= clockTime(7) && city->clock < clockTime(19))
         {
@@ -791,6 +794,8 @@ namespace mm
         }
     }
 
+    // A business: in the tint its claim gives while the city shows claims, lit after dark while it is open. Being built it is the plain
+    // part; once built its own mesh, or the next one (the sign turned) while it is closed.
     void BldgBusiness_Draw(GuestPtr<BuildingType> btype, int facing, GuestPtr<CityScene> city, GuestPtr<MapObject> obj,
                            GuestPtr<uint32_t>, int mode, ps2f x, ps2f y, ps2f z)
     {
@@ -832,9 +837,9 @@ namespace mm
 
     // Housing ticks like any building; once built it recounts the units, and a part still being built that is no
     // longer its tile's first object is finished at once (0x120) with its work count cleared.
-    int BldgHousing_Tick(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj, int timeFlags)
+    int BldgHousing_Tick(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj, int rise)
     {
-        const int result = Bldg_Tick(btype, city, obj, timeFlags);
+        const int result = Bldg_Tick(btype, city, obj, rise);
         if ((obj->flags & object_flag::kBuilt) != 0)
             BldgHousing_CountUnits(btype, city, obj);
         else if (obj->id != Map_GetTileFirstObject(city->map, obj->tile)->id)
@@ -1048,9 +1053,9 @@ namespace mm
 
     // Offices tick like any building; a part still being built that is no longer its tile's first object (another
     // was stacked on it) is finished at once: built and new (0x120), its work count cleared.
-    int BldgOffice_Tick(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj, int timeFlags)
+    int BldgOffice_Tick(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj, int rise)
     {
-        const int result = Bldg_Tick(btype, city, obj, timeFlags);
+        const int result = Bldg_Tick(btype, city, obj, rise);
         if ((obj->flags & object_flag::kBuilt) == 0 && obj->id != Map_GetTileFirstObject(city->map, obj->tile)->id)
         {
             obj->flags |= object_flag::kBuilt | object_flag::kNewlyBuilt;
@@ -1299,9 +1304,9 @@ namespace mm
 
     // Ports dig their 3x3 block down to 2.5 (heights grow downwards) and rebuild the ground around it, the rectangle
     // reaching four tiles beyond the building (offset by its size towards +z, as in the original).
-    int BldgPort_Tick(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj, int timeFlags)
+    int BldgPort_Tick(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj, int rise)
     {
-        const int result = Bldg_Tick(btype, city, obj, timeFlags);
+        const int result = Bldg_Tick(btype, city, obj, rise);
         const int x = xOf(obj->tile), z = zOf(obj->tile);
         Map_SetAreaHeight(city->map, x, z, 3, 2.5f);
         port::GuestLocal<TileRect> rect;

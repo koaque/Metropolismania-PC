@@ -23,6 +23,10 @@ namespace mm
     constexpr int tileOf(int x, int z) { return x + z * kMapSize; }
     constexpr bool onMap(int x, int z) { return x >= 0 && x < kMapSize && z >= 0 && z < kMapSize; }
 
+    // What a frame's terrain can hold: the tiles drawn, the distance buckets they are sorted into (a quarter of a tile each), the vertices of
+    // the ground's quads and of the cliffs' triangles.
+    inline constexpr int kDrawnTiles = 600, kDistanceBuckets = 150, kGroundVertices = 2496, kCliffVertices = 2160;
+
     // FAMILY.BIN: the family ids stay below 10000 (0 is none) and a family has up to six members. The sets of families keep a bit for each.
     inline constexpr int kFamilies = 10000, kFamilyMembers = 6;
     inline constexpr int kFamilySetWords = (kFamilies + 31) / 32;
@@ -63,6 +67,12 @@ namespace mm
         inline constexpr int kFirstMorning = 2; // the new city until 6:14
         inline constexpr int kPlayer = 3;       // a press of Cross until it is let go
         inline constexpr int kAfterTalk = 4;    // the talk before the farewell party, and the party's popup
+    }
+
+    // What a tick of the people brings with it (mm_MapPeople_Tick, handed to every person's update).
+    namespace time_mark
+    {
+        inline constexpr uint32_t kTenMinutes = 1, kHour = 2, kDay = 4, kYear = 8;
     }
 
     // What the city scene draws (CityScene.shown).

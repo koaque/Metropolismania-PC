@@ -24,6 +24,15 @@ namespace mm::lifetime
         return createSized(static_cast<uint32_t>(sizeof(T)), constructor, arguments...);
     }
 
+    // new T[count] for a class with a constructor (its function's address): the 16 bytes the compiler keeps in front, then every element
+    // constructed.
+    template <typename T>
+    inline GuestPtr<T> newArray(uint32_t constructor, int count)
+    {
+        const GuestPtr<void> block = sdk::mw_NewArray(count * sizeof(T) + 16);
+        return sdk::construct_new_array(block, constructor, 0, sizeof(T), count).template as<T>();
+    }
+
     // A text box of `columns` by `rows` with the style given.
     inline GuestPtr<TextBox> newTextBox(int columns, int rows, int style) { return create(TextBox_Init, columns, rows, style); }
 

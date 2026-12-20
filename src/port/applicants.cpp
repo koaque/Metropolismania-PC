@@ -35,7 +35,7 @@ namespace mm
     GuestPtr<Applicants> ApplicantsBase_ctor(GuestPtr<Applicants> applicants)
     {
         Applicants_Clear(applicants);
-        Stage_ctor(GuestPtr<void>{port::guest(&applicants->stage)});
+        Stage_ctor(ptrTo(applicants->stage));
         applicants->vtable = globals::kApplicantsBaseVtable;
         applicants->cardShown = 0;
         applicants->cardText = lifetime::newTextBox(18, 4, -2);
@@ -65,7 +65,7 @@ namespace mm
         {
             applicants->vtable = globals::kApplicantsBaseVtable;
             lifetime::destroy(applicants->cardText);
-            Stage_DeletingDtor(GuestPtr<void>{port::guest(&applicants->stage)}, 0);
+            Stage_DeletingDtor(ptrTo(applicants->stage), 0);
             if (0 < deleteFlag)
                 sdk::operator_delete(applicants);
         }

@@ -39,6 +39,11 @@ namespace mm
                       sizeof(SceneCtorFrame) == 0x90);
     }
 
+    // A new city scene: 6:00 of the fourth month (months count from 0), approval 50, fine weather, prosperity and conduct in the middle,
+    // everything drawn and the screen black. Then its parts: the building types, the talk session, panels, menus, cursor, phone, events,
+    // lights, player, map and the rest (the bag and the stamina are the game's, kept between stages), the ground made from the stage's
+    // terrain, and the mode that loads the game. The families the stage has introduced already are on the applicants' list at once;
+    // a resident who was to introduce one of them gets another.
     GuestPtr<CityScene> CityScene_ctor(GuestPtr<CityScene> city)
     {
         port::GuestFrameOf<SceneCtorFrame> frame;
@@ -335,7 +340,7 @@ namespace mm
             if (city->monthCount % 5 == 2)
             {
                 const int m = city->monthCount % 12;
-                city->weatherTomorrow = m == 11 || m == 0 || m == 1 ? 3 : 2;
+                city->weatherTomorrow = m == 11 || m == 0 || m == 1 ? weather::kSnow : weather::kRain;
             }
             else
                 city->weatherTomorrow = weather::kClear;

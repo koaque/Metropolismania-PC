@@ -207,12 +207,11 @@ namespace mm
             globals::instanceCount = 0;
             globals::instanceLimitedCount = 0;
             globals::instanceLimit = 0x708; // the PS2's adaptive limit (Perf_AdaptDrawRange) was for its own draws
-            for (int i = 0; i < 150; ++i)
+            for (int i = 0; i < kDistanceBuckets; ++i)
             {
                 TerrainNode &node = map->buckets[i];
-                const uint32_t at = ptrTo(node).address;
-                node.next = i == 149 ? 0 : at + sizeof(TerrainNode);
-                node.prev = i == 0 ? 0 : at - sizeof(TerrainNode);
+                node.next = i == kDistanceBuckets - 1 ? null : ptrTo(map->buckets[i + 1]).as<TerrainEntry>();
+                node.prev = i == 0 ? null : ptrTo(map->buckets[i - 1]).as<TerrainEntry>();
                 node.object = 0;
             }
             map->sortedCount = 0;
@@ -232,9 +231,9 @@ namespace mm
             node.object = drawObject ? t.object : 0;
             node.distance = t.distance;
             int bucket = sdk::fptosi(ps2f(4.0f) * ps2f(t.distance));
-            bucket = bucket < 0 ? 0 : bucket >= 150 ? 149 : bucket;
+            bucket = std::clamp(bucket, 0, kDistanceBuckets - 1);
             TerrainNode &head = map->buckets[bucket];
-            const uint32_t at = ptrTo(node).address;
+            const GuestPtr<TerrainEntry> at = ptrTo(node);
             node.next = head.next;
             head.next = at;
             node.prev = head.prev;

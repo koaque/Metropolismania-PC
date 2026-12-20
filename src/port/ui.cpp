@@ -542,6 +542,8 @@ namespace mm
         return Widget_Update(ptrTo(msgwin->base));
     }
 
+    // The message window, in pass 2: its model node grows across while it opens and shrinks while it closes. Open, it has its text and,
+    // while it waits for a button, an arrow that blinks every 16 frames.
     void MsgWin_Draw(GuestPtr<MsgWin> msgwin, int pass)
     {
         if (pass != 2 || msgwin->base.state == widget_state::kIdle)

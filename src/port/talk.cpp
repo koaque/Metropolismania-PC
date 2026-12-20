@@ -155,6 +155,7 @@ namespace mm
             talk->base.state = widget_state::kActive;
     }
 
+    // Talk session state 4: once the conversation is over, a talk that let the player choose goes back to choosing, any other closes its view.
     void Talk_Closing(GuestPtr<TalkSession> talk)
     {
         if (conversationStatus(talk) != widget_state::kIdle)

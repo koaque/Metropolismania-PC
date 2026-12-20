@@ -753,8 +753,7 @@ namespace mm
     GuestPtr<CityMap> MapTiles_ctor(GuestPtr<CityMap> map)
     {
         BaseObject_ctor(map);
-        const GuestPtr<void> block = sdk::mw_NewArray(0x60010u);
-        map->tiles = sdk::construct_new_array(block, addr::MapTile_ctor, 0, 24, 0x4000).as<MapTile>();
+        map->tiles = lifetime::newArray<MapTile>(addr::MapTile_ctor, kMapTiles);
         return map;
     }
 
@@ -805,8 +804,7 @@ namespace mm
             count = 0;
         map->bigCategory5Count = 0;
         map->tileLists = lifetime::create(TileLists_Clear);
-        const GuestPtr<void> block = sdk::mw_NewArray(0x6F210u);
-        map->objects = sdk::construct_new_array(block, addr::MapObject_ctor, 0, 28, 0x3F80).as<MapObject>();
+        map->objects = lifetime::newArray<MapObject>(addr::MapObject_ctor, kObjectSlots);
         MapObj_Init(map, 0, 1, 0, 0x4000);
         for (int z = 2; z < 126; ++z)
             for (int x = 2; x < 126; ++x)
@@ -1142,8 +1140,7 @@ namespace mm
         MapObjects_ctor(map);
         map->vtable = globals::kMapPeopleVtable;
         map->freePerson = 0;
-        const GuestPtr<void> block = sdk::mw_NewArray(0x46510u);
-        map->people = sdk::construct_new_array(block, addr::MapPerson_ctor, 0, 48, 6000).as<MapPerson>();
+        map->people = lifetime::newArray<MapPerson>(addr::MapPerson_ctor, kPersonSlots);
         map->peopleInUse = 0;
         map->population = 0;
         return map;
@@ -1211,9 +1208,9 @@ namespace mm
             Family_MoveAway(map->objects[object].family);
     }
 
-    // Once a second: bit 1 flags the 600-tick marks (every 600 ticks, and with at least two people on the map and
-    // the city flag 4 the intro call timer restarts at a random point in the first half of the people), 2 the hours, 4
-    // the days and 8 the first day of a twelve-month cycle. Every person's class then ticks it (update slot), the
+    // Once a second of the city's clock: the marks say whether ten minutes, an hour, a day or a year (twelve months, a day each) are
+    // full. Every ten minutes of a popular city with two people or more, the introduction calls start again, the first due after a
+    // random number of people in the first half. Every person's class then ticks it (update slot), the
     // member statuses follow and the map's objects tick.
     void MapPeople_Tick(GuestPtr<CityMap> map, GuestPtr<CityScene> city)
     {
@@ -1222,7 +1219,7 @@ namespace mm
         if (remainder(city->clock, 600) == 0)
         {
             const int32_t inUse = map->peopleInUse;
-            marks = 1;
+            marks = time_mark::kTenMinutes;
             if (inUse >= 2 && (city->flags & city_flag::kPopular) != 0)
             {
                 const int32_t random = Random_Next();
@@ -1231,12 +1228,12 @@ namespace mm
             }
         }
         const int32_t clock = city->clock;
-        if (remainder(clock, 0xE10) == 0)
-            marks |= 2;
-        if (remainder(clock, 0x15180) == 0)
-            marks |= 4;
+        if (remainder(clock, kSecondsPerHour) == 0)
+            marks |= time_mark::kHour;
+        if (remainder(clock, kSecondsPerDay) == 0)
+            marks |= time_mark::kDay;
         if (clock == 0 && remainder(city->monthCount, 12) == 0)
-            marks |= 8;
+            marks |= time_mark::kYear;
         for (int32_t i = 0; i < kPersonSlots; ++i)
         {
             const GuestPtr<MapPerson> person = map->people + i;

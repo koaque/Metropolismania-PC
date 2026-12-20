@@ -1604,15 +1604,15 @@ struct BuildingTypeVtable {
 /* A distance bucket of the terrain draw list (mm_Terrain_Draw): 150 of them at CityMap +0x78, chained through the first two words
    at the start of each frame; tiles are linked in by the distance from the camera. */
 struct TerrainNode {
-    uint32_t next;             /* +0x00 */
-    uint32_t prev;             /* +0x04 */
+    GuestPtr<TerrainEntry> next;        /* +0x00 the first tile of the bucket, or the next bucket */
+    GuestPtr<TerrainEntry> prev;        /* +0x04 the same the other way round */
     uint32_t object;           /* +0x08 0 for a bucket */
 };
 
 /* A drawn tile of the terrain draw list (600 of them at CityMap +0x780). */
 struct TerrainEntry {
-    uint32_t next;             /* +0x00 the bucket's first entry when this one was linked in */
-    uint32_t prev;             /* +0x04 the bucket's second link at that time */
+    GuestPtr<TerrainEntry> next;        /* +0x00 the bucket's first entry when this one was linked in */
+    GuestPtr<TerrainEntry> prev;        /* +0x04 the bucket's second link at that time */
     uint32_t object;           /* +0x08 object record index of the tile (0 for none) */
     ps2f distance;            /* +0x0C from the camera */
 };

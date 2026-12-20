@@ -740,7 +740,7 @@ namespace mm
     void Sky_Load()
     {
         port::GuestFrame<0xA0> frame;
-        const uint32_t packet = frame.ptr().address + 0x10;
+        const GuestPtr<uint32_t> packet = frame.local<uint32_t>(0x10);
         const GuestPtr<A3DObject> model = lifetime::create(A3DObject_Load, globals::kPathSkyA3d, 1);
         A3DObject_dtor(model, 1);
         const uint32_t words[] = {cnt(6), 0, vif::kFlush, vif::direct(6),
@@ -753,8 +753,8 @@ namespace mm
                                   ref(4), globals::kSkyUpload, 0, vif::direct(4),
                                   kRet, 0, 0, 0};
         for (uint32_t i = 0; i < 36; ++i)
-            GuestPtr<uint32_t>{packet}[i] = words[i];
-        Dma_KickVif1Now(packet);
+            packet[i] = words[i];
+        Dma_KickVif1Now(packet.address);
     }
 
     PORT_FN(Camera_ctor);

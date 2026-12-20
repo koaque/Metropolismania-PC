@@ -381,9 +381,9 @@ namespace mm
     // walk tile 0x4000 or on the tile of the first object at it) or moves by the kind of its class (flag 0x1000: B, else A), the
     // driver carried along. Outside: a counter (awayTime, 3 a call) runs to 0xFD20, when the vehicle is taken off its tile and put
     // back on its home's. With flag 0x800 the vehicle is then linked to the object under it (or its building); flag 0x1000 is cleared.
-    void Vehicle_Update(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> vehicle, uint32_t timeFlags)
+    void Vehicle_Update(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> vehicle, uint32_t marks)
     {
-        if ((timeFlags & 2) != 0 && vehicle->inside != kNoObject && vehicle->target != kNoPerson)
+        if ((marks & time_mark::kHour) != 0 && vehicle->inside != kNoObject && vehicle->target != kNoPerson)
         {
             const GuestPtr<MapPerson> driver = city->map->people + vehicle->target;
             if (Schedule_GetBuildingActivity(city, driver) != driver->activity)

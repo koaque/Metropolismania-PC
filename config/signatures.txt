@@ -128,7 +128,7 @@
 0x00130FA0 void mm_Vehicle_MoveUndrawn(CharClass *cls, CityScene *city, MapPerson *vehicle, MapObject *obj, int tile);
 0x001318A0 void mm_Vehicle_MoveDrawn(CharClass *cls, CityScene *city, MapPerson *vehicle, MapObject *obj, int tile);
 0x00132190 void mm_Vehicle_Draw(CharClass *cls, CityScene *city, MapPerson *person, Vec4 *colour, int flags, Vec4 *place);
-0x00132400 void mm_Vehicle_Update(CharClass *cls, CityScene *city, MapPerson *vehicle, uint32_t timeFlags);
+0x00132400 void mm_Vehicle_Update(CharClass *cls, CityScene *city, MapPerson *vehicle, uint32_t marks);
 0x00132820 CharClass *mm_Vehicle_dtor(CharClass *cls, int16_t deleteFlag);
 0x00132880 CharClass *mm_Vehicle_ctor(CharClass *cls, CharTypeRecord *record);
 0x001328C0 void mm_CharType_LoadAll(void);
@@ -142,7 +142,7 @@
 0x001341A0 void mm_CharType_ClearSlots(void);
 0x00134260 void mm_Person_TurnToPlayer(CharClass *cls, CityScene *city, MapPerson *person);
 0x001345E0 void mm_Person_Draw(CharClass *cls, CityScene *city, MapPerson *person, Vec4 *colour, int mode, int32_t *position, int animation);
-0x00134A20 void mm_Person_Update(CharClass *cls, CityScene *city, MapPerson *person, uint32_t timeFlags);
+0x00134A20 void mm_Person_Update(CharClass *cls, CityScene *city, MapPerson *person, uint32_t marks);
 0x00135600 CharClass *mm_Person_dtor(CharClass *cls, int16_t deleteFlag);
 0x00135660 PersonClass *mm_Person_ctor(PersonClass *cls, CharTypeRecord *record);
 0x001356F0 void mm_Event_RemoveClaims(int listIndex);
@@ -656,7 +656,7 @@
 0x00164C20 int mm_BldgOffice_FloorBelow(BuildingType *btype, MapObject *obj, Vec4 *point, Vec4 *matrix, Vec4 *hit, uint32_t *part, float lift);
 0x00164D00 int mm_BldgOffice_NearestHit(BuildingType *btype, MapObject *obj, Vec4 *point, Vec4 *matrix, Vec4 *hit, float *distance, uint32_t *part, float range);
 0x00164DE0 void mm_BldgOffice_Draw(BuildingType *btype, int facing, CityScene *city, MapObject *obj, uint32_t *part, int mode, float x, float y, float z);
-0x00165140 int mm_BldgOffice_Tick(BuildingType *btype, CityScene *city, MapObject *obj, int timeFlags);
+0x00165140 int mm_BldgOffice_Tick(BuildingType *btype, CityScene *city, MapObject *obj, int rise);
 0x001651D0 BuildingType *mm_BldgOffice_ctor(BuildingType *btype, BuildingRecord *record, int id);
 0x00165220 BuildingType *mm_BldgRanch_dtor(BuildingType *btype, int16_t deleteFlag);
 0x001652A0 void mm_BldgRanch_DrawAnim(BuildingType *btype, int time);
@@ -683,7 +683,7 @@
 0x001674F0 int mm_BldgPort_FloorBelow(BuildingType *btype, MapObject *obj, Vec4 *point, Vec4 *matrix, Vec4 *hit, float lift);
 0x00167550 int mm_BldgPort_NearestHit(BuildingType *btype, MapObject *obj, Vec4 *point, Vec4 *matrix, Vec4 *hit, float *distance, float range);
 0x001675B0 void mm_BldgPort_Draw(BuildingType *btype, int facing, CityScene *city, MapObject *obj, uint32_t *part, int mode, float x, float y, float z);
-0x001677B0 int mm_BldgPort_Tick(BuildingType *btype, CityScene *city, MapObject *obj, int timeFlags);
+0x001677B0 int mm_BldgPort_Tick(BuildingType *btype, CityScene *city, MapObject *obj, int rise);
 0x001678A0 BuildingType *mm_BldgPort_ctor(BuildingType *btype, BuildingRecord *record, int id);
 0x001678E0 int mm_Bldg_IsOpen(BuildingType *btype, CityScene *city, MapObject *obj);
 0x00167930 int mm_Bldg_RayHit(BuildingType *btype);
@@ -692,7 +692,7 @@
 0x001679C0 int mm_BldgType_BuildingBeyondSide(BuildingType *btype, CityScene *city, int x, int z, int side);
 0x00167B40 void mm_Bldg_DrawPeople(BuildingType *btype, int facing, CityScene *city, MapObject *obj, uint32_t *part, int mode, MapPerson *people, float x, float y, float z);
 0x00168100 void mm_BldgBusiness_Draw(BuildingType *btype, int facing, CityScene *city, MapObject *obj, uint32_t *part, int mode, float x, float y, float z);
-0x00168320 int mm_Bldg_Tick(BuildingType *btype, CityScene *city, MapObject *obj, int timeFlags);
+0x00168320 int mm_Bldg_Tick(BuildingType *btype, CityScene *city, MapObject *obj, int rise);
 0x001687E0 void mm_Bldg_InitRecord(BuildingType *btype, MapObject *obj);
 0x00168810 BuildingType *mm_BldgBusiness_ctor(BuildingType *btype, BuildingRecord *record, int id);
 0x00168850 BuildingType *mm_BldgKeepOut_dtor(BuildingType *btype, int16_t deleteFlag);
@@ -713,7 +713,7 @@
 0x00169B80 void mm_BldgHousing_Draw(BuildingType *btype, int facing, CityScene *city, MapObject *obj, uint32_t *part, int mode, float x, float y, float z);
 0x00169F20 uint8_t mm_BldgHousing_UnitAt(BuildingType *btype, int facing, int x, int z, int count, uint16_t rule, CityScene *city, uint32_t *isUnit, float height);
 0x0016A0A0 void mm_BldgHousing_CountUnits(BuildingType *btype, CityScene *city, MapObject *obj);
-0x0016A3A0 int mm_BldgHousing_Tick(BuildingType *btype, CityScene *city, MapObject *obj, int timeFlags);
+0x0016A3A0 int mm_BldgHousing_Tick(BuildingType *btype, CityScene *city, MapObject *obj, int rise);
 0x0016A440 void mm_BldgHousing_InitRecord(BuildingType *btype, MapObject *obj);
 0x0016A490 BuildingType *mm_BldgHousing_ctor(BuildingType *btype, BuildingRecord *record, int id);
 0x0016A4D0 BuildingType *mm_BldgMyHome_dtor(BuildingType *btype, int16_t deleteFlag);

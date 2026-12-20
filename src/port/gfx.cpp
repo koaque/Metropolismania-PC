@@ -628,6 +628,7 @@ namespace mm
         return sprite;
     }
 
+    // Frees the sprite's packet and its image, if it owns one.
     GuestPtr<TexSprite> TexSprite_dtor(GuestPtr<TexSprite> sprite, int16_t deleteFlag)
     {
         if (sprite)
@@ -769,14 +770,15 @@ namespace mm
         port::GuestFrame<0xE0> frame;
         // The model's data and a word offset in it, both read again for every use, as in the original.
         const auto address = [&](uint32_t words) { return model->model.address + 4 * words; };
-        model->model->nodes = GuestPtr<A3DNode>{address(model->model->nodes.address)};
-        model->model->meshes = GuestPtr<uint32_t>{address(model->model->meshes.address)};
-        model->model->animations = GuestPtr<void>{address(model->model->animations.address)};
-        model->model->chains = GuestPtr<void>{address(model->model->chains.address)};
+        const auto relocated = [&]<typename T>(GuestPtr<T> offset) { return GuestPtr<T>{address(offset.address)}; };
+        model->model->nodes = relocated(model->model->nodes);
+        model->model->meshes = relocated(model->model->meshes);
+        model->model->animations = relocated(model->model->animations);
+        model->model->chains = relocated(model->model->chains);
         GuestPtr<A3DNode> node = model->model->nodes;
         for (int i = 0; i < model->model->nodeCount; ++i, ++node)
             if (node->parent)
-                node->parent = GuestPtr<A3DNode>{address(node->parent.address)};
+                node->parent = relocated(node->parent);
         uint32_t block; // the first mesh block
         if (indexed != 0)
         {
@@ -822,9 +824,9 @@ namespace mm
                 {
                     const GuestPtr<A3DTrack> track{cursor};
                     const uint32_t count = track->keyCount;
-                    track->node = GuestPtr<A3DNode>{address(track->node.address)};
+                    track->node = relocated(track->node);
                     keys += count;
-                    track->keys = GuestPtr<A3DKey>{address(track->keys.address)};
+                    track->keys = relocated(track->keys);
                     cursor += 0x10;
                 }
                 cursor += keys << 5;
@@ -1145,9 +1147,9 @@ namespace mm
     // (0x60000000) and a VIF UNPACK header (0x14000000, 0x11000000).
     void InstanceBuf_Init()
     {
-        const GuestPtr<InstanceSlot> first = sdk::mw_NewArray(0x31380u).as<InstanceSlot>();
+        const GuestPtr<InstanceSlot> first = sdk::mw_NewArray(1800 * sizeof(InstanceSlot)).as<InstanceSlot>();
         globals::instanceBuffers[0] = first;
-        const GuestPtr<InstanceSlot> second = sdk::mw_NewArray(0x31380u).as<InstanceSlot>();
+        const GuestPtr<InstanceSlot> second = sdk::mw_NewArray(1800 * sizeof(InstanceSlot)).as<InstanceSlot>();
         globals::instanceBuffers[1] = second;
         for (int i = 0; i < 1800; ++i)
             for (const GuestPtr<InstanceSlot> base : {first, second})
@@ -1418,10 +1420,10 @@ namespace mm
     {
         MapPeople_ctor(map);
         map->vtable = globals::kCityRenderVtable;
-        map->sideBuffers[0] = GuestPtr<void>{sdk::malloc(0x8700)};
-        map->sideBuffers[1] = GuestPtr<void>{sdk::malloc(0x8700)};
-        map->terrainBuffers[0] = GuestPtr<void>{sdk::malloc(0x9C00)};
-        map->terrainBuffers[1] = GuestPtr<void>{sdk::malloc(0x9C00)};
+        map->sideBuffers[0] = sdk::malloc(kCliffVertices * sizeof(Vec4));
+        map->sideBuffers[1] = sdk::malloc(kCliffVertices * sizeof(Vec4));
+        map->terrainBuffers[0] = sdk::malloc(kGroundVertices * sizeof(Vec4));
+        map->terrainBuffers[1] = sdk::malloc(kGroundVertices * sizeof(Vec4));
         CityRender_InitParams(map);
         Terrain_InitParams(map);
         PacketBuf_Seek(Terrain_BuildGroundPackets(map, PacketBuf_Tell()));
@@ -1513,7 +1515,7 @@ namespace mm
         port::GuestFrame<0x70> frame; // the flag word at +0x6C
         const GuestPtr<uint32_t> part = frame.local<uint32_t>(0x6C);
         const ps2f fogNear = city->cityCamera->base.fogNear;
-        GuestPtr<TerrainEntry> node = GuestPtr<TerrainEntry>{addressOf(map->buckets[0])};
+        GuestPtr<TerrainEntry> node = ptrTo(map->buckets[0]).as<TerrainEntry>();
         do
         {
             const uint32_t index = node->object;
@@ -1538,7 +1540,7 @@ namespace mm
                                           x, y, z, type, facing, city, current, part, mode, map->people);
                 }
             }
-            node = GuestPtr<TerrainEntry>{node->next};
+            node = node->next;
         } while (node);
         clearDrawnFlags(map);
         // Enhancement (extras.cpp): the head-turn slot timers count down once a frame, not again for each extras batch
@@ -1564,7 +1566,7 @@ namespace mm
         ClaimMetLayer_BeginFrame(map->claimMet, globals::frameParity & 1);
         GuestPtr<BuildingType> lastType;
         ps2f bestHeight = 0.0f;
-        GuestPtr<TerrainEntry> node = GuestPtr<TerrainEntry>{addressOf(map->buckets[149])}; // the far end, walked back
+        GuestPtr<TerrainEntry> node = ptrTo(map->buckets[kDistanceBuckets - 1]).as<TerrainEntry>(); // the far end, walked back
         do
         {
             const uint32_t index = node->object;
@@ -1633,7 +1635,7 @@ namespace mm
                     }
                 }
             }
-            node = GuestPtr<TerrainEntry>{node->prev};
+            node = node->prev;
         } while (node);
         clearDrawnFlags(map);
     }

@@ -86,6 +86,9 @@ namespace mm
         return finishRequest();
     }
 
+    // Reads `count` times `size` bytes into `buffer`. A synchronous file waits for the queue to run empty and reads until the drive gives
+    // an answer; an asynchronous one queues the request and returns its place, to be asked for with FileQueue_IsDone. `readyMode` is how
+    // the drive is waited for then (sceCdDiskReady).
     int File_Read(GuestPtr<GameFile> file, GuestPtr<void> buffer, int count, int size, uint16_t readyMode)
     {
         if (file->fd < 0)
@@ -110,6 +113,7 @@ namespace mm
         return finishRequest();
     }
 
+    // Closes the file: a synchronous one at once, after the queue, an asynchronous one through the queue.
     int File_Close(GuestPtr<GameFile> file)
     {
         if (file->async == 0)

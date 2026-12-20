@@ -41,7 +41,7 @@ namespace mm
     GuestPtr<uint32_t> WaterBottomLayer_BuildPacket(GuestPtr<WaterBottomLayer> layer, GuestPtr<uint32_t> packet)
     {
         layer->seaPacket = packet;
-        putWords(packet.address, {
+        layer->lakePacket = emitWords(packet, {
             cnt(), 0, 0, vif::kFlush,
             kCall, globals::kVu1WaterBottomProgram, 0, 0,
             ref(19), tagAddress(layer->params), vif::kWhole, vif::unpack(19, 0x1C),
@@ -49,15 +49,13 @@ namespace mm
             cnt(), 0, vif::kStart, vif::kFlush,
             kRet, 0, 0, 0,
         });
-        layer->lakePacket = packet + 0x60 / 4;
-        putWords(packet.address + 0x60, {
+        return emitWords(layer->lakePacket, {
             cnt(), 0, 0, vif::kFlush,
             ref(1), tagAddress(layer->lakeTex0), vif::kWhole, vif::unpack(1, 0x1D),
             ref(1), tagAddress(layer->lakeMask), vif::kWhole, vif::unpack(1, 0x2D),
             cnt(), 0, vif::kStart, vif::kFlush,
             kRet, 0, 0, 0,
         });
-        return packet + 0x2C;
     }
 
     // The water bottom (layer B): its program draws each quad again with the corners' heights at 0.6 y + 0.08 (extra).
@@ -208,12 +206,14 @@ namespace mm
 
     // The water: two sections, one per terrain buffer. Each starts with the GS state for both contexts (ALPHA_1 and
     // ALPHA_2, TEX0_1 and TEX0_2), the program 0x1A6440 and the layer's parameters, then the buffer's quads in 39
-    // chunks of 0x400 bytes (4 groups of 8, then 7 singles) and a RET. Returns the end.
+    // chunks of 0x400 bytes and a RET. Returns the end.
     GuestPtr<uint32_t> WaterLayer_BuildPacket(GuestPtr<WaterLayer> layer, GuestPtr<uint32_t> packet, GuestPtr<int32_t> buffers)
     {
-        const uint32_t layerTag = tagAddress(*layer);
-        const auto header = [&](uint32_t at) {
-            putWords(at, {
+        GuestPtr<uint32_t> at = packet;
+        for (int section = 0; section < 2; ++section)
+        {
+            layer->packets[section] = at;
+            at = emitWords(at, {
                 cnt(5), 0, vif::kFlush, vif::direct(5),
                 gif::last(4), gif::kOneRegister, gif::kAd, 0,
                 0x48, 0x50, kGsAlpha1, 0,
@@ -221,46 +221,14 @@ namespace mm
                 0x9930A78Cu, 0x4004F105u, kGsTex0_1, 0,
                 0x9930A78Cu, 0x4004F105u, kGsTex0_2, 0,
                 kCall, globals::kVu1WaterProgram, 0, 0,
-                ref(33), layerTag, vif::kWhole, vif::unpack(33, 0x1C),
+                ref(33), tagAddress(*layer), vif::kWhole, vif::unpack(33, 0x1C),
                 cnt(), 0, vif::base(0x3E), vif::offset(0x1E1),
                 cnt(), 0, vif::kStart, vif::kFlush,
             });
-        };
-        const auto chunk = [](uint32_t at, uint32_t source) {
-            putWords(at, {
-                ref(64), dmaAddress(source), 0, vif::unpackNext(64),
-                cnt(), 0, 0, vif::kContinue,
-            });
-        };
-        uint32_t at = packet.address;
-        layer->packets[0] = packet;
-        header(at);
-        at += 0xA0;
-        for (int section = 0; section < 2; ++section)
-        {
-            uint32_t source = buffers[section];
-            uint32_t chunks = 0;
-            for (; chunks < 31; chunks += 8)
-            {
-                for (uint32_t k = 0; k < 8; ++k)
-                    chunk(at + 0x20 * k, source + 0x400 * k);
-                at += 0x100;
-                source += 0x2000;
-            }
-            for (; chunks < 39; ++chunks)
-            {
-                chunk(at, source);
-                at += 0x20;
-                source += 0x400;
-            }
-            putWords(at, {kRet, 0, 0, 0});
-            if (section == 1)
-                return GuestPtr<uint32_t>{at + 0x10};
-            layer->packets[1] = GuestPtr<uint32_t>{at + 0x10};
-            header(at + 0x10);
-            at += 0xB0;
+            at = emitChunks(at, buffers[section], 39, 64);
+            at = emitWords(at, {kRet, 0, 0, 0});
         }
-        return GuestPtr<uint32_t>{at};
+        return at;
     }
 
     GuestPtr<WaterLayer> WaterLayer_DeletingDtor(GuestPtr<WaterLayer> layer, int16_t deleteFlag)
@@ -289,7 +257,7 @@ namespace mm
     GuestPtr<uint32_t> LitRoadLayer_BuildPacket(GuestPtr<LitRoadLayer> layer, GuestPtr<uint32_t> packet)
     {
         layer->packet = packet;
-        putWords(packet.address, {
+        return emitWords(packet, {
             cnt(2), 0, vif::kFlush, vif::direct(2),
             gif::last(1), gif::kOneRegister, gif::kAd, 0,
             0x48, 0x30, kGsAlpha1, 0,
@@ -300,7 +268,6 @@ namespace mm
             cnt(), 0, vif::kStart, vif::kFlush,
             kRet, 0, 0, 0,
         });
-        return packet + 0x24;
     }
 
     void LitRoadLayer_InitParams(GuestPtr<LitRoadLayer> layer)
@@ -358,11 +325,8 @@ namespace mm
     // and the chain at 0x1A8330). Returns the end of the packets.
     GuestPtr<uint32_t> PlacementLayer_BuildPacket(GuestPtr<PlacementLayer> layer, GuestPtr<uint32_t> packet)
     {
-        const uint32_t p = packet.address;
         layer->highlightPacket = packet;
-        layer->markerPacket = packet + 0xC0 / 4;
-        layer->endPacket = packet + 0x80 / 4;
-        putWords(p, {
+        layer->endPacket = emitWords(packet, {
             cnt(), 0, 0, vif::kFlush,
             cnt(2), 0, vif::kFlush, vif::direct(2),
             gif::last(1), gif::kOneRegister, gif::kAd, 0,
@@ -371,10 +335,14 @@ namespace mm
             ref(7), tagAddress(layer->fillColour), vif::kWhole, vif::unpack(7, 0x1C),
             cnt(), 0, vif::base(0x56), vif::offset(0x1D5),
             kRet, 0, vif::kStart, vif::kFlush,
+        });
+        layer->markerPacket = emitWords(layer->endPacket, {
             cnt(2), 0, vif::kFlush, vif::direct(2),
             gif::last(1), gif::kOneRegister, gif::kAd, 0,
             0x44, 0x20, kGsAlpha1, 0,
             kRet, 0, 0, 0,
+        });
+        return emitWords(layer->markerPacket, {
             ref(26), tagAddress(layer->colours), vif::kWhole, vif::unpack(26, 0x12),
             cnt(), 0, 0, vif::kFlush,
             cnt(2), 0, vif::kFlush, vif::direct(2),
@@ -383,7 +351,6 @@ namespace mm
             kCall, globals::kVu1UnlitProgram, 0, 0,
             kRet, 0, vif::base(0x42), vif::offset(0x1DF),
         });
-        return GuestPtr<uint32_t>{p + 0x130};
     }
 
     // The placement layer draws the highlighted rectangle: in mode 1 (pass 0) its three packets around the map's own
@@ -468,20 +435,18 @@ namespace mm
     GuestPtr<uint32_t> ClaimMetLayer_BuildPacket(GuestPtr<ClaimMetLayer> layer, GuestPtr<uint32_t> packet)
     {
         layer->startPacket = packet;
-        putWords(packet.address, {
+        layer->endPacket = emitWords(packet, {
             ref(2), tagAddress(layer->outputOffset), vif::kWhole, vif::unpack(2, 0x2A),
             cnt(), 0, 0, vif::kFlush,
             kCall, globals::kVu1UnlitProgram, 0, 0,
             kRet, 0, vif::base(0x42), vif::offset(0x1DF),
         });
-        layer->endPacket = packet + 0x40 / 4;
-        putWords(packet.address + 0x40, {
+        return emitWords(layer->endPacket, {
             cnt(2), 0, vif::kFlush, vif::direct(2),
             gif::last(1), gif::kOneRegister, gif::kAd, 0,
             0x44, 0x20, kGsAlpha1, 0,
             kRet, 0, 0, 0,
         });
-        return packet + 0x20;
     }
 
     // The claim-met layer: the start packet, then for each of this frame's instances its packet (ALPHA_1 with its fade) and its
@@ -606,70 +571,45 @@ namespace mm
     }
 
     // The rain layer: for each of the two terrain buffers, a packet that uploads the layer's streak parameters and
-    // the first program (0x1A8A00); then the buffer's quads go to VU1 in 78 chunks of 0x200 bytes (9 groups of 8, each
-    // chunk a REF tag, the UNPACK and a MSCNT, then 6 singles); then the ground pass: ALPHA_1, the second program
+    // the first program (0x1A8A00); then the buffer's quads go to VU1 in 78 chunks of 0x200 bytes (each
+    // a REF tag, the UNPACK and an MSCNT); then the ground pass: ALPHA_1, the second program
     // (0x1A8E20) with the ground parameters, and the packet ends. The layer keeps the start of each buffer's packet, its
     // ground pass and the shared end packet. Returns the end of the packets.
     GuestPtr<uint32_t> RainLayer_BuildPacket(GuestPtr<RainLayer> layer, GuestPtr<uint32_t> packet, GuestPtr<int32_t> buffers)
     {
-        const uint32_t layerTag = tagAddress(*layer);
-        const uint32_t paramsTag = tagAddress(layer->ground);
-        const auto chunk = [](uint32_t at, uint32_t source) {
-            putWords(at, {
-                ref(32), dmaAddress(source), 0, vif::unpackNext(32),
-                cnt(), 0, 0, vif::kContinue,
-            });
-        };
-        uint32_t at = packet.address;
+        GuestPtr<uint32_t> at = packet;
         for (int buffer = 0; buffer < 2; ++buffer)
         {
-            layer->startPackets[buffer] = GuestPtr<uint32_t>{at};
-            putWords(at, {
+            layer->startPackets[buffer] = at;
+            at = emitWords(at, {
                 cnt(), 0, 0, vif::kFlush,
                 kCall, globals::kVu1RainProgram, 0, 0,
-                ref(44), layerTag, vif::kWhole, vif::unpack(44, 0x12),
+                ref(44), tagAddress(*layer), vif::kWhole, vif::unpack(44, 0x12),
                 cnt(), 0, vif::base(0xBE), vif::offset(0x1A1),
                 cnt(), 0, vif::kStart, vif::kFlush,
             });
-            uint32_t source = buffers[buffer];
-            at += 0x50;
-            uint32_t chunks = 0;
-            for (; chunks < 70; chunks += 8)
-            {
-                for (uint32_t k = 0; k < 8; ++k)
-                    chunk(at + 0x20 * k, source + 0x200 * k);
-                at += 0x100;
-                source += 0x1000;
-            }
-            for (; chunks < 78; ++chunks)
-            {
-                chunk(at, source);
-                at += 0x20;
-                source += 0x200;
-            }
-            putWords(at, {kRet, 0, 0, 0});
-            layer->groundPackets[buffer] = GuestPtr<uint32_t>{at + 0x10};
-            putWords(at + 0x10, {
+            at = emitChunks(at, buffers[buffer], 78, 32);
+            at = emitWords(at, {kRet, 0, 0, 0});
+            layer->groundPackets[buffer] = at;
+            at = emitWords(at, {
                 cnt(2), 0, vif::kFlush, vif::direct(2),
                 gif::last(1), gif::kOneRegister, gif::kAd, 0,
                 0x64, 0xFF, kGsAlpha1, 0,
                 cnt(), 0, 0, vif::kFlush,
                 kCall, globals::kVu1RainGroundProgram, 0, 0,
-                ref(19), paramsTag, vif::kWhole, vif::unpack(19, 0x1C),
+                ref(19), tagAddress(layer->ground), vif::kWhole, vif::unpack(19, 0x1C),
                 cnt(), 0, vif::base(0x56), vif::offset(0x1D5),
                 cnt(), 0, vif::kStart, vif::kFlush,
                 kRet, 0, 0, 0,
             });
-            at += 0xA0;
         }
-        layer->endPacket = GuestPtr<uint32_t>{at};
-        putWords(at, {
+        layer->endPacket = at;
+        return emitWords(at, {
             cnt(2), 0, vif::kFlush, vif::direct(2),
             gif::last(1), gif::kOneRegister, gif::kAd, 0,
             0x44, 0x20, kGsAlpha1, 0,
             kRet, 0, 0, 0,
         });
-        return GuestPtr<uint32_t>{at + 0x40};
     }
 
     // The rain for the time of day (clock in seconds; the seconds up to 5:00, 18000, and from 19:00 (0x10B30) the
@@ -744,74 +684,46 @@ namespace mm
     // each buffer's start and ground pass and the shared end packet. Returns the end of the packets.
     GuestPtr<uint32_t> SnowLayer_BuildPacket(GuestPtr<SnowLayer> layer, GuestPtr<uint32_t> packet, GuestPtr<int32_t> buffers)
     {
-        const uint32_t layerTag = tagAddress(*layer);
-        const uint32_t paramsTag = tagAddress(layer->ground);
-        const auto chunk = [](uint32_t at, uint32_t source) {
-            putWords(at, {
-                ref(32), dmaAddress(source), 0, vif::unpackNext(32),
-                cnt(), 0, 0, vif::kContinue,
-            });
-        };
-        uint32_t at = packet.address;
+        GuestPtr<uint32_t> at = packet;
         for (int buffer = 0; buffer < 2; ++buffer)
         {
-            layer->startPackets[buffer] = GuestPtr<uint32_t>{at};
-            putWords(at, {
+            // TEX0_1 of the flake: 32 by 32, 4-bit with a 32-bit palette.
+            const uint32_t width = Math_Log2(32), height = Math_Log2(32);
+            const uint64_t tex0 = packTex0({.tbp0 = 0x3F70, .tbw = 1, .psm = kPsmT4, .tw = width, .th = height, .tcc = 1, .cbp = 0x3F72, .cld = 1});
+            layer->startPackets[buffer] = at;
+            at = emitWords(at, {
                 cnt(4), 0, vif::kFlush, vif::direct(4),
                 gif::last(3), gif::kOneRegister, gif::kAd, 0,
                 0x80808080u, bitsOf(1.0f), kGsRgbaq, 0,
                 0x48, 0x30, kGsAlpha1, 0,
-            });
-            // TEX0_1 of the flake: 32 by 32, 4-bit with a 32-bit palette.
-            const uint32_t width = Math_Log2(32), height = Math_Log2(32);
-            const uint64_t tex0 = packTex0({.tbp0 = 0x3F70, .tbw = 1, .psm = kPsmT4, .tw = width, .th = height, .tcc = 1, .tfx = 0,
-                                            .cbp = 0x3F72, .cpsm = kPsmCt32, .csm = 0, .csa = 0, .cld = 1});
-            putWords(at + 0x40, {
                 low(tex0), high(tex0), kGsTex0_1, 0,
                 kCall, globals::kVu1SnowProgram, 0, 0,
-                ref(86), layerTag, vif::kWhole, vif::unpack(86, 0x12),
+                ref(86), tagAddress(*layer), vif::kWhole, vif::unpack(86, 0x12),
                 cnt(), 0, vif::base(0x7C), vif::offset(0x1C2),
                 cnt(), 0, vif::kStart, vif::kFlush,
             });
-            uint32_t source = buffers[buffer];
-            at += 0x90;
-            uint32_t chunks = 0;
-            for (; chunks < 70; chunks += 8)
-            {
-                for (uint32_t k = 0; k < 8; ++k)
-                    chunk(at + 0x20 * k, source + 0x200 * k);
-                at += 0x100;
-                source += 0x1000;
-            }
-            for (; chunks < 78; ++chunks)
-            {
-                chunk(at, source);
-                at += 0x20;
-                source += 0x200;
-            }
-            layer->groundPackets[buffer] = GuestPtr<uint32_t>{at + 0x10};
-            putWords(at, {
-                kRet, 0, 0, 0,
+            at = emitChunks(at, buffers[buffer], 78, 32);
+            at = emitWords(at, {kRet, 0, 0, 0});
+            layer->groundPackets[buffer] = at;
+            at = emitWords(at, {
                 cnt(2), 0, vif::kFlush, vif::direct(2),
                 gif::last(1), gif::kOneRegister, gif::kAd, 0,
                 0x64, 0x60, kGsAlpha1, 0,
                 cnt(), 0, 0, vif::kFlush,
                 kCall, globals::kVu1SnowGroundProgram, 0, 0,
-                ref(19), paramsTag, vif::kWhole, vif::unpack(19, 0x1C),
+                ref(19), tagAddress(layer->ground), vif::kWhole, vif::unpack(19, 0x1C),
                 cnt(), 0, vif::base(0x56), vif::offset(0x1D5),
                 cnt(), 0, vif::kStart, vif::kFlush,
                 kRet, 0, 0, 0,
             });
-            at += 0xA0;
         }
-        layer->endPacket = GuestPtr<uint32_t>{at};
-        putWords(at, {
+        layer->endPacket = at;
+        return emitWords(at, {
             cnt(2), 0, vif::kFlush, vif::direct(2),
             gif::last(1), gif::kOneRegister, gif::kAd, 0,
             0x44, 0x20, kGsAlpha1, 0,
             kRet, 0, 0, 0,
         });
-        return GuestPtr<uint32_t>{at + 0x40};
     }
 
     // The snow's parameters: the flake sprite's corner ST and size, thirteen points (the flakes of a quad), eight turns

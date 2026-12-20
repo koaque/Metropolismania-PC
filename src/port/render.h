@@ -91,6 +91,17 @@ namespace mm::packet
         return p + i;
     }
 
+    // Sends a vertex buffer to VU1 in pieces of so many quadwords, the program going on after each.
+    inline GuestPtr<uint32_t> emitChunks(GuestPtr<uint32_t> p, uint32_t buffer, int chunks, uint32_t quadwords)
+    {
+        for (int i = 0; i < chunks; ++i)
+            p = emitWords(p, {
+                ref(quadwords), dmaAddress(buffer + 16 * quadwords * i), 0, vif::unpackNext(quadwords),
+                cnt(), 0, 0, vif::kContinue,
+            });
+        return p;
+    }
+
     template <std::size_t N>
     void putWords(uint32_t (&field)[N], std::initializer_list<uint32_t> words)
     {
