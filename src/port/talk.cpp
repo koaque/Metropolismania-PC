@@ -4,6 +4,7 @@
 #include "game_globals.h"
 #include "interface.h"
 #include "lifetime.h"
+#include "places.h"
 #include "render.h"
 #include "sdk.h"
 #include "talk_view.h"
@@ -1336,14 +1337,6 @@ namespace mm
             place.y = 0.4f;
             place.z = -3.65f;
             place.w = 1.0f;
-        }
-
-        // A model put at a place: x, y and z of the matrix's last row (w is left).
-        void copyPlace(Vec4 &to, const Vec4 &from)
-        {
-            to.x = from.x;
-            to.y = from.y;
-            to.z = from.z;
         }
 
         // The view's animation state and time of person slot `slot`, handed to a class's draw.

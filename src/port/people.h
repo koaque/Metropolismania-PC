@@ -23,6 +23,33 @@ namespace mm
         return port::callGuest<GuestPtr<MapPerson>>(addr::Map_FindPersonEntry, map, family, member);
     }
 
+    // The heading along `way`, straight along an axis when within 0.01 of it.
+    inline ps2f headingOf(GuestPtr<Vec4> way)
+    {
+        const ps2f pi = 3.1415927f, halfPi = 1.5707964f;
+        const ps2f nearZero = 0.01f;
+        ps2f aim = 0.0f;
+        if (way->x < nearZero && !(way->x <= -nearZero))
+            aim = way->z <= aim ? aim : -pi;
+        else if (way->z < nearZero && !(way->z <= -nearZero))
+            aim = way->x <= 0.0f ? halfPi : -halfPi;
+        else
+        {
+            Vec3_Normalize(way, way);
+            aim = sdk::atan2f(-way->x, -way->z);
+        }
+        return aim;
+    }
+
+    // Files a person (or a vehicle) that the tiles do not keep under the building it is in, when that stands here, else under what does.
+    inline void fileUnderTile(GuestPtr<CityMap> map, GuestPtr<MapPerson> person)
+    {
+        const int column = columnAt(person->x), row = rowAt(person->z);
+        const GuestPtr<MapObject> here = Map_GetTileObject(map, column, row);
+        const bool inside = person->inside != kNoObject && Map_GetRecord(map, person->inside)->tile == here->tile;
+        MapObj_AddPerson(map, inside ? Map_GetRecord(map, person->inside)->id : here->id, person->index);
+    }
+
     // The person is in no building and on the way to none.
     inline void putOutside(GuestPtr<MapPerson> person)
     {

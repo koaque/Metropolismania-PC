@@ -460,24 +460,6 @@ namespace mm
             }
         }
 
-        // The heading along `way`, straight along an axis when within 0.01 of it.
-        ps2f headingOf(GuestPtr<Vec4> way)
-        {
-            const ps2f pi = 3.1415927f, halfPi = 1.5707964f;
-            const ps2f nearZero = 0.01f;
-            ps2f aim = 0.0f;
-            if (way->x < nearZero && !(way->x <= -nearZero))
-                aim = way->z <= aim ? aim : -pi;
-            else if (way->z < nearZero && !(way->z <= -nearZero))
-                aim = way->x <= 0.0f ? halfPi : -halfPi;
-            else
-            {
-                Vec3_Normalize(way, way);
-                aim = sdk::atan2f(-way->x, -way->z);
-            }
-            return aim;
-        }
-
         // On road a person keeps to a pavement lane by its offset across its two-tile block (0 to 2), heading pi/8 to one side or the other: one
         // way in 0.5 to 1 or above 1.875, the other in 1 to 1.5 or below 0.125; in between straight on, unless the tile ahead is taken
         // (mm_Person_ProbeTile), when the quarter it is in decides.
@@ -1292,16 +1274,7 @@ namespace mm
             };
             person->x = clampToEdge(person->x);
             person->z = clampToEdge(person->z);
-            const int fileX = columnAt(person->x);
-            const int fileZ = rowAt(person->z);
-            const GuestPtr<MapObject> onTile = Map_GetTileObject(map, fileX, fileZ);
-            if (person->inside != kNoObject)
-            {
-                const GuestPtr<MapObject> building = Map_GetRecord(map, person->inside);
-                MapObj_AddPerson(map, building->tile == onTile->tile ? building->id : onTile->id, person->index);
-            }
-            else
-                MapObj_AddPerson(map, onTile->id, person->index);
+            fileUnderTile(map, person);
         }
     }
 

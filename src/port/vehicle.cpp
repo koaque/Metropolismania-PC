@@ -3,6 +3,7 @@
 
 #include "game_functions.h"
 #include "game_globals.h"
+#include "people.h"
 #include "places.h"
 #include "render.h"
 #include "sdk.h"
@@ -20,7 +21,7 @@ namespace mm
 
     // The vehicle class's draw slot, a vehicle on the terrain, while there is room for another
     // instance (fewer than 1800 queued, fewer than the limit at instanceLimit of the limited ones). Marks the person
-    // drawn (flag 0x1000) and eases its height towards the ground: 0.1 per frame within 0.2 of it, straight
+    // drawn and eases its height towards the ground: 0.1 per frame within 0.2 of it, straight
     // onto it beyond. Only a person at height 0.5 or below is drawn: lit (colour w word 12) before 4:00 and
     // from 17:00 unless target (the driver) holds 6000 (compared as a person id here), as node 7 or 8 of the first model
     // part when its home is of type 0xAF or 0xB1 (the spaceman's and the caveman's), else node (own index % 7), turned by place.w about y
@@ -63,9 +64,7 @@ namespace mm
         const GuestPtr<A3DObject> model = cls->parts[0].as<A3DObject>();
         const GuestPtr<Vec4> matrix = worldMatrix(modelNode(model, node));
         sdk::sceVu0RotMatrixY(matrix, globals::kIdentityMatrix, place->w);
-        matrix[3].x = place->x;
-        matrix[3].y = place->y;
-        matrix[3].z = place->z;
+        copyPlace(matrix[3], *place);
         Instance_DrawNodeLimited(cls->parts[0].as<A3DObject>(), colour, node, flags);
     }
 
@@ -81,7 +80,7 @@ namespace mm
         // heading whichever way it goes, so opposite ways keep apart). It turns by at most `turnStep` a frame
         // (taking the aim outright when that is nearer, or when the gap is at least 2 pi less a step). Every
         // frame it moves a 10000th of its speed along its heading, and leaves the tile's list when the move
-        // takes it to another tile (unless flagged 0x800). The original's frame is reserved whole.
+        // takes it to another tile (unless the tiles do not keep it). The original's frame is reserved whole.
         void moveVehicle(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> vehicle, GuestPtr<MapObject> obj,
                          int tile, bool everyFourthFrame, ps2f turnStep, ps2f snapLimit, SpeedUpdate updateSpeed)
         {
@@ -106,17 +105,7 @@ namespace mm
                 here->y = 0.0f;
                 here->x = vehicle->x;
                 subtractVectors(way, goal, here);
-                const ps2f nearZero = 0.01f;
-                ps2f aim = 0.0f;
-                if (way->x < nearZero && !(way->x <= -nearZero))
-                    aim = way->z <= aim ? aim : -pi;
-                else if (way->z < nearZero && !(way->z <= -nearZero))
-                    aim = way->x <= 0.0f ? halfPi : -halfPi;
-                else
-                {
-                    Vec3_Normalize(way, way);
-                    aim = sdk::atan2f(-way->x, -way->z);
-                }
+                ps2f aim = headingOf(way);
 
                 const ps2f one = 1.0f, two = 2.0f, offset = 128.0f;
                 const ps2f dx = sdk::fmodf(offset + vehicle->x, two) - one;
@@ -220,8 +209,7 @@ namespace mm
         // ahead of it on its block brakes it (to as low as 0) when nearer than 1.2, else slows it (to 150);
         // failing that, when the next block is road, the first anywhere on it brakes it the same or slows it
         // by its speed over `follow` (direction 3: only within 3). Else the next block decides: straight road
-        // (shape 5 along z, 10 along x) here, there and on the block after speeds it up; a junction (shapes 7,
-        // 11, 13, 14 and 15) against the lights (traffic phase 0 lets z through, 2 lets x) brakes it within a
+        // here, there and on the block after speeds it up; a junction against the lights (traffic phase 0 lets z through, 2 lets x) brakes it within a
         // quarter block of the junction, else slows it by 50 past its block's middle or by `slow`. Anything
         // else costs 5. Direction 4: a vehicle close by on the tiles around slows it by 15 (to 1), else it
         // speeds up to at most 300. The speed stays within that floor (otherwise 300) and 800.
@@ -308,7 +296,7 @@ namespace mm
                         return;
                     }
 
-                const uint16_t straight = alongZ ? 5 : 10;
+                const uint16_t straight = alongZ ? road_shape::kStraightZ : road_shape::kStraightX;
                 const uint16_t shape = nextBlock->variant;
                 if (shape == straight)
                 {
@@ -316,8 +304,7 @@ namespace mm
                         change = rules.gain;
                     return;
                 }
-                const bool junction = shape == 7 || shape == 11 || shape == 13 || shape == 14 || shape == 15;
-                if (!junction || city->trafficPhase == (alongZ ? 0 : 2))
+                if (!road_shape::isJunction(shape) || city->trafficPhase == (alongZ ? 0 : 2))
                     return;
                 const ps2f along = alongZ ? dz : dx;
                 const bool rising = dir == 0 || dir == 1;
@@ -372,12 +359,12 @@ namespace mm
     }
 
     // One update of a vehicle (a person record of the vehicle classes, its driver the person in target, 6000 for none). With the
-    // time flag 2 a vehicle in a building whose driver's activity has changed heads for the exit (walk tile = the building's tile).
+    // hour a vehicle in a building whose driver's activity has changed heads for the exit (walk tile = the building's tile).
     // Inside a building: on the building's own tile the driver gets out (the vehicle outside, both given the "nowhere" tiles, the
     // driver put where the vehicle is, no driver left); on another tile the vehicle follows the path (mm_Path_NextWaypoint at the
-    // walk tile 0x4000 or on the tile of the first object at it) or moves by the kind of its class (flag 0x1000: B, else A), the
-    // driver carried along. Outside: a counter (awayTime, 3 a call) runs to 0xFD20, when the vehicle is taken off its tile and put
-    // back on its home's. With flag 0x800 the vehicle is then linked to the object under it (or its building); flag 0x1000 is cleared.
+    // walk tile "none" or on the tile of the first object at it) or moves as it was drawn last frame or not, the
+    // driver carried along. Outside: a counter (awayTime, 3 a call) runs to 64,800, when the vehicle is taken off its tile and put
+    // back on its home's. One the tiles do not keep is then filed under the building it is in, or what is there.
     void Vehicle_Update(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> vehicle, uint32_t marks)
     {
         if ((marks & time_mark::kHour) != 0 && vehicle->inside != kNoObject && vehicle->target != kNoPerson)
@@ -402,17 +389,11 @@ namespace mm
             const GuestPtr<MapObject> here = Map_GetTileFirstObject(city->map, tile);
             if (building->tile == here->tile)
             {
-                vehicle->inside = kNoObject;
-                vehicle->destination = kNoObject;
-                vehicle->walkTile = kNoTile;
-                vehicle->previousTile = kNoTile;
+                putOutside(vehicle);
                 vehicle->speed = 0;
                 const GuestPtr<MapPerson> driver = city->map->people + vehicle->target;
                 driver->flags &= ~person_flag::kAwayByCar;
-                driver->inside = kNoObject;
-                driver->destination = kNoObject;
-                driver->walkTile = kNoTile;
-                driver->previousTile = kNoTile;
+                putOutside(driver);
                 carryDriver();
                 vehicle->target = kNoPerson;
             }
@@ -430,7 +411,7 @@ namespace mm
         else
         {
             vehicle->awayTime += 3;
-            if (vehicle->awayTime >= 64800)
+            if (vehicle->awayTime >= clockTime(18))
             {
                 Map_UnlinkPersonFromTile(city->map, tile, vehicle->index);
                 vehicle->awayTime = 0;
@@ -442,18 +423,7 @@ namespace mm
             }
         }
         if ((vehicle->flags & person_flag::kOffTile) != 0)
-        {
-            const int cx = columnAt(vehicle->x);
-            const int cz = rowAt(vehicle->z);
-            const GuestPtr<MapObject> under = Map_GetTileObject(city->map, cx, cz);
-            if (vehicle->inside != kNoObject)
-            {
-                const GuestPtr<MapObject> building = Map_GetRecord(city->map, vehicle->inside);
-                MapObj_AddPerson(city->map, building->tile == under->tile ? building->id : under->id, vehicle->index);
-            }
-            else
-                MapObj_AddPerson(city->map, under->id, vehicle->index);
-        }
+            fileUnderTile(city->map, vehicle);
         vehicle->flags &= ~person_flag::kDrawn;
     }
 

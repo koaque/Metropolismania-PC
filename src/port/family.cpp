@@ -11,6 +11,9 @@ namespace mm
 {
     namespace
     {
+        constexpr int kCachedFamilies = 256; // family records held in memory
+        constexpr int kTalkStatuses = 256;   // members the game remembers having talked to (memberStatus)
+        constexpr int kPeoplePerFamily = 7; // six members and a car
         constexpr int kMemberBytes = kFamilies * kFamilyMembers; // a friendship byte a member
         constexpr int kFamilySetBytes = kFamilySetWords * 4;
     }
@@ -24,8 +27,8 @@ namespace mm
         SaveFile_Read(mc, globals::familiesInCityBits, kFamilySetBytes);
         SaveFile_Read(mc, globals::familiesKnown, kFamilySetBytes);
         SaveFile_Read(mc, globals::familiesLeftBits, kFamilySetBytes);
-        SaveFile_Read(mc, globals::memberStatus, 256 * sizeof(MemberStatus));
-        SaveFile_Read(mc, globals::familiesInCity.ptr(), 0xC);
+        SaveFile_Read(mc, globals::memberStatus, kTalkStatuses * sizeof(MemberStatus));
+        SaveFile_Read(mc, globals::familiesInCity.ptr(), 3 * sizeof(int32_t));
     }
 
     // Friendship meter of a member (bits 0-6 of the member byte), capped at 120.
@@ -59,6 +62,18 @@ namespace mm
         return 0;
     }
 
+    namespace
+    {
+        GuestPtr<uint8_t> memberByte(int family, int member) { return globals::memberBytes + (family * kFamilyMembers + member); }
+
+        // Puts a family into one of the sets (familiesInCityBits, familiesKnown, familiesLeftBits).
+        void setFamilyBit(GuestPtr<uint32_t> set, uint32_t family)
+        {
+            const int32_t id = family;
+            set[id / 32] |= 1u << (id & 31);
+        }
+    }
+
     // A family living in the city moves away: its bit goes from the families in the city to those that left, and the counts follow.
     void Family_MoveAway(uint32_t family)
     {
@@ -77,9 +92,7 @@ namespace mm
     // A family moves in: its bit, and the counts of families in the city and joined since the payday.
     void Family_MoveIn(uint32_t family)
     {
-        const int32_t id = family;
-        uint32_t &word = globals::familiesInCityBits[id / 32];
-        word |= 1u << (id & 31);
+        setFamilyBit(globals::familiesInCityBits, family);
         ++globals::familiesInCity;
         ++globals::familiesJoinedSincePayday;
     }
@@ -89,7 +102,7 @@ namespace mm
     int Family_MakePhoneNumber(int family)
     {
         static constexpr int kPlace[6] = {1, 100000, 10000, 1000, 100, 10};
-        int source = family * 97 + 0x1B08;
+        int source = family * 97 + 6920;
         int number = 0;
         for (int digit = 0; digit < 6; ++digit, source /= 10)
             number += (source % 10) * kPlace[digit];
@@ -105,7 +118,7 @@ namespace mm
             globals::familiesInCityBits[i] = 0;
             globals::familiesLeftBits[i] = 0;
         }
-        for (uint32_t i = 0; i < 256; ++i)
+        for (uint32_t i = 0; i < kCachedFamilies; ++i)
         {
             globals::familyUsedAt[i] = 0;
             globals::cachedFamilies[i] = 0;
@@ -140,11 +153,6 @@ namespace mm
         return Family_AddFriendship(family, member, approval, static_cast<uint32_t>(points) * static_cast<uint32_t>(sign));
     }
 
-    namespace
-    {
-        GuestPtr<uint8_t> memberByte(int family, int member) { return globals::memberBytes + (family * kFamilyMembers + member); }
-    }
-
     void Family_ClearMemberFlag(int family, int member)
     {
         const GuestPtr<uint8_t> byte = memberByte(family, member);
@@ -176,22 +184,13 @@ namespace mm
     }
 
     // A family may apply when its home type's call level (callFlags, low 7 bits) is reached by the stage, it is not in
-    // the city, has not left and has no application, and the person records have room: 231 more, or seven for each
-    // active applicant and seven more.
+    // the city, has not left and has no application, and the person records have room for it and for
+    // every applicant there can be, or at least for those there are.
     int Family_CanApply(uint32_t family, GuestPtr<CityScene> city)
     {
         if (family == 0)
             return 0;
-        uint32_t type = 0;
-        const GuestPtr<uint16_t> ends = globals::familyTypeTable;
-        for (int i = 0; i < globals::familyTypeCount; ++i)
-        {
-            if ((family & 0xFFFF) < ends[i])
-            {
-                type = i;
-                break;
-            }
-        }
+        const int type = Family_GetTypeIndex(family);
         const int callLevel = globals::buildingType(type)->callFlags & 0x7F;
         if (globals::stageState->stage < callLevel)
             return 0;
@@ -200,9 +199,9 @@ namespace mm
         if (Applicants_Find(city->applicants, family) != 0)
             return 0;
         const int32_t people = city->map->peopleInUse;
-        if (people + 231 < 6000)
+        if (people + (kMaxApplicants + 1) * kPeoplePerFamily < kPersonSlots)
             return 1;
-        return static_cast<int32_t>(7 * static_cast<uint32_t>(Applicants_CountActive(city->applicants)) + static_cast<uint32_t>(people) + 7) < 6000 ? 1 : 0;
+        return people + (Applicants_CountActive(city->applicants) + 1) * kPeoplePerFamily < kPersonSlots ? 1 : 0;
     }
 
     // The family's cached record when its load has finished: the family's slot, then its pending file request (familyRequests, -1
@@ -210,7 +209,7 @@ namespace mm
     GuestPtr<Family> Family_IsCached(int family)
     {
         int slot = -1;
-        for (int i = 0; i < 256; ++i)
+        for (int i = 0; i < kCachedFamilies; ++i)
         {
             if (globals::cachedFamilies[i] == family)
             {
@@ -233,7 +232,7 @@ namespace mm
     // A new stage: no family lives in the city or has left, and the three counters are cleared.
     void Family_ResetForStage()
     {
-        for (uint32_t i = 0; i < 313u; ++i)
+        for (int i = 0; i < kFamilySetWords; ++i)
         {
             globals::familiesLeftBits[i] = 0;
             globals::familiesInCityBits[i] = 0;
@@ -249,16 +248,14 @@ namespace mm
         SaveFile_Write(mc, globals::familiesInCityBits, kFamilySetBytes);
         SaveFile_Write(mc, globals::familiesKnown, kFamilySetBytes);
         SaveFile_Write(mc, globals::familiesLeftBits, kFamilySetBytes);
-        SaveFile_Write(mc, globals::memberStatus, 256 * sizeof(MemberStatus));
-        SaveFile_Write(mc, globals::familiesInCity.ptr(), 0xC);
+        SaveFile_Write(mc, globals::memberStatus, kTalkStatuses * sizeof(MemberStatus));
+        SaveFile_Write(mc, globals::familiesInCity.ptr(), 3 * sizeof(int32_t));
     }
 
     // Marks the family known (its number is in the Town's Pages).
     void Family_SetKnown(uint32_t family)
     {
-        const int32_t id = family;
-        uint32_t &word = globals::familiesKnown[id / 32];
-        word |= 1u << (id & 31);
+        setFamilyBit(globals::familiesKnown, family);
     }
 
     // Adds friendship points to a member's meter byte: the level (bits 3-6, steps of 8) carries a fraction in its low
@@ -270,7 +267,7 @@ namespace mm
     int64_t Family_AddFriendship(int family, int member, GuestPtr<int32_t> approval, int points)
     {
         int64_t result = static_cast<int64_t>(port::gpr64(port::g_call.ctx, 2));
-        const GuestPtr<uint8_t> meter = globals::memberBytes + (member + family * 6);
+        const GuestPtr<uint8_t> meter = memberByte(family, member);
         const uint8_t byte = *meter;
         const int sum = (byte & 7) + points;
         uint8_t isFriend = byte & member_byte::kFriend;
@@ -309,9 +306,8 @@ namespace mm
     {
         for (int family = 0; family < kFamilies; ++family)
         {
-            uint32_t &word = globals::familiesKnown[family / 32];
-            word |= 1u << (family & 31);
-            globals::memberBytes[6u * static_cast<uint32_t>(family)] = member_byte::kFriend | 64;
+            setFamilyBit(globals::familiesKnown, family);
+            *memberByte(family, 0) = member_byte::kFriend | 64;
         }
     }
 
@@ -338,7 +334,7 @@ namespace mm
         // The cache slot holding `family`, or -1.
         int32_t findFamilySlot(int family)
         {
-            for (int32_t slot = 0; slot < 256; ++slot)
+            for (int32_t slot = 0; slot < kCachedFamilies; ++slot)
                 if (globals::cachedFamilies[slot] == family)
                     return slot;
             return -1;
@@ -349,7 +345,7 @@ namespace mm
         {
             uint32_t oldest = globals::frameCounter;
             int32_t best = 0;
-            for (int32_t slot = 0; slot < 256; ++slot)
+            for (int32_t slot = 0; slot < kCachedFamilies; ++slot)
             {
                 const uint32_t usedAt = globals::familyUsedAt[slot];
                 if (oldest > usedAt)
@@ -453,7 +449,7 @@ namespace mm
     namespace
     {
         // The next free person record (one whose charType is 0) from the map's cursor (freePerson), which
-        // moves on past the used ones and wraps at 6000. After 6001 used records in a row the answer is record 0, in use or not.
+        // moves on past the used ones and wraps at the last. When every record is used the answer is record 0, in use or not.
         uint32_t nextFreePerson(GuestPtr<CityMap> map)
         {
             int steps = 0;
@@ -464,9 +460,9 @@ namespace mm
                     return cursor;
                 ++steps;
                 map->freePerson = cursor + 1;
-                if (steps >= 6001)
+                if (steps > kPersonSlots)
                     return 0;
-                if (static_cast<int32_t>(map->freePerson) >= 6000)
+                if (static_cast<int32_t>(map->freePerson) >= kPersonSlots)
                     map->freePerson = 0;
             }
         }
@@ -512,7 +508,7 @@ namespace mm
             person->member = i;
             person->schedState = Schedule_Evaluate(person->family, person->member);
             person->flags = member->look;
-            person->activity = 0x13;
+            person->activity = 19; // none yet
             person->introduces = Family_PickIntroduction(person->family, person->member, city);
             if ((member->flags & member_flag::kDrives) != 0)
             {
@@ -526,7 +522,7 @@ namespace mm
             ++map->peopleInUse;
         }
         const uint32_t schedule = typeOf(house)->schedule;
-        if (schedule == 9 || schedule == 0xB)
+        if (schedule == 9 || schedule == 11)
             extra = false;
         if (extra)
         {
@@ -552,7 +548,16 @@ namespace mm
 
     // ---- a status byte: how long ago and how often the player talked to someone
 
-    // An entry's status byte: bits 0-1, bits 2-3 and a level in the high nibble.
+    // An entry's status byte: how many talks lately (up to 2), how many of them today, and in the high four bits a level that rises with the
+    // time since the last one.
+    namespace
+    {
+        constexpr uint8_t kLately = 0x03, kToday = 0x0C, kLevel = 0xF0;
+
+        uint32_t statusLevel(uint8_t status) { return status >> 4; }
+        void setStatusLevel(uint8_t &status, uint32_t level) { status = (status & ~kLevel) | (level << 4); }
+    }
+
     GuestPtr<MemberStatus> TalkStatus_ctor(GuestPtr<MemberStatus> status)
     {
         status->status = 0xE0; // level 14, low bits clear
@@ -562,54 +567,44 @@ namespace mm
     // Level +1 while below 12; from level 2 on, bits 0-1 are cleared.
     void TalkStatus_Tick(GuestPtr<uint8_t> status)
     {
-        const uint8_t level = *status >> 4;
+        const uint32_t level = statusLevel(*status);
         if (level >= 12)
             return;
-        const uint8_t next = (level + 1) & 0xF;
-        *status = (*status & 0x0F) | (next << 4);
-        if (next >= 2)
-            *status &= 0xFC;
+        setStatusLevel(*status, level + 1);
+        if (level + 1 >= 2)
+            *status &= ~kLately;
     }
 
-    uint8_t TalkStatus_RecentTalks(GuestPtr<uint8_t> status) { return *status & 3; }
+    uint8_t TalkStatus_RecentTalks(GuestPtr<uint8_t> status) { return *status & kLately; }
 
-    uint32_t TalkStatus_TalksToday(GuestPtr<uint8_t> status) { return (*status >> 2) & 3; }
-
-    namespace
-    {
-        uint32_t statusLevel(uint8_t status) { return (status >> 4) & 0xF; }
-    }
+    uint32_t TalkStatus_TalksToday(GuestPtr<uint8_t> status) { return (*status & kToday) >> 2; }
 
     int TalkStatus_LongApart(GuestPtr<uint8_t> status) { return statusLevel(*status) >= 14 ? 1 : 0; }
 
     // Advances the low fields (each up to 2; the middle pair only from level 2), then the level starts over.
     void TalkStatus_RecordTalk(GuestPtr<uint8_t> status)
     {
-        if (statusLevel(*status) >= 2)
-        {
-            const uint32_t mid = (*status >> 2) & 3;
-            if (mid < 2)
-                *status = (*status & 0xF3) | (((mid + 1) & 3) << 2);
-        }
-        const uint32_t low = *status & 3;
-        if (low < 2)
-            *status = (*status & 0xFC) | ((low + 1) & 3);
-        *status &= 0x0F;
+        const uint32_t today = TalkStatus_TalksToday(status);
+        if (statusLevel(*status) >= 2 && today < 2)
+            *status = (*status & ~kToday) | ((today + 1) << 2);
+        const uint32_t lately = TalkStatus_RecentTalks(status);
+        if (lately < 2)
+            *status = (*status & ~kLately) | (lately + 1);
+        *status &= ~kLevel;
     }
 
     void TalkStatus_NewDay(GuestPtr<uint8_t> status)
     {
-        if (((*status >> 2) & 3) != 0)
-            *status &= 0xF3;
+        if (TalkStatus_TalksToday(status) != 0)
+            *status &= ~kToday;
     }
 
     // Levels 12 and 13 go one up (14 is the top).
     void TalkStatus_NewYear(GuestPtr<uint8_t> status)
     {
         const uint32_t level = statusLevel(*status);
-        if (level < 12 || level >= 14)
-            return;
-        *status = (*status & 0x0F) | (((level + 1) & 0xF) << 4);
+        if (level >= 12 && level < 14)
+            setStatusLevel(*status, level + 1);
     }
 
     // From level 12 the member gains `amount` friendship points.
@@ -626,7 +621,7 @@ namespace mm
     // 12th month levels 12 and 13 rise once more.
     void MemberStatus_Tick(int clock, int month)
     {
-        for (int i = 0; i < 256; ++i)
+        for (int i = 0; i < kTalkStatuses; ++i)
         {
             const GuestPtr<MemberStatus> entry = globals::memberStatus + i;
             if (entry->family == 0)
@@ -634,50 +629,29 @@ namespace mm
             const GuestPtr<uint8_t> status = entry.field(&MemberStatus::status);
             if (clock % 600 == 0)
                 TalkStatus_Tick(status);
-            if (clock % kSecondsPerDay == 0 && ((*status & 0xF) >> 2) != 0)
-                *status &= 0xF3;
+            if (clock % kSecondsPerDay == 0)
+                TalkStatus_NewDay(status);
             if (clock == 0 && month % 12 == 0)
-            {
-                const uint8_t level = *status >> 4;
-                if (level > 11 && level < 14)
-                    *status = (*status & 0x0F) | (((level + 1) & 0xF) << 4);
-            }
+                TalkStatus_NewYear(status);
         }
     }
 
     // Static constructor: the 256 member status bytes (4 bytes apart; __construct_array in the original).
     void StaticInit_MemberStatus()
     {
-        for (uint32_t i = 0; i < 256; ++i)
+        for (uint32_t i = 0; i < kTalkStatuses; ++i)
             TalkStatus_ctor(globals::memberStatus + i);
     }
 
-    uint8_t MemberStatus_RecentTalks(int family, int member) { return *MemberStatus_Lookup(family, member) & 3; }
+    uint8_t MemberStatus_RecentTalks(int family, int member) { return TalkStatus_RecentTalks(MemberStatus_Lookup(family, member)); }
 
-    uint32_t MemberStatus_TalksToday(int family, int member) { return (*MemberStatus_Lookup(family, member) >> 2) & 3; }
+    uint32_t MemberStatus_TalksToday(int family, int member) { return TalkStatus_TalksToday(MemberStatus_Lookup(family, member)); }
 
-    namespace
-    {
-        uint8_t statusHigh(uint8_t status) { return (status >> 4) & 0xF; }
-    }
+    int MemberStatus_LongApart(int family, int member) { return TalkStatus_LongApart(MemberStatus_Lookup(family, member)); }
 
-    int MemberStatus_LongApart(int family, int member) { return statusHigh(*MemberStatus_Lookup(family, member)) >= 14 ? 1 : 0; }
-
-    // Advances the low fields (each up to 2; the middle pair only once the level is 2 or more), then the level
-    // (high nibble) starts over.
     void MemberStatus_RecordTalk(int family, int member)
     {
-        const GuestPtr<uint8_t> status = MemberStatus_Lookup(family, member);
-        if (statusHigh(*status) >= 2)
-        {
-            const uint32_t mid = (*status >> 2) & 3;
-            if (mid < 2)
-                *status = (*status & 0xF3) | (((mid + 1) & 3) << 2);
-        }
-        const uint32_t low = *status & 3;
-        if (low < 2)
-            *status = (*status & 0xFC) | ((low + 1) & 3);
-        *status &= 0x0F;
+        TalkStatus_RecordTalk(MemberStatus_Lookup(family, member));
     }
 
     // From level 12 the member gains friendship points (mm_Family_AddFriendship); below it the result is the status
@@ -685,7 +659,7 @@ namespace mm
     int MemberStatus_AddFriendshipAfterBreak(int family, int member, int points, GuestPtr<int32_t> approval)
     {
         const GuestPtr<uint8_t> status = MemberStatus_Lookup(family, member);
-        if (statusHigh(*status) < 12)
+        if (statusLevel(*status) < 12)
             return status.address;
         port::setGuestV0(status.address); // Family_AddFriendship leaves v0 as it finds it
         return Family_AddFriendship(family, member, approval, points);
@@ -698,10 +672,10 @@ namespace mm
     GuestPtr<uint8_t> MemberStatus_Lookup(int family, int member)
     {
         const GuestPtr<MemberStatus> entries = globals::memberStatus;
-        for (int i = 0; i < 256; ++i)
+        for (int i = 0; i < kTalkStatuses; ++i)
             if (entries[i].family == family && entries[i].member == member)
                 return (entries + i).field(&MemberStatus::status);
-        for (int i = 0; i < 256; ++i)
+        for (int i = 0; i < kTalkStatuses; ++i)
         {
             if (entries[i].family != 0)
                 continue;
@@ -710,7 +684,7 @@ namespace mm
             return (entries + i).field(&MemberStatus::status);
         }
         int worst = 0;
-        for (int i = 1; i < 256; ++i)
+        for (int i = 1; i < kTalkStatuses; ++i)
         {
             const uint8_t mine = entries[i].status, theirs = entries[worst].status;
             if ((theirs >> 4) < (mine >> 4))
