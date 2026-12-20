@@ -502,7 +502,7 @@ namespace mm
         msgwin->base.vtable = globals::kMsgWinVtable;
         msgwin->text = lifetime::newTextBox(18, 4, -2);
         TextBox_SetPos(msgwin->text, screen::x(100), screen::y(148), screen::kFront);
-        msgwin->arrowPacket = lifetime::create(Frame_ctor, 20, 540, 186, 24, 12, screen::kFrame);
+        msgwin->arrowPacket = lifetime::create(Frame_ctor, frame_style::kCross, 540, 186, 24, 12, screen::kFrame);
         msgwin->model = globals::talkSceneModel;
         return msgwin;
     }
@@ -742,7 +742,7 @@ namespace mm
         menu->canCancel = 1;
         menu->canSelect = 1;
         menu->scrollStep = 0;
-        const GuestPtr<Frame> frame = lifetime::create(Frame_ctor, 30, 0, 0, 24, 12, screen::kFrame);
+        const GuestPtr<Frame> frame = lifetime::create(Frame_ctor, frame_style::kCursor, 0, 0, 24, 12, screen::kFrame);
         menu->cursorFrame = frame;
         for (ListMenuItem &item : menu->items)
             item = {};
@@ -1005,8 +1005,8 @@ namespace mm
     }
 
     // Gives item `item` of the list (the next free one when -1, up to 32) its text box of `columns` by `rows` characters in
-    // `style`, unless it has one. `mode` picks the character size: -1 gives (0, 0xB0, 0xB0, 0xC0), 0 gives (0, 0xB0, 0, 0xC0)
-    // and any other (0, 0xD0, 0, 0xE0). The item's height (the second word of its 12-byte entry) grows to 12 a row (14 for the other modes)
+    // `style`, unless it has one. `mode` (list_letters) picks the character size: 11 high and 12 a row, the
+    // narrow ones 11 apart, or 13 high and 14 a row. The item's height (the second word of its 12-byte entry) grows to 12 a row (14 for the other modes)
     // and the boxed item count when this was the next item.
     void ListMenu_AddItems(GuestPtr<ListMenu> menu, int columns, int rows, int mode, int style, int, int item)
     {
@@ -1020,12 +1020,12 @@ namespace mm
         const GuestPtr<TextBox> box = lifetime::newTextBox(columns, rows, style);
         entry->text = box;
         int height;
-        if (mode == -1)
+        if (mode == list_letters::kNarrow)
         {
             TextBox_SetCharSize(box, 0, screen::size(11), screen::size(11), screen::size(12));
             height = rows * 12;
         }
-        else if (mode == 0)
+        else if (mode == list_letters::kNormal)
         {
             TextBox_SetCharSize(box, 0, screen::size(11), 0, screen::size(12));
             height = rows * 12;
@@ -1126,7 +1126,7 @@ namespace mm
     void MenuWin_FillItems(GuestPtr<MenuWin> menuwin, GuestPtr<char> item)
     {
         const GuestPtr<ListMenu> list = menuwin->list;
-        ListMenu_AddItems(list, menuwin->wideList == 0 ? 0xD : 0xE, 1, -1, -2, 0, -1);
+        ListMenu_AddItems(list, menuwin->wideList == 0 ? 0xD : 0xE, 1, list_letters::kNarrow, -2, 0, -1);
         ListMenu_SetItemText(menuwin->list, item, -1);
     }
 
@@ -2116,10 +2116,10 @@ namespace mm
             {
                 const GuestPtr<TextBox> text = lifetime::create(TextBox_Init, 15, 1, -1);
                 view->lines[i] = text;
-                view->lineFrames[i] = newFrame(0, 0, 0);
+                view->lineFrames[i] = newFrame(frame_style::kNone, 0, 0);
             }
-            view->frame = newFrame(50, 100, 100);
-            view->fadeFrame = newFrame(30, 100, 100);
+            view->frame = newFrame(frame_style::kPointsAtNothing, 100, 100);
+            view->fadeFrame = newFrame(frame_style::kCursor, 100, 100);
             SpritePacket &sprite = view->sprite;
             putWords(sprite.dmaTag, {cnt(8), 0});
             putWords(sprite.vifCodes, {vif::kFlush, vif::direct(8)});
@@ -2356,7 +2356,7 @@ namespace mm
         const auto lineBox = [&](int32_t index) { return (ptrTo(view->lines) + index)[0]; };
         const auto lineFrame = [&](int32_t index) { return (ptrTo(view->lineFrames) + index)[0]; };
         for (int i = 0; i < 5; ++i)
-            Frame_SetStyle(lineFrame(i), 0);
+            Frame_SetStyle(lineFrame(i), frame_style::kNone);
         cursor->lineCount = 0;
         const uint32_t target = cursor->target;
         if (target != 0xFFFF)
@@ -2389,7 +2389,7 @@ namespace mm
                                     band = found;
                             }
                         if (band != 0)
-                            Frame_SetStyle(lineFrame(cursor->lineCount), band + 9);
+                            Frame_SetStyle(lineFrame(cursor->lineCount), band + frame_style::kFriendship);
                     }
                     ++cursor->lineCount;
                     next = here.field(&MapObject::nextOnTile);
@@ -2411,18 +2411,18 @@ namespace mm
                     TextBox_SetText(lineBox(cursor->lineCount), text, 1);
                     const int band = Family_GetFriendshipBand(who->family, who->member);
                     if (band != 0)
-                        Frame_SetStyle(lineFrame(cursor->lineCount), band + 9);
+                        Frame_SetStyle(lineFrame(cursor->lineCount), band + frame_style::kFriendship);
                     ++cursor->lineCount;
                 }
             }
         }
         const GuestPtr<Frame> windowFrame = view->frame;
         if (cursor->lineCount == 0)
-            Frame_SetStyle(windowFrame, 50);
+            Frame_SetStyle(windowFrame, frame_style::kPointsAtNothing);
         else if (Player_GetMode(city->player) == player_mode::kExpulsionOrder)
-            Frame_SetStyle(windowFrame, 53);
+            Frame_SetStyle(windowFrame, frame_style::kExpels);
         else
-            Frame_SetStyle(windowFrame, 52);
+            Frame_SetStyle(windowFrame, frame_style::kPoints);
         place->y = Map_SampleHeight(city->map, place->x, place->z) - lift;
         place->w = 1.0f;
         CityCursor_LayoutInfo(cursor, place, matrix);

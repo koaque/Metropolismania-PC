@@ -2051,7 +2051,7 @@ namespace mm
                 if (popup)
                 {
                     popup->vtable = globals::kPartyPopupVtable;
-                    popup->frame = lifetime::create(Frame_ctor, 20, 540, 192, 24, 12, 0xFFFFFFFFu);
+                    popup->frame = lifetime::create(Frame_ctor, frame_style::kCross, 540, 192, 24, 12, 0xFFFFFFFFu);
                 }
                 city->overlay = popup;
                 city->flags |= city_flag::kFarewellParty;

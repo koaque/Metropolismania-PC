@@ -427,13 +427,13 @@ namespace mm
             bag->list->canSelect = 0;
             bag->list->canCancel = 0;
             for (int i = 0; i < globals::bagSlotsBySize[bag->size]; ++i)
-                ListMenu_AddItems(bag->list, 12, 1, 0, -1, 0, -1);
+                ListMenu_AddItems(bag->list, 12, 1, list_letters::kNormal, -1, 0, -1);
             BagMenu_RefreshList(bag);
             bag->nameText = lifetime::newTextBox(7, 8, -1);
             TextBox_SetPos(bag->nameText, screen::x(420), screen::y(50), screen::kMenu);
-            bag->frames[0] = lifetime::create(Frame_ctor, 20, 420, 144, 24, 12, screen::kMenu);
-            bag->frames[2] = lifetime::create(Frame_ctor, 21, 420, 156, 24, 12, screen::kMenu);
-            bag->frames[1] = lifetime::create(Frame_ctor, 23, 420, 168, 24, 12, screen::kMenu);
+            bag->frames[0] = lifetime::create(Frame_ctor, frame_style::kCross, 420, 144, 24, 12, screen::kMenu);
+            bag->frames[2] = lifetime::create(Frame_ctor, frame_style::kSquare, 420, 156, 24, 12, screen::kMenu);
+            bag->frames[1] = lifetime::create(Frame_ctor, frame_style::kTriangle, 420, 168, 24, 12, screen::kMenu);
             bag->labels[0] = lifetime::newTextBox(4, 1, -1);
             bag->labels[1] = lifetime::newTextBox(4, 1, -1);
             bag->labels[2] = lifetime::newTextBox(4, 1, -1);

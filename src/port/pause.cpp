@@ -574,10 +574,10 @@ namespace mm
         {
             pause->mainMenu = lifetime::create(ListMenu_ctor, 3, 16, 250, 240, 60, screen::kMenu);
             for (int i = 0; i < 3; ++i)
-                ListMenu_AddItems(pause->mainMenu, 10, 1, 1, -1, 0, -1);
+                ListMenu_AddItems(pause->mainMenu, 10, 1, list_letters::kLarge, -1, 0, -1);
             pause->slotMenu = lifetime::create(ListMenu_ctor, 3, 44, 540, 420, 60, screen::kMenu);
             for (int i = 0; i < 16; ++i)
-                ListMenu_AddItems(pause->slotMenu, 19, 3, 0, -1, 0, -1);
+                ListMenu_AddItems(pause->slotMenu, 19, 3, list_letters::kNormal, -1, 0, -1);
             pause->mc = lifetime::create(McManager_ctor);
             McManager_ClearSlots(pause->mc);
             pause->message = lifetime::newTextBox(20, 5, -1);

@@ -724,7 +724,7 @@ namespace mm
         card->model = globals::talkSceneModel;
         card->lowerText = newBox(9, 6);
         card->upperText = newBox(14, 2);
-        const GuestPtr<Frame> frame = lifetime::create(Frame_ctor, 0, 0, 0, 24, 12, screen::kFrame);
+        const GuestPtr<Frame> frame = lifetime::create(Frame_ctor, frame_style::kNone, 0, 0, 24, 12, screen::kFrame);
         card->frame = frame;
         return card;
     }
@@ -795,7 +795,7 @@ namespace mm
             friendship = static_cast<int8_t>(Family_GetFriendship(who->family, who->member));
             band = Family_GetFriendshipBand(who->family, who->member);
         }
-        Frame_SetStyle(card->frame, band == 0 ? 0 : band + 9);
+        Frame_SetStyle(card->frame, band == 0 ? frame_style::kNone : band + frame_style::kFriendship);
         const ps2f target = fromInt(friendship);
         const ps2f shown = card->friendship;
         if (!(target <= shown))
@@ -1442,9 +1442,9 @@ namespace mm
         for (uint32_t i = 0; i < 4; ++i)
         {
             view->nameBoxes[i] = lifetime::create(TextBox_Init, 12, 1, -1);
-            view->frames[i] = lifetime::create(Frame_ctor, 0, 0, 0, 24, 12, screen::kFrame);
+            view->frames[i] = lifetime::create(Frame_ctor, frame_style::kNone, 0, 0, 24, 12, screen::kFrame);
         }
-        view->cursorFrame = lifetime::create(Frame_ctor, 51, 100, 100, 24, 12, screen::kFrame);
+        view->cursorFrame = lifetime::create(Frame_ctor, frame_style::kTalkCursor, 100, 100, 24, 12, screen::kFrame);
         view->awayModel = globals::awayModel;
         view->rowX = -0.3f;
         view->idleTime = 0.0f;
@@ -1699,7 +1699,7 @@ namespace mm
                 const GuestPtr<Frame> frameObject = view->frames[drawn];
                 const int left = screenX(screen::x(46)), top = screen::y(row);
                 Frame_SetCorners(frameObject, left, top, left + screen::size(24), top + screen::size(12));
-                Frame_SetStyle(frameObject, band + 9);
+                Frame_SetStyle(frameObject, band + frame_style::kFriendship);
                 Frame_Draw(frameObject);
             }
         };

@@ -76,7 +76,7 @@ namespace mm
         const GuestPtr<ListMenu> list = lifetime::create(ListMenu_ctor, 3, 48, 450, 420, 60, screen::kMenu);
         scene->loadMenu = list;
         for (int i = 0; i < 16; ++i)
-            ListMenu_AddItems(scene->loadMenu, 19, 3, 0, -1, 0, -1);
+            ListMenu_AddItems(scene->loadMenu, 19, 3, list_letters::kNormal, -1, 0, -1);
         const GuestPtr<McManager> mc = lifetime::create(McManager_ctor);
         scene->mc = mc;
         scene->lights = lifetime::create(LightSet_Init);

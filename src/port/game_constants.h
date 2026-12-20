@@ -298,6 +298,22 @@ namespace mm
         inline constexpr uint16_t kBoughtHouse = 8; // stays until the player places it
     }
 
+    // Frame.style: the picture a small frame shows (mm_Frame_SetStyle).
+    namespace frame_style
+    {
+        inline constexpr int kNone = 0;
+        inline constexpr int kFriendship = 9; // plus the band, 1 to 4
+        inline constexpr int kCross = 20, kSquare = 21, kTriangle = 23; // the buttons
+        inline constexpr int kCursor = 30;
+        inline constexpr int kPointsAtNothing = 50, kTalkCursor = 51, kPoints = 52, kExpels = 53;
+    }
+
+    // The letters of a list's items (mm_ListMenu_AddItems).
+    namespace list_letters
+    {
+        inline constexpr int kNarrow = -1, kNormal = 0, kLarge = 1;
+    }
+
     // Widget.state
     namespace widget_state
     {

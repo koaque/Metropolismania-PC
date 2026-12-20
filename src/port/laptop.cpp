@@ -18,6 +18,15 @@ namespace mm
         // The sound test: the volume it starts with, and how far the pitch goes either way.
         constexpr int kTestVolume = 0x27FF, kPitchLimit = 0x4000;
 
+        // Where the cursor of the Town's Pages goes (mm_TownPages_ClampCursor).
+        enum : int
+        {
+            kMovesUp = 0,
+            kMovesRight = 1,
+            kMovesDown = 2,
+            kMovesLeft = 3,
+        };
+
         // Laptop.state
         enum : int32_t
         {
@@ -502,7 +511,7 @@ namespace mm
     // (kTownPagesClosed), nothing loaded yet.
     GuestPtr<TownPages> TownPages_Init(GuestPtr<TownPages> pages)
     {
-        const GuestPtr<Frame> frame = lifetime::create(Frame_ctor, 30, 100, 100, 24, 12, screen::kFrame);
+        const GuestPtr<Frame> frame = lifetime::create(Frame_ctor, frame_style::kCursor, 100, 100, 24, 12, screen::kFrame);
         pages->cursorFrame = frame;
         pages->book = globals::townPagesModel;
         pages->mode = kBookStarts;
@@ -745,7 +754,7 @@ namespace mm
             }
             TownPages_BuildIndex(pages);
             TownPages_FillPage(pages);
-            const int row = TownPages_ClampCursor(pages, pages->row, 0);
+            const int row = TownPages_ClampCursor(pages, pages->row, kMovesUp);
             pages->targetRow = row;
             pages->row = row;
             pages->cursorX = placeX(pages->row);
@@ -813,7 +822,7 @@ namespace mm
                 const int32_t row = pages->row;
                 if (placeX(row) != 0)
                 {
-                    const int target = TownPages_ClampCursor(pages, row == 10 ? 4 : row - 5, 3);
+                    const int target = TownPages_ClampCursor(pages, row == 10 ? 4 : row - 5, kMovesLeft);
                     pages->targetRow = target;
                     cursorSound(target != pages->row);
                     pages->mode = kCursorSlides;
@@ -841,14 +850,14 @@ namespace mm
                     return;
                 }
                 playSound(se::kMove);
-                pages->targetRow = TownPages_ClampCursor(pages, row + 5, 1);
+                pages->targetRow = TownPages_ClampCursor(pages, row + 5, kMovesRight);
                 pages->mode = kCursorSlides;
                 return;
             }
             if (padHeld(pad::kUp))
             {
                 const int32_t before = pages->targetRow;
-                pages->targetRow = TownPages_ClampCursor(pages, pages->row - 1, 0);
+                pages->targetRow = TownPages_ClampCursor(pages, pages->row - 1, kMovesUp);
                 cursorSound(before != pages->targetRow);
                 pages->mode = kCursorSlides;
                 return;
@@ -856,7 +865,7 @@ namespace mm
             if (padHeld(pad::kDown))
             {
                 const int32_t before = pages->targetRow;
-                pages->targetRow = TownPages_ClampCursor(pages, pages->row + 1, 2);
+                pages->targetRow = TownPages_ClampCursor(pages, pages->row + 1, kMovesDown);
                 cursorSound(before != pages->targetRow);
                 pages->mode = kCursorSlides;
             }
@@ -884,13 +893,13 @@ namespace mm
                 if (pages->openTime <= 0.0f)
                 {
                     pages->openTime = 0.0f;
-                    settle(3);
+                    settle(kMovesLeft);
                 }
             }
             else if (!(pages->openTime <= 120.0f))
             {
                 pages->openTime = 0.0f;
-                settle(1);
+                settle(kMovesRight);
             }
         }
 
@@ -1007,7 +1016,7 @@ namespace mm
     }
 
     // Town's Pages cursor: entries 0..4 left, 5..9 right, 10 the CLOSE button. Off-page entries move to the
-    // last entry, or to CLOSE when moving on (direction 2) or, on a short page, sideways (1).
+    // last entry, or to CLOSE when moving down or, on a short page, to the right.
     int TownPages_ClampCursor(GuestPtr<TownPages> pages, int cursor, int direction)
     {
         cursor = cursor < 0 ? 0 : cursor > 10 ? 10 : cursor;
@@ -1017,14 +1026,14 @@ namespace mm
         if (cursor < 5)
         {
             if (entries <= cursor)
-                cursor = direction == 2 ? 10 : entries - 1;
+                cursor = direction == kMovesDown ? 10 : entries - 1;
         }
         else if (entries <= cursor)
         {
             if (entries < 6)
-                cursor = (direction == 1 || direction == 2) ? 10 : entries - 1;
+                cursor = (direction == kMovesRight || direction == kMovesDown) ? 10 : entries - 1;
             else
-                cursor = direction == 2 ? 10 : entries - 1;
+                cursor = direction == kMovesDown ? 10 : entries - 1;
         }
         return cursor;
     }
