@@ -258,10 +258,10 @@ namespace mm
 
     // The city's lights and sky by the clock, each frame. The tables hold twelve two-hour slots per day (and
     // twelve more for weather other than clear); every colour is blended between this slot's and the next
-    // slot's entry by the seconds t into the slot, ((7200 - t) x this + t x next) / 7200. Lights 0 and 1 point along (0, 1, 0) and (0, -1, 0) turned by the day's angle about z and pi/8
-    // about x, light 2 straight up in 0.2 grey, and the light matrices follow. The sky packet (skyBands)
-    // gets its two colours (x 256 as GS bytes), its horizon from the view's pitch, its scroll from a frame
-    // counter and the view's heading, and a shimmering grey. The original's frame is reserved whole.
+    // slot's entry by the seconds t into the slot, ((7200 - t) x this + t x next) / 7200. Lights 0 and 1 point along (0, 1, 0) and (0, -1,
+    // 0) turned by the day's angle about z and pi/8 about x, light 2 straight up in 0.2 grey, and the light matrices follow. The sky packet
+    // (skyBands) gets its two colours (x 256 as GS bytes), its horizon from the view's pitch, its scroll from a frame counter and the
+    // view's heading, and a shimmering grey. The original's frame is reserved whole.
     void CityCamera_UpdateTimeOfDay(GuestPtr<CityCamera> camera, GuestPtr<CityScene> city)
     {
         using namespace vu0;
@@ -739,8 +739,8 @@ namespace mm
         Dma_AppendCall(ptrTo(camera->skyPicture));
     }
 
-    // Loads the sky model (file 0x1B7F50) and drops it again at once, then sends an image transfer to the GS (BITBLTBUF,
-    // TRXPOS, TRXREG and TRXDIR set up, then the data at 0x1B0DD0) straight to VIF1.
+    // Loads the sky model (file kPathSkyA3d) and drops it again at once, then sends an image transfer to the GS (BITBLTBUF,
+    // TRXPOS, TRXREG and TRXDIR set up, then the data at kSkyUpload) straight to VIF1.
     void Sky_Load()
     {
         port::GuestFrame<0xA0> frame;

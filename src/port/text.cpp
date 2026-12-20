@@ -1,5 +1,5 @@
 // Number formatting: decimal digits by repeated subtraction of the powers of ten in the table at
-// 0x1B9AB0 (100000000 down to 10), with leading zeros shown as blanks.
+// powersOfTen (100000000 down to 10), with leading zeros shown as blanks.
 
 #include "game_functions.h"
 #include "game_globals.h"
@@ -7,7 +7,7 @@
 
 namespace mm
 {
-    // "H:MM", the separator glyph 0xC2 (0x1B9AD8) and "H:MM" of two minutes of the day (an hour of 10 and up takes
+    // "H:MM", the separator glyph 0xC2 (kTimeRangeDash) and "H:MM" of two minutes of the day (an hour of 10 and up takes
     // two digits).
     void Text_FormatTimeRange(GuestPtr<char> out, int fromMinute, int toMinute)
     {

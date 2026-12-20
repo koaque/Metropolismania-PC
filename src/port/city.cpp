@@ -25,7 +25,7 @@ namespace mm
     {
         // The city scene: the stage object base, the starting state (6:00, the third month, approval 50, the four shown flags and
         // the city flag bit 1 set, the fade at 128), the building types loaded, and each part made in turn and kept in its field: the talk,
-        // status panel, camera (placed with the eye and target vectors at 0x1B2480 and 0x1B2490), pause menu, minimap, city cursor, phone
+        // status panel, camera (placed with the eye and target vectors at kCityEye and kCityTarget), pause menu, minimap, city cursor, phone
         // calls, event manager, wants window, town's pages, laptop, city camera, lights, player, applicants, markers, notice and the map,
         // which the terrain is then generated on (the stage's parameters). The stage's 32 introduced families are put in the applicants,
         // and the people of each (charType not zero and its type not marked) get their introduction picked. The pad's focus is
@@ -221,7 +221,7 @@ namespace mm
     }
 
     // The mission's progress in percent (0..100): by the stage's mission kind (the stage state's missionKind) a building count
-    // of the map (kind 0 is always 100), times 100 over the target (0x1F32E0); 0 without a target. Unknown kinds use
+    // of the map (kind 0 is always 100), times 100 over the families in the city; 0 without any. Unknown kinds use
     // v0 as it came in.
     int CityScene_MissionProgress(GuestPtr<CityScene> city)
     {
@@ -1119,7 +1119,7 @@ namespace mm
 
     // ---- the player's markers
 
-    // Four marker matrices, identity moved to the offsets at 0x1B0DB0 and 0.1 down.
+    // Four marker matrices, identity moved to the offsets at kMarkerOffsets and 0.1 down.
     GuestPtr<Markers> Markers_ctor(GuestPtr<Markers> markers)
     {
         markers->vtable = globals::kMarkersVtable;

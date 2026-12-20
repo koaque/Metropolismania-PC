@@ -472,7 +472,7 @@ namespace mm
     }
 
     // Updates the conversation: the money panel (panel), the name entry (nameEntry; in state 8 a finished entry, result 2, is stored at the
-    // table 0x1C5380 for the codes below -0x7A8 or checked as the typed answer of the script, then closed, back to state 3 and the
+    // table stageState for the codes below -0x7A8 or checked as the typed answer of the script, then closed, back to state 3 and the
     // next line), the business card (card) and the message window below. When the window reports 7 (a menu asked for) and the
     // menu (menu) has closed, its choice (the last entry when none) is applied to the script (mm_Words_ApplyChoice), the state
     // goes back to 3 with the next line, and the speaker is given the player's money. The window's result is returned.
@@ -611,7 +611,7 @@ namespace mm
     // The conversation's state for what the script asked for (the code in code). A code from -6000 up to -2001 is a menu of choices
     // (mm_Words_CountChoices of them, listed in the menu window, menu); -2001 also opens the money panel (panel, made when
     // missing). A code from -2000 up is a name entry (state 8): the entry window (nameEntry, made when missing) is set up with a slot of
-    // the answer table at 0x1C5380 for codes below -1960, else with the script's default answer copied to 0x1F4E90 without its
+    // the answer table at stageState for codes below -1960, else with the script's default answer copied to talkNameBuffer without its
     // trailing blanks (the longest answer being that of the default). Below -6000 the line is shown and waits for a button: Triangle
     // (when the script allows cancelling) or, at the end of the conversation (kEnd in state 3), Cross closes the panel, the card
     // and the conversation; any other Cross goes on to the next line.
@@ -699,7 +699,7 @@ namespace mm
 
     // ---- the talk card
 
-    // The business card window: the city, the shared building model (model, from 0x1F3B2C), a text box of 9 by 6 (lowerText),
+    // The business card window: the city, the shared building model (model, from talkSceneModel), a text box of 9 by 6 (lowerText),
     // one of 14 by 2 (upperText) and a frame.
     GuestPtr<TalkCard> TalkCard_ctor(GuestPtr<TalkCard> card, GuestPtr<CityScene> city)
     {
@@ -718,7 +718,7 @@ namespace mm
     }
 
     // Opens the card for a person (6000: the family member `family`, `member`) at a place on the screen: the two
-    // texts and the face frame move to the column from the table at 0x1B1B28; the friendship is kept as a float,
+    // texts and the face frame move to the column from the table at kTalkCardColumns; the friendship is kept as a float,
     // and for a person on the map the mood face shows how well the member is known: none when the member is not a
     // friend yet or their level is above 13, else 4 or 3 by the level when they are at stage 0 of both low and middle
     // status, 2 with a middle status, 1 with a low one.
@@ -758,7 +758,7 @@ namespace mm
 
     namespace
     {
-        // The business card's x by its slot (the table at 0x1B1B38).
+        // The business card's x by its slot (the table at kTalkCardX).
         float cardX(int32_t slot) { return globals::kTalkCardX[slot]; }
     }
 
@@ -834,7 +834,7 @@ namespace mm
 
     // The texts of the business card: the upper box gets the member's names and the two-digit number of the member record; the
     // lower box the word for the friendship tier (the meter, as an integer: up to 0, 23, 47 and 99 are tiers 0 to 3, above that 4),
-    // the member's line in the table at 0x1F3CE8 (by character type and variant) and, for the phone card, a closing text, or
+    // the member's line in the table at profileBlock (by character type and variant) and, for the phone card, a closing text, or
     // for the others the one of the card's mood (0 to 4).
     void TalkCard_FillText(GuestPtr<TalkCard> card)
     {
@@ -881,7 +881,7 @@ namespace mm
     }
 
     // The business card, drawn in pass 2 while it is showing (state 3): its model's matrix (the node at +0x670 of the model's
-    // data) is the standard one put at the card's place (x from the table at 0x1B1B38 by the card's slot, -0.0608 and -4.4),
+    // data) is the standard one put at the card's place (x from the table at kTalkCardX by the card's slot, -0.0608 and -4.4),
     // stretched 1.5 across and 1.3 up, the model's node 8 is drawn, then the texts, the gauges and the frame.
     void TalkCard_Draw(GuestPtr<TalkCard> card, int pass)
     {
@@ -921,7 +921,7 @@ namespace mm
     // ---- the money window
 
     // The money window: the amount is shown (shown) and kept (amount), the talk building model is shared (model, from
-    // 0x1F3B2C) and a text box of 8 columns, 1 row and style -2 (text) is made, placed at (0x8040, 0x85A0, -0x100000) with the
+    // talkSceneModel) and a text box of 8 columns, 1 row and style -2 (text) is made, placed at (0x8040, 0x85A0, -0x100000) with the
     // character size 0, 0, 0xB0, 0.
     GuestPtr<TalkMoney> TalkMoney_ctor(GuestPtr<TalkMoney> money, int amount)
     {
@@ -1000,7 +1000,7 @@ namespace mm
     // the states 2 to 4. The building (or the family, by the second argument) is drawn first, then what the view shows: the people
     // and the cursor, or the one person or member the view is about.
 
-    // A talk view: starts from the city camera's eye and target, with the talk models (0x1F3B2C, 0x1F3B7C),
+    // A talk view: starts from the city camera's eye and target, with the talk models (talkSceneModel, talkPersonModel),
     // a grey colour and its packet, no windows yet and every person slot idle (animation 7).
     GuestPtr<TalkView> TalkView_ctor(GuestPtr<TalkView> view, GuestPtr<CityScene> city)
     {
@@ -1428,7 +1428,7 @@ namespace mm
     }
 
     // Sets what the talk view shows (building `building`, 0x3F80 for a family, and `family`): four name boxes (12 by 1) each with
-    // a frame, the cursor frame (style 0x33 at 100, 100), the shared person model (awayModel, from 0x1F3B40), the row's x
+    // a frame, the cursor frame (style 0x33 at 100, 100), the shared person model (awayModel, from charObjectModels), the row's x
     // (rowX, -0.3) and the scroll and idle state cleared, the cursor's x (cursorX) at 0x78; then the people are
     // counted.
     void TalkView_SetTarget(GuestPtr<TalkView> view, int building, int family)
@@ -1521,7 +1521,7 @@ namespace mm
     // record, 0 for a family) says whether to draw; with no yes and the view not forced lit (forceLit) the type's node 0x150 is
     // shown dimmed and nobody-at-home aware. Otherwise: type flag 0x8000 draws the type's built mesh (business model) with its
     // own rotation and position between the two light packets; 0x4000 (by family only) shows node 0x150 and else node 0x14F, each
-    // dimmed (0x1B1B00) when nobody is home and untinted (0x1B26C0) otherwise, its matrix reset to the camera spot (0, -0.16, -3.84).
+    // dimmed (kTalkAsleepColour) when nobody is home and untinted (kDefaultColour) otherwise, its matrix reset to the camera spot (0, -0.16, -3.84).
     // The screen's Z is then cleared (mm_DmaList_QueueClearZ).
     void TalkView_DrawBuilding(GuestPtr<TalkView> view, int byFamily, int target)
     {
@@ -1996,7 +1996,7 @@ namespace mm
 
     // ---- the occupants
 
-    // The far view of a building's occupant (vtable 0x1BD5E0) keeps the city camera to return to and looks at
+    // The far view of a building's occupant (vtable kTalkOccupantFarVtable) keeps the city camera to return to and looks at
     // the building like the far view of a building, without cursor input.
     GuestPtr<TalkView> TalkOccupantFar_ctor(GuestPtr<TalkView> view, GuestPtr<CityScene> city, int object, int person)
     {
@@ -2097,7 +2097,7 @@ namespace mm
         return talkViewDtor(view, deleteFlag, globals::kTalkOccupantFarVtable);
     }
 
-    // The near view of a building's occupant (vtable 0x1BD630) sets its camera on the building once, as for a
+    // The near view of a building's occupant (vtable kTalkOccupantNearVtable) sets its camera on the building once, as for a
     // person there.
     GuestPtr<TalkView> TalkOccupantNear_ctor(GuestPtr<TalkView> view, GuestPtr<CityScene> city, int object, int person)
     {
@@ -2298,7 +2298,7 @@ namespace mm
         return view;
     }
 
-    // The phone views (a whole family, or one member: vtable 0x1BD4F0, the family and member in the object and
+    // The phone views (a whole family, or one member: vtable kTalkPhoneMemberVtable, the family and member in the object and
     // person slots) only fade in and out; picking in the family one takes the cursor input.
     void TalkPhoneFamily_Open(GuestPtr<TalkView> view) { fadeOpen(view); }
 

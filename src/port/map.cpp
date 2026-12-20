@@ -680,7 +680,7 @@ namespace mm
 
     // ---- the map with its new buildings
 
-    // The renderer constructor and deleting destructor entered through the map's class (table at 0x1BCED0).
+    // The renderer constructor and deleting destructor entered through the map's class (table at kCityMapVtable).
     GuestPtr<CityMap> CityMap_ctor(GuestPtr<CityMap> map)
     {
         CityRender_ctor(map);

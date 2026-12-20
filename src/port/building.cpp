@@ -20,8 +20,8 @@ namespace mm
     {
         // Fills the type object `btype` from its record in the building data file (`record`) for type number `id`: the table, the
         // name, the sizes, the opening hours, the meshes, and the four people spots, each turned for the four views (through the
-        // view matrices at 0x1B2590, keeping the record's heading). The first type made loads the shared file 0x1B8040 and copies
-        // the shared models; later ones only count (0x1BDBBC). A type with spots for any group of people also gets flag 0x800.
+        // view matrices at buildingMatrices, keeping the record's heading). The first type made loads the shared file kPathPostNameBin and copies
+        // the shared models; later ones only count (buildingTypeInstances). A type with spots for any group of people also gets flag 0x800.
         // BldgType_BaseCtor's frame.
         struct BaseCtorFrame
         {
@@ -337,7 +337,7 @@ namespace mm
     // The My Home types are kinds 5 to 8.
     int BldgType_IsMyHome(GuestPtr<BuildingType> btype) { return btype->kind > 4 && btype->kind < 9; }
 
-    // The name of a post (job) at a building type, from POSTNAME.BIN (loaded at 0x1BDBC0): an offset table by
+    // The name of a post (job) at a building type, from POSTNAME.BIN (loaded at buildingTypeShared): an offset table by
     // post group (the type's postGroup), each group an offset table by post.
     GuestPtr<char> BldgType_GetPostName(GuestPtr<BuildingType> btype, int post)
     {
@@ -415,8 +415,8 @@ namespace mm
         drawPerson(cls, city, person, colour, mode, position, pose);
     }
 
-    // Loads the building data file (0x1B8150) and makes a type object for each of its 156-byte records into a new table (the
-    // pointer at 0x1BDBF8, the count at 0x1BDBFC); the file's data are freed again.
+    // Loads the building data file (kPathStrTypeBin) and makes a type object for each of its 156-byte records into a new table (the
+    // pointer at buildingTypes, the count at buildingTypeCount); the file's data are freed again.
     void BldgType_LoadAll()
     {
         port::GuestFrame<0x60> frame;
@@ -872,7 +872,7 @@ namespace mm
     }
 
     // Housing: parts 0..4 take one mesh (parts 3 and 4 two) from the built mesh on, offset per unit shape
-    // (unitShape, table 0x1B14F0) and by 26 per style (style).
+    // (unitShape, table housingPartMesh) and by 26 per style (style).
     void BldgHousing_Draw(GuestPtr<BuildingType> btype, int facing, GuestPtr<CityScene> city, GuestPtr<MapObject> obj,
                           GuestPtr<uint32_t> part, int mode, ps2f x, ps2f y, ps2f z)
     {
@@ -932,8 +932,8 @@ namespace mm
     }
 
     // Works out a housing object's unit shape (variant high byte) from the units two tiles away on either side
-    // along the street it faces (table 0x1B1480, 7 x 7), merged with the shape of the tile's first object
-    // when they differ (table 0x1B14C0, 6 per row). When the shape changed, the neighbouring units take or give
+    // along the street it faces (table housingShapeByPair, 7 x 7), merged with the shape of the tile's first object
+    // when they differ (table housingShapeByFirst, 6 per row). When the shape changed, the neighbouring units take or give
     // the style (mesh low byte) and are worked out again in turn, each object on their tiles. An object that
     // is not its tile's first takes that one's style.
     void BldgHousing_CountUnits(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj)
@@ -1011,7 +1011,7 @@ namespace mm
 
         // Housing: part 0 is its construction stage while being built; once built, parts 0 and 1 take the unit
         // shape's first mesh and the others its second (signed offsets from the type's built collision mesh, table
-        // 0x1B1520 by the unit shape).
+        // kFieldGroundByShape by the unit shape).
         int housingMesh(GuestPtr<BuildingType> btype, GuestPtr<MapObject> obj, uint32_t part)
         {
             const uint32_t which = part & stack_part::kMask;
@@ -1379,7 +1379,7 @@ namespace mm
 
     // ---- the amusement park
 
-    // The amusement park shares the ride model at 0x1F3B4C (kept at 0x1BDBE0).
+    // The amusement park shares the ride model at charObjParkRide (kept at parkRideModel).
     GuestPtr<BuildingType> BldgAmusementPark_ctor(GuestPtr<BuildingType> btype, GuestPtr<BuildingRecord> record, int id)
     {
         constructBuildingType(btype, record, id, kBusiness, globals::kBldgAmusementParkVtable);
@@ -1442,7 +1442,7 @@ namespace mm
 
     // ---- ranches
 
-    // The ranch shares the animal models at 0x1F3B50, 0x1F3B54 and 0x1F3B58 (kept at 0x1BDBE8, 0x1BDBEC and 0x1BDBF0).
+    // The ranch shares the animal models at charObjRanchA, charObjRanchB and charObjRanchC (kept at ranchModelA, ranchModelB and ranchModelC).
     GuestPtr<BuildingType> BldgRanch_ctor(GuestPtr<BuildingType> btype, GuestPtr<BuildingRecord> record, int id)
     {
         constructBuildingType(btype, record, id, kBusiness, globals::kBldgRanchVtable);
@@ -1490,7 +1490,7 @@ namespace mm
 
     // ---- the pig farm
 
-    // The pig farm shares the model at 0x1F3B5C (kept at 0x1BDC00).
+    // The pig farm shares the model at charObjPigFarm (kept at pigFarmModel).
     GuestPtr<BuildingType> BldgPigFarm_ctor(GuestPtr<BuildingType> btype, GuestPtr<BuildingRecord> record, int id)
     {
         constructBuildingType(btype, record, id, kBusiness, globals::kBldgPigFarmVtable);
@@ -1766,7 +1766,7 @@ namespace mm
     // A road piece: its mesh under the facing 0 matrix (a half turn). Street lamps (four meshes from the type's
     // lampMesh) are drawn lit (colour w word 12, object flag 0x10) after dark, each block a little later than the last;
     // traffic lights (five meshes from lightMesh) are drawn lit as two signal meshes chosen by the light phase (the
-    // city's trafficPhase, 0..3) from the table at 0x1B1540, the second under the facing 3 matrix.
+    // city's trafficPhase, 0..3) from the table at kRoadSignalMeshes, the second under the facing 3 matrix.
     void BldgRoad_Draw(GuestPtr<BuildingType> btype, int, GuestPtr<CityScene> city, GuestPtr<MapObject> obj,
                        GuestPtr<uint32_t>, int mode, ps2f x, ps2f y, ps2f z)
     {
@@ -1913,7 +1913,7 @@ namespace mm
 
     // A road: with the city flag 8 off its people are drawn as in a building (BldgType_DrawPeople); with it on, the
     // residents that are neither class flag 1 nor person flag 0x100 are gathered by person index (up to four are drawn)
-    // and placed on the road by its shape (the corner table at 0x1B1670, 4 slots a shape) in pose 8, each at its ground
+    // and placed on the road by its shape (the corner table at kRoadShapeCorners, 4 slots a shape) in pose 8, each at its ground
     // height facing the table's way; the others are drawn as occupants.
     void BldgRoad_DrawPeople(GuestPtr<BuildingType> btype, int facing, GuestPtr<CityScene> city, GuestPtr<MapObject> obj,
                              GuestPtr<uint32_t> part, int mode, GuestPtr<MapPerson> people, ps2f x, ps2f y, ps2f z)

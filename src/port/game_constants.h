@@ -43,7 +43,7 @@ namespace mm
         constexpr uint32_t xy(int pixel, int line) { return static_cast<uint32_t>(x(pixel)) | static_cast<uint32_t>(y(line)) << 16; }
     }
 
-    // Where the textures that stay lie in the GS's memory, in blocks of 256 bytes (mm_Title_LoadStep loads them): each sheet after its
+    // Where the textures that stay lie in the GS's memory, in blocks of 256 bytes (mm_TitleScene_Load loads them): each sheet after its
     // palette, a picture of 64 by 64 taking 16. What is drawn once is sent to kUpload first, palette and texels.
     namespace texture_block
     {
@@ -476,7 +476,7 @@ namespace mm
     {
         inline constexpr uint32_t kField = 0, kPort = 1, kWork = 2, kStayAtTarget = 3, kSchool = 4, kAsleep = 5, kHome = 6;
         inline constexpr uint32_t kShopping = 7, kEatingOut = 8, kShopNearby = 9;
-        inline constexpr uint32_t kGoingOut = 10; // a place for the schedule (kScheduleDestinations)
+        inline constexpr uint32_t kGoingOut = 10; // a place for the schedule (scheduleDestinations)
         inline constexpr uint32_t kHomeB = 11, kHomeC = 12, kToDaycare = 13, kFromDaycare = 14;
         inline constexpr uint32_t kOwnBusiness = 15, kVisiting = 16, kEatingOutB = 17, kHospital = 18;
     }

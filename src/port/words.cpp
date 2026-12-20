@@ -1,5 +1,5 @@
 // Talk script callbacks (WORDS): the conditions, texts and actions a talk script calls through the tables at
-// 0x1B9100, 0x1B9570 and 0x1B9630 (mm_Words_CallCond, mm_Words_CallText, mm_Words_CallAct). The interpreter uses
+// kWordsConds, kWordsTexts and kWordsActs (mm_Words_CallCond, mm_Words_CallText, mm_Words_CallAct). The interpreter uses
 // each call's v0, so every callback returns what the original leaves there: its own value, the value of the
 // function it hands on to, or v0 as it came in. Callbacks that reach blocking code (mm_Family_Get,
 // mm_Event_FormatText, mm_WordsFn_SuppliesWantBody) wait for the threading phase.
@@ -1409,7 +1409,7 @@ namespace mm
 
     // Person B: from a random one of the candidate buildings on (each once), a resident of the building's family
     // whose character type fits the argument: a negative argument names a zero-ended type list (pointer table
-    // 0x1BE950, indexed back from it), up to 1000 is the type itself, above that type arg / 3 with person flags & 3
+    // residentTypeLists, indexed back from it), up to 1000 is the type itself, above that type arg / 3 with person flags & 3
     // equal to arg % 3. Person B, its building and their family, member and type are set; 0 when none fits.
     int Words_PickResidentByType(GuestPtr<WordsCtx> ctx)
     {
@@ -1961,7 +1961,7 @@ namespace mm
         return cache->as<uint32_t>();
     }
 
-    // The static Words object (0x1BDDF0) is constructed at start-up and registered to be destroyed at exit.
+    // The static Words object (words) is constructed at start-up and registered to be destroyed at exit.
     void StaticInit_Words()
     {
         const GuestPtr<Words> words = Words_ctor(globals::words);
@@ -2123,7 +2123,7 @@ namespace mm
     PORT_FN(WordsFn_ScheduleState);
 
     // The player buys the goods the script points at (by building type B and family B, the season from the city's month):
-    // the price comes off the money at 0x1C5540 (saturating: a purchase that overflows leaves INT_MAX, any other shortfall 0) and
+    // the price comes off the money (saturating: a purchase that overflows leaves INT_MAX, any other shortfall 0) and
     // the seller's family gains friendship by price band (2 up to 100, 3 up to 1000, 4 up to 5000, 5 up to 10000, 20 up to
     // 50000, 30 above). What happens next depends on the goods' kind: kinds 4, 5, 10 and 11 add a laptop entry; 6 to 8 add one and
     // make the bag at least the size in byte 5; the goods kinds 0x10 to 0x1C that go into the bag are added to it (the laptop
@@ -2235,7 +2235,7 @@ namespace mm
         struct Locals
         {
             uint8_t gap_00[0x5C];
-            uint16_t oneClaim[2];      // +0x5C a list of one claim (from 0x1BDC20: the id, then the 0 that ends it)
+            uint16_t oneClaim[2];      // +0x5C a list of one claim (from acquaintanceSupplyStart: the id, then the 0 that ends it)
         };
         static_assert(offsetof(Locals, oneClaim) == 0x5C && sizeof(Locals) == 0x60);
         port::GuestFrameOf<Locals> frame;
@@ -2621,7 +2621,7 @@ namespace mm
         struct Locals
         {
             uint8_t gap_00[0x9C];
-            uint16_t oneClaim[2];      // +0x9C a list of one claim (from 0x1BDC24: the id, then the 0 that ends it)
+            uint16_t oneClaim[2];      // +0x9C a list of one claim (from wantBodyStart: the id, then the 0 that ends it)
             int32_t iterator;          // +0xA0 mm_Wants_Find's place
             uint32_t claimSlot;        // +0xA4 the want's claim slot
             uint32_t person;           // +0xA8 its person
@@ -2700,7 +2700,7 @@ namespace mm
         struct Locals
         {
             uint8_t gap_00[0xFC];
-            uint16_t oneClaim[2];      // +0xFC a list of one claim (from 0x1BDC1C: the id, then the 0 that ends it)
+            uint16_t oneClaim[2];      // +0xFC a list of one claim (from claimResidentStart: the id, then the 0 that ends it)
             WantCursor want;           // +0x100
         };
         static_assert(offsetof(Locals, oneClaim) == 0xFC && offsetof(Locals, want) == 0x100 && sizeof(Locals) == 0x110);
@@ -2890,8 +2890,8 @@ namespace mm
         }
     }
 
-    // A script's condition, text getter or action number `index`: the member function in the table (12 bytes an entry, at 0x1B9630,
-    // 0x1B9570 and 0x1B9100) called on the script's context (the first word of the object).
+    // A script's condition, text getter or action number `index`: the member function in the table (12 bytes an entry, at kWordsActs,
+    // kWordsTexts and kWordsConds) called on the script's context (the first word of the object).
     void Words_CallAct(GuestPtr<Words> words, int index)
     {
         callMember(globals::kWordsActs, index, words->ctx);

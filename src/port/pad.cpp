@@ -94,7 +94,7 @@ namespace mm
 
     namespace
     {
-        // Per-port words (two ports, 4 bytes each): the state machine's state (kPadPortStates), the frame count the pad
+        // Per-port words (two ports, 4 bytes each): the state machine's state (padPortStates), the frame count the pad
         // library last reported and the one before (the pad is dropped when it changes without being asked to), the fault
         // code of a pad that could not be set up, and one more word that only start-up clears.
 

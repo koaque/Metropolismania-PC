@@ -35,7 +35,7 @@ namespace mm
         Dma_AppendCall(packet);
     }
 
-    // The water bottom's packets: the first calls the chain at 0x1AA340, uploads the layer's parameters (19 quadwords)
+    // The water bottom's packets: the first calls the chain at kVu1WaterBottomProgram, uploads the layer's parameters (19 quadwords)
     // to VU1 0x1C, sets the VIF base and offset and starts the program (the sea); the second uploads the lakes' texture
     // and mask to 0x1D and 0x2D and starts the program again.
     GuestPtr<uint32_t> WaterBottomLayer_BuildPacket(GuestPtr<WaterBottomLayer> layer, GuestPtr<uint32_t> packet)
@@ -106,8 +106,8 @@ namespace mm
     }
 
     // The water's waves (layer G). A phase runs from -pi/2 to pi/2 in steps of 0.05, then starts over with the
-    // direction flipped. The program (0x1A6440) moves each corner of a quad under the water to the water level plus
-    // 0.06 * direction * sin((|z| mod pi) + phase - pi/2), a wave along z (waveParams). sin(phase) and
+    // direction flipped. The program (kVu1WaterProgram) moves each corner of a quad under the water to the water level plus
+    // 0.06 * direction * sin((|z| mod pi) + phase - pi/2), a wave along z (waveParamsA and waveParamsB). sin(phase) and
     // sin(phase + pi/2) (wrapped, flipping its own direction) give two sway offsets of up to 0.05 for the two textures'
     // coordinates: the first set's s sways by one and its t scrolls forward 0.002 a frame, the second's (1.2 times
     // the sway, 0.7 to the side) by the other and scrolls back 0.001; corners at s 0.5 take the other offset. Both
@@ -205,7 +205,7 @@ namespace mm
     }
 
     // The water: two sections, one per terrain buffer. Each starts with the GS state for both contexts (ALPHA_1 and
-    // ALPHA_2, TEX0_1 and TEX0_2), the program 0x1A6440 and the layer's parameters, then the buffer's quads in 39
+    // ALPHA_2, TEX0_1 and TEX0_2), the program kVu1WaterProgram and the layer's parameters, then the buffer's quads in 39
     // chunks of 0x400 bytes and a RET. Returns the end.
     GuestPtr<uint32_t> WaterLayer_BuildPacket(GuestPtr<WaterLayer> layer, GuestPtr<uint32_t> packet, GuestPtr<int32_t> buffers)
     {
@@ -253,7 +253,7 @@ namespace mm
     }
 
     // The lit roads' packet: ALPHA_1 (0x30_00000048) through the GIF, then like the water bottom's first packet with
-    // the chain at 0x1A91C0.
+    // the chain at kVu1LitRoadProgram.
     GuestPtr<uint32_t> LitRoadLayer_BuildPacket(GuestPtr<LitRoadLayer> layer, GuestPtr<uint32_t> packet)
     {
         layer->packet = packet;
@@ -319,10 +319,10 @@ namespace mm
         putFloats(layer->instanceColour, 1.0f, 1.0f, 1.0f, 1.0f);
     }
 
-    // The placement layer's three packets, one after the other: the highlight (ALPHA_1 set to 0x30_00000048, the chain at 0x1A7B30
+    // The placement layer's three packets, one after the other: the highlight (ALPHA_1 set to 0x30_00000048, the chain at kVu1HighlightProgram
     // and the highlight's seven quadwords to VU1 0x1C with the program started); the end (ALPHA_1 back to
     // 0x20_00000044); the marker (the colour table and what follows, 26 quadwords, to VU1 0x12, ALPHA_1 0x30_00000048
-    // and the chain at 0x1A8330). Returns the end of the packets.
+    // and the chain at kVu1UnlitProgram). Returns the end of the packets.
     GuestPtr<uint32_t> PlacementLayer_BuildPacket(GuestPtr<PlacementLayer> layer, GuestPtr<uint32_t> packet)
     {
         layer->highlightPacket = packet;
@@ -402,7 +402,7 @@ namespace mm
 
     // ---- the claims met (layer A: instances over built objects whose claim was met)
 
-    // The layer: its base object, its packets at the packet buffer (which then moves past them), its model (0x1F3B70), and
+    // The layer: its base object, its packets at the packet buffer (which then moves past them), its model (claimMetModel), and
     // the two buffers of 32 instances, each instance's packet set up (a CNT tag with FLUSH and DIRECT 2, a GIF tag of one
     // A+D register, ALPHA_1 0x80_00000068, a RET); then the output offset and the colour the program gets.
     GuestPtr<ClaimMetLayer> ClaimMetLayer_ctor(GuestPtr<ClaimMetLayer> layer)
@@ -431,7 +431,7 @@ namespace mm
     }
 
     // The claim-met layer's packets: the start uploads the layer's output offset and colour to VU1 address 0x2A, flushes, calls
-    // the chain at 0x1A8330 and sets the VIF base and offset; the end sets ALPHA_1 (0x20_00000044) through the GIF.
+    // the chain at kVu1UnlitProgram and sets the VIF base and offset; the end sets ALPHA_1 (0x20_00000044) through the GIF.
     GuestPtr<uint32_t> ClaimMetLayer_BuildPacket(GuestPtr<ClaimMetLayer> layer, GuestPtr<uint32_t> packet)
     {
         layer->startPacket = packet;
@@ -536,7 +536,7 @@ namespace mm
 
     // The rain's parameters: the GIF tag of the streaks (96 loops of RGBAQ, XYZF2 twice, blended lines), the colours
     // of a streak's lower and upper end, the quad flag mask (8: every quad), 16 drop offsets and twelve streaks as pairs
-    // of end points; then the wet ground pass (mask 1). Its program (0x1A8A00) draws the twelve streaks on every
+    // of end points; then the wet ground pass (mask 1). Its program (kVu1RainProgram) draws the twelve streaks on every
     // quad, moved by one drop (picked by a hash of the quad's position) and wrapped into the 40 above the ground.
     void RainLayer_InitParams(GuestPtr<RainLayer> layer)
     {
@@ -571,9 +571,9 @@ namespace mm
     }
 
     // The rain layer: for each of the two terrain buffers, a packet that uploads the layer's streak parameters and
-    // the first program (0x1A8A00); then the buffer's quads go to VU1 in 78 chunks of 0x200 bytes (each
+    // the first program (kVu1RainProgram); then the buffer's quads go to VU1 in 78 chunks of 0x200 bytes (each
     // a REF tag, the UNPACK and an MSCNT); then the ground pass: ALPHA_1, the second program
-    // (0x1A8E20) with the ground parameters, and the packet ends. The layer keeps the start of each buffer's packet, its
+    // (kVu1RainGroundProgram) with the ground parameters, and the packet ends. The layer keeps the start of each buffer's packet, its
     // ground pass and the shared end packet. Returns the end of the packets.
     GuestPtr<uint32_t> RainLayer_BuildPacket(GuestPtr<RainLayer> layer, GuestPtr<uint32_t> packet, GuestPtr<int32_t> buffers)
     {
@@ -679,8 +679,8 @@ namespace mm
 
     // The snow layer: like the rain layer, for each of the two terrain buffers a packet that sets the GS state of the flakes
     // (RGBAQ, ALPHA_1 and TEX0_1, the TEX0 of the flake built field by field: base 0x3F70, width 1, format 0x14, 2^5 by
-    // 2^5, colour with alpha, its palette at 0x3F72), uploads the layer's flake parameters and the program 0x1A9A90, then
-    // the buffer's quads in chunks and the ground pass (the program 0x1A9F10 with the ground parameters). The layer keeps
+    // 2^5, colour with alpha, its palette at 0x3F72), uploads the layer's flake parameters and the program kVu1SnowProgram, then
+    // the buffer's quads in chunks and the ground pass (the program kVu1SnowGroundProgram with the ground parameters). The layer keeps
     // each buffer's start and ground pass and the shared end packet. Returns the end of the packets.
     GuestPtr<uint32_t> SnowLayer_BuildPacket(GuestPtr<SnowLayer> layer, GuestPtr<uint32_t> packet, GuestPtr<int32_t> buffers)
     {
@@ -728,7 +728,7 @@ namespace mm
 
     // The snow's parameters: the flake sprite's corner ST and size, thirteen points (the flakes of a quad), eight turns
     // about y (an angle each, random, with its rotation matrix), 32 random flake offsets (x and z within half, y up to 40
-    // higher) and the quad flag mask (8: every quad); then the snowy ground pass (mask x 8). Its program (0x1A9A90) draws
+    // higher) and the quad flag mask (8: every quad); then the snowy ground pass (mask x 8). Its program (kVu1SnowProgram) draws
     // the first flakesPerQuad points on every quad, turned by one turn and moved by one offset (both picked by a hash of
     // the quad's position), wrapped into the 40 above the ground.
     void SnowLayer_InitParams(GuestPtr<SnowLayer> layer)

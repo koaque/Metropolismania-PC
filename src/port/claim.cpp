@@ -22,7 +22,7 @@ namespace mm
         return (globals::claimData.get() + offset).as<ClaimSupply>();
     }
 
-    // The text of a claim's line: an item, or with bit 15 an item group. The texts (0x1BDA74) start with two tables of offsets into them.
+    // The text of a claim's line: an item, or with bit 15 an item group. The texts (claimTexts) start with two tables of offsets into them.
     GuestPtr<char> Claim_GetText(uint32_t claim)
     {
         const GuestPtr<uint16_t> texts = globals::claimTexts;
@@ -274,7 +274,7 @@ namespace mm
     }
 
     // The building's claim spreads to its neighbours: over a 13 x 13 grid of every other tile around its middle
-    // (weights at 0x1B8060), each building (type flag 8) met first there, and every object stacked on its tile,
+    // (weights at kClaimWeights), each building (type flag 8) met first there, and every object stacked on its tile,
     // whose own claim is the same (flag byte and id), above the low threshold, not in slot 0x18 and not maxed,
     // has its meter raised by weight x spread step; at 0xFF it is maxed (flag 0x40, hold time). A claim rising a
     // band costs a point of pending approval. Stops at the map's far rows.
@@ -764,7 +764,7 @@ namespace mm
         };
     }
 
-    // The wants window: the list, its model (from 0x1F3B04) placed at 0x1B0900, and cleared state.
+    // The wants window: the list, its model (from wantsModel) placed at kWantsWinClosed, and cleared state.
     GuestPtr<WantsWin> WantsWin_ctor(GuestPtr<WantsWin> wants)
     {
         Wants_ctor(wants);
@@ -786,7 +786,7 @@ namespace mm
 
     // The text of line `index` of the wants list into `out`: a want an event holds gets its line from that event's wants
     // script (mm_Words_LoadForWants); otherwise the want's family member and what is wanted (the claim line of the family's
-    // home type for the want's claim slot) are written as "%s %s ..." from the format at 0x1B73B0.
+    // home type for the want's claim slot) are written as "%s %s ..." from the format at kWantsTextLine.
     void WantsWin_FormatLine(GuestPtr<WantsWin> wants, GuestPtr<CityScene> city, int index, GuestPtr<char> out)
     {
         const GuestPtr<WantsIndex> entry = ptrTo(wants->index) + index;
@@ -827,7 +827,7 @@ namespace mm
             Wants_Prune(wants, city);
             return;
         }
-        // The window model's matrix moved along the path between the two points at 0x1B08F0 and 0x1B0900 (the time over ten).
+        // The window model's matrix moved along the path between the two points at kWantsWinOpen and kWantsWinClosed (the time over ten).
         const auto slide = [&](ps2f time) { placeBetween(wants->matrix[3], GuestPtr<Vec4>{globals::kWantsWinClosed}, GuestPtr<Vec4>{globals::kWantsWinOpen}, time / 10.0f); };
         // The page's lines and numbers: the two wants lines in texts[0] and texts[1] (after emptying them) and the two page numbers.
         const auto fillPage = [&](GuestPtr<char> buffer) {

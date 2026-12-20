@@ -30,7 +30,7 @@ namespace mm
     }
 
     // The applicants window base: the list cleared, its stage object (at +0x289), a text box of 18 by 4 (cardText) for the card,
-    // the two card models (frameModel from 0x1F3B10 and cardModel from 0x1F3B68) with their matrices (frameMatrix, cardMatrix: the
+    // the two card models (frameModel from applicantFrameModel and cardModel from applicantCardModel) with their matrices (frameMatrix, cardMatrix: the
     // models' own, and cardNodeA, cardNodeB: the second model's data pointers at +0x70 and +0x1F0), and the cursor state (-1 for
     // none in stateColour, enabled in enabled).
     GuestPtr<Applicants> ApplicantsBase_ctor(GuestPtr<Applicants> applicants)
@@ -73,7 +73,7 @@ namespace mm
         return applicants;
     }
 
-    // The applicants window: the base, its table (0x1BCF70), the pointer state from mode to cardPoint (the point (0, 2.3, 0, 1) in
+    // The applicants window: the base, its table (kApplicantsVtable), the pointer state from mode to cardPoint (the point (0, 2.3, 0, 1) in
     // cardPoint is what the cards are placed at), mode 0 and nothing selected.
     GuestPtr<Applicants> Applicants_ctor(GuestPtr<Applicants> applicants)
     {
@@ -92,11 +92,11 @@ namespace mm
         return applicants;
     }
 
-    // The card text of the applicant under the cursor (top), built in the buffer at 0x1F3790: the family's names (or, for the
+    // The card text of the applicant under the cursor (top), built in the buffer at applicantText: the family's names (or, for the
     // home types 5 to 8, the mayor's and the city's, or a fixed text when there are none) padded to 30 characters; for the other
     // types two numbers of the family; the month and the year (the entry's month count split by 12), the name of the home type
     // and its mark by the type's rule; and, 30 characters further on, a line of 26 bytes of the building's description (picked by the
-    // applicant's claim section) and the size of the type. The state's colour (the table at 0x1BD998 for states below 8) is put
+    // applicant's claim section) and the size of the type. The state's colour (the table at applicantStateColours for states below 8) is put
     // in stateColour and the text goes into the card's text box (cardText). Nothing without applicants.
     void Applicants_BuildInfo(GuestPtr<Applicants> applicants)
     {
@@ -718,7 +718,7 @@ namespace mm
 
     // The lighting of the applicant card's claim icons as the cursor and the shown entry (top) move. Idle (rollDir
     // 0), a gap between them starts a step: forward (top < cursor: direction +1, the icon of the top entry lit on the eight nodes of the
-    // table at 0x1B7A10, the cursor's on the first) or backward (direction -1, rollPhase at 40, the other way round). Moving, the
+    // table at applicantNodeGroups, the cursor's on the first) or backward (direction -1, rollPhase at 40, the other way round). Moving, the
     // phase runs by twice the direction; at 20 the shown entry steps toward the cursor (by the direction when they are next to each
     // other, else to the entry beside it), the info text is rebuilt (mode 1) and sound 9 plays; past 40 or below 0 the step ends and
     // the shown entry's icon is lit on all the nodes. An icon's colour (mm_ClaimIcon_GetColor, level 1) is brightened by halving
@@ -812,12 +812,12 @@ namespace mm
     // (Applicants_DrawDetails), the card model (frameModel) played at rollPhase and, once relight was set, lit again
     // with the shown entry's colour (the flag is cleared) on all of its nodes; then the model is drawn, a changed entry
     // count (shownCount) scrolls to the top, and the entries' icons are placed on the nodes of the icon model
-    // (cardModel): the node is the second of the table at 0x1B7A18 for an entry of kind 4 to 7, else the first; the
+    // (cardModel): the node is the second of the table at kApplicantFrameNodes for an entry of kind 4 to 7, else the first; the
     // matrix at that node is the identity moved by the entry's place (the spacing is 2.2 over the count, kept between
     // 0.05 and 0.1, along x; y 0.73 less than the card's; z 0.07 less for the shown entry, 0.001 more a place of
     // distance from the cursor less 0.03 for the others) and the node is drawn with the entry's brightened claim
     // colour. Past the entries the marker (cardNodeB, when stateColour is not 0xFF) is placed beside the card (an x
-    // offset from the table at 0x1B7A20) and drawn on node 2. With no entries a white mesh 4 of the icon model is drawn
+    // offset from the table at kApplicantMarkerX) and drawn on node 2. With no entries a white mesh 4 of the icon model is drawn
     // instead. Whenever the mode is not 0 and sliding is set, the layout runs and the shown entry's icon is drawn on
     // node 0; the card text (cardText) shows when cardShown is set and there are entries.
     void Applicants_Draw(GuestPtr<Applicants> applicants)

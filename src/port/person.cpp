@@ -66,7 +66,7 @@ namespace mm
     int CharType_Update(GuestPtr<CharClass>) { return 0; }
 
     // Reads DATA\BIN\CHARTYPE.BIN (24-byte records) and builds one character class object per record: kind 0 a plain type
-    // (0x24 bytes), 1 a person (0x28 bytes), 2 a vehicle (0x24 bytes); the table at 0x1BDA3C holds the objects and 0x1BDA40
+    // (0x24 bytes), 1 a person (0x28 bytes), 2 a vehicle (0x24 bytes); the table at charClasses holds the objects and charClassCount
     // their number. A record of any other kind repeats the previous object (the compiler left the last one in a register).
     void CharType_LoadAll()
     {
@@ -197,7 +197,7 @@ namespace mm
         }
     }
 
-    // The nearest building (city-block distance from (x, z), within the list's own range at 0x1B0D30)
+    // The nearest building (city-block distance from (x, z), within the list's own range at buildingListRanges)
     // of tile list `list` whose family lives in the city, other than skipA and skipB. Mode 0 also wants
     // room for visitors (headingHere below the type's maxVisitors), mode 1 room for occupants (occupants below the capacity).
     // Ties go to the later entry. Returns 0x3F80 when none qualifies.
@@ -258,9 +258,9 @@ namespace mm
     }
 
     // A farmer's field, kept in its target field. The current one stands while it is a field (type flag 0x80) of
-    // the person's family with its claim meter below 120. Otherwise, around home (the farm; 24 offsets, 0x1B0C50 and
-    // 0x1B0CB0): a field of the family with the meter below 60 is taken, or, where the four tiles of the block (0x1B0D10
-    // and 0x1B0D20) are ground, wasteland or type 10 lying flat (corners within 0.05), a new field of the farm type's
+    // the person's family with its claim meter below 120. Otherwise, around home (the farm; 24 offsets, fieldBlockStepX and
+    // fieldBlockStepZ): a field of the family with the meter below 60 is taken, or, where the four tiles of the block (fieldTileStepX
+    // and fieldTileStepZ) are ground, wasteland or type 10 lying flat (corners within 0.05), a new field of the farm type's
     // field type is placed. Failing all, home. Returns the field.
     uint32_t Person_TargetField(GuestPtr<CityScene> city, GuestPtr<MapPerson> person)
     {
@@ -903,7 +903,7 @@ namespace mm
     // shifted by a spread of the person (the square root bits of 6 * family + member, mod 3600), picks the hour, and the row is
     // chosen by the holiday month (+2) and bad weather (+1). It is kept in the person (activity) and in *activity (its low 5 bits).
     // How a building is found depends on it: a port or a workplace is kept as the target (its heading count goes up); shops and
-    // restaurants are picked from two or three lists by the count of timer 0; going out takes a list from kScheduleDestinations by
+    // restaurants are picked from two or three lists by the count of timer 0; going out takes a list from scheduleDestinations by
     // schedule and a second read of timer 0 (the cult for its recruits; none gives home). When nothing was found the person's
     // target stands if it is on the tile the person is on (and a field resets the activity), otherwise home. The result is the
     // building.
@@ -1046,8 +1046,8 @@ namespace mm
             return cls->parts[index].as<A3DObject>();
         }
 
-        // Whether a model still fits the frame's draw budget (two counters, at 0x1BDA28 against 0x708 and at 0x1BDA34 against the
-        // limit at 0x1BD980), by its node count.
+        // Whether a model still fits the frame's draw budget (two counters, at instanceCount against 0x708 and at instanceLimitedCount against the
+        // limit at instanceLimit), by its node count.
         bool withinDrawBudget(GuestPtr<A3DObject> model)
         {
             const int32_t cost = model->model->nodeCount;
@@ -1065,7 +1065,7 @@ namespace mm
     // its x, y and z place the model, the heading is its w, and y is also checked to be 0.5 or less before drawing) while the
     // person's own height eases to the ground under it (0.1 a call, or at once from over 0.2 away). The animation (t2) is 7 for
     // the two first ones while the person is not in flag 0x100; the person's frame (animFrame) steps on by the animation's table
-    // (0x1AF080) and restarts at its table's value (0x1AF050: -1 a fifth of the length, -2 the class's start for the person's
+    // (animFrameSteps) and restarts at its table's value (animRestarts: -1 a fifth of the length, -2 the class's start for the person's
     // flags, else the value). People whose friendship reaches 48 turn to the player (but not in animation 5).
     void Person_Draw(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> person, GuestPtr<Vec4> colour, int mode, GuestPtr<int32_t> position, int animation)
     {

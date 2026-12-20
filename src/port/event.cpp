@@ -1,5 +1,5 @@
 // City events: the event types (EVENT.BIN), the event manager's talk slots and its waiting queue, the conditions an event
-// starts under, the actors, and the dispatch to the handler slots of each kind (table 0x1AF0D0; event_kinds.cpp).
+// starts under, the actors, and the dispatch to the handler slots of each kind (table eventHandlers; event_kinds.cpp).
 
 #include "event_data.h"
 #include "game_functions.h"
@@ -18,7 +18,7 @@ namespace mm
 
     namespace
     {
-        // A new event object of the base class (vtable 0x1BD908), its data cleared. Returns the object (0 when the allocation
+        // A new event object of the base class (vtable kTalkEventBaseVtable), its data cleared. Returns the object (0 when the allocation
         // failed, nothing is done then).
         GuestPtr<EventData> newEventObject(uint32_t size, bool derived)
         {
@@ -32,7 +32,7 @@ namespace mm
             sdk::memset(eventData(event), 0, dataSize);
             if (derived)
             {
-                // The talk event the script works with: the derived class (vtable 0x1BD8F8) with 0x60 more bytes cleared.
+                // The talk event the script works with: the derived class (vtable kTalkEventVtable) with 0x60 more bytes cleared.
                 event->vtable = globals::kTalkEventVtable;
                 sdk::memset(event.as<uint8_t>() + 0x24, 0, 96);
             }
@@ -213,7 +213,7 @@ namespace mm
 
     namespace
     {
-        // Event handlers: the table 0x1AF0D0 points at one EventHandler per handler id (EventType.handler, 0 = none).
+        // Event handlers: the table eventHandlers points at one EventHandler per handler id (EventType.handler, 0 = none).
         GuestPtr<EventHandler> eventHandler(uint32_t id)
         {
             return GuestPtr<EventHandler>{globals::eventHandlers[id]};
@@ -920,7 +920,7 @@ namespace mm
     }
 
     // After a game is loaded the event lists are matched with the event table of this build: the ids saved with the game
-    // (the list at 0x1C5790, one halfword per type record) against the table's. A type that was not in the saved list is
+    // (the list at eventTypeIds, one halfword per type record) against the table's. A type that was not in the saved list is
     // put in the waiting queue (by its rank and level) and every stored type number from it on goes up by one; a saved
     // type no longer in the table loses its running event or queue entry and the numbers above it go down. A changed
     // list is stored again; last, the running events get their Update slot back (and the first its claims).
@@ -1107,7 +1107,7 @@ namespace mm
     }
 
     // The title text of an event slot: the event type's title, or with a second family in the slot (familyB) the title followed
-    // by that member's name, cut to fit 24 characters and ended with two dots when it is cut. Built at 0x1C5990.
+    // by that member's name, cut to fit 24 characters and ended with two dots when it is cut. Built at eventTextBuffer.
     GuestPtr<char> Event_FormatText(GuestPtr<EventMgr> events, int slot)
     {
         const GuestPtr<EventSlot> entry = ptrTo(events->slots[slot]);

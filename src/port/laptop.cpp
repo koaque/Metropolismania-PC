@@ -198,9 +198,9 @@ namespace mm
         }
     }
 
-    // Draws the laptop: the fade and depth clear, its title text, and for each entry (count at 0x1BDAB8) the model node (list at
-    // 0x1F36F0) with that entry's matrix (entryMatrices) copied into the node's draw slot first; the selected
-    // entry (while picking) is lit with the colour at 0x1AF690 (alpha 12), the others with the one at 0x1AF6A0.
+    // Draws the laptop: the fade and depth clear, its title text, and for each entry (count at laptopEntryCount) the model node (list at
+    // laptopEntries) with that entry's matrix (entryMatrices) copied into the node's draw slot first; the selected
+    // entry (while picking) is lit with the colour at kLaptopSelectedColour (alpha 12), the others with the one at kLaptopOtherColour.
     void Laptop_Draw(GuestPtr<Laptop> laptop)
     {
         struct Locals
@@ -239,7 +239,7 @@ namespace mm
         }
     }
 
-    // One frame of the laptop. The entries sit on a carousel (count at 0x1BDAB8, `selected`, the turn moving toward turnTarget). It
+    // One frame of the laptop. The entries sit on a carousel (count at laptopEntryCount, `selected`, the turn moving toward turnTarget). It
     // opens with the applicants panel, the people and the cursor off and grows (scale +0.1, lift -0.25) until the scale reaches 1, then the text box
     // (text) shows the selected entry's text. Triangle leaves with nothing run, Cross leaves and runs the entry, left and right
     // turn the carousel by 0.1 a frame (direction at turnDir) until it is within 0.2 of the next entry's angle, where it snaps.
@@ -443,7 +443,7 @@ namespace mm
         }
     }
 
-    // The text of laptop item `item` is the item's line of the table at 0x1AF6B0 (0x80 bytes each, 14 items), or the line
+    // The text of laptop item `item` is the item's line of the table at kLaptopItemTexts (0x80 bytes each, 14 items), or the line
     // 14 further on when the thing is in use: the player's mode is its own (the phone, the chalk, the expulsion order, the
     // shovel), or the minimap shows (the car navigation). Items past 13 use their own line the same way.
     void Laptop_SetItemText(GuestPtr<Laptop> laptop, GuestPtr<CityScene> city, uint32_t item)
@@ -500,8 +500,8 @@ namespace mm
 
     // ---- the Town's Pages
 
-    // The book of the Town's Pages: a cursor frame, the book model (0x1F3B20) with its matrix moved to the reading position
-    // (0x1B1A60), nothing loaded yet.
+    // The book of the Town's Pages: a cursor frame, the book model (townPagesModel) with its matrix moved to the reading position
+    // (kTownPagesClosed), nothing loaded yet.
     GuestPtr<TownPages> TownPages_Init(GuestPtr<TownPages> pages)
     {
         const GuestPtr<Frame> frame = lifetime::create(Frame_ctor, 30, 100, 100, 24, 12, 0x10000000u);
@@ -1226,7 +1226,7 @@ namespace mm
     // The effect page's input (pads repeated, pressed, held): up and down pick the effect (0 to 0x47, wrapping),
     // the note moves within 0..0x7F (reset to 0x3C), the pitch by 10 within +-0x4000 (reset to 0), the pan within
     // -10..10 and the distance within 0..16 (both reset with their two keys held). Pressing 0x40 plays the effect
-    // (with the key held instead for effects whose flag 0x10 is clear at 0x1B2EE0), 0x10 stops it. Returns 1 when
+    // (with the key held instead for effects whose flag 0x10 is clear at kSoundTable), 0x10 stops it. Returns 1 when
     // the page changed.
     int SoundTest_SePage(GuestPtr<TitleScene> scene, uint32_t repeated, uint32_t pressed, uint32_t held)
     {

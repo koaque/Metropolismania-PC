@@ -1,4 +1,4 @@
-// The handler slots of each event kind (table 0x1AF0D0). Every handler gets the active event (EventData) and the city:
+// The handler slots of each event kind (table eventHandlers). Every handler gets the active event (EventData) and the city:
 //   Check   whether the event may start
 //   Start   marks the buildings taking part (flag 0x200) and the wants held for them. It leaves a result in v0 that the talk
 //           script action reads (mm_Event_CallHandlerSlot passes it on): the record it marked last, or the register as found
@@ -136,7 +136,7 @@ namespace mm
         return sdk::memcpy(ptrTo(adoption->specialists), frame.at(&Locals::specialists), 24).address;
     }
 
-    // The boss' lessons (jump table 0x1BA780). He phones about each (phases 1, 4, 7, 10, 13 and 15: the call waits 60 minutes, plus
+    // The boss' lessons. He phones about each (phases 1, 4, 7, 10, 13 and 15: the call waits 60 minutes, plus
     // those until 6:00 or 360 more from 23:00) and, unanswered, again up to six times (2, 5, 8, 11, 14, 16; callCount), then goes on.
     // In between, every tenth minute, the next lesson waits for its moment: 3 for the first leveled land or road, 6 for the first
     // residents, 9 for the first friend. 12 waits for 101 residents, two counted for each applicant (then the specialists, phase
@@ -434,7 +434,7 @@ namespace mm
 
     // Whether an active entry (first byte 0) of building A's claim section B (eight-byte entries, ending at id 0)
     // names an id, or a group of ids (0x8000 and up, listed in section D), that building B's section C lists.
-    // The original lists a single id on the stack with the zero word at 0x1BDD58 as its end.
+    // The original lists a single id on the stack with a zero word after it as its end.
     int EvAdvertise_ClaimsMatch(GuestPtr<CityScene> city, GuestPtr<ActorRef> actorA, GuestPtr<ActorRef> actorB)
     {
         const GuestPtr<MapObject> objB = Map_GetRecord(city->map, actorB->object);
@@ -1249,7 +1249,7 @@ namespace mm
         unmarkActorBuildings(city, data, cave_cast::kCount);
     }
 
-    // The talk's questions and actions (jump table 0x1BA060; modes above 8 give 0). Modes 0 to 3 bring in the families of Hikaru, Sayaka,
+    // The talk's questions and actions (modes above 8 give 0). Modes 0 to 3 bring in the families of Hikaru, Sayaka,
     // Yamazaki (their third members) and Mama Shibata (a second member), one after the other: Staff Accom family `mode`, with the new
     // applicant's sound; the hikaru one's second member is Hikaru's mother. The counter tells how many have come, and after the fourth the
     // event goes on. 4 and 8 give the counter. 5 brings in the professor's family, 7 the cave man's. 6 asks whether Hikaru and his
@@ -1767,7 +1767,7 @@ namespace mm
         return customer;
     }
 
-    // The phases (jump table 0x1BA6C0; the talk at the customer's door moves 1 to 4). A call waits 60 minutes and comes again.
+    // The phases (the talk at the customer's door moves 1 to 4). A call waits 60 minutes and comes again.
     void EvDeliveryMan_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         const GuestPtr<EvDeliveryData> delivery = data.as<EvDeliveryData>();
@@ -1995,14 +1995,14 @@ namespace mm
         }
     }
 
-    // The phases (jump table 0x1BA6E0; phase in var). 1 and 2: the best friend phones between 6:00 and 23:00 (the call waits 60 minutes
-    // and comes again). 3 stages the party by stageStep: 0 fades out (and sets the two voice levels at 0x1BDD14/18 to 100), 1 (when the
+    // The phases (phase in var). 1 and 2: the best friend phones between 6:00 and 23:00 (the call waits 60 minutes
+    // and comes again). 3 stages the party by stageStep: 0 fades out (and sets the two voice levels at bgmFadeCounter and after it to 100), 1 (when the
     // fade is done) moves the clock to 10:00 (a day on when it was later), brings the people home, pushes the party mode (12), makes the
     // party's overlay (an 8-byte object with a frame of 0xC0 bytes, the city's overlay) and starts the party sound, 2 fades back in with
     // the music on, 3 (done) closes the overlay. 4 is the party, until its time: on the road, each good friend (band 4 or more) who comes
     // within a tile of the player says goodbye, unless they were the last to. 5 and 6: after it the friend, or after the last mission
-    // (stage 4) the boss, talks to the player at night or phones by day, again after 60 minutes. 7 stages the end by endStep and finishes the event. The
-    // pending approval is limited so the approval stays within 100 on every call.
+    // (stage 4) the boss, talks to the player at night or phones by day, again after 60 minutes. 7 stages the end by endStep and finishes
+    // the event. The pending approval is limited so the approval stays within 100 on every call.
     void EvFarewellParty_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         struct Locals
@@ -2209,7 +2209,7 @@ namespace mm
     // ---- hunger
 
     // Hunger fires when the player's stamina is out; quota-80 once the population reaches 80% of the
-    // stage's quota (0x1C554C).
+    // stage's quota.
     int EvHunger_Check(GuestPtr<EventData>, GuestPtr<CityScene> city) { return Stamina_HungerLevel(city->stamina) == 0; }
 
     // ---- missing children
@@ -2251,7 +2251,7 @@ namespace mm
 
     GuestPtr<MapObject> EvMissingChildren_Start(GuestPtr<EventData> data, GuestPtr<CityScene> city) { return markBuilding(city, data->actor.object); }
 
-    // The phases (jump table 0x1BA800; phase in var, the missing ones are the talks').
+    // The phases (phase in var, the missing ones are the talks').
     void EvMissingChildren_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         const GuestPtr<EvMissingChildrenData> ev = data.as<EvMissingChildrenData>();
@@ -3340,7 +3340,7 @@ namespace mm
     // ---- shopping
 
     // A resident at home (a building of category 5) asks the player to do the shopping. The list (ShoppingList, 0x28 bytes each in the
-    // table at 0x1BDAB4, taken in turn: counter 0x1BDD5C) has up to four goods (its number is stored in shop and the goods counted in
+    // table at shoppingLists, taken in turn: counter shoppingSerial) has up to four goods (its number is stored in shop and the goods counted in
     // goodsCount). The buildings around the home (a square 30 tiles wider on every side) that sell goods, are built and neither flag 0x240
     // are searched, in the order of the map's 80 tile lists, for one that sells a wanted item this season: its family's first member becomes
     // the item's seller, its price goes to prices[item] and the total to bill. When every item has a seller the total is rounded up to the
@@ -3434,7 +3434,7 @@ namespace mm
 
     int64_t EvShopping_Start(GuestPtr<EventData> data, GuestPtr<CityScene> city) { return markActorBuildings(city, data, shopping_cast::kCustomer, shopping_cast::kCount); }
 
-    // The resident stays at home for the shopping. By phase (jump table 0x1BA8A0): 1 is the time to shop, until four hours before the event
+    // The resident stays at home for the shopping. By phase: 1 is the time to shop, until four hours before the event
     // type's time (finishAt, minutes); then they phone to ask for it: 2 until two hours before it, 5 until it has passed, 8 for the last
     // time. A call waits 60 minutes and comes again (3, 6, 9); 10 and 11 end the event after 240 minutes.
     void EvShopping_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city)
@@ -3774,7 +3774,7 @@ namespace mm
         return null;
     }
 
-    // The thief event's phases (jump table 0x1BA8E0; EvThiefData). The phase is var, which the talk scripts set and test by
+    // The thief event's phases (EvThiefData). The phase is var, which the talk scripts set and test by
     // number too: the phases not here, or that only keep people in place, wait for a talk. 1 waits for the day, then looks for
     // a building to rob (a home, else an office, not the thief's own) every 60 minutes and marks it; from 10:00 the victim
     // calls (phase 2), and by 17:00, unanswered, the robbery is done: the mark goes, the claim meter is full, and the next

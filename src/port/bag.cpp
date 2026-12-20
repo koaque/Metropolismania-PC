@@ -1,5 +1,5 @@
 // The bag: up to 20 slots (4, 10 or 20 by its size) of goods, each naming a goods record by group and index
-// (records of 0x88 bytes from 0x1BDAA0; each group's first record in the table at 0x1BDA9C), and the ten music
+// (records of 0x88 bytes from goodsRecords; each group's first record in the table at goodsGroups), and the ten music
 // tracks bought.
 
 #include "game_functions.h"
@@ -16,7 +16,7 @@ namespace mm
 {
     // ---- the bag
 
-    // Empty slots, no music tracks, and the bag model scaled by 7 at its place from 0x1AEF10.
+    // Empty slots, no music tracks, and the bag model scaled by 7 at its place from kBagShown.
     GuestPtr<Bag> Bag_ctor(GuestPtr<Bag> bag)
     {
         for (BagSlot &slot : bag->slots)
@@ -290,7 +290,7 @@ namespace mm
     }
 
     // Rebuilds the list menu (list) from the bag slots, up to the first empty one and within the slots its size gives: the goods'
-    // name (the offset in the record, into the text at 0x1BDAA4), and for the goods of kinds 0x17, 0x1A, 0x1B and 0x1C that
+    // name (the offset in the record, into the text at goodsTexts), and for the goods of kinds 0x17, 0x1A, 0x1B and 0x1C that
     // stack, a count appended when there are two or more. The list is then updated against the selection (cursor) and
     // its result returned.
     int BagMenu_RefreshList(GuestPtr<Bag> bag)

@@ -32,7 +32,7 @@ namespace mm
     // generator is seeded with 12345 and the file queue is started. The IRX modules SIO2MAN, MCMAN, MCSERV and PADMAN are loaded
     // from cdrom0:\SYS (a failure prints "Can't load module ..." and tries again). Then the memory card queue and the sound
     // driver start, the DMA and GS hardware are reset (the GS to interlaced NTSC, frame mode), the display environment at
-    // 0x1F5790 is set up (640 x 224 a field, depth test 3, depth format 0x30), two words at 0x1F5910 and 0x1F5A80 get 1.0 in their
+    // displayBuffers is set up (640 x 224 a field, depth test 3, depth format 0x30), two words at clearRgbaq0 and clearRgbaq1 get 1.0 in their
     // high half, the caches are flushed, timer 0 is set to mode 0x82, the pad is initialised, the pad focus and repeat words are
     // cleared, and the font and the display lists are loaded. Returns the App.
     GuestPtr<App> App_ctor(GuestPtr<App> app)
@@ -131,12 +131,12 @@ namespace mm
     }
 
     // The frame loop, which never ends. The App is started through slot +8 and the display set to 640 x 448. Each frame: timer 0
-    // starts from 0, the frame counter (0x1BDCAC) goes up, then the pad, the file queue, the memory card queue and the sound
+    // starts from 0, the frame counter (frameCounter) goes up, then the pad, the file queue, the memory card queue and the sound
     // commands are serviced, the GS path is synced, the display list that was written is sent and the lists flip, the instance
     // buffer toggles and its count clears, and the App runs its frame through slot +0xC. After the cache flush and a GS path sync the
-    // timer is sampled twice (0x1BDCB8, 0x1BDCBC) and the second sample gives the frame's load in percent against 9765.625
-    // (0x1BD9B8). The vertical sync is waited for (it returns whether the field flag is clear), the two display environments take the
-    // half-pixel offset (the pair picked by the low bit of the display frame count at 0x1BDCD0) and the double buffer is swapped to
+    // timer is sampled twice (timerAfterUpdate, timerAfterSync) and the second sample gives the frame's load in percent against 9765.625
+    // (frameLoad). The vertical sync is waited for (it returns whether the field flag is clear), the two display environments take the
+    // half-pixel offset (the pair picked by the low bit of the display frame count at frameParity) and the double buffer is swapped to
     // that field; then the display frame count goes up.
     void MainLoop(GuestPtr<App> app)
     {

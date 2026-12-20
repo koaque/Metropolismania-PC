@@ -7,7 +7,7 @@
 
 namespace mm
 {
-    // The 81 character part models (the table at 0x1F3B90, filled from CHAR.A3D) each hold 13 groups of `groupSize`
+    // The 81 character part models (the table at charParts, filled from CHAR.A3D) each hold 13 groups of `groupSize`
     // meshes in their mesh table. A group whose first mesh has fewer than 4 vertices (CHAR.A3D's placeholders are one
     // triangle) is overwritten with another group of the model: the second group (group 1 takes the first). The second
     // mesh after the groups takes the first one after them when it is a placeholder too. Then each animation whose
@@ -54,7 +54,7 @@ namespace mm
 
     PORT_FN(CityAssets_BuildCharParts);
 
-    // Reads the three MYHOME model files (DATA\BIN\MYHOME_*.A3L, sizes at 0x1B0B80) one per round of three steps, a call
+    // Reads the three MYHOME model files (DATA\BIN\MYHOME_*.A3L, sizes at myHomeSizes) one per round of three steps, a call
     // each: 0 allocates the block, opens, queues the read and the close; 1 waits for the close's request to be done; 2 moves
     // on to the next file, and after the third the whole load counts as done.
     void CityAssets_LoadMyHome()
@@ -182,7 +182,7 @@ namespace mm
         GuestPtr<A3DObject> newCharPartModel() { return lifetime::createSized(0x70, CharPartModel_ctor); }
     }
 
-    // Loads DATA\A3D\CHAR.A3D: 81 character part models into the table at 0x1F3B90 (the model being filled is kept in 0x1BDB58;
+    // Loads DATA\A3D\CHAR.A3D: 81 character part models into the table at charParts (the model being filled is kept in assetLoadModel;
     // the call for the last file index passes a flag that keeps the frame count). The steps: 0 make the first model and open the
     // file, 1 wait for the open, 2 load the models, 3 close, 4 wait for the close; then the part table is built.
     void CityAssets_LoadChars()
@@ -233,7 +233,7 @@ namespace mm
 
     PORT_FN(CityAssets_LoadChars);
 
-    // Loads DATA\A3D\CHAROBJ.A3D into the table at 0x1F3B40 (models of 0x60 bytes).
+    // Loads DATA\A3D\CHAROBJ.A3D into the table at charObjectModels (models of 0x60 bytes).
     void CityAssets_LoadCharObjs()
     {
         loadModelList(globals::kPathCharObjA3d, globals::charObjectModels, InstanceModel_ctor);
@@ -241,7 +241,7 @@ namespace mm
 
     PORT_FN(CityAssets_LoadCharObjs);
 
-    // Loads DATA\A3D\OBJECT.A3D into the table at 0x1F3B00 (base objects of 0x60 bytes).
+    // Loads DATA\A3D\OBJECT.A3D into the table at objectModels (base objects of 0x60 bytes).
     void CityAssets_LoadObjects()
     {
         loadModelList(globals::kPathObjectA3d, globals::objectModels, InstanceBase_ctor);
@@ -249,7 +249,7 @@ namespace mm
 
     PORT_FN(CityAssets_LoadObjects);
 
-    // The state machine over the asset loads, one step per call (the count of loads done is in 0x1BDB40): 0 makes the shared file
+    // The state machine over the asset loads, one step per call (the count of loads done is in myHomeLoadsDone): 0 makes the shared file
     // object (0x8000) and clears the part table (83 words), 1 characters, 2 objects, 3 character objects, 4 the MYHOME files,
     // 5 deletes the file object. Gives 1 while there is more to do, 0 after the last.
     int CityAssets_LoadStep()

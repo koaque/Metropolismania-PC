@@ -18,7 +18,7 @@ namespace mm
     }
 
     // The vehicle class's draw slot, a vehicle on the terrain, while there is room for another
-    // instance (fewer than 1800 queued, fewer than the limit at 0x1BD980 of the limited ones). Marks the person
+    // instance (fewer than 1800 queued, fewer than the limit at instanceLimit of the limited ones). Marks the person
     // drawn (flag 0x1000) and eases its height towards the ground: 0.1 per frame within 0.2 of it, straight
     // onto it beyond. Only a person at height 0.5 or below is drawn: lit (colour w word 12) before 4:00 and
     // from 17:00 unless target (the driver) holds 6000 (compared as a person id here), as node 7 or 8 of the first model

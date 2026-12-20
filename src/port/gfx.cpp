@@ -21,9 +21,9 @@ namespace mm
 
     // ---- the display
 
-    // Sets up the display: the draw environment (0x1F5B20, behind its GIF tag at 0x1F5B10) for the given width and a height worked
-    // out from the screen's, the double buffer (0x1F5AC0: width by
-    // half the height, cleared) and a GIF packet made in a 0x60 byte block that sets five GS registers (the one tag at 0x1B2540
+    // Sets up the display: the draw environment (gsDrawEnv, behind its GIF tag at gsDrawEnvTag) for the given width and a height worked
+    // out from the screen's, the double buffer (kGsSetupBuffer: width by
+    // half the height, cleared) and a GIF packet made in a 0x60 byte block that sets five GS registers (the one tag at kDisplayGifTag
     // opens it; registers 6, 1, 5 and 5 again with 0x96002800) and is sent on DMA channel 2 before the block is freed.
     void Gs_InitDisplay(uint16_t width, int height)
     {
@@ -104,7 +104,7 @@ namespace mm
 
     void Dma_AppendCall(GuestPtr<void> packet) { appendDmaCall(dmaAddress(packet.address)); }
 
-    // Sends a DMA chain to VIF1 at once: a two-tag chain at 0x1F8100 (a call to the list at `address`, then the end tag), the
+    // Sends a DMA chain to VIF1 at once: a two-tag chain at kDmaKickChain (a call to the list at `address`, then the end tag), the
     // GS path waited for, the channel started (CHCR 0x145) and the GS path waited for again; returns that last wait.
     int Dma_KickVif1Now(uint32_t address)
     {
@@ -181,7 +181,7 @@ namespace mm
         DmaList_QueueGsDefaults();
     }
 
-    // Two static packets (at 0x1F69C0) that each draw one of the two 640 x 224 field buffers back over the frame as
+    // Two static packets (at framePictures) that each draw one of the two 640 x 224 field buffers back over the frame as
     // 5 x 7 textured sprites of 128 x 32, each sprite one tile of the buffer at its own place: a GS state header (A+D:
     // TEST_1 0x5000F, TEX1_1 0 (nearest), ALPHA_1 (Cs - Cd) * FIX + Cd with FIX 0x50, colour 0x60808080, PRIM 0x56),
     // the 35 sprites (TEX0 128 x 32 CT32 with TBW 2 from the buffer's block 0, the second buffer's 0x8C0, two pages a
@@ -225,8 +225,9 @@ namespace mm
         globals::dmaListPtr = globals::dmaLists[index];
     }
 
-    // Ends the DMA list being built (a CALL of the GS defaults packet at 0x1B2760, then an END tag, unless it is already full) and starts it on the VIF1 channel: QWC cleared, the tag address set to the list start, the DMA status
-    // bit 1 acknowledged and the channel started in chain mode (0x145) after the cache is flushed.
+    // Ends the DMA list being built (a CALL of the GS defaults packet at kGsDefaultsPacket, then an END tag, unless it is already full) and
+    // starts it on the VIF1 channel: QWC cleared, the tag address set to the list start, the DMA status bit 1 acknowledged and the channel
+    // started in chain mode (0x145) after the cache is flushed.
     void DmaList_KickFrame()
     {
         const uint32_t start = globals::dmaLists[globals::dmaListIndex];
@@ -989,8 +990,8 @@ namespace mm
         return entryV0;
     }
 
-    // Loads a model (.A3D) from an open file, one step per call (the step is in 0x1BDA10, the request being waited for in 0x1BDA14,
-    // and the file's 16-byte header lands in 0x1C5100): 0 queue the header read, 1 wait for it (an empty header, a size of 0, is the
+    // Loads a model (.A3D) from an open file, one step per call (the step is in modelLoadState, the request being waited for in modelLoadRequest,
+    // and the file's 16-byte header lands in asyncModelHeader): 0 queue the header read, 1 wait for it (an empty header, a size of 0, is the
     // end of the file: -1), 2 make the data block of the size and queue the rest of the file after a copy of the header, 3 wait, 4
     // make the table of the model's animations and the texture block and queue its read, 5 wait, 6 relocate the data
     // (mm_A3D_Relocate, which also sends the textures), free the texture block, reset the model's matrix and finish (1). 0 means
@@ -1143,7 +1144,7 @@ namespace mm
         return model;
     }
 
-    // The instance base, then the shared draw buffers once for the first model of the run; the model count (0x1BDA2C) grows.
+    // The instance base, then the shared draw buffers once for the first model of the run; the model count (modelCount) grows.
     GuestPtr<A3DObject> InstanceModel_ctor(GuestPtr<A3DObject> model)
     {
         InstanceBase_ctor(model);
@@ -1176,8 +1177,8 @@ namespace mm
         constexpr int kMaxInstances = 1800;
 
         // Fills the next instance slot with a matrix, draw mode and colour and queues it. The mode goes in the matrix's
-        // last word, where the model programs read it: 0x1A3C80 fogs each vertex for any non-zero mode;
-        // 0x1A4780 fogs for 2, clips the triangles that cross the view volume for 1 (CityRender_CollectObjects).
+        // last word, where the model programs read it: kVu1PeopleProgram fogs each vertex for any non-zero mode;
+        // kVu1BuildingProgram fogs for 2, clips the triangles that cross the view volume for 1 (CityRender_CollectObjects).
         void queueSlot(GuestPtr<Vec4> matrix, GuestPtr<Vec4> colour, int mode)
         {
             const GuestPtr<InstanceSlot> buffer = globals::instanceBuffers[globals::instanceBuffer], slot = buffer + globals::instanceCount;
@@ -1274,9 +1275,9 @@ namespace mm
 
     // The same kind of model with the offsets passed in, all with `mode`: node 0 with its mesh + `offset0`;
     // node 1, the umbrella, with its mesh + `umbrella` (0 open overhead, 1 as in animation 5) unless that is 4 or more; for a
-    // recruit of the cult, the part they wear (0x1F3B80, also kept at 0x1BDA38) at node 2; node 3 with its mesh + `offset3`; then each later node that
-    // has a mesh, with mesh (its place from node 4) + group x the model's group size (an CharPartModel's).
-    // No room check; the second count rises by the node count.
+    // recruit of the cult, the part they wear (attachedPartModel, also kept at lastAttachedPart) at node 2; node 3 with its mesh +
+    // `offset3`; then each later node that has a mesh, with mesh (its place from node 4) + group x the model's group size (an
+    // CharPartModel's). No room check; the second count rises by the node count.
     void Instance_DrawModelEx(GuestPtr<A3DObject> model, GuestPtr<Vec4> colour, int mode, int offset0, int group, int offset3,
                               int cult, int umbrella)
     {
@@ -1320,8 +1321,8 @@ namespace mm
         return lights;
     }
 
-    // The model program for what follows: the light set's packet for 0x1A4780 (buildings and objects, `buildings` != 0)
-    // or for 0x1A3C80 (people, the player, the menus' models).
+    // The model program for what follows: the light set's packet for kVu1BuildingProgram (buildings and objects, `buildings` != 0)
+    // or for kVu1PeopleProgram (people, the player, the menus' models).
     void LightSet_SelectProgram(GuestPtr<LightSet> lights, int buildings)
     {
         Dma_AppendCall(lights->packets[buildings == 0 ? 0 : 1]);
@@ -1450,7 +1451,7 @@ namespace mm
         return map;
     }
 
-    // City render passes; the frame parity (0x1BDCD0) picks one of two packet sets.
+    // City render passes; the frame parity (frameParity) picks one of two packet sets.
     void CityRender_DrawClaimMet(GuestPtr<CityMap> map) { ClaimMetLayer_Draw(map->claimMet); }
 
     void CityRender_DrawWater(GuestPtr<CityMap> map, GuestPtr<CityScene> city)
@@ -1478,7 +1479,7 @@ namespace mm
     }
 
     // The weather: pass 0 the rain, other passes the snow, each with this frame's chunk packet (by the parity of
-    // 0x1BDCD0). The city calls it only in rain (2) or snow (3).
+    // frameParity). The city calls it only in rain (2) or snow (3).
     void CityRender_DrawWeather(GuestPtr<CityMap> map, GuestPtr<CityScene> city, int pass, GuestPtr<Vec4> view)
     {
         const uint32_t parity = globals::frameParity & 1;
@@ -1563,7 +1564,7 @@ namespace mm
     // The same walk for drawing the buildings: objects not marked yet and without flag 0x80 go through every object of
     // their stack (bottom up, 0.8 higher for each above the first; heights grow downwards) with the type's draw slot, the
     // part word as in the collision walks (1 for the first, then 2; 3 or 4 for the top one, 0 alone), and the draw mode
-    // that each instance passes to the model program (0x1A4780 reads it from the instance matrix's last word): 2 (fog per
+    // that each instance passes to the model program (kVu1BuildingProgram reads it from the instance matrix's last word): 2 (fog per
     // vertex) when the camera is more than 10 above the ground (y below -10) or the object is past the fog start, 1 (clip
     // the triangles that cross the view volume instead of dropping them) when the camera is within the footprint's reach,
     // else 0. A built object whose claim was met (flags 0x20 and 8) with a counting variant byte (up to 0x2D) also asks

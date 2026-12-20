@@ -378,7 +378,7 @@ namespace mm
 
     // Terrain generation: builds the whole map from a 10 x 10 grid of cells (16 tiles each) behind a 4-byte river
     // header (`params`). A cell byte holds the terrain type in bits 0..2 (1 to 4: hills of four heights, by the tables
-    // at kHillStrength/Radius/Top; 6 a lake and 7 the sea, dug by TerrainGen_Basin) and a plant style in bits 4..6,
+    // at hillStrength, hillRadius and hillTop; 6 a lake and 7 the sea, dug by TerrainGen_Basin) and a plant style in bits 4..6,
     // plants only on cells below 5. In turn: the basins, the two rivers (header bytes 0..3), the hills, 16 plant spots
     // per cell (style 0 none, 1 kind 2, 2 and 3 a kind drawn from a table, any other keeps the last kind) each with a
     // scatter of kind 2 and the drawn kind, the border objects (type 11) on the edge tiles, and every tile's geometry.
@@ -465,7 +465,7 @@ namespace mm
             putFloats(map->sideStq[i], kS[i], 0, 1.0f, 0);
     }
 
-    // Terrain packet A, the cliff sides (program 0x1A76F0): a header that uploads the side parameters, then the first side
+    // Terrain packet A, the cliff sides (program kVu1CliffProgram): a header that uploads the side parameters, then the first side
     // buffer in 20 chunks of 0x6C0 bytes and a RET, the header again and the second buffer the
     // same. The map keeps the start in both side packet slots (the second section's start is never kept). Returns the end.
     GuestPtr<uint32_t> Terrain_BuildSidePackets(GuestPtr<CityMap> map, GuestPtr<uint32_t> packet)
@@ -489,7 +489,7 @@ namespace mm
         return at;
     }
 
-    // Terrain packet B: the base ground pass (program 0x1A5EB0 and the ground parameters, ending in a RET), then for each
+    // Terrain packet B: the base ground pass (program kVu1GroundProgram and the ground parameters, ending in a RET), then for each
     // terrain buffer the chunk packet that every pass CALLs: its quads in 24 chunks of 0x680 bytes (each
     // a REF, the UNPACK and an MSCNT) and a RET. Returns the end.
     GuestPtr<uint32_t> Terrain_BuildGroundPackets(GuestPtr<CityMap> map, GuestPtr<uint32_t> packet)
@@ -513,8 +513,8 @@ namespace mm
     }
 
     // Appends a quad (four vertices) to the terrain buffer while there is room (0x9BD vertices). The w words carry draw
-    // data (docs/RENDER_PIPELINE.md): the first TEX0's low word from `texture` (1 on, the base at 0x1BD990), the second
-    // the VU1 address of texture-coordinate set `coordSet` (0x21 plus its entry of the table at 0x1AF360), the third the
+    // data (docs/RENDER_PIPELINE.md): the first TEX0's low word from `texture` (1 on, the base at kTerrainQuadWord), the second
+    // the VU1 address of texture-coordinate set `coordSet` (0x21 plus its entry of the table at terrainCoordSets), the third the
     // quad's `flags`; the fourth vertex is copied whole.
     void Terrain_AddQuad(GuestPtr<CityMap> map, GuestPtr<Vec4> a, GuestPtr<Vec4> b, GuestPtr<Vec4> c, GuestPtr<Vec4> d, int texture, int coordSet, int flags)
     {
@@ -542,7 +542,7 @@ namespace mm
     {
         // One side of a terrain tile with corners a and b: where the neighbouring tile's corners on that side stand
         // higher (heightA, heightB), up to two triangles close the gap into the cliff-side buffer (0x86E vertices).
-        // The w words carry draw data: the first vertex a texture entry (0x2698 with the base at 0x1BD990), the
+        // The w words carry draw data: the first vertex a texture entry (0x2698 with the base at kTerrainQuadWord), the
         // second 0x21 or 0x24 (+6 on odd rows or columns), the third 1. `raisedFirst` (the +z side) starts each
         // triangle with the raised corner instead of the tile's own.
         void terrainSide(GuestPtr<CityMap> map, GuestPtr<Vec4> a, ps2f heightA, GuestPtr<Vec4> b, ps2f heightB, uint32_t odd,

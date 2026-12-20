@@ -103,7 +103,7 @@ namespace mm
 
     // ---- window frames
 
-    // A window frame: the packet template (0xB0 bytes at 0x1B04B0, its sprite and four words over the fields after it),
+    // A window frame: the packet template (0xB0 bytes at kFrameTemplate, its sprite and four words over the fields after it),
     // then the style, place and size, and the corners' depth (their Z).
     GuestPtr<Frame> Frame_ctor(GuestPtr<Frame> frame, int style, int x, int y, int width, int height, uint32_t depth)
     {
@@ -401,9 +401,9 @@ namespace mm
     }
 
     // Sets up a text box of `columns` (twice that many cells wide) by `rows`: its place on screen (0x6C00, 0x7900, depth
-    // 16000000), the cell size and pitch (0xC0 by 0xB0), the palette (style -1 and -2 are the two built-in ones at 0x1B24A0 and
-    // 0x1B24E0), and the packet buffer (11 quadwords a cell, plus 12 and 8 for a palette) it is then built into; the cells' words
-    // at +4 are set to the global at 0x1BDC98.
+    // 16000000), the cell size and pitch (0xC0 by 0xB0), the palette (style -1 and -2 are the two built-in ones at kTextBoxStyleDefault and
+    // kTextBoxStyleAlternate), and the packet buffer (11 quadwords a cell, plus 12 and 8 for a palette) it is then built into; the cells' words
+    // at +4 are set to fontData.
     GuestPtr<TextBox> TextBox_Init(GuestPtr<TextBox> textbox, int columns, int rows, int style)
     {
         textbox->columns = columns << 1;
@@ -452,8 +452,8 @@ namespace mm
 
     // ---- the wait text
 
-    // The "please wait" text box (global at 0x1BDAC4, 20 by 5 characters) with `text`, or the default text (0x1B65F0) when
-    // there is none; its frame counters (0x1BDAC8, 0x1BDACC) restart.
+    // The "please wait" text box (waitTextBox, 20 by 5 characters) with `text`, or the default text (kWaitText) when
+    // there is none; its frame counters (waitTextFrames, waitTextMade) restart.
     void WaitText_Create(GuestPtr<char> text)
     {
         globals::waitTextBox = lifetime::newTextBox(20, 5, -1);
@@ -467,7 +467,7 @@ namespace mm
         globals::waitTextMade = 1;
     }
 
-    // The blinking "please wait" line: its text box (0x1BDAC4), shown flag (0x1BDACC) and frame counter (0x1BDAC8).
+    // The blinking "please wait" line: its text box (waitTextBox), shown flag (waitTextMade) and frame counter (waitTextFrames).
     void WaitText_Set(GuestPtr<char> text) { TextBox_SetText(globals::waitTextBox, text, 0); }
 
     void WaitText_Draw()
@@ -486,7 +486,7 @@ namespace mm
         return port::guestV0();
     }
 
-    // The "please wait" text box (global at 0x1BDAC4).
+    // The "please wait" text box (waitTextBox).
     void WaitText_Delete()
     {
         lifetime::destroy(*globals::waitTextBox.ptr());
@@ -495,7 +495,7 @@ namespace mm
     // ---- the message window: a 0x200-byte text being typed (source), the shown lines (lines, four of 0x24)
 
     // The message window: a text box of 18 by 4 (style -2) in the window, a frame for the "more" arrow (arrowPacket), and the shared
-    // building model (0x1F3B2C, model).
+    // building model (talkSceneModel, model).
     GuestPtr<MsgWin> MsgWin_ctor(GuestPtr<MsgWin> msgwin)
     {
         Widget_ctor(msgwin.as<Widget>());
@@ -509,7 +509,7 @@ namespace mm
 
     // Message windows draw in pass 2: the window node, scaled in x by the open (state 1) or close (state 4)
     // timer, then while shown the text and, in state 3, the "more" arrow blinking every 16 frames (a frame
-    // counter at 0x1BDA00, set up on first use like a static local, flag 0x1BDA04).
+    // counter at msgWinBlinkFrames, set up on first use like a static local, flag msgWinBlinkStarted).
     // The message window's update (vtable slot 0x14). While typing (state 6), Cross skips the typing delay and
     // the next character goes out; the result is then whatever the caller had in s0, which the original hands
     // back without setting v0 (its caller compares it with 7). Otherwise the widget update and its state.
@@ -561,7 +561,7 @@ namespace mm
         constexpr int kLineLength = 36; // columns of a message; four lines show
     }
 
-    // Starts the next text (in state 3): copied in, typing from its start up to the first delimiter (0x1B5A78);
+    // Starts the next text (in state 3): copied in, typing from its start up to the first delimiter (kMsgWinWordBreaks);
     // with four lines shown the oldest scrolls away. Returns 1, or 0 in other states.
     int MsgWin_NextLine(GuestPtr<MsgWin> msgwin, GuestPtr<char> text)
     {
@@ -583,7 +583,7 @@ namespace mm
     }
 
     // Opens the window for model node `node` with sound `sound`: nothing typed or shown yet, the waiting text
-    // (0x1B5A80) in the text box. Returns 1.
+    // (kMsgWinEmptyText) in the text box. Returns 1.
     int MsgWin_SetMessage(GuestPtr<MsgWin> msgwin, int node, uint8_t sound)
     {
         Widget_Open(msgwin.as<Widget>());
@@ -602,9 +602,9 @@ namespace mm
     }
 
     // Types the next character of the message into the lines (36 columns, 4 lines): every `typeDelay` frames (a counter
-    // at 0x1BDA08) a character moves from the text (read at readAt) to the line buffer (lines, written at writeAt). A
-    // message outside brackets (the bracket glyph pairs at 0x1B5A70 and 0x1B5A72) plays its sound for the character.
-    // At the end of a word (up to the next delimiter, 0x1B5A78) that does not fit the line, the rest of the line is
+    // at msgWinTypeFrames) a character moves from the text (read at readAt) to the line buffer (lines, written at writeAt). A
+    // message outside brackets (the bracket glyph pairs at kMsgWinOpenAngle and kMsgWinOpenParen) plays its sound for the character.
+    // At the end of a word (up to the next delimiter, kMsgWinWordBreaks) that does not fit the line, the rest of the line is
     // padded with spaces first (exactFit marks a word that exactly fills it); a line break pads the same. At the end of
     // the text the state becomes 3 and the last line is padded. With four lines full, the oldest scrolls away.
     void MsgWin_TypeNext(GuestPtr<MsgWin> msgwin)
@@ -1210,7 +1210,7 @@ namespace mm
         }
     }
 
-    // Notice `id` from the notice texts (48 bytes each from 0x1B81E0).
+    // Notice `id` from the notice texts (48 bytes each from kNoticeTexts).
     void Notice_Show(GuestPtr<Notice> notice, int id)
     {
         notice->id = id;
@@ -1321,7 +1321,7 @@ namespace mm
     }
 
     // Draws the name entry (state; 0 draws nothing, 1 is typing, else only the board model): the typed name
-    // padded to its length (maxLength) with filler glyphs (0x1B8038), the character under the cursor (length)
+    // padded to its length (maxLength) with filler glyphs (kNameEntryMark), the character under the cursor (length)
     // blinking between a space and '*' at the 16th frame of its 32-frame cycle (blink); every ten frames the scrolling
     // line (position hintScroll, text hint, shown ten characters wide) moves on a character; then the text boxes, the board
     // model's meshes (the cursor too while the cycle is before frame 16) and the name box.
@@ -1386,7 +1386,7 @@ namespace mm
             entry->blink = 0;
     }
 
-    // Opens the name entry: the keyboard set (`mode`, the text pointer table at 0x1B13E0), the name length (up to 24,
+    // Opens the name entry: the keyboard set (`mode`, the text pointer table at nameEntryKeySets), the name length (up to 24,
     // maxLength) with the name cleared or taken from `text`, the scrolling hint (`hint`, else empty; scrolled when
     // longer than 10 characters), the cursor at the end of the name, the state (3 when `noSlide` is 0, else 1) with the
     // board model placed (the y of its matrix, 0.3 lower in state 3), the keyboard text from its first line (6
@@ -1460,7 +1460,7 @@ namespace mm
     }
 
     // One frame of the name entry. The keyboard is a grid of 6 columns (column the cursor column, row its row, firstRow
-    // the first row shown of the `rows`, 4 shown) over the keys of the set at 0x1B13E0 (keySet; keyCount keys; a key
+    // the first row shown of the `rows`, 4 shown) over the keys of the set at nameEntryKeySets (keySet; keyCount keys; a key
     // byte of 0xFF is "done", 0xFE a space, 0xFD a delete). Held directions (the pad's repeat bits) move the cursor
     // (up and down scroll the key text and set the arrows moreAbove / moreBelow), the square-like bits 8 and 2 step over or put
     // a space, 4 and 1 delete, and then the pressed buttons: 0x40 types the key under the cursor, 0x10 finishes
@@ -1613,8 +1613,8 @@ namespace mm
     }
 
     // The four text boxes of the name entry window (hintText 16 by 1, keysText 3 by 4 with larger glyphs, nameText 12 by 1 and
-    // lineText 16 by 1, all at depth 0x10001000), and the model it shows: the shared model (0x1F3B6C, model), its matrix
-    // (boardMatrix) and the world matrix of its node 1 (markerMatrix), set to the one at 0x1B2550 moved to markerX, markerY and
+    // lineText 16 by 1, all at depth 0x10001000), and the model it shows: the shared model (nameEntryModel, model), its matrix
+    // (boardMatrix) and the world matrix of its node 1 (markerMatrix), set to the one at kIdentityMatrix moved to markerX, markerY and
     // the board's z.
     void NameEntry_CreateTexts(GuestPtr<NameEntry> entry)
     {
@@ -1654,7 +1654,7 @@ namespace mm
 
     // ---- the minimap
 
-    // The laptop minimap: its frame and map models (0x1F3B18, 0x1F3B14), every cell set to colour 1 (both
+    // The laptop minimap: its frame and map models (minimapFrameModel, minimapModel), every cell set to colour 1 (both
     // nibbles), and the packet of the map image built.
     GuestPtr<Minimap> Minimap_ctor(GuestPtr<Minimap> minimap)
     {
@@ -1708,7 +1708,7 @@ namespace mm
         matrix[3].y = ps2f(1.02f) + ps2f(0.0105f) * camera[2];
     }
 
-    // The minimap's DMA packet: the 16-colour palette at 0x1AF180 (8 x 2) to GS block 0x1E00, the cells as a
+    // The minimap's DMA packet: the 16-colour palette at kMinimapUpload (8 x 2) to GS block 0x1E00, the cells as a
     // 128 x 128 4-bit image to block 0x1E01, a texture flush, then the map drawn as one sprite: GS state (A+D
     // 0x56), grey, TEX0 (PSMT4 128 x 128, CLUT at 0x1E00) and two (ST, XYZ2) corners.
     void Minimap_BuildPacket(GuestPtr<Minimap> minimap)
@@ -1746,7 +1746,7 @@ namespace mm
                    kRet, 0, 0, 0});
     }
 
-    // Two colours of the map image's palette (0x1AF1A4, 0x1AF1A8) blink, every 32 and every 8 frames.
+    // Two colours of the map image's palette (minimapBlinkA, minimapBlinkB) blink, every 32 and every 8 frames.
     void Minimap_Draw(GuestPtr<Minimap> minimap)
     {
         const uint32_t blink = ++minimap->blink;
@@ -1772,11 +1772,11 @@ namespace mm
 
     // ---- the status panel
 
-    // The status panel: the panel model (0x1F3B0C, model) with its light moved (0xBF47AE14, 0xBF051EB8, 0xC02CCCCD at the
-    // model's +0x40), the panel's draw packet built at the packet buffer's position, the alert model (alertModel from 0x1F3B00),
-    // the 0x90-byte image transfer packet of the alert (packet, data at 0x1AF370), four text boxes of the detail view (text[0],
-    // text[2] and text[1] of 12 columns and text[3] of 5, the last with the text at 0x1B6550) and the detail model (detailModel
-    // from 0x1F3B34).
+    // The status panel: the panel model (statusPanelModel, model) with its light moved (0xBF47AE14, 0xBF051EB8, 0xC02CCCCD at the
+    // model's +0x40), the panel's draw packet built at the packet buffer's position, the alert model (alertModel from objectModels),
+    // the 0x90-byte image transfer packet of the alert (packet, data at alertColours), four text boxes of the detail view (text[0],
+    // text[2] and text[1] of 12 columns and text[3] of 5, the last with the text at kStatusTextStrength) and the detail model (detailModel
+    // from statusDetailModel).
     GuestPtr<StatusPanel> StatusPanel_ctor(GuestPtr<StatusPanel> panel)
     {
         const uint32_t p = panel.address;
@@ -1934,13 +1934,13 @@ namespace mm
 
     // The status panel for one frame. The clock hand matrices of the panel model (model, at 0xD0 and 0x190 in its node table) turn
     // with the hour (pi per 6, kept between -6 and 5) and the seconds into the hour (pi per 1800, kept between -1800 and 1799), the
-    // first one lowered by 0.01. The digit glyph quads in the panel packet (panelPacket) are set from the glyph tables at 0x1AF610 (two floats
-    // a digit, 10 blank): the month (the city's monthCount mod 12, plus 1), the year (the count over 12, plus 1, with the frame words
-    // beside it moved 0xC0 outward or inward by the digits), the four digit population (the map's population), and the signed three digit
-    // approval (the colour word by its size, 50 and 100 the limits, and a minus sign when negative). The alert (alert) is the city
-    // flag 4; the detail view (detail) is on in the city mode 2. With the detail view on, the timer (infoFrames, 960 long) shows the stage
-    // target text for 480 frames and then the goal's remainder and the mission progress text, and the two money lines go into the other
-    // text boxes. The marks shown (markCount) are the count of the city's stamina object times 20 over two million.
+    // first one lowered by 0.01. The digit glyph quads in the panel packet (panelPacket) are set from the glyph tables at
+    // kStatusPanelGlyphs (two floats a digit, 10 blank): the month (the city's monthCount mod 12, plus 1), the year (the count over 12,
+    // plus 1, with the frame words beside it moved 0xC0 outward or inward by the digits), the four digit population (the map's population),
+    // and the signed three digit approval (the colour word by its size, 50 and 100 the limits, and a minus sign when negative). The alert
+    // (alert) is the city flag 4; the detail view (detail) is on in the city mode 2. With the detail view on, the timer (infoFrames, 960
+    // long) shows the stage target text for 480 frames and then the goal's remainder and the mission progress text, and the two money lines
+    // go into the other text boxes. The marks shown (markCount) are the count of the city's stamina object times 20 over two million.
     void StatusPanel_Update(GuestPtr<StatusPanel> panel, GuestPtr<CityScene> city)
     {
         struct Locals
@@ -2089,7 +2089,7 @@ namespace mm
         };
     }
 
-    // The city cursor: the base object, a model loaded (0x1B5EF0) and deleted again at once, the lines and the fade
+    // The city cursor: the base object, a model loaded (kPathDestructA3d) and deleted again at once, the lines and the fade
     // counters cleared, and for each of the two views (0xD0 bytes, one per frame parity) five text boxes (15 by 1,
     // style -1, lines) with five frames (lineFrames, a 24 by 12 box), the info frame (style 0x32) and the fade frame
     // (0x1E), then the view's opening sprite (SpritePacket): a 128 by 64 texture of 8-bit colours (the sizes as log2 in
@@ -2331,12 +2331,12 @@ namespace mm
         CityScene_StartTalk(city, 0, object->id, cursor->target, 0);
     }
 
-    // The info window of the city cursor: the view for this frame's parity (0x1BDCD0 & 1) has its five line frames
+    // The info window of the city cursor: the view for this frame's parity (frameParity & 1) has its five line frames
     // reset to style 0 and the lines refilled from what the cursor points at (target, 0xFFFF for nothing; a building
     // when targetIsPerson is 0, otherwise a person). A building lists the families of all the objects on its tile,
     // starting with the pointed one (the chain of the objects' nextOnTile, ended by 0x3F80): the family name (a family
-    // not in the cache gets the text at 0x1B5ED8) and a frame style 9 plus the best friendship band of its members. A
-    // person gives one line, "name" over "phone" from the formats at 0x1B5EE0, with the frame style of its band. The
+    // not in the cache gets the text at kCursorEmptyText) and a frame style 9 plus the best friendship band of its members. A
+    // person gives one line, "name" over "phone" from the formats at kCursorTextName, with the frame style of its band. The
     // window's own frame is style 0x32 with no line, 0x35 when the player is in mode 3, else 0x34. The anchor is the
     // pointed place (a building's centre, a person's feet) with its height from the terrain, 0.6 above it for anything
     // pointed at (heights grow downwards), and the window is laid out next to its projection

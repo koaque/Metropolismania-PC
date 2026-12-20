@@ -16,7 +16,7 @@ namespace mm
 {
     // ---- the player
 
-    // The player starts in mode 0 at the origin, with its model from 0x1F3CD4.
+    // The player starts in mode 0 at the origin, with its model from playerModel.
     GuestPtr<Player> Player_ctor(GuestPtr<Player> player)
     {
         player->model = globals::playerModel;
@@ -176,7 +176,7 @@ namespace mm
 
     // What the player points at. A kept target is dropped when it is gone (an empty record, a person not
     // found on its tile or inside a building with flag 0x40) or after 30 frames more than pi/8 off the
-    // player's heading. Then a ray steps from the player along the heading (0x1B0930 turned by it) towards a
+    // player's heading. Then a ray steps from the player along the heading (kPickStep turned by it) towards a
     // point 8 ahead, tile by tile, until it leaves the map or reaches that point's tile: an object of a
     // type with flag 0x40 it hits (mm_MapObj_RayHit) becomes the target; on other tiles, while walking (mode
     // 0), the nearest resident whose distance to the ray is at most 0.3 and who is less than 10 away. The

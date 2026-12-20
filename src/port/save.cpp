@@ -37,7 +37,7 @@ namespace mm
         return McQueue_Read(queueOf(mc), mc->fd, buffer, size, null);
     }
 
-    // Opens the current save file (its card port and name are kept at 0x1BDB94/0x1BDB98) with `mode`; the
+    // Opens the current save file (its card port and name are kept at saveFilePort/saveFileName) with `mode`; the
     // descriptor arrives in mc->fd.
     int SaveFile_Open(GuestPtr<McManager> mc, int mode)
     {
@@ -64,7 +64,7 @@ namespace mm
     }
 
     // Formatting in two steps: state 0 queues it (returning 0), state 1 polls: 0 while busy, then 1 for success or 2
-    // when the result word (0x1BDBA8) is set.
+    // when the result word (formatResult) is set.
     int SaveFile_Format(GuestPtr<McManager> mc, int port)
     {
         if (mc->state == 0)
@@ -236,7 +236,7 @@ namespace mm
     }
 
     // Starts writing the icon and the save description file (mm_McSave_WriteIconSys on the manager's queue with the three arguments
-    // given): the request is kept in request and the two state words at 0x1BDB78 and 0x1BDB7C go back to -1.
+    // given): the request is kept in request and the two words of cardTypeChecked go back to -1.
     void SaveFile_WriteIconSys(GuestPtr<McManager> mc, int port, GuestPtr<void> title, GuestPtr<int32_t> result)
     {
         mc->request = McSave_WriteIconSys(mc->queue, port, title, result);
@@ -403,7 +403,7 @@ namespace mm
         return null;
     }
 
-    // A card is usable when it is a PS2 memory card (type 2) and its word at kCardFormatted is 0.
+    // A card is usable when it is a PS2 memory card (type 2) and cardFormatted says 0.
     int McManager_IsCardUsable(GuestPtr<McManager>, int card)
     {
         if (globals::cardType[card] != kPs2Card)
@@ -502,7 +502,7 @@ namespace mm
     }
 
     // Makes the folder name for a new save in slot `card` (the slots' folder names): the game's id string (pointer at
-    // 0x1BD9A0) followed by eight digits of the console clock in seconds (the day of the month and the month taken in
+    // saveFolderPrefix) followed by eight digits of the console clock in seconds (the day of the month and the month taken in
     // 31-day units), or of the timer mix when the clock cannot be read. The original then compares the name with the other
     // slots' of the same card group and returns without doing anything about a match, so the port leaves that out.
     void McManager_NewSaveName(GuestPtr<McManager>, uint32_t card)
@@ -1074,8 +1074,8 @@ namespace mm
 
     // Writes icon.sys of a save folder on the memory card: the PS2 icon description (the "PS2D" header, the title split at the line
     // break position, the background transparency, three light directions, three light colours and the ambient colour, the title
-    // (0x44 bytes, `title`) and the three icon file names) is built in the static buffer at 0x1F65F0 (0x3C4 bytes) and queued as three
-    // requests on the card queue: open icon.sys for writing (port `port`; the file number comes back at 0x1BDCDC), then, when that is
+    // (0x44 bytes, `title`) and the three icon file names) is built in the static buffer at iconSysImage (0x3C4 bytes) and queued as three
+    // requests on the card queue: open icon.sys for writing (port `port`; the file number comes back at kIconSysFile), then, when that is
     // done (the queue is pumped meanwhile, with the original's atanf pause as a checkpoint), write the buffer and close the file with its result at
     // `result`. The result is the queue position after the close.
     int McSave_WriteIconSys(GuestPtr<void> queue, int port, GuestPtr<void> title, GuestPtr<int32_t> result)

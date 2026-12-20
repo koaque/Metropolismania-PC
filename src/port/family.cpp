@@ -691,7 +691,7 @@ namespace mm
         return Family_AddFriendship(family, member, approval, points);
     }
 
-    // The status byte of a family member in the table at 0x1F32F0 (256 entries: family, member, status). A member
+    // The status byte of a family member in the table at memberStatus (256 entries: family, member, status). A member
     // without an entry takes the first free one (family 0). With the table full, the entry of the highest level
     // (ties: the lower middle field, then the lower low field; the first on a full tie) is reused with its status
     // reset to level 14 and both fields 0; its family and member stay as they were.

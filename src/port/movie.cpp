@@ -444,7 +444,7 @@ namespace mm
     }
 
     // Lays the subtitle `text` (a newline pads its line out with spaces to the next multiple of 52 columns) into the 3 x 52
-    // characters at kMovieSubtitleText, and gives each of the 156 cells the glyph of its character (the empty glyph, 0, past the
+    // characters at movieSubtitleText, and gives each of the 156 cells the glyph of its character (the empty glyph, 0, past the
     // text's end).
     void Movie_LayoutSubtitle(GuestPtr<char> text)
     {
@@ -1053,7 +1053,7 @@ namespace mm
     // ---- the sound's set-up and sending, the fade, the IPU's restart
 
     // Sets the movie's sound up: all counters zero, the PCM ring at `ring` (`ringSize` bytes), `iopSize` bytes of IOP memory for
-    // the buffer the driver plays and 0x800 bytes of IOP heap for a block of silence (copied there from kMovieSilence); both
+    // the buffer the driver plays and 0x800 bytes of IOP heap for a block of silence (copied there from movieSilence); both
     // cores at a quarter volume. 0 when an allocation fails.
     int Movie_AudioInit(GuestPtr<MovieAudioStream> audio, GuestPtr<uint8_t> ring, int ringSize, int iopSize)
     {

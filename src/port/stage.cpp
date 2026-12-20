@@ -14,7 +14,7 @@ namespace mm
 {
     namespace
     {
-        // What the stage scene does, in the order of kStageSceneActions (up to eight steps for each stage, the last row for all
+        // What the stage scene does, in the order of stageSceneActions (up to eight steps for each stage, the last row for all
         // stages from 7 on): the approval rate, the music off, the mission's movie, the music on again and the stage's title, say.
         enum : uint32_t
         {
@@ -43,7 +43,7 @@ namespace mm
     // ---- the stage state
 
     // The empty Stage class: the base of the title, stage and city scenes and a member of the applicants window. Its data
-    // is the static stage state (0x1C5380), and making one clears its first byte, the city's name (no city yet).
+    // is the static stage state (stageState), and making one clears its first byte, the city's name (no city yet).
     GuestPtr<void> Stage_ctor(GuestPtr<void> stage)
     {
         *globals::stageState.as<char>() = 0;
@@ -93,7 +93,7 @@ namespace mm
     }
 
     // The stage's target text: the population goal, and when the stage has a theme (its mission kind, not 0) the theme's
-    // target with the theme's name. The strings are in tables at 0x1B5C90 and 0x1B5D30.
+    // target with the theme's name. The strings are in tables at kGoalTowns and kGoalThemes.
     void Stage_FormatTargetText(GuestPtr<void>, GuestPtr<char> out)
     {
         const GuestPtr<StageState> state = globals::stageState;
@@ -152,7 +152,7 @@ namespace mm
 
     // The stage briefing scene: the stage object base and a widget (widget), the scene's own vtables (vtable and the widget's),
     // the fields cleared, and with `loadStage` the next stage read (stage number + 1 kept in stage); then its light set (lights)
-    // and camera, the camera placed with the eye and target vectors at 0x1B08D0 and 0x1B08E0.
+    // and camera, the camera placed with the eye and target vectors at kStageSceneEye and kStageSceneTarget.
     GuestPtr<StageScene> StageScene_ctor(GuestPtr<StageScene> scene, int loadStage)
     {
         struct Locals
@@ -190,9 +190,9 @@ namespace mm
     }
 
     // Builds the stage briefing's next text into the scene's buffer (text) and returns 1 while there is more: phase 0 looks the
-    // stage number up in the list at 0x1B71F0 (a stage can have several special messages, one per call), then phase 1 gives the
-    // stage's general text, phase 2 the goal in two parts (the heading at 0x1B72A0 with the goal text, then 0x1B72D0); the last part
-    // ends it with 0 and clears the phase.
+    // stage number up in the list at briefingExtraStages (a stage can have several special messages, one per call), then phase 1 gives the
+    // stage's general text, phase 2 the goal in two parts (the heading at kBriefingTextTarget with the goal text, then
+    // kBriefingTextGoodLuck); the last part ends it with 0 and clears the phase.
     int StageScene_BuildBriefingText(GuestPtr<StageScene> scene)
     {
         port::GuestFrame<0x120> frame;
@@ -308,7 +308,7 @@ namespace mm
         drawCaptionScene(scene);
     }
 
-    // The city's name (up to its first line break, from 0x1C5680) on two rows.
+    // The city's name (up to its first line break, from loadedSaveInfo) on two rows.
     void StageScene_ShowCityName(GuestPtr<StageScene> scene)
     {
         port::GuestFrame<0x120> frame;
@@ -327,8 +327,8 @@ namespace mm
         drawCaptionScene(scene);
     }
 
-    // The approval table: four rows of a name (padded to 16 characters, from the table at 0x1B0790 + 4) and a five-digit value
-    // (from 0x1C5780). Phase 1 fades in (one step a frame), the phases up to 0x12C hold, and at 0x12C it fades out; when it is
+    // The approval table: four rows of a name (padded to 16 characters, from the table at kFriendshipNames + 4) and a five-digit value
+    // (from friendshipCounts). Phase 1 fades in (one step a frame), the phases up to 0x12C hold, and at 0x12C it fades out; when it is
     // dark the box goes, the phase restarts and the count of captions shown (step) grows. The fade is drawn while it is at
     // most 0x80.
     void StageScene_ShowApprovalRate(GuestPtr<StageScene> scene)
@@ -491,7 +491,7 @@ namespace mm
     }
 
     // The stage briefing scene for one frame (nothing once fadeMode is set). The step (phase): 0 makes the message window (window) and
-    // keeps the shared building model (0x1F3B2C) in office and the model at 0x1F3C68 in boss, with the fade at 128; 1 fades in (4 a
+    // keeps the shared building model (talkSceneModel) in office and the model at bossModel in boss, with the fade at 128; 1 fades in (4 a
     // frame); 2 sets the window's first message (sound 0x3C); 3 and 8 wait for the window's slots 0x28 and 0x24 to say they are done;
     // 4 builds the next briefing text (StageScene_BuildBriefingText): with text it goes into the window (MsgWin_NextLine) and on to 5,
     // without the scene goes to 7; 5 waits out the typing (window state 6); 6 waits for Cross alone (sound 1, back to 4); 7 calls slot
@@ -506,7 +506,7 @@ namespace mm
         struct Locals
         {
             uint8_t gap_00[0x40];
-            Vec4 colour;               // +0x40 the boss's colour (that of the colour at 0x1B26C0)
+            Vec4 colour;               // +0x40 the boss's colour (that of the colour at kDefaultColour)
             Vec4 matrix[4];            // +0x50 the boss's placement
         };
         static_assert(offsetof(Locals, colour) == 0x40 && offsetof(Locals, matrix) == 0x50 && sizeof(Locals) == 0x90);
@@ -631,7 +631,7 @@ namespace mm
         DmaList_QueueFade(scene->fade, 0);
     }
 
-    // The scene between two stages for one frame: the step (step, a byte) of the stage's row in kStageSceneActions, then the music.
+    // The scene between two stages for one frame: the step (step, a byte) of the stage's row in stageSceneActions, then the music.
     // Movies wait until the music has settled, and the titles stay while it changes. Stopping ends the sequences and waits for the
     // sounds; starting waits for the disc, resets the voices and loads the playland banks, then waits for the sounds too. The
     // result is 1 when the scene is over.
@@ -778,7 +778,7 @@ namespace mm
 
     // ---- the loading screen
 
-    // The loading screen: the background sprite (file at 0x1B7F70) and the sprite of file `file`, placed at (20, 20, 1) at full
+    // The loading screen: the background sprite (file at kPathLoadingTTex) and the sprite of file `file`, placed at (20, 20, 1) at full
     // scale, a text box of 24 by 4, a fade of 0x80 and the animation `style` of the sprite.
     GuestPtr<LoadingScreen> LoadingScreen_ctor(GuestPtr<LoadingScreen> loading, GuestPtr<char> file, uint8_t style)
     {

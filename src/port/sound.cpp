@@ -210,7 +210,7 @@ namespace mm
             SoundCmd_WaveSetPitch(voice, slot->pitch, 0);
     }
 
-    // Music table entries 3..12 at 0x1F8120: (track id, enabled), id 0xFF = free. Sets or adds track slot + 6
+    // Music table entries 3..12 at bgmTracks: (track id, enabled), id 0xFF = free. Sets or adds track slot + 6
     // and, when asked to play it, either starts a fade-out of the current music (voice 15) with the entry as the
     // next one, or queues it (bit 7) behind a fade already running (bgmTrack).
     void Bgm_SetTrackSlot(char slot, int play, int enable)
@@ -1870,11 +1870,11 @@ namespace mm
 
     PORT_FN(Sound_LoadModules);
 
-    // Brings the sound driver up: the IOP modules are loaded, the RPC layer started, and the client at 0x1FE690 bound to the
+    // Brings the sound driver up: the IOP modules are loaded, the RPC layer started, and the client at soundRpcClient bound to the
     // driver's server (0x12346) until the server has registered (a pause of 10000 empty turns after each bind; a refused bind prints
-    // 0x1B9EA0 and hangs). The status block address 0x20B7C0 is stored at 0x20B6C0 and sent with function 1 (the answer comes back
-    // in 0x20B800), then the answer word, the command queue counters and masks, and the command word of each of the 256
-    // entries of the command ring (SoundCmd at 0x1FE6C0) are cleared.
+    // kTextSifBindFailed and hangs). The status block address soundStatus is stored at soundRpcSend and sent with function 1 (the answer comes back
+    // in soundRpcReply), then the answer word, the command queue counters and masks, and the command word of each of the 256
+    // entries of the command ring (SoundCmd at soundCmds) are cleared.
     void Sound_Init()
     {
         Sound_LoadModules();

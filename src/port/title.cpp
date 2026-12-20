@@ -58,7 +58,7 @@ namespace mm
 
     // The title scene: its stage object (`afterGame` kept), the stage reset, the menu list of 3 by 48 items (loadMenu)
     // with sixteen items of 19 columns, the memory card manager (mc), the lights and the camera, set to the eye and target at
-    // 0x1B17C0 and 0x1B17D0; the scene's state cleared (layers -1, loadStep 1), a message box of 21 by 12 (messageBox) and a
+    // kTitleEye and kTitleTarget; the scene's state cleared (layers -1, loadStep 1), a message box of 21 by 12 (messageBox) and a
     // line box of 30 by 15 (hintText) with their places.
     GuestPtr<TitleScene> TitleScene_ctor(GuestPtr<TitleScene> scene, int afterGame)
     {
@@ -357,7 +357,7 @@ namespace mm
     int TitleScene_Update(GuestPtr<TitleScene> scene)
     {
         // The original's frame: TitleScene_Load's image loaders live on the stack below it and their address goes into the DMA
-        // kick chain (0x1F8100), so it must be where the original has it.
+        // kick chain (kDmaKickChain), so it must be where the original has it.
         port::GuestFrame<0x30> frame;
         DmaList_QueueClearScreen();
         DmaList_QueueClearZ();
@@ -497,7 +497,7 @@ namespace mm
     }
 
     // The title scene's asset loader, one step a call (the step, waitFrames; the loading text box, messageBox, is drawn every call). 0 shows the
-    // loading text; 1 loads a model (0x1B8D00) and deletes it at once; 2 to 5 load the four texture images (0x1B8D20 to 0x1B8D50, each
+    // loading text; 1 loads a model (kPathJunkA3d) and deletes it at once; 2 to 5 load the four texture images (kPathGroundTex to kPathSplashTex, each
     // through a 0x1010-byte loader on the stack); 6 and 7 load the two models (menuModel, which is also scaled, and logoModel); 8 to 0xB load
     // the sprites titleSprite and logoLetters; 0xC and 0xD load the two choices (green made alpha); 0xE makes the
     // loading screen (loading); 0xF and 0x10 load loadingFrame and loadingBar (the last goes to step 100). 100 skips to 104 unless afterGame
@@ -952,7 +952,7 @@ namespace mm
         }
     }
 
-    // The menu's input. Entering the sound test code (kSoundTestCode; a wrong button starts it over)
+    // The menu's input. Entering the sound test code (soundTestCode; a wrong button starts it over)
     // shows the "[SELECT]SoundTest" line, with sound 0x50. While the selected choice pulses: -2, then the choice
     // once the pulse is over. Otherwise Up and Down move the cursor (sound 0) when there is more than one choice,
     // the choices are drawn at rest, and Cross or Start start the pulse (sound 1). Returns -2 after Up, Down,
@@ -1062,9 +1062,9 @@ namespace mm
         return 1;
     }
 
-    // The intro's character: while none is shown (previewModel), one of the loaded character parts (the 48 at 0x1F3B90,
+    // The intro's character: while none is shown (previewModel), one of the loaded character parts (the 48 at charParts,
     // up to the last one loaded) at random, in phase 0 (previewState), turned -1.4 (previewTurn), its time (previewTime)
-    // cleared, its animation's length in previewEnd and the part's turn step and text from 0x1B1870 (a float) and 0x1B1930. 0 when no
+    // cleared, its animation's length in previewEnd and the part's turn step and text from previewTurnSteps (a float) and previewTexts. 0 when no
     // part is loaded.
     int Title_RandomCharParts(GuestPtr<TitleScene> scene)
     {
@@ -1235,8 +1235,8 @@ namespace mm
     // answer is -1. Otherwise the saves on the cards are listed (one line each, from McManager_FormatSlotText; the
     // newest save's line is scrolled to once, in step 1, which goes on to 2), lines left from a longer list are emptied
     // and the count is kept in savesListed. With saves the "choose" text shows and the list takes input: Triangle
-    // answers 0 (back), Cross copies the chosen save's 0x40-byte header to 0x1C5640 and its description
-    // (McManager_FormatSaveInfo) to 0x1C5680 and answers 1. With no save the "no data" text shows for 300 frames
+    // answers 0 (back), Cross copies the chosen save's 0x40-byte header to loadedSaveEntry and its description
+    // (McManager_FormatSaveInfo) to loadedSaveInfo and answers 1. With no save the "no data" text shows for 300 frames
     // (introFrame, which the cursor restarts) and the answer is 0. -1 otherwise.
     int Title_LoadMenu(GuestPtr<TitleScene> scene)
     {

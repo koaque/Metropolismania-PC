@@ -78,7 +78,7 @@ namespace mm
         }
     }
 
-    // The pause menu starts cleared, with the default save name from 0x1B73D0 (Shift-JIS).
+    // The pause menu starts cleared, with the default save name from kPauseSaveTitle (Shift-JIS).
     GuestPtr<PauseMenu> PauseMenu_ctor(GuestPtr<PauseMenu> pause)
     {
         sdk::memset(pause, 0, 20); // up to openTime
@@ -200,7 +200,7 @@ namespace mm
         pause->state = kMainList;
     }
 
-    // Back to the pause menu's first page: the list cleared and its cursor put at (0x58, 0x31), the message text restored (0x1B73C0),
+    // Back to the pause menu's first page: the list cleared and its cursor put at (0x58, 0x31), the message text restored (kPauseEmptyText),
     // the Cross press consumed, the slot select state run once, the list scrolled to the item that was waiting (pendingChoice) or,
     // with none waiting, to the newest save (the slot select's result), and the 16 slot marks (one byte in each of slotTexts)
     // cleared.
@@ -262,7 +262,7 @@ namespace mm
     // The pause menu's save state, one step a frame on its step counter (waitFrames): 0 wait for the card manager to settle, 1 make the
     // slot's save folder (mm_SaveFile_PrepareDir), 2 queue the delete of its icon.sys, 3 wait for that, 4 write the city
     // (mm_CityScene_SaveStep, which answers 2 to give up), 5 write icon.sys with the save name (saveTitle), 6 wait for that, 7 step
-    // back out of the folder (the ".." at 0x1B7688), 8 show the main menu again. Giving up (a result of 2) puts the
+    // back out of the folder (the ".." at kPauseTextDots), 8 show the main menu again. Giving up (a result of 2) puts the
     // counter back to 0 and returns 1. In the steps before 8 the message alternates between the saving text and the do-not-remove
     // text every 16 frames (the blink counter).
     int PauseMenu_StateSave(GuestPtr<PauseMenu> pause, GuestPtr<CityScene> city)
