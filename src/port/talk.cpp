@@ -2,6 +2,7 @@
 
 #include "game_functions.h"
 #include "game_globals.h"
+#include "interface.h"
 #include "lifetime.h"
 #include "render.h"
 #include "sdk.h"
@@ -203,14 +204,14 @@ namespace mm
         port::GuestFrame<0x30> frame;
         const GuestPtr<uint32_t> choiceAt = frame.local<uint32_t>(0x2C);
         const bool forced = talk->view->forcedChoice >= 0;
-        if (talk->endChoosing != 0 || (!forced && (Pad_Pressed(0) & pad::kTriangle) != 0))
+        if (talk->endChoosing != 0 || (!forced && padPressed(pad::kTriangle)))
         {
             callVirtual(talk, &WidgetVtable::close);
             callVirtual(talk->view, &WidgetVtable::close);
             talk->base.state = widget_state::kClosed;
             return;
         }
-        if (!forced && (Pad_Pressed(0) & pad::kCross) == 0)
+        if (!forced && !padPressed(pad::kCross))
             return;
         if (TalkView_GetChoice(talk->view, choiceAt, talk.field(&TalkSession::slot).as<uint32_t>()) == 0)
             return;
@@ -600,7 +601,7 @@ namespace mm
                 lowerLevel(ptrTo(person->status));
             return;
         }
-        if (origin != 3 && Schedule_MemberActivity(city, conv->family, conv->member) == 5)
+        if (origin != 3 && Schedule_MemberActivity(city, conv->family, conv->member) == activity::kAsleep)
             return;
         if (conv->ended != 0 || Words_FriendshipChanged() != 0)
             MemberStatus_RecordTalk(conv->family, conv->member);
@@ -628,12 +629,12 @@ namespace mm
         const GuestPtr<CityScene> city = conv->city;
         if (code < -6000)
         {
-            if (Words_CancelAllowed() != 0 && (Pad_Pressed(0) & pad::kTriangle) != 0)
+            if (Words_CancelAllowed() != 0 && padPressed(pad::kTriangle))
             {
                 closeAll();
                 return;
             }
-            if ((Pad_Pressed(0) & pad::kCross) == 0)
+            if (!padPressed(pad::kCross))
                 return;
             if (conv->base.base.state == widget_state::kActive && conv->code == talk_code::kEnd)
                 closeAll();
@@ -1077,7 +1078,7 @@ namespace mm
         }
         else if (mode == 0)
         {
-            const bool left = view->forcedChoice < 0 ? (Pad_GetRepeat() & pad::kLeft) != 0 : view->forcedChoice < view->cursorSlot;
+            const bool left = view->forcedChoice < 0 ? padRepeats(pad::kLeft) : view->forcedChoice < view->cursorSlot;
             if (left)
             {
                 if (view->choiceSlot > 0)
@@ -1097,7 +1098,7 @@ namespace mm
                     --view->cursorSlot;
                 }
             }
-            else if (view->forcedChoice < 0 ? (Pad_GetRepeat() & pad::kRight) != 0 : view->cursorSlot < view->forcedChoice)
+            else if (view->forcedChoice < 0 ? padRepeats(pad::kRight) : view->cursorSlot < view->forcedChoice)
             {
                 if (view->choiceSlot < 2 && view->choiceSlot < view->peopleCount - 1)
                 {
@@ -1684,7 +1685,7 @@ namespace mm
         // The member's name in the next name box, and its friendship frame when the band is not 0.
         const auto drawLabel = [&](GuestPtr<FamilyMember> who, int row, int depth, int family, int member) {
             const GuestPtr<TextBox> box = view->nameBoxes[drawn];
-            TextBox_SetPos(box, screenX(0x7060), screen::y(row), depth);
+            TextBox_SetPos(box, screenX(screen::x(70)), screen::y(row), depth);
             TextBox_SetText(box, ptrTo(who->givenName), 0);
             TextBox_AppendText(box, globals::kTalkTextSeparator, 0);
             TextBox_AppendText(box, ptrTo(who->surname), 0);
@@ -1693,8 +1694,8 @@ namespace mm
             if (band != 0)
             {
                 const GuestPtr<Frame> frameObject = view->frames[drawn];
-                const int left = screenX(0x6EE0), top = screen::y(row);
-                Frame_SetCorners(frameObject, left, top, left + 0x180, top + 0xC0);
+                const int left = screenX(screen::x(46)), top = screen::y(row);
+                Frame_SetCorners(frameObject, left, top, left + screen::size(24), top + screen::size(12));
                 Frame_SetStyle(frameObject, band + 9);
                 Frame_Draw(frameObject);
             }
@@ -1718,7 +1719,7 @@ namespace mm
                     return;
                 const GuestPtr<FamilyMember> record = family.field(&Family::members) + member;
                 const GuestPtr<CharClass> cls = classOf(record->charType);
-                if (Schedule_MemberActivity(view->city, view->family, member) == 5)
+                if (Schedule_MemberActivity(view->city, view->family, member) == activity::kAsleep)
                     drawAway(family->memberCount + 6 * view->family, frame.local<Vec4>(0x110));
                 else
                     drawNormal(cls, null, view->family, member);
@@ -1771,7 +1772,7 @@ namespace mm
                 const GuestPtr<Family> family = Family_Get(person->family, 0);
                 const GuestPtr<FamilyMember> record = family.field(&Family::members) + person->member;
                 if (view->choosing == 0)
-                    drawLabel(record, seen % 2 == 0 ? 0xBA : 0xAA, 0x200000, person->family, person->member);
+                    drawLabel(record, seen % 2 == 0 ? 186 : 170, 0x200000, person->family, person->member);
                 ++drawn;
             }
             advance();

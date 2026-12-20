@@ -445,12 +445,12 @@ namespace mm
         case kOpen:
             ListMenu_HandleInput(bag->list, bag.field(&Bag::cursor));
             BagMenu_UpdateItemText(bag);
-            if ((Pad_Pressed(0) & pad::kCross) != 0)
+            if (padPressed(pad::kCross))
             {
                 if (selected()->group != 0)
                     BagMenu_UseSelected(bag, city);
             }
-            else if ((Pad_Pressed(0) & pad::kSquare) != 0)
+            else if (padPressed(pad::kSquare))
             {
                 if (selected()->group != 0)
                 {
@@ -462,7 +462,7 @@ namespace mm
                     MenuWin_FillItems(bag->question, globals::kBagTextKeep);
                 }
             }
-            else if ((Pad_Pressed(0) & pad::kTriangle) != 0)
+            else if (padPressed(pad::kTriangle))
             {
                 bag->state = kSlidesOut;
                 bag->slide = 120.0f;

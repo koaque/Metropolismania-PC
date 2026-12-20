@@ -518,7 +518,7 @@ namespace mm
         const int callerS0 = port::guestS0();
         if (msgwin->base.state == widget_state::kTyping)
         {
-            if ((Pad_Pressed(0) & pad::kCross) != 0)
+            if (padPressed(pad::kCross))
                 msgwin->typeDelay = 0;
             MsgWin_TypeNext(msgwin);
             return callerS0;
@@ -967,7 +967,7 @@ namespace mm
                 menu->cursorY = (menu->visibleItems - 1) * menu->itemHeight;
             }
         }
-        if ((Pad_Pressed(0) & pad::kCross) != 0) // Cross
+        if (padPressed(pad::kCross)) // Cross
         {
             if (menu->canSelect == 0)
                 return 0;
@@ -975,7 +975,7 @@ namespace mm
             playSound(se::kDecide);
             return 1;
         }
-        if ((Pad_Pressed(0) & pad::kTriangle) != 0) // Triangle
+        if (padPressed(pad::kTriangle)) // Triangle
         {
             if (menu->canCancel == 0)
                 return 0;
@@ -983,7 +983,7 @@ namespace mm
             *choice = -1;
             return 1;
         }
-        if ((Pad_GetRepeat() & pad::kUp) != 0) // up
+        if (padRepeats(pad::kUp)) // up
         {
             if (menu->cursorY > 0 || menu->scroll < 0)
             {
@@ -992,7 +992,7 @@ namespace mm
             }
             return 0;
         }
-        if ((Pad_GetRepeat() & pad::kDown) != 0) // down
+        if (padRepeats(pad::kDown)) // down
         {
             const int shown = menu->itemCount < menu->visibleItems ? menu->itemCount : menu->visibleItems;
             if (menu->cursorY < (shown - 1) * menu->itemHeight || menu->itemHeight * (menu->visibleItems - menu->itemCount) < menu->scroll)
@@ -2302,9 +2302,9 @@ namespace mm
             return;
         if (CityScene_GetMode(city) != city_mode::kWalk)
             return;
-        if ((Pad_Pressed(0) & pad::kCross) == 0)
+        if (!padPressed(pad::kCross))
             return;
-        if ((Pad_Held(0) & pad::kCircle) != 0)
+        if (padHeld(pad::kCircle))
             return;
         const auto player = [&] { return city->player; };
         if (cursor->targetIsPerson == 0)
@@ -2458,7 +2458,7 @@ namespace mm
             return;
         case kListing:
         {
-            if ((Pad_Pressed(0) & pad::kCross) != 0 && (Pad_Held(0) & pad::kCircle) == 0)
+            if (padPressed(pad::kCross) && !padHeld(pad::kCircle))
             {
                 playSound(se::kDecide);
                 const int32_t wanted = cursor->frameStep / 6;
@@ -2481,14 +2481,14 @@ namespace mm
                     ++index;
                 }
             }
-            if ((Pad_Pressed(0) & pad::kTriangle) != 0)
+            if (padPressed(pad::kTriangle))
             {
                 playSound(se::kCancel);
                 cursor->mode = kPointing;
                 CityScene_PopMode(city);
                 return;
             }
-            if ((Pad_Held(0) & pad::kUp) != 0)
+            if (padHeld(pad::kUp))
             {
                 if (cursor->frameStep < (cursor->lineCount - 1) * 12)
                 {
@@ -2497,7 +2497,7 @@ namespace mm
                 }
                 return;
             }
-            if ((Pad_Held(0) & pad::kDown) != 0 && cursor->frameStep > 0)
+            if (padHeld(pad::kDown) && cursor->frameStep > 0)
             {
                 playSound(se::kMove);
                 cursor->mode = kListScrollsDown;

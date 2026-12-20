@@ -891,7 +891,7 @@ namespace mm
         }
         case kReading:
         {
-            if ((Pad_Pressed(0) & pad::kTriangle) != 0 || (Pad_Pressed(0) & pad::kCross) != 0)
+            if (padPressed(pad::kTriangle) || padPressed(pad::kCross))
             {
                 wants->state = kClosing;
                 wants->animTime = 25.0f;
@@ -899,7 +899,7 @@ namespace mm
                 lifetime::destroy(wants->texts[0], TextBox_dtor);
                 playSound(se::kClose);
             }
-            else if ((Pad_Held(0) & pad::kLeft) != 0)
+            else if (padHeld(pad::kLeft))
             {
                 if (wants->page > 0)
                 {
@@ -908,7 +908,7 @@ namespace mm
                     wants->animTime = 120.0f;
                 }
             }
-            else if ((Pad_Held(0) & pad::kRight) != 0)
+            else if (padHeld(pad::kRight))
             {
                 if (wants->page < wants->pageCount - 1)
                 {

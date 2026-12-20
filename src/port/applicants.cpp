@@ -587,7 +587,7 @@ namespace mm
             return result;
         }
         case kOpen:
-            if ((Pad_Pressed(0) & pad::kTriangle) != 0)
+            if (padPressed(pad::kTriangle))
             {
                 applicants->mode = kSlidesOut;
                 applicants->step = 0.02f;
@@ -595,7 +595,7 @@ namespace mm
                 city->shown[city_part::kMinimap] = 1;
                 playSound(se::kClose);
             }
-            else if ((Pad_Pressed(0) & pad::kCross) != 0)
+            else if (padPressed(pad::kCross))
             {
                 const uint32_t state = applicants->entries[applicants->cursor].state;
                 if ((state != applicant_state::kFree && state <= applicant_state::kToBePlaced) || state == applicant_state::kBoughtHouse)
@@ -604,9 +604,9 @@ namespace mm
                     applicants->step = 0.02f;
                 }
             }
-            else if ((Pad_GetRepeat() & pad::kLeft) != 0)
+            else if (padRepeats(pad::kLeft))
                 moveCursor(-1);
-            else if ((Pad_GetRepeat() & pad::kRight) != 0)
+            else if (padRepeats(pad::kRight))
                 moveCursor(1);
             return result;
         case kSlidesOut:

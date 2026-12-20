@@ -4,6 +4,7 @@
 #include "enhance.h"
 #include "game_functions.h"
 #include "game_globals.h"
+#include "interface.h"
 #include "lifetime.h"
 #include "render.h"
 #include "sdk.h"
@@ -383,13 +384,13 @@ namespace mm
         // L1 or R1 steps the zoom level out to 3, L2 or R2 in to 0, and so does the mouse's wheel.
         void stepZoom(GuestPtr<CityCamera> camera)
         {
-            if ((Pad_Pressed(0) & pad::kL1) != 0 || (Pad_Pressed(0) & pad::kR1) != 0)
+            if (padPressed(pad::kL1) || padPressed(pad::kR1))
             {
                 ++camera->zoomLevel;
                 if (camera->zoomLevel >= 4)
                     camera->zoomLevel = 3;
             }
-            if ((Pad_Pressed(0) & pad::kL2) != 0 || (Pad_Pressed(0) & pad::kR2) != 0)
+            if (padPressed(pad::kL2) || padPressed(pad::kR2))
             {
                 --camera->zoomLevel;
                 if (camera->zoomLevel < 0)

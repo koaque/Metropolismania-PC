@@ -293,20 +293,20 @@ namespace mm
             showSelected();
             break;
         case kPicking:
-            if ((Pad_Pressed(0) & pad::kTriangle) != 0)
+            if (padPressed(pad::kTriangle))
             {
                 TextBox_SetText(laptop->text, globals::kLaptopEmptyText, 0);
                 laptop->state = kLaptopCloses;
                 playSound(se::kLaptopShuts);
                 laptop->cancelled = 1;
             }
-            else if ((Pad_Pressed(0) & pad::kCross) != 0)
+            else if (padPressed(pad::kCross))
             {
                 TextBox_SetText(laptop->text, globals::kLaptopEmptyText, 0);
                 laptop->state = kLaptopCloses;
                 laptop->cancelled = 0;
             }
-            else if ((Pad_GetRepeat() & pad::kLeft) != 0)
+            else if (padRepeats(pad::kLeft))
             {
                 TextBox_SetText(laptop->text, globals::kLaptopEmptyText, 0);
                 --laptop->selected;
@@ -317,7 +317,7 @@ namespace mm
                 playSound(se::kLaptopTurns);
                 laptop->state = kTurning;
             }
-            else if ((Pad_GetRepeat() & pad::kRight) != 0)
+            else if (padRepeats(pad::kRight))
             {
                 TextBox_SetText(laptop->text, globals::kLaptopEmptyText, 0);
                 ++laptop->selected;
@@ -810,7 +810,7 @@ namespace mm
                 if (moved)
                     playSound(se::kMove);
             };
-            if ((Pad_Held(0) & pad::kLeft) != 0)
+            if (padHeld(pad::kLeft))
             {
                 const int32_t row = pages->row;
                 if (placeX(row) != 0)
@@ -829,7 +829,7 @@ namespace mm
                 playSound(se::kTurnPage);
                 return;
             }
-            if ((Pad_Held(0) & pad::kRight) != 0)
+            if (padHeld(pad::kRight))
             {
                 const int32_t row = pages->row;
                 if (placeX(row) != 0)
@@ -847,7 +847,7 @@ namespace mm
                 pages->mode = kCursorSlides;
                 return;
             }
-            if ((Pad_Held(0) & pad::kUp) != 0)
+            if (padHeld(pad::kUp))
             {
                 const int32_t before = pages->targetRow;
                 pages->targetRow = TownPages_ClampCursor(pages, pages->row - 1, 0);
@@ -855,7 +855,7 @@ namespace mm
                 pages->mode = kCursorSlides;
                 return;
             }
-            if ((Pad_Held(0) & pad::kDown) != 0)
+            if (padHeld(pad::kDown))
             {
                 const int32_t before = pages->targetRow;
                 pages->targetRow = TownPages_ClampCursor(pages, pages->row + 1, 2);

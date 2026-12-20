@@ -476,9 +476,9 @@ namespace mm
         // picks the phone or the chalk (up, left), the applicants (down) or the Town's Pages (right, once owned).
         void walkAbout(GuestPtr<CityScene> city)
         {
-            if ((Pad_Pressed(0) & pad::kSquare) != 0 && (Pad_Held(0) & pad::kCircle) == 0)
+            if (padPressed(pad::kSquare) && !padHeld(pad::kCircle))
                 CityScene_PushMode(city, city_mode::kLaptop);
-            else if ((Pad_Pressed(0) & pad::kSelect) != 0 && (Pad_Held(0) & pad::kCircle) == 0)
+            else if (padPressed(pad::kSelect) && !padHeld(pad::kCircle))
                 CityScene_PushMode(city, city_mode::kPause);
             else
             {
@@ -493,15 +493,15 @@ namespace mm
                 Event_Update(city->events, city);
                 CityCursor_Update(city->cursor, city, pad);
                 Markers_CheckCircle(city->markers, city, pad);
-                if (city->modeStack[0] == city_mode::kWalk && pad != 0 && (Pad_Held(0) & pad::kCircle) != 0)
+                if (city->modeStack[0] == city_mode::kWalk && pad != 0 && padHeld(pad::kCircle))
                 {
-                    if ((Pad_Pressed(0) & pad::kUp) != 0)
+                    if (padPressed(pad::kUp))
                         Player_SetMode(city->player, player_mode::kPhone);
-                    else if ((Pad_Pressed(0) & pad::kDown) != 0)
+                    else if (padPressed(pad::kDown))
                         CityScene_PushMode(city, city_mode::kApplicants);
-                    else if ((Pad_Pressed(0) & pad::kLeft) != 0)
+                    else if (padPressed(pad::kLeft))
                         Player_SetMode(city->player, player_mode::kChalk);
-                    else if ((Pad_Pressed(0) & pad::kRight) != 0 && (Laptop_CountActive() & (1u << laptop_entry::kTownPages)) != 0)
+                    else if (padPressed(pad::kRight) && (Laptop_CountActive() & (1u << laptop_entry::kTownPages)) != 0)
                         CityScene_PushMode(city, city_mode::kTownPages);
                 }
             }
@@ -513,15 +513,15 @@ namespace mm
         {
             if ((Pad_Held(0) & (pad::kSelect | pad::kStart)) == (pad::kSelect | pad::kStart))
             {
-                if ((Pad_Held(0) & pad::kL2) != 0)
+                if (padHeld(pad::kL2))
                     --globals::stageState->stage;
                 city->flags |= city_flag::kSceneEnds;
             }
-            if ((Pad_Held(0) & pad::kStart) != 0)
+            if (padHeld(pad::kStart))
             {
-                if ((Pad_Pressed(0) & pad::kUp) != 0)
+                if (padPressed(pad::kUp))
                     city->pendingApproval += 10;
-                if ((Pad_Pressed(0) & pad::kDown) != 0)
+                if (padPressed(pad::kDown))
                     city->pendingApproval -= 10;
             }
         }

@@ -3,6 +3,7 @@
 
 #include "game_functions.h"
 #include "game_globals.h"
+#include "interface.h"
 #include "render.h"
 #include "sdk.h"
 #include "talk_view.h"
@@ -352,31 +353,31 @@ namespace mm
         }
         const GuestPtr<Vec4> move = frame.at(&ActiveFrame::move), turn = frame.at(&ActiveFrame::turn);
         *move = *globals::kZeroVector;
-        if ((Pad_Held(0) & pad::kUp) != 0)
+        if (padHeld(pad::kUp))
             frame->move.z = ps2f(-0.04f);
-        if ((Pad_Held(0) & pad::kDown) != 0)
+        if (padHeld(pad::kDown))
             frame->move.z = ps2f(0.04f);
-        if ((Pad_Held(0) & pad::kRight) != 0)
+        if (padHeld(pad::kRight))
         {
             const ps2f turned = view->facing + 0.02f;
             view->facing = turned;
             if (!(turned < 3.1415927f))
                 view->facing = ps2f(-3.1415927f);
         }
-        if ((Pad_Held(0) & pad::kLeft) != 0)
+        if (padHeld(pad::kLeft))
         {
             const ps2f turned = view->facing - 0.02f;
             view->facing = turned;
             if (turned < -3.1415927f)
                 view->facing = ps2f(3.1415927f);
         }
-        if ((Pad_Held(0) & pad::kRightStickUp) != 0)
+        if (padHeld(pad::kRightStickUp))
             view->pitch -= 0.001f;
-        if ((Pad_Held(0) & pad::kRightStickDown) != 0)
+        if (padHeld(pad::kRightStickDown))
             view->pitch += 0.001f;
-        if ((Pad_Held(0) & pad::kRightStickLeft) != 0)
+        if (padHeld(pad::kRightStickLeft))
             frame->move.x = ps2f(0.04f);
-        if ((Pad_Held(0) & pad::kRightStickRight) != 0)
+        if (padHeld(pad::kRightStickRight))
             frame->move.x = ps2f(-0.04f);
         ps2f pitch = view->pitch;
         if (pitch < -0.05f)

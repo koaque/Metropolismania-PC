@@ -185,9 +185,9 @@ namespace mm::vu0
     inline void applyMatrix(GuestPtr<Vec4> matrix, GuestPtr<Vec4> point, GuestPtr<Vec4> out)
     {
         vf(1) = load(matrix);
-        vf(2) = load(GuestPtr<Vec4>{matrix.address + 0x10u});
-        vf(3) = load(GuestPtr<Vec4>{matrix.address + 0x20u});
-        vf(4) = load(GuestPtr<Vec4>{matrix.address + 0x30u});
+        vf(2) = load(matrix + 1);
+        vf(3) = load(matrix + 2);
+        vf(4) = load(matrix + 3);
         vf(5) = load(point);
         set(acc(), mul(vf(1), lane(vf(5), 0)), XYZW);
         set(acc(), add(acc(), mul(vf(2), lane(vf(5), 1))), XYZW);

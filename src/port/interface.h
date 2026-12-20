@@ -7,6 +7,12 @@
 
 namespace mm
 {
+    // The pad, as long as nobody has it to themselves (pad_focus): a button that went down this frame, one that is down, and one that went
+    // down or has been down long enough to count again. Any of `buttons` will do.
+    inline bool padPressed(uint32_t buttons) { return (Pad_Pressed(0) & buttons) != 0; }
+    inline bool padHeld(uint32_t buttons) { return (Pad_Held(0) & buttons) != 0; }
+    inline bool padRepeats(uint32_t buttons) { return (Pad_GetRepeat() & buttons) != 0; }
+
     // A sound effect at its own pitch, from nowhere in particular.
     inline int playSound(int sound) { return Sound_PlaySe(sound, 0, kOwnPitch, 0.0f, 0.0f); }
 

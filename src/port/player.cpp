@@ -74,17 +74,17 @@ namespace mm
         else
         {
             const auto pick = [&](int base) {
-                if (player->mode == player_mode::kChalk && (Pad_Held(0) & pad::kCross) != 0)
+                if (player->mode == player_mode::kChalk && padHeld(pad::kCross))
                     return base + 8;
                 return deep ? base + 4 : base;
             };
-            if ((Pad_Held(0) & pad::kRightStickDown) != 0 || (Pad_Held(0) & pad::kDown) != 0 || player->step == 2)
+            if (padHeld(pad::kRightStickDown) || padHeld(pad::kDown) || player->step == 2)
                 anim = pick(5);
-            else if ((Pad_Held(0) & pad::kRightStickLeft) != 0 || player->step == 5)
+            else if (padHeld(pad::kRightStickLeft) || player->step == 5)
                 anim = pick(7);
-            else if ((Pad_Held(0) & pad::kRightStickRight) != 0 || player->step == 6)
+            else if (padHeld(pad::kRightStickRight) || player->step == 6)
                 anim = pick(6);
-            else if ((Pad_Held(0) & pad::kRightStickUp) != 0 || (Pad_Held(0) & pad::kUp) != 0 || player->step == 1)
+            else if (padHeld(pad::kRightStickUp) || padHeld(pad::kUp) || player->step == 1)
                 anim = pick(4);
         }
         if (player->animation != anim)
@@ -96,7 +96,7 @@ namespace mm
         player->animTime += 1.0f;
         if (!(player->animTime < length))
             player->animTime = player->animation < 4 ? ps2f(0.0f) : length / 5.0f;
-        if (player->mode != player_mode::kChalk || (Pad_Held(0) & pad::kCross) == 0 || still())
+        if (player->mode != player_mode::kChalk || !padHeld(pad::kCross) || still())
             return;
         playSound(se::kLayRoad);
     }
@@ -310,26 +310,26 @@ namespace mm
         const ps2f twoPi = 6.2831855f, turn = 0.049087387f, zero = 0.0f;
         if (player->step == 0)
         {
-            if ((Pad_Held(0) & pad::kCircle) == 0)
+            if (!padHeld(pad::kCircle))
             {
                 const auto start = [&](int step) {
                     player->stepFrames = 2.0f / player->moveSpeed;
                     player->step = step;
                 };
-                if ((Pad_Held(0) & pad::kUp) != 0 || (Pad_Held(0) & pad::kRightStickUp) != 0) // up
+                if (padHeld(pad::kUp) || padHeld(pad::kRightStickUp)) // up
                     start(1);
-                if ((Pad_Held(0) & pad::kDown) != 0 || (Pad_Held(0) & pad::kRightStickDown) != 0) // down
+                if (padHeld(pad::kDown) || padHeld(pad::kRightStickDown)) // down
                     start(2);
-                if ((Pad_Held(0) & pad::kRightStickRight) != 0)
+                if (padHeld(pad::kRightStickRight))
                     start(6);
-                if ((Pad_Held(0) & pad::kRightStickLeft) != 0)
+                if (padHeld(pad::kRightStickLeft))
                     start(5);
-                if ((Pad_Held(0) & pad::kRight) != 0) // right
+                if (padHeld(pad::kRight)) // right
                 {
                     player->step = 3;
                     player->stepFrames = 32.0f;
                 }
-                if ((Pad_Held(0) & pad::kLeft) != 0) // left
+                if (padHeld(pad::kLeft)) // left
                 {
                     player->step = 4;
                     player->stepFrames = 32.0f;
@@ -448,24 +448,24 @@ namespace mm
     // stick's sideways bits the x step, right and left turn by 0.02 (wrapping at pi).
     void Player_Turn(GuestPtr<Player> player, GuestPtr<ps2f> move)
     {
-        if ((Pad_Held(0) & pad::kCircle) != 0)
+        if (padHeld(pad::kCircle))
             return;
-        if ((Pad_Held(0) & pad::kUp) != 0 || (Pad_Held(0) & pad::kRightStickUp) != 0)
+        if (padHeld(pad::kUp) || padHeld(pad::kRightStickUp))
             move[2] = -player->moveSpeed;
-        if ((Pad_Held(0) & pad::kDown) != 0 || (Pad_Held(0) & pad::kRightStickDown) != 0)
+        if (padHeld(pad::kDown) || padHeld(pad::kRightStickDown))
             move[2] = player->moveSpeed;
-        if ((Pad_Held(0) & pad::kRightStickRight) != 0)
+        if (padHeld(pad::kRightStickRight))
             move[0] = -player->moveSpeed;
-        if ((Pad_Held(0) & pad::kRightStickLeft) != 0)
+        if (padHeld(pad::kRightStickLeft))
             move[0] = player->moveSpeed;
         const ps2f pi = 3.14159274f;
-        if ((Pad_Held(0) & pad::kRight) != 0)
+        if (padHeld(pad::kRight))
         {
             player->heading += 0.02f;
             if (!(player->heading < pi))
                 player->heading = -pi;
         }
-        if ((Pad_Held(0) & pad::kLeft) != 0)
+        if (padHeld(pad::kLeft))
         {
             player->heading -= 0.02f;
             if (player->heading < -pi)
@@ -600,7 +600,7 @@ namespace mm
         const int canPlace = Map_CanPlace(city->map, 0, typeIndex, x0, z0);
         frame->colour = canPlace == 1 ? kCanPlace : kCannotPlace;
         Map_SetPlacementHighlight(city->map, 1, frame.at(&PlaceItemFrame::footprint), frame.at(&PlaceItemFrame::colour));
-        if ((Pad_Pressed(0) & pad::kCross) != 0)
+        if (padPressed(pad::kCross))
         {
             if (canPlace == 1)
             {
@@ -613,7 +613,7 @@ namespace mm
                 playSound(se::kCannotPlace);
             return;
         }
-        if ((Pad_Pressed(0) & pad::kTriangle) != 0)
+        if (padPressed(pad::kTriangle))
         {
             playSound(se::kCancel);
             BagMenu_FinishUse(city->bag, 0);
@@ -675,7 +675,7 @@ namespace mm
                 Map_SetPlacementHighlight(city->map, 1, rect, colour);
             }
         }
-        if ((Pad_Pressed(0) & pad::kCross) != 0)
+        if (padPressed(pad::kCross))
         {
             if (placeable == 0)
             {
@@ -689,7 +689,7 @@ namespace mm
             playSound(se::kPlace);
             return;
         }
-        if ((Pad_Pressed(0) & pad::kTriangle) != 0)
+        if (padPressed(pad::kTriangle))
         {
             playSound(se::kCancel);
             Applicants_StartPlacing(city->applicants, city);
@@ -738,7 +738,7 @@ namespace mm
                 break;
             case player_mode::kChalk:
                 Player_Move(player, move);
-                if ((Pad_Held(0) & pad::kCross) != 0)
+                if (padHeld(pad::kCross))
                     Map_PlaceRoad(city->map, tileX, tileZ, city);
                 showHighlight();
                 break;
@@ -767,7 +767,7 @@ namespace mm
         // time in the air over 60, 9.8 and 0.01).
         void jumpAndFall(GuestPtr<Player> player)
         {
-            if ((Pad_Pressed(0) & pad::kTriangle) != 0 || (Pad_Pressed(0) & pad::kL3) != 0 || (Pad_Pressed(0) & pad::kR3) != 0)
+            if (padPressed(pad::kTriangle) || padPressed(pad::kL3) || padPressed(pad::kR3))
             {
                 const ps2f speed = player->jumpSpeed;
                 if (!(speed < -0.3f) && speed <= 0.07f && player->jumps < 2)

@@ -245,7 +245,12 @@ namespace mm
 
     namespace
     {
-        constexpr int kFadeOut = 0x800; // the steps a voice goes down by when it is stopped
+        // A wave voice goes down to silence in quick steps.
+        void stopWave(uint32_t voice)
+        {
+            constexpr int kStep = 0x800;
+            SoundCmd_WaveFade(voice, 0, 0, kStep, kStep, 0);
+        }
 
         // Who a sound that goes on belongs to, when nobody in the city does: the next number, below 255.
         uint16_t takeSoundOwner()
@@ -680,7 +685,7 @@ namespace mm
             }
             if ((voice.voiceParam & voice_param::kOwned) != 0)
                 continue;
-            SoundCmd_WaveFade(static_cast<uint8_t>(index), 0, 0, kFadeOut, kFadeOut, 0);
+            stopWave(static_cast<uint8_t>(index));
             voice.sound = kNoSound;
         }
         for (int index = 0; index < kGroupB; ++index)
@@ -814,7 +819,7 @@ namespace mm
             case script_op::kEnd:
                 if ((voice.voiceParam & voice_param::kOwned) != 0)
                 {
-                    SoundCmd_WaveFade(id, 0, 0, kFadeOut, kFadeOut, 0);
+                    stopWave(id);
                     voice.sound = kNoSound;
                 }
                 return;
@@ -831,7 +836,7 @@ namespace mm
                     ++voice.scriptStep;
                 return;
             case script_op::kStop:
-                SoundCmd_WaveFade(id, 0, 0, kFadeOut, kFadeOut, 0);
+                stopWave(id);
                 voice.sound = kNoSound;
                 return;
             case script_op::kWait:
@@ -860,7 +865,7 @@ namespace mm
                 }
                 break;
             case script_op::kStopAndGoOn:
-                SoundCmd_WaveFade(id, 0, 0, kFadeOut, kFadeOut, 0);
+                stopWave(id);
                 ++voice.scriptStep;
                 return;
             case script_op::kLouder:
@@ -1736,7 +1741,7 @@ namespace mm
             const GuestPtr<SeVoice> slot = globals::seVoice(voice);
             if (slot->sound != id)
                 continue;
-            SoundCmd_WaveFade(voice, 0, 0, kFadeOut, kFadeOut, 0);
+            stopWave(voice);
             slot->sound = kNoSound;
         }
         for (uint32_t voice = 0; voice < 15; ++voice)
