@@ -200,7 +200,7 @@ namespace mm
         const bool wish = claim->wish != 0;
         int32_t total = wish ? -claim->value : claim->value;
         const uint16_t claimed = claim->id;
-        GuestPtr<uint16_t> id = GuestPtr<uint16_t>::of(claim->id);
+        GuestPtr<uint16_t> id = ptrTo(claim->id);
         if (claimed >= 0x8000)
             id = Claim_GetGroup(claimed);
         port::GuestLocal<uint32_t> count;
@@ -763,7 +763,7 @@ namespace mm
         Wants_ctor(wants);
         wants->model = globals::wantsModel;
         wants->state = kShut;
-        wants->matrix = GuestPtr<Vec4>::of(wants->model->matrix[0]);
+        wants->matrix = ptrTo(wants->model->matrix);
         const GuestPtr<Vec4> place{globals::kWantsWinClosed};
         wants->matrix[3].x = place->x;
         wants->matrix[3].y = place->y;
@@ -782,8 +782,8 @@ namespace mm
     // home type for the want's claim slot) are written as "%s %s ..." from the format at 0x1B73B0.
     void WantsWin_FormatLine(GuestPtr<WantsWin> wants, GuestPtr<CityScene> city, int index, GuestPtr<char> out)
     {
-        const GuestPtr<WantsIndex> entry = GuestPtr<WantsIndex>::of(wants->index[0]) + index;
-        const GuestPtr<uint32_t> words = GuestPtr<uint32_t>::of(wants->data[0]) + entry->offset;
+        const GuestPtr<WantsIndex> entry = ptrTo(wants->index) + index;
+        const GuestPtr<uint32_t> words = ptrTo(wants->data) + entry->offset;
         const GuestPtr<Want> want = words.as<Want>();
         if (entry->held != 0)
         {
@@ -792,8 +792,8 @@ namespace mm
         }
         const GuestPtr<Family> family = Family_Get(want->family, 0);
         const GuestPtr<char> claimLine = Claim_GetLine(globals::buildingType(family->homeType)->claimB, want->claimSlot);
-        const GuestPtr<FamilyMember> member = GuestPtr<FamilyMember>::of(family->members[0]) + want->member;
-        sdk::sprintf(out, globals::kWantsTextLine, GuestPtr<char>::of(member->givenName[0]), GuestPtr<char>::of(member->surname[0]), claimLine);
+        const GuestPtr<FamilyMember> member = ptrTo(family->members) + want->member;
+        sdk::sprintf(out, globals::kWantsTextLine, ptrTo(member->givenName), ptrTo(member->surname), claimLine);
     }
 
     // The residents' wants window (the notebook) for one frame. While the city walks the wants are pruned (Wants_Prune) and that is
@@ -815,7 +815,6 @@ namespace mm
                       sizeof(Locals) == 0x340);
         port::GuestFrameOf<Locals> frame;
         const auto box = [wants](int i) { return wants->texts[i]; };
-        const auto model = [wants]() { return wants->model; };
         if (CityScene_GetMode(city) != city_mode::kNotebook)
         {
             Wants_Prune(wants, city);
@@ -850,7 +849,6 @@ namespace mm
                 TextBox_SetText(box(1), buffer, 0);
             }
         };
-        const auto applicantsEnabled = [city](uint8_t value) { city->applicants->enabled = value; };
         switch (wants->state)
         {
         case kShut:
@@ -859,7 +857,7 @@ namespace mm
             wants->textsShown = 0;
             city->shown[city_part::kPeople] = 0;
             city->shown[city_part::kCursor] = 0;
-            applicantsEnabled(0);
+            city->applicants->enabled = 0;
             Sound_PlaySe(se::kOpen, 0, kOwnPitch, 0.0f, 0.0f);
             return;
         case kOpening:
@@ -872,7 +870,7 @@ namespace mm
                 wants->textsShown = 0;
                 return;
             }
-            A3D_Animate(model(), 0, 8.0f * (time - 10.0f));
+            A3D_Animate(wants->model, 0, 8.0f * (time - 10.0f));
             if (!(wants->animTime < 25.0f))
             {
                 wants->state = kReading;
@@ -943,7 +941,7 @@ namespace mm
                 fillPage(back ? frame.at(&Locals::back) : frame.at(&Locals::forward));
                 Sound_PlaySe(se::kTurnPage, 0, kOwnPitch, 0.0f, 0.0f);
             }
-            A3D_Animate(model(), 0, 120.0f + wants->animTime);
+            A3D_Animate(wants->model, 0, 120.0f + wants->animTime);
             if (back)
             {
                 if (wants->animTime <= 0.0f)
@@ -966,7 +964,7 @@ namespace mm
             wants->animTime = time;
             if (!(time < 10.0f))
             {
-                A3D_Animate(model(), 0, 4.0f * (time - 10.0f));
+                A3D_Animate(wants->model, 0, 4.0f * (time - 10.0f));
                 wants->textsShown = 0;
                 return;
             }
@@ -976,7 +974,7 @@ namespace mm
                 wants->state = kShut;
                 city->shown[city_part::kPeople] = 1;
                 city->shown[city_part::kCursor] = 1;
-                applicantsEnabled(1);
+                city->applicants->enabled = 1;
                 CityScene_PopMode(city);
             }
             wants->textsShown = 0;

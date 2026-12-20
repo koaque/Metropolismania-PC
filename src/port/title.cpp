@@ -361,8 +361,7 @@ namespace mm
         Packet_Draw(scene->camera.field(&Camera::packet));
         const int card = McManagerUpdate(scene->mc);
         const uint32_t mode = scene->mode;
-        const auto setMode = [&](uint32_t value) { scene->mode = value; };
-        const auto next = [&]() { setMode(static_cast<uint32_t>(scene->mode) + 1); };
+        const auto next = [&]() { scene->mode = static_cast<uint32_t>(scene->mode) + 1; };
         const auto stepLoader = [&]() {
             scene->loadProgress = globals::assetLoadCount;
             scene->loadStep = CityAssets_LoadStep();
@@ -372,7 +371,7 @@ namespace mm
         case kSoundTest:
             if (SoundTest_Update(scene) != 0)
             {
-                setMode(kIntro);
+                scene->mode = kIntro;
                 scene->pressStep = 0;
             }
             return 0;
@@ -386,9 +385,9 @@ namespace mm
         {
             const int result = TitleScene_StartGame(scene, mode == kLoadedGame ? 1 : 0);
             if (result == 1)
-                setMode(kStartsNew);
+                scene->mode = kStartsNew;
             else if (result == 2)
-                setMode(kStartsLoaded);
+                scene->mode = kStartsLoaded;
             return 0;
         }
         case kLoadMenu:
@@ -397,12 +396,12 @@ namespace mm
             const int result = Title_LoadMenu(scene);
             if (result == 1)
             {
-                setMode(kLoadedGame);
+                scene->mode = kLoadedGame;
                 scene->pressStep = 0;
             }
             else if (result == 0)
             {
-                setMode(kMenu);
+                scene->mode = kMenu;
                 scene->pressStep = 0;
             }
             return 0;
@@ -410,7 +409,7 @@ namespace mm
         case kOpeningMovie:
             if (Title_OpeningMovieStep(scene) != 0)
             {
-                setMode(kIntro);
+                scene->mode = kIntro;
                 scene->pressStep = 0;
                 scene->logoSound = 0;
             }
@@ -422,23 +421,23 @@ namespace mm
             if (result == kChoseSoundTest)
             {
                 scene->testPage = 100;
-                setMode(kSoundTest);
+                scene->mode = kSoundTest;
             }
             else if (result == kIdle)
             {
                 SoundCmd_WaveCloseBankSet();
                 SoundCmd_MidiFade(music::kVoice, 0, 16, 0);
-                setMode(kOpeningMovie);
+                scene->mode = kOpeningMovie;
                 scene->pressStep = 0;
             }
             else if (result == 1)
             {
-                setMode(kLoadMenu);
+                scene->mode = kLoadMenu;
                 scene->pressStep = 0;
             }
             else if (result == 0)
             {
-                setMode(kNewGame);
+                scene->mode = kNewGame;
                 scene->pressStep = 0;
             }
             return 0;
@@ -484,7 +483,7 @@ namespace mm
             scene->pressStep = 0;
             scene->waitFrames = 0;
             if (scene->afterGame != 0)
-                setMode(kIntro);
+                scene->mode = kIntro;
             else
                 next();
             return 0;
@@ -528,12 +527,11 @@ namespace mm
         const auto place = [](GuestPtr<TexSprite> sprite, int x, int y, int z) {
             TexSprite_SetPosScale(sprite, x, y, z, 1.0f, 1.0f);
         };
-        const auto message = [scene]() { return scene->messageBox; };
         const int32_t step = scene->waitFrames;
         switch (step)
         {
         case 0:
-            TextBox_SetText(message(), globals::kTitleTextLoading, 0);
+            TextBox_SetText(scene->messageBox, globals::kTitleTextLoading, 0);
             nextStep();
             break;
         case 1:
@@ -650,7 +648,7 @@ namespace mm
         default:
             break;
         }
-        TextBox_Draw(message());
+        TextBox_Draw(scene->messageBox);
         return 0;
     }
 
@@ -1242,76 +1240,73 @@ namespace mm
         const GuestPtr<int32_t> cursorAt = frame.local<int32_t>(0xF8);
         const GuestPtr<uint32_t> newestAt = frame.local<uint32_t>(0xFC);
         const GuestPtr<char> textAt = frame.local<char>(0x60);
-        const auto menu = [scene]() { return scene->loadMenu; };
-        const auto mc = [scene]() { return scene->mc; };
-        const auto message = [scene]() { return scene->messageBox; };
         TexSprite_Draw(scene->titleSprite);
         A3DObject_Draw(scene->menuModel);
         const int32_t step = scene->pressStep;
         if (step == 0)
         {
             scene->savesListed = 0;
-            ListMenu_ClearItem(menu(), -1);
-            ListMenu_Place(menu(), 98, 44, 0xFF0000);
+            ListMenu_ClearItem(scene->loadMenu, -1);
+            ListMenu_Place(scene->loadMenu, 98, 44, 0xFF0000);
             ++scene->pressStep;
         }
         else if (step != 1 && step != 2)
             return -1;
         *cursorAt = 0;
         int count = 0, newest = 0;
-        const int first = McManager_GetCardStatus(mc(), 0);
-        const int second = McManager_GetCardStatus(mc(), 1);
+        const int first = McManager_GetCardStatus(scene->mc, 0);
+        const int second = McManager_GetCardStatus(scene->mc, 1);
         if (first == card_status::kChecking || second == card_status::kChecking)
         {
-            TextBox_SetPos(message(), screen::x(160), screen::y(100), -0x100000);
-            TextBox_SetCharSize(message(), 0, screen::size(13), 0, screen::size(14));
-            TextBox_SetText(message(), globals::kLoadMenuTextChecking, 0);
-            TextBox_Draw(message());
-            ListMenu_ClearItem(menu(), -1);
+            TextBox_SetPos(scene->messageBox, screen::x(160), screen::y(100), -0x100000);
+            TextBox_SetCharSize(scene->messageBox, 0, screen::size(13), 0, screen::size(14));
+            TextBox_SetText(scene->messageBox, globals::kLoadMenuTextChecking, 0);
+            TextBox_Draw(scene->messageBox);
+            ListMenu_ClearItem(scene->loadMenu, -1);
             return -1;
         }
-        while (McManager_FormatSlotText(mc(), cursorAt, textAt, newestAt) != 0)
+        while (McManager_FormatSlotText(scene->mc, cursorAt, textAt, newestAt) != 0)
         {
             if (*newestAt != 0)
                 newest = count;
-            ListMenu_SetItemText(menu(), textAt, count);
+            ListMenu_SetItemText(scene->loadMenu, textAt, count);
             ++count;
         }
         if (scene->pressStep == 1)
         {
-            ListMenu_ScrollTo(menu(), newest);
+            ListMenu_ScrollTo(scene->loadMenu, newest);
             ++scene->pressStep;
         }
         const int32_t listed = scene->savesListed;
         if (listed != 0)
             for (int stale = listed - 1; stale >= count; --stale)
-                ListMenu_ClearItem(menu(), stale);
+                ListMenu_ClearItem(scene->loadMenu, stale);
         scene->savesListed = count;
         if (count == 0)
         {
             if (scene->introFrame == 0)
-                ListMenu_ClearItem(menu(), -1);
-            TextBox_SetPos(message(), screen::x(150), screen::y(100), -0x100000);
-            TextBox_SetCharSize(message(), 0, screen::size(13), 0, screen::size(14));
-            TextBox_SetText(message(), globals::kLoadMenuTextNoSave, 0);
-            TextBox_Draw(message());
+                ListMenu_ClearItem(scene->loadMenu, -1);
+            TextBox_SetPos(scene->messageBox, screen::x(150), screen::y(100), -0x100000);
+            TextBox_SetCharSize(scene->messageBox, 0, screen::size(13), 0, screen::size(14));
+            TextBox_SetText(scene->messageBox, globals::kLoadMenuTextNoSave, 0);
+            TextBox_Draw(scene->messageBox);
             const int32_t frames = scene->introFrame + 1;
             scene->introFrame = frames;
             return frames < 301 ? -1 : 0;
         }
-        TextBox_SetText(message(), globals::kEmptyText, 0);
-        ListMenu_Draw(menu());
+        TextBox_SetText(scene->messageBox, globals::kEmptyText, 0);
+        ListMenu_Draw(scene->loadMenu);
         scene->introFrame = 0;
-        if (ListMenu_HandleInput(menu(), cursorAt) == 0)
+        if (ListMenu_HandleInput(scene->loadMenu, cursorAt) == 0)
             return -1;
         const int32_t choice = *cursorAt;
         if (choice == -1)
             return 0;
-        const GuestPtr<CardDirEntry> entry = McManager_GetSaveEntry(mc(), choice, globals::loadGameCard.ptr());
+        const GuestPtr<CardDirEntry> entry = McManager_GetSaveEntry(scene->mc, choice, globals::loadGameCard.ptr());
         if (!entry)
             return -1;
         *globals::loadedSaveEntry() = *entry;
-        McManager_FormatSaveInfo(mc(), choice, globals::loadedSaveInfo);
+        McManager_FormatSaveInfo(scene->mc, choice, globals::loadedSaveInfo);
         return 1;
     }
 

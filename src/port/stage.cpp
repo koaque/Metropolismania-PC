@@ -163,7 +163,7 @@ namespace mm
         static_assert(offsetof(Locals, target) == 0x30 && offsetof(Locals, eye) == 0x40 && sizeof(Locals) == 0x50);
         port::GuestFrameOf<Locals> frame;
         Stage_ctor(scene);
-        Widget_ctor(GuestPtr<Widget>::of(scene->widget));
+        Widget_ctor(ptrTo(scene->widget));
         scene->vtable = globals::kStageSceneVtable;
         scene->widget.vtable = globals::kStageSceneWidgetVtable;
         scene->stage = 0;
@@ -200,16 +200,16 @@ namespace mm
             bool more;
             if (scene->briefingIndex == 1)
             {
-                sdk::strcpy(GuestPtr<char>::of(scene->text), globals::kBriefingTextGoodLuck);
+                sdk::strcpy(ptrTo(scene->text), globals::kBriefingTextGoodLuck);
                 more = true;
                 ++scene->briefingIndex;
             }
             else if (scene->briefingIndex == 0)
             {
                 const GuestPtr<char> goal = frame.local<char>(0x20);
-                sdk::strcpy(GuestPtr<char>::of(scene->text), globals::kBriefingTextTarget);
+                sdk::strcpy(ptrTo(scene->text), globals::kBriefingTextTarget);
                 Stage_FormatGoalText(scene, goal);
-                sdk::strcat(GuestPtr<char>::of(scene->text), goal);
+                sdk::strcat(ptrTo(scene->text), goal);
                 more = true;
                 ++scene->briefingIndex;
             }
@@ -240,7 +240,7 @@ namespace mm
                 if (static_cast<uint16_t>(scene->stage) == stageId)
                 {
                     scene->briefingIndex = at + 1;
-                    sdk::strcpy(GuestPtr<char>::of(scene->text),
+                    sdk::strcpy(ptrTo(scene->text),
                                 globals::briefingExtraTexts[at]);
                     found = true;
                     break;
@@ -253,7 +253,7 @@ namespace mm
             scene->briefingIndex = 0;
         }
         const int32_t stage = scene->stage;
-        sdk::sprintf(GuestPtr<char>::of(scene->text), globals::kBriefingTextMission, static_cast<uint32_t>(stage),
+        sdk::sprintf(ptrTo(scene->text), globals::kBriefingTextMission, static_cast<uint32_t>(stage),
                      globals::briefingStageTexts[remainder(stage - 1, 0x19)]);
         ++scene->briefingPhase;
         scene->briefingIndex = 0;
@@ -550,7 +550,7 @@ namespace mm
             case 4:
                 if (StageScene_BuildBriefingText(scene) != 0)
                 {
-                    MsgWin_NextLine(scene->window, GuestPtr<char>::of(scene->text));
+                    MsgWin_NextLine(scene->window, ptrTo(scene->text));
                     nextStep();
                 }
                 else
@@ -767,7 +767,7 @@ namespace mm
             scene->widget.vtable = globals::kStageSceneWidgetVtable;
             lifetime::destroy(scene->lights, LightSet_DeletingDtor);
             lifetime::destroy(scene->camera, Camera_DeletingDtor);
-            Widget_dtor(GuestPtr<Widget>::of(scene->widget), 0);
+            Widget_dtor(ptrTo(scene->widget), 0);
             Stage_DeletingDtor(scene, 0);
             if (0 < deleteFlag)
                 sdk::operator_delete(scene);

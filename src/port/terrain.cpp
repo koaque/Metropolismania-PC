@@ -852,7 +852,7 @@ namespace mm
         for (int i = 0; i < 150; ++i)
         {
             TerrainNode &node = map->buckets[i];
-            const uint32_t at = GuestPtr<TerrainNode>::of(node).address;
+            const uint32_t at = ptrTo(node).address;
             node.next = i == 149 ? 0 : at + sizeof(TerrainNode);
             node.prev = i == 0 ? 0 : at - sizeof(TerrainNode);
             node.object = 0;
@@ -942,7 +942,7 @@ namespace mm
                 int bucket = sdk::fptosi(4.0f * dist);
                 bucket = bucket < 0 ? 0 : bucket >= 150 ? 149 : bucket;
                 TerrainNode &head = map->buckets[bucket];
-                const uint32_t at = GuestPtr<TerrainEntry>::of(node).address;
+                const uint32_t at = ptrTo(node).address;
                 node.next = head.next;
                 head.next = at;
                 node.prev = head.prev;

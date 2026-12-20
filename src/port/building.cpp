@@ -55,7 +55,7 @@ namespace mm
         }
         ++globals::buildingTypeInstances;
         btype->kind = id;
-        sdk::strcpy(GuestPtr<char>::of(btype->name), GuestPtr<char>::of(record->name));
+        sdk::strcpy(ptrTo(btype->name), ptrTo(record->name));
         btype->size = record->size;
         btype->groundTexture = record->groundTexture;
         btype->rule = record->rule;
@@ -82,8 +82,8 @@ namespace mm
         btype->builtCollision = record->builtCollision;
         btype->stageCollision = record->stageCollision;
         btype->talkEye = record->talkEye;
-        sdk::memcpy(GuestPtr<void>::of(btype->callFlags), GuestPtr<void>::of(record->callFlags), 4);
-        sdk::memcpy(GuestPtr<void>::of(btype->groupSpots), GuestPtr<void>::of(record->groupSpots), 4);
+        sdk::memcpy(ptrTo(btype->callFlags), ptrTo(record->callFlags), 4);
+        sdk::memcpy(ptrTo(btype->groupSpots), ptrTo(record->groupSpots), 4);
         const GuestPtr<Vec4> spot = frame.at(&BaseCtorFrame::spot);
         for (int k = 0; k < 4; ++k)
         {
@@ -92,7 +92,7 @@ namespace mm
             {
                 const GuestPtr<Vec4> matrix = globals::buildingMatrices + 4 * facing;
                 matrix[3] = *globals::kOriginPoint; // no translation
-                const GuestPtr<Vec4> out = GuestPtr<Vec4>::of(btype->peopleSpots[4 * k + facing]);
+                const GuestPtr<Vec4> out = ptrTo(btype->peopleSpots[4 * k + facing]);
                 Math_MulMatVecVu0(out, matrix, spot);
                 out->w = spot->w; // the heading stays
             }
@@ -268,8 +268,8 @@ namespace mm
     {
         port::GuestLocal<Vec4> colour; // the original's slots: entry sp - 0x10 and - 0x20
         port::GuestLocal<Vec4> position;
-        for (GuestPtr<uint16_t> link = GuestPtr<uint16_t>::of(obj->firstPerson); *link != kNoPerson;
-             link = GuestPtr<uint16_t>::of(people[*link].nextHere))
+        for (GuestPtr<uint16_t> link = ptrTo(obj->firstPerson); *link != kNoPerson;
+             link = ptrTo(people[*link].nextHere))
         {
             const GuestPtr<MapPerson> person = people + *link;
             *colour = *globals::kDefaultColour;
@@ -649,10 +649,10 @@ namespace mm
         const int32_t open = port::callGuest<int64_t>(btype->vtable->isOpen, btype, city, obj);
         for (int32_t k = 0; k < 4; ++k)
             counts[k] = 0;
-        for (GuestPtr<uint16_t> link = GuestPtr<uint16_t>::of(obj->firstPerson); *link != kNoPerson;)
+        for (GuestPtr<uint16_t> link = ptrTo(obj->firstPerson); *link != kNoPerson;)
         {
             const GuestPtr<MapPerson> person = people + *link;
-            link = GuestPtr<uint16_t>::of(person->nextHere);
+            link = ptrTo(person->nextHere);
             if (person->inside != obj->id && person->inside != kNoObject)
                 continue;
             const bool flagged = (classOf(person)->flags & class_flag::kVehicle) != 0;
@@ -697,7 +697,7 @@ namespace mm
                     continue;
                 const GuestPtr<MapPerson> person = people + held;
                 // Spot `running` of the type; past the sixteen it reads on into the type's later fields, as the game does.
-                const GuestPtr<Vec4> spot = GuestPtr<Vec4>::of(btype->peopleSpots[0]) + running;
+                const GuestPtr<Vec4> spot = ptrTo(btype->peopleSpots) + running;
                 position->x = x + spot->x;
                 position->y = y + spot->y;
                 position->z = z + spot->z;
@@ -1616,7 +1616,7 @@ namespace mm
         port::GuestFrame<0xA0> frame;
         const GuestPtr<Vec4> colour = frame.local<Vec4>(0x80), position = frame.local<Vec4>(0x90);
         const GuestPtr<Vec4> spots{globals::kFieldPeopleSpots}; // the first two members' spots, the rest share the second
-        for (GuestPtr<uint16_t> link = GuestPtr<uint16_t>::of(obj->firstPerson); *link != kNoPerson;)
+        for (GuestPtr<uint16_t> link = ptrTo(obj->firstPerson); *link != kNoPerson;)
         {
             const GuestPtr<MapPerson> person = people + *link;
             const GuestPtr<CharClass> cls = classOf(person);
@@ -1624,7 +1624,7 @@ namespace mm
             if (!onField)
             {
                 BldgType_DrawPerson(btype, city, obj, person, mode);
-                link = GuestPtr<uint16_t>::of(person->nextHere);
+                link = ptrTo(person->nextHere);
                 continue;
             }
             *colour = *globals::kDefaultColour;
@@ -1646,7 +1646,7 @@ namespace mm
                 position->y += btype.as<FieldType>()->peopleLift;
             }
             drawPerson(cls, city, person, colour, mode, position, pose);
-            link = GuestPtr<uint16_t>::of(person->nextHere);
+            link = ptrTo(person->nextHere);
         }
     }
 
@@ -1927,13 +1927,13 @@ namespace mm
             return;
         }
         int count = 0;
-        for (GuestPtr<uint16_t> link = GuestPtr<uint16_t>::of(obj->firstPerson); *link != kNoPerson;)
+        for (GuestPtr<uint16_t> link = ptrTo(obj->firstPerson); *link != kNoPerson;)
         {
             const GuestPtr<MapPerson> person = people + *link;
             if ((classOf(person)->flags & class_flag::kVehicle) != 0 || (person->flags & person_flag::kWalking) != 0)
             {
                 BldgType_DrawPerson(btype, city, obj, person, mode);
-                link = GuestPtr<uint16_t>::of(person->nextHere);
+                link = ptrTo(person->nextHere);
                 continue;
             }
             int place = 0;
@@ -1951,7 +1951,7 @@ namespace mm
             }
             list[place] = person->index;
             ++count;
-            link = GuestPtr<uint16_t>::of(person->nextHere);
+            link = ptrTo(person->nextHere);
         }
         // Each road shape has four corner numbers; by corner, its x and z offsets and its heading number (the headings
         // are the table the building people use by facing).

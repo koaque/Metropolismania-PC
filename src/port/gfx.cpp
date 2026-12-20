@@ -768,54 +768,53 @@ namespace mm
     {
         port::GuestFrame<0xE0> frame;
         // The model's data and a word offset in it, both read again for every use, as in the original.
-        const auto data = [&]() { return model->model; };
-        const auto address = [&](uint32_t words) { return data().address + 4 * words; };
-        data()->nodes = GuestPtr<A3DNode>{address(data()->nodes.address)};
-        data()->meshes = GuestPtr<uint32_t>{address(data()->meshes.address)};
-        data()->animations = GuestPtr<void>{address(data()->animations.address)};
-        data()->chains = GuestPtr<void>{address(data()->chains.address)};
-        GuestPtr<A3DNode> node = data()->nodes;
-        for (int i = 0; i < data()->nodeCount; ++i, ++node)
+        const auto address = [&](uint32_t words) { return model->model.address + 4 * words; };
+        model->model->nodes = GuestPtr<A3DNode>{address(model->model->nodes.address)};
+        model->model->meshes = GuestPtr<uint32_t>{address(model->model->meshes.address)};
+        model->model->animations = GuestPtr<void>{address(model->model->animations.address)};
+        model->model->chains = GuestPtr<void>{address(model->model->chains.address)};
+        GuestPtr<A3DNode> node = model->model->nodes;
+        for (int i = 0; i < model->model->nodeCount; ++i, ++node)
             if (node->parent)
                 node->parent = GuestPtr<A3DNode>{address(node->parent.address)};
         uint32_t block; // the first mesh block
         if (indexed != 0)
         {
-            node = data()->nodes;
-            for (int i = 0; i < data()->nodeCount; ++i, ++node)
+            node = model->model->nodes;
+            for (int i = 0; i < model->model->nodeCount; ++i, ++node)
             {
                 const int32_t index = meshIndex(node);
                 if (index == -1)
                     node->mesh = null;
                 else
-                    node->mesh = GuestPtr<A3DMesh>{address(data()->meshes[index])};
+                    node->mesh = GuestPtr<A3DMesh>{address(model->model->meshes[index])};
             }
-            block = address(data()->meshes[0]);
+            block = address(model->model->meshes[0]);
         }
         else
         {
-            for (int i = 0; i < data()->meshCount; ++i)
-                data()->meshes[i] = address(data()->meshes[i]);
-            block = data()->meshes[0];
+            for (int i = 0; i < model->model->meshCount; ++i)
+                model->model->meshes[i] = address(model->model->meshes[i]);
+            block = model->model->meshes[0];
         }
         // The mesh blocks lie one after the other.
-        for (int i = 0; i < data()->meshCount; ++i)
+        for (int i = 0; i < model->model->meshCount; ++i)
         {
             const GuestPtr<A3DMesh> mesh{block};
             mesh->data = address(mesh->data);
-            relocateChain(frame.local<DmaChainReader>(0x50), addressOf(mesh->chain), data().address);
+            relocateChain(frame.local<DmaChainReader>(0x50), addressOf(mesh->chain), model->model.address);
             block += 4 * mesh->sizeWords;
         }
-        if (data()->animationCount == 0)
+        if (model->model->animationCount == 0)
             model->trackCount = 0;
         else
         {
             // A 0x10-byte header with the track count, then each animation's tracks, then their keys (0x20 bytes each).
-            uint32_t cursor = data()->animations.address;
-            model->trackCount = *data()->animations.as<int32_t>();
+            uint32_t cursor = model->model->animations.address;
+            model->trackCount = *model->model->animations.as<int32_t>();
             cursor += 0x10;
-            data()->animations = GuestPtr<void>{cursor};
-            for (int animation = 0; animation < data()->animationCount; ++animation)
+            model->model->animations = GuestPtr<void>{cursor};
+            for (int animation = 0; animation < model->model->animationCount; ++animation)
             {
                 model->animations[animation] = cursor;
                 uint32_t keys = 0;
@@ -831,14 +830,14 @@ namespace mm
                 cursor += keys << 5;
             }
         }
-        block = data()->chains.address;
-        for (int i = 0; i < data()->chainCount; ++i)
+        block = model->model->chains.address;
+        for (int i = 0; i < model->model->chainCount; ++i)
         {
             const GuestPtr<A3DChainBlock> chain{block};
-            relocateChain(frame.local<DmaChainReader>(0x80), addressOf(chain->chain), data().address);
+            relocateChain(frame.local<DmaChainReader>(0x80), addressOf(chain->chain), model->model.address);
             block += 4 * chain->sizeWords;
         }
-        uint32_t remaining = data()->textureWords;
+        uint32_t remaining = model->model->textureWords;
         if (remaining != 0)
         {
             uint32_t at = model->textures.address;
@@ -868,7 +867,7 @@ namespace mm
     namespace
     {
         // A node's matrices; the world matrix's last word doubles as the "up to date" mark, cleared before an update.
-        GuestPtr<Vec4> localMatrix(GuestPtr<A3DNode> node) { return GuestPtr<Vec4>::of(node->local[0]); }
+        GuestPtr<Vec4> localMatrix(GuestPtr<A3DNode> node) { return ptrTo(node->local); }
 
         bool worldMatrixDone(GuestPtr<A3DNode> node) { return !(node->slot.matrix[3].w == 0.0f); }
     }
@@ -881,14 +880,14 @@ namespace mm
         const GuestPtr<A3DNode> parent = node->parent;
         if (!parent)
         {
-            Mat4_MulVu0(worldMatrix(node), localMatrix(node), GuestPtr<Vec4>::of(model->matrix[0]));
+            Mat4_MulVu0(worldMatrix(node), localMatrix(node), ptrTo(model->matrix));
             return;
         }
         if (!worldMatrixDone(parent))
         {
             const GuestPtr<A3DNode> grandparent = parent->parent;
             if (!grandparent)
-                Mat4_MulVu0(worldMatrix(parent), localMatrix(parent), GuestPtr<Vec4>::of(model->matrix[0]));
+                Mat4_MulVu0(worldMatrix(parent), localMatrix(parent), ptrTo(model->matrix));
             else
             {
                 if (!worldMatrixDone(grandparent))
@@ -915,7 +914,7 @@ namespace mm
             const GuestPtr<A3DNode> parent = node->parent;
             if (!parent)
             {
-                Mat4_MulVu0(worldMatrix(node), localMatrix(node), GuestPtr<Vec4>::of(model->matrix[0]));
+                Mat4_MulVu0(worldMatrix(node), localMatrix(node), ptrTo(model->matrix));
                 continue;
             }
             if (parent->slot.matrix[3].w == 0.0f)
@@ -927,9 +926,9 @@ namespace mm
     namespace
     {
         // A node's DMA call target: its draw packet, or its mesh's chain.
-        GuestPtr<void> packetOf(GuestPtr<A3DNode> node) { return GuestPtr<void>::of(node->slot); }
+        GuestPtr<void> packetOf(GuestPtr<A3DNode> node) { return ptrTo(node->slot); }
 
-        GuestPtr<void> chainOf(GuestPtr<A3DMesh> mesh) { return GuestPtr<void>::of(mesh->chain); }
+        GuestPtr<void> chainOf(GuestPtr<A3DMesh> mesh) { return ptrTo(mesh->chain); }
     }
 
     // A whole model: every node's world matrix is updated, then every node with a mesh is queued: its draw packet, then
@@ -1038,7 +1037,7 @@ namespace mm
                 sdk::free(textures);
                 model->textures = null;
             }
-            Mat4_Copy(GuestPtr<Vec4>::of(model->matrix[0]), globals::kIdentityMatrix);
+            Mat4_Copy(ptrTo(model->matrix), globals::kIdentityMatrix);
             globals::modelLoadState = 0;
             return 1;
         }
@@ -1078,7 +1077,7 @@ namespace mm
             sdk::free(model->textures);
             model->textures = null;
         }
-        Mat4_Copy(GuestPtr<Vec4>::of(model->matrix[0]), globals::kIdentityMatrix);
+        Mat4_Copy(ptrTo(model->matrix), globals::kIdentityMatrix);
         File_dtor(file, -1);
         return model;
     }

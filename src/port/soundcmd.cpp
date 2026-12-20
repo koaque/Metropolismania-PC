@@ -400,7 +400,7 @@ namespace mm
                 };
                 // A path: the folder, the file's name, then ";1".
                 const auto path = [](char (&out)[0x40], GuestPtr<char> folder, GuestPtr<char> name) {
-                    const GuestPtr<char> at = GuestPtr<char>::of(out[0]);
+                    const GuestPtr<char> at = ptrTo(out);
                     sdk::strcpy(at, folder);
                     sdk::strcat(at, name);
                     sdk::strcat(at, globals::kSoundPathVersion);

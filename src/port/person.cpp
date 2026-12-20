@@ -114,7 +114,7 @@ namespace mm
     // The person type adds its walking speed (the record's, in millionths).
     GuestPtr<PersonClass> Person_ctor(GuestPtr<PersonClass> cls, GuestPtr<CharTypeRecord> record)
     {
-        CharType_ctor(GuestPtr<CharClass>::of(cls->base), record);
+        CharType_ctor(ptrTo(cls->base), record);
         cls->base.vtable = globals::kPersonVtable;
         cls->walkSpeed = fromInt(record->walkSpeed) / 1000000.0f;
         return cls;
@@ -330,7 +330,7 @@ namespace mm
     // grows by one tick after every try.
     void Person_TickCounters(GuestPtr<CharClass>, GuestPtr<CityScene> city, GuestPtr<MapPerson> person)
     {
-        TalkStatus_Tick(GuestPtr<uint8_t>::of(person->status));
+        TalkStatus_Tick(ptrTo(person->status));
         if (person->cooldown != 0)
             --person->cooldown;
         if (globals::introCallDue == 0)
@@ -1095,7 +1095,7 @@ namespace mm
         const GuestPtr<Vec4> place = position.as<Vec4>(); // x, y, z and the heading
         if (!(place->y <= 0.5f))
             return;
-        sdk::sceVu0RotMatrixY(GuestPtr<Vec4>::of(model->matrix), globals::kIdentityMatrix, place->w);
+        sdk::sceVu0RotMatrixY(ptrTo(model->matrix), globals::kIdentityMatrix, place->w);
         model->matrix[3].x = place->x;
         model->matrix[3].y = place->y;
         model->matrix[3].z = place->z;
@@ -1115,7 +1115,7 @@ namespace mm
             if (restart == -1)
                 animFrame = length / 5;
             else if (restart == -2)
-                animFrame = GuestPtr<uint16_t>::of(cls->restartFrames[0])[person->flags & person_flag::kLook]; // look 3 reads on
+                animFrame = ptrTo(cls->restartFrames)[person->flags & person_flag::kLook]; // look 3 reads on
             else
                 animFrame = restart;
         }
@@ -1160,7 +1160,7 @@ namespace mm
         {
             const uint32_t part = Family_Get(family, 0)->members[member].look;
             const uint32_t index = part != 0 ? part : ((family & 1) != 0 ? 0 : 3); // any look, as the original reads it
-            model = GuestPtr<GuestPtr<void>>::of(cls->parts[0])[index].as<A3DObject>();
+            model = ptrTo(cls->parts)[index].as<A3DObject>();
             activity = Schedule_BusinessActivity(city, family, member);
             frame->claimed = 0;
             Talk_LookupPose(city->talk, family, member, frame.at(&Locals::claimed));
@@ -1245,7 +1245,7 @@ namespace mm
             Person_CheckBuilding(cls, city, person);
         if ((timeFlags & 4) != 0)
         {
-            TalkStatus_NewDay(GuestPtr<uint8_t>::of(person->status));
+            TalkStatus_NewDay(ptrTo(person->status));
             // A new day: people from school age up in homes whose type has flag 0x200 may fall ill (flag 0x10, schedule row
             // 30: a hospital in good weather, home in bad), more often in a month with a cold going round (city flag 0x20).
             const GuestPtr<MapObject> home = Map_GetRecord(map, person->home);
@@ -1259,7 +1259,7 @@ namespace mm
             }
         }
         if ((timeFlags & 8) != 0)
-            TalkStatus_NewYear(GuestPtr<uint8_t>::of(person->status));
+            TalkStatus_NewYear(ptrTo(person->status));
         if ((person->flags & person_flag::kAwayByCar) != 0)
             return;
 
@@ -1804,13 +1804,13 @@ namespace mm
     uint8_t Schedule_Evaluate(uint32_t family, int member)
     {
         const GuestPtr<Family> record = Family_Get(family, 0);
-        const GuestPtr<FamilyMember> self = GuestPtr<FamilyMember>::of(record->members[0]) + member;
+        const GuestPtr<FamilyMember> self = ptrTo(record->members) + member;
         const uint8_t age = self->age;
         int children = 0; // 1: a child under 2, 2: one under 6 (and none under 2)
         const uint32_t count = record->memberCount;
         for (uint32_t i = 0; i < count; ++i)
         {
-            const uint8_t years = (GuestPtr<FamilyMember>::of(record->members[0]) + i)->age;
+            const uint8_t years = (ptrTo(record->members) + i)->age;
             if (years < 2)
                 children = 1;
             else if (years < 6 && children == 0)

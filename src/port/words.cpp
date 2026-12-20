@@ -278,8 +278,8 @@ namespace mm
     // sets or clears either set, and no code sets A.
     namespace
     {
-        GuestPtr<uint32_t> scriptFlagsA() { return GuestPtr<uint32_t>::of(globals::stageState->scriptFlagsA[0]); }
-        GuestPtr<uint32_t> scriptFlagsB() { return GuestPtr<uint32_t>::of(globals::stageState->scriptFlagsB[0]); }
+        GuestPtr<uint32_t> scriptFlagsA() { return ptrTo(globals::stageState->scriptFlagsA); }
+        GuestPtr<uint32_t> scriptFlagsB() { return ptrTo(globals::stageState->scriptFlagsB); }
     }
     int WordsFn_ScriptFlagA(GuestPtr<WordsCtx> ctx) { return *bitWord(scriptFlagsA(), ctx->arg) & bitMask(ctx->arg); }
     int WordsFn_ScriptFlagB(GuestPtr<WordsCtx> ctx) { return *bitWord(scriptFlagsB(), ctx->arg) & bitMask(ctx->arg); }
@@ -824,7 +824,7 @@ namespace mm
             steps = 30;
         else
             steps = 50;
-        Family_AddFriendship(ctx->familyA, ctx->memberA, GuestPtr<int32_t>::of(ctx->city->approval), steps * 3);
+        Family_AddFriendship(ctx->familyA, ctx->memberA, ptrTo(ctx->city->approval), steps * 3);
         port::setGuestV0(static_cast<int32_t>(ctx->city.address));
         const int removed = port::callGuest<int>(addr::Bag_RemoveSlot, ctx->city->bag, ctx->bagSlot);
         ctx->bagSlot = null;
@@ -1496,7 +1496,7 @@ namespace mm
         // original's indexing.
         GuestPtr<FamilyMember> memberAt(GuestPtr<Family> family, uint32_t member)
         {
-            return GuestPtr<FamilyMember>::of(family->members[0]) + static_cast<int32_t>(member);
+            return ptrTo(family->members) + static_cast<int32_t>(member);
         }
 
         // The member named by the argument: B when it is 1, A when it is 0, otherwise the context's result family, member 0.
@@ -1530,13 +1530,13 @@ namespace mm
     GuestPtr<char> WordsFn_TextMemberGivenName(GuestPtr<WordsCtx> ctx)
     {
         const MemberRef who = memberByThreeWayArg(ctx);
-        return GuestPtr<char>::of(memberAt(Family_Get(who.family, 0), who.member)->givenName[0]);
+        return ptrTo(memberAt(Family_Get(who.family, 0), who.member)->givenName);
     }
 
     GuestPtr<char> WordsFn_TextMemberSurname(GuestPtr<WordsCtx> ctx)
     {
         const MemberRef who = memberByThreeWayArg(ctx);
-        return GuestPtr<char>::of(memberAt(Family_Get(who.family, 0), who.member)->surname[0]);
+        return ptrTo(memberAt(Family_Get(who.family, 0), who.member)->surname);
     }
 
     // The member's post at their home's building type (STRTYPE POSTNAME).
@@ -1699,7 +1699,7 @@ namespace mm
     void Words_CollectNearbyHomes(GuestPtr<WordsCtx> ctx, GuestPtr<MapObject> building)
     {
         ctx->candidateCount = 0;
-        sdk::memset(GuestPtr<void>::of(ctx->candidates), 0, 128);
+        sdk::memset(ptrTo(ctx->candidates), 0, 128);
         const int32_t x0 = xOf(building->tile);
         const int32_t z0 = zOf(building->tile);
         const int32_t size = typeOf(building)->size;

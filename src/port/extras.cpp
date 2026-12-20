@@ -210,7 +210,7 @@ namespace mm
             for (int i = 0; i < 150; ++i)
             {
                 TerrainNode &node = map->buckets[i];
-                const uint32_t at = GuestPtr<TerrainNode>::of(node).address;
+                const uint32_t at = ptrTo(node).address;
                 node.next = i == 149 ? 0 : at + sizeof(TerrainNode);
                 node.prev = i == 0 ? 0 : at - sizeof(TerrainNode);
                 node.object = 0;
@@ -234,7 +234,7 @@ namespace mm
             int bucket = sdk::fptosi(ps2f(4.0f) * ps2f(t.distance));
             bucket = bucket < 0 ? 0 : bucket >= 150 ? 149 : bucket;
             TerrainNode &head = map->buckets[bucket];
-            const uint32_t at = GuestPtr<TerrainEntry>::of(node).address;
+            const uint32_t at = ptrTo(node).address;
             node.next = head.next;
             head.next = at;
             node.prev = head.prev;
@@ -342,7 +342,7 @@ namespace mm
             if (trimChunks() != 0)
                 cutBatchLists(map);
             port::enhance::markFrameList(port::enhance::Span::WorldCamera);
-            Packet_Draw(GuestPtr<GuestPtr<uint32_t>>::of(city->cityCamera->base.packet));
+            Packet_Draw(ptrTo(city->cityCamera->base.packet));
             CityRender_DrawTerrain(map, city);
             DmaList_QueueGsDefaults();
             if (city->shown[city_part::kBuildings] != 0)
@@ -356,7 +356,7 @@ namespace mm
             CityRender_DrawWater(map, city);
             const int32_t weather = city->weatherToday;
             if (weather == 2 || weather == 3)
-                CityRender_DrawWeather(map, city, weather == 2 ? 0 : 1, GuestPtr<Vec4>::of(city->cityCamera->base.view[0]));
+                CityRender_DrawWeather(map, city, weather == 2 ? 0 : 1, ptrTo(city->cityCamera->base.view));
             CityRender_DrawClaimMet(map);
             DmaList_QueueGsDefaults();
             LightSet_SelectProgram(city->lights, 0);
@@ -390,7 +390,7 @@ namespace mm
         const GuestPtr<CityCamera> camera = city->cityCamera;
         static std::vector<ExtraTile> tiles;
         tiles.clear();
-        collectTiles(map, GuestPtr<Vec4>::of(camera->base.view[0]), GuestPtr<Vec4>::of(camera->base.eye),
+        collectTiles(map, ptrTo(camera->base.view), ptrTo(camera->base.eye),
                      CityCamera_GetZoomLevel(camera, city), city->weatherToday, port::enhance::widescreen(),
                      port::enhance::viewDistance(), tiles);
         // objects the game's walk drew this frame (its sorted entries, still in memory) or an earlier batch: not again

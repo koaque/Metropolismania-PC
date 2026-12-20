@@ -495,10 +495,10 @@ namespace mm
         {
             // The buffer and the model are read again for every use, as in the original.
             const auto instance = [&] { return claimMetInstance(layer, i); };
-            Dma_AppendCall(GuestPtr<void>::of(instance()->packet));
-            const GuestPtr<Vec4> matrix = GuestPtr<Vec4>::of(instance()->matrix[0]);
+            Dma_AppendCall(ptrTo(instance()->packet));
+            const GuestPtr<Vec4> matrix = ptrTo(instance()->matrix);
             Instance_DrawMesh(layer->model, matrix, globals::kDefaultColour, instance()->meshPair * 2, 0);
-            Instance_DrawMesh(layer->model, GuestPtr<Vec4>::of(instance()->matrix[0]), globals::kDefaultColour,
+            Instance_DrawMesh(layer->model, ptrTo(instance()->matrix), globals::kDefaultColour,
                               instance()->meshPair * 2 + 1, 0);
         }
         Dma_AppendCall(layer->endPacket);
@@ -519,13 +519,13 @@ namespace mm
         const auto instance = [&] { return claimMetInstance(layer, layer->count); };
         const ps2f step = fromInt(age - 1);
         instance()->meshPair = size - 1;
-        sdk::sceVu0RotMatrixY(GuestPtr<Vec4>::of(instance()->matrix), globals::kIdentityMatrix, 0.01f * step);
+        sdk::sceVu0RotMatrixY(ptrTo(instance()->matrix), globals::kIdentityMatrix, 0.01f * step);
         ps2f capped = ps2f(24.0f);
         if (step <= capped)
             capped = step;
         Mat4_Copy(scale, globals::kIdentityMatrix);
         scale[1].y = 0.08f * capped;
-        const GuestPtr<Vec4> turn = GuestPtr<Vec4>::of(instance()->matrix[0]);
+        const GuestPtr<Vec4> turn = ptrTo(instance()->matrix);
         for (int row = 0; row < 4; ++row)
             vf(1 + row) = load(scale + row);
         for (int row = 0; row < 4; ++row)
@@ -840,7 +840,7 @@ namespace mm
         {
             const ps2f angle = sdk::fmodf(randomScale(), 6.2831855f) - ps2f(3.1415927f);
             layer->angles[i] = angle;
-            sdk::sceVu0RotMatrixY(GuestPtr<Vec4>::of(layer->turns[4 * i]), globals::kIdentityMatrix, angle);
+            sdk::sceVu0RotMatrixY(ptrTo(layer->turns[4 * i]), globals::kIdentityMatrix, angle);
         }
         for (Vec4 &flake : layer->flakes)
         {
@@ -894,7 +894,7 @@ namespace mm
                 layer->angles[i] = angle;
                 if (!(angle <= 3.1415927f))
                     layer->angles[i] = angle - 6.2831855f;
-                sdk::sceVu0RotMatrixY(GuestPtr<Vec4>::of(layer->turns[4 * i]), globals::kIdentityMatrix, layer->angles[i]);
+                sdk::sceVu0RotMatrixY(ptrTo(layer->turns[4 * i]), globals::kIdentityMatrix, layer->angles[i]);
             }
             for (Vec4 &flake : layer->flakes)
             {
@@ -907,7 +907,7 @@ namespace mm
         // the snow's clip frustum; with widescreen (enhance.h) wider only in the extras pass, which draws the sides (the game's
         // own pass stays the original's)
         frame->screen = Vec4{800.0f * (port::enhance::inSidePass() ? port::enhance::widescreen() : 1.0f), 800.0f, 1.0f, 10.0f};
-        const GuestPtr<Vec4> projection = GuestPtr<Vec4>::of(layer->projection[0]);
+        const GuestPtr<Vec4> projection = ptrTo(layer->projection);
         Math_ProjectionMatrix(projection.as<ps2f>(), frame.at(&Locals::screen).as<ps2f>(), 768.0f,
                               ps2f(1.0f), 50.0f);
         for (int row = 0; row < 4; ++row)

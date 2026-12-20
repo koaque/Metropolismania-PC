@@ -756,7 +756,6 @@ namespace mm
     {
         port::enhance::mouseFrame(); // the mouse look's share of this frame (enhance.h), for Player_Turn and the camera
         port::GuestFrameOf<PlayerUpdateFrame> frame;
-        const auto map = [&]() { return city->map; };
         const GuestPtr<Vec4> move = frame.at(&PlayerUpdateFrame::move), hit = frame.at(&PlayerUpdateFrame::hit);
         const GuestPtr<Vec4> spot = frame.at(&PlayerUpdateFrame::spot), before = frame.at(&PlayerUpdateFrame::before);
         const GuestPtr<ps2f> distance = frame.at(&PlayerUpdateFrame::distance);
@@ -773,7 +772,7 @@ namespace mm
         const int tileX = sdk::fptosi(64.0f + player->position.x);
         const int tileZ = sdk::fptosi(64.0f - player->position.z);
         const auto showHighlight = [&]() {
-            Map_SetPlacementHighlight(map(), 0, frame.at(&PlayerUpdateFrame::idleRect), frame.at(&PlayerUpdateFrame::idleColour));
+            Map_SetPlacementHighlight(city->map, 0, frame.at(&PlayerUpdateFrame::idleRect), frame.at(&PlayerUpdateFrame::idleColour));
         };
         switch (player->mode)
         {
@@ -785,7 +784,7 @@ namespace mm
         case player_mode::kChalk:
             Player_Move(player, move);
             if ((Pad_Held(0) & pad::kCross) != 0)
-                Map_PlaceRoad(map(), tileX, tileZ, city);
+                Map_PlaceRoad(city->map, tileX, tileZ, city);
             showHighlight();
             break;
         case player_mode::kPlaceHome:
@@ -810,15 +809,15 @@ namespace mm
         if (!(0.0f == move->x) || !(0.0f == move->z) || player->jumpSpeed < 0.0f)
             Stamina_Tick(city->stamina, city);
         *before = player->position;
-        const GuestPtr<Vec4> matrix = GuestPtr<Vec4>::of(player->model->matrix[0]);
+        const GuestPtr<Vec4> matrix = ptrTo(player->model->matrix);
         sdk::sceVu0RotMatrixY(matrix, globals::kIdentityMatrix, player->heading);
         sdk::sceVu0ApplyMatrix(move, matrix, move);
         {
             using namespace vu0;
-            vf(4) = load(GuestPtr<Vec4>::of(player->position));
+            vf(4) = load(ptrTo(player->position));
             vf(5) = load(move);
             set(vf(4), add(vf(4), vf(5)), XYZW);
-            store(GuestPtr<Vec4>::of(player->position), vf(4));
+            store(ptrTo(player->position), vf(4));
         }
         if ((Pad_Pressed(0) & pad::kTriangle) != 0 || (Pad_Pressed(0) & pad::kL3) != 0 || (Pad_Pressed(0) & pad::kR3) != 0)
         {
@@ -845,7 +844,7 @@ namespace mm
         ps2f radius = 0.05f + player->moveSpeed;
         if (radius < 0.2f)
             radius = ps2f(0.2f);
-        if (Player_NearestObject(map(), spot.as<ps2f>(), hit, distance, radius) != 0)
+        if (Player_NearestObject(city->map, spot.as<ps2f>(), hit, distance, radius) != 0)
         {
             if (player->mode == player_mode::kChalk)
             {
@@ -859,7 +858,7 @@ namespace mm
             else
             {
                 using namespace vu0;
-                const GuestPtr<Vec4> push = GuestPtr<Vec4>::of(player->push);
+                const GuestPtr<Vec4> push = ptrTo(player->push);
                 vf(4) = load(hit);
                 vf(5) = load(spot);
                 set(vf(4), sub(vf(4), vf(5)), XYZW);
@@ -877,18 +876,18 @@ namespace mm
                 spot->z -= player->push.z * out;
             }
         }
-        if (Player_NearestObject(map(), spot.as<ps2f>(), hit, distance, radius) != 0)
+        if (Player_NearestObject(city->map, spot.as<ps2f>(), hit, distance, radius) != 0)
         {
             spot->x = before->x;
             spot->z = before->z;
         }
         player->position.x = spot->x;
         player->position.z = spot->z;
-        ps2f ground = Map_SampleHeight(map(), player->position.x, player->position.z);
+        ps2f ground = Map_SampleHeight(city->map, player->position.x, player->position.z);
         const ps2f ceiling = 0.4f + city->waterLevel;
         if (!(ground <= ceiling))
             ground = ceiling;
-        if (Player_FloorBelow(map(), GuestPtr<ps2f>::of(player->position.x), hit, 0.9f) != 0)
+        if (Player_FloorBelow(city->map, ptrTo(player->position.x), hit, 0.9f) != 0)
             ground = hit->y;
         const ps2f speed = player->jumpSpeed;
         if (!(speed <= 0.0f))
@@ -928,15 +927,15 @@ namespace mm
         matrix[3].x = player->position.x;
         matrix[3].y = player->position.y;
         matrix[3].z = player->position.z;
-        const GuestPtr<MapObject> tile = Map_GetTileObject(map(), tileX, tileZ);
-        BldgType_PersonLight(typeOf(tile), GuestPtr<Vec4>::of(player->colour),
-                              GuestPtr<Vec4>::of(player->position).as<MapPerson>(), city); // the position as a person's x, y, z, heading
+        const GuestPtr<MapObject> tile = Map_GetTileObject(city->map, tileX, tileZ);
+        BldgType_PersonLight(typeOf(tile), ptrTo(player->colour),
+                              ptrTo(player->position).as<MapPerson>(), city); // the position as a person's x, y, z, heading
         Player_UpdateAction(player, move, city);
         Player_PlayFootstep(player, city);
         player->visible = CityCamera_GetZoomLevel(city->cityCamera, city) != 0 ? 1 : 0;
         const int32_t mode = player->mode;
         city->cursor->visible = (mode == player_mode::kPhone || mode == player_mode::kExpulsionOrder) ? 1 : 0;
-        Minimap_SetView(city->minimap, GuestPtr<ps2f>::of(player->position.x), player->heading);
+        Minimap_SetView(city->minimap, ptrTo(player->position.x), player->heading);
         if ((Pad_Held(pad_focus::kPlayer) & pad::kCross) == 0)
             Pad_ReleaseFocus(pad_focus::kPlayer);
     }
@@ -1034,7 +1033,7 @@ namespace mm
         port::GuestFrameOf<FloorBelowFrame> frame;
         const GuestPtr<Vec4> matrix = frame.at(&FloorBelowFrame::matrix);
         const GuestPtr<uint32_t> part = frame.at(&FloorBelowFrame::part);
-        const bool found = eachObjectNear(map, position, GuestPtr<uint16_t>::of(frame->seen[0]), matrix,
+        const bool found = eachObjectNear(map, position, ptrTo(frame->seen), matrix,
                                           part, [&](GuestPtr<BuildingType> btype, GuestPtr<MapObject> obj) {
             return port::callGuest<int64_t>(btype->vtable->floorBelow, btype, obj, position, matrix, hit, part, lift) != 0;
         });
@@ -1068,7 +1067,7 @@ namespace mm
         const GuestPtr<Vec4> matrix = frame.at(&NearestObjectFrame::matrix);
         const GuestPtr<uint32_t> part = frame.at(&NearestObjectFrame::part);
         *distance = 100.0f;
-        eachObjectNear(map, position, GuestPtr<uint16_t>::of(frame->seen[0]), matrix, part,
+        eachObjectNear(map, position, ptrTo(frame->seen), matrix, part,
                        [&](GuestPtr<BuildingType> btype, GuestPtr<MapObject> obj) {
             const int64_t answer = port::callGuest<int64_t>(btype->vtable->nearestHit, btype, obj, position, matrix,
                                                             frame.at(&NearestObjectFrame::hit),

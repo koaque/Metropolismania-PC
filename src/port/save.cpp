@@ -38,7 +38,7 @@ namespace mm
     int SaveFile_Open(GuestPtr<McManager> mc, int mode)
     {
         return McQueue_Open(queueOf(mc), globals::saveFilePort, globals::saveFileName, mode,
-                            GuestPtr<int32_t>::of(mc->fd));
+                            ptrTo(mc->fd));
     }
 
     // Writes a block to the open save file (a queued request without a result word).
@@ -85,7 +85,7 @@ namespace mm
         globals::saveFilePort = portNumber;
         globals::saveFileName = name;
         const GuestPtr<void> queue = mc->queue;
-        const GuestPtr<int32_t> result = GuestPtr<int32_t>::of(mc->result);
+        const GuestPtr<int32_t> result = ptrTo(mc->result);
         const auto advance = [&] { ++mc->state; };
         const auto isDone = [&] { return McQueue_IsDone(queue, mc->request) != 0; };
         switch (mc->state)
@@ -166,7 +166,7 @@ namespace mm
             break;
         case 11:
             mc->request = McQueue_Open(queue, portNumber, globals::kStaticIcoName, 0x202,
-                                       GuestPtr<int32_t>::of(mc->fd));
+                                       ptrTo(mc->fd));
             advance();
             [[fallthrough]];
         case 12:
@@ -301,7 +301,7 @@ namespace mm
         for (uint32_t slot = first; slot < end; ++slot)
         {
             const GuestPtr<CardDirEntry> entry = globals::saveSlotEntry(slot);
-            if (globals::saveSlotUsed(slot) && sdk::strcmp(GuestPtr<char>::of(entry->name[0]), name) == 0)
+            if (globals::saveSlotUsed(slot) && sdk::strcmp(ptrTo(entry->name), name) == 0)
                 return entry;
         }
         return null;
@@ -670,8 +670,8 @@ namespace mm
         sdk::sceScfGetLocalTimefromRTC(frame.at(&Locals::clock).as<uint8_t>());
         const int32_t year = 2000 + fromBcd(clock.year);
         const int32_t day = fromBcd(clock.day);
-        const GuestPtr<char> yearText = GuestPtr<char>::of(frame->yearText[0]), dayText = GuestPtr<char>::of(frame->dayText[0]);
-        const GuestPtr<char> hourText = GuestPtr<char>::of(frame->hourText[0]), minuteText = GuestPtr<char>::of(frame->minuteText[0]);
+        const GuestPtr<char> yearText = ptrTo(frame->yearText), dayText = ptrTo(frame->dayText);
+        const GuestPtr<char> hourText = ptrTo(frame->hourText), minuteText = ptrTo(frame->minuteText);
         Text_FormatPadded(yearText, year, 4);
         Text_FormatPadded(dayText, day, 2);
         Text_FormatPadded(hourText, fromBcd(clock.hour), 2);
@@ -745,7 +745,7 @@ namespace mm
         const GuestPtr<int32_t> type = globals::cardType, formatted = globals::cardFormatted, result = globals::cardResult;
         const GuestPtr<int32_t> checked = globals::cardTypeChecked, scanned = globals::cardTypeScanned;
         const GuestPtr<int32_t> none = null;
-        const GuestPtr<char> entryName = GuestPtr<char>::of(globals::scanDirEntry()->name[0]);
+        const GuestPtr<char> entryName = ptrTo(globals::scanDirEntry()->name);
         int32_t &state = mc->scanState;
         const auto cardInfo = [&] {
             for (uint32_t port = 0; port < 2; ++port)
@@ -895,7 +895,7 @@ namespace mm
             else
             {
                 const GuestPtr<char> file = state == 23 ? entryName : globals::kIconSysName;
-                mc->request = McQueue_Open(queue, cardPort(), file, 1, GuestPtr<int32_t>::of(mc->fd));
+                mc->request = McQueue_Open(queue, cardPort(), file, 1, ptrTo(mc->fd));
                 ++state;
             }
             break;
@@ -950,7 +950,7 @@ namespace mm
                 const GuestPtr<CardDirEntry> entry = globals::saveSlotEntry(slot);
                 *entry = *globals::scanDirEntry();
                 *globals::saveSlotFound(slot) = globals::cardDirEntries;
-                sdk::strcpy(globals::saveSlotFolder(slot), GuestPtr<char>::of(entry->name[0]));
+                sdk::strcpy(globals::saveSlotFolder(slot), ptrTo(entry->name));
                 ++mc->scanSlot;
             }
             mc->request = McQueue_Close(queue, mc->fd, none);
@@ -1025,7 +1025,7 @@ namespace mm
     {
         const GuestPtr<IconSys> icon = globals::iconSysImage.as<IconSys>();
         sdk::memset(icon, 0, sizeof(IconSys));
-        sdk::strcpy(GuestPtr<char>::of(icon->magic[0]), globals::kIconSysMagic);
+        sdk::strcpy(ptrTo(icon->magic), globals::kIconSysMagic);
         icon->lineBreak = static_cast<uint16_t>(sdk::strlen(globals::kIconSysTitle));
         icon->transparency = 0x80;
         icon->lightDirections[0] = Vec4{0.0f, 1.5f, 0.5f, 1.0f};
@@ -1035,9 +1035,9 @@ namespace mm
         icon->lightColours[1] = Vec4{0.2f, 0.2f, 0.2f, 1.0f};
         icon->lightColours[2] = Vec4{0.2f, 0.2f, 0.2f, 1.0f};
         icon->ambient = Vec4{0.45f, 0.45f, 0.45f, 1.0f};
-        sdk::memcpy(GuestPtr<char>::of(icon->title[0]), title, sizeof(IconSys::title));
+        sdk::memcpy(ptrTo(icon->title), title, sizeof(IconSys::title));
         for (int file = 0; file < 3; ++file)
-            sdk::strcpy(GuestPtr<char>::of(icon->iconFiles[file][0]), globals::kIconSysIconName);
+            sdk::strcpy(ptrTo(icon->iconFiles[file]), globals::kIconSysIconName);
         const int opened = McQueue_Open(null, port, globals::kIconSysFileName, 0x203,
                                         globals::kIconSysFile);
         while (McQueue_IsDone(queue, opened) == 0)

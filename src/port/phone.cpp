@@ -83,13 +83,13 @@ namespace mm
     {
         if (phone->state != kNoCall)
             endShownCall(phone, city);
-        sdk::memset(GuestPtr<void>::of(phone->calls), 0, 48);
+        sdk::memset(ptrTo(phone->calls), 0, 48);
     }
 
     // Withdraws the queued call of the family member: the shown one ends, another is cut out of the queue.
     void PhoneCall_Remove(GuestPtr<PhoneCalls> phone, GuestPtr<CityScene> city, uint32_t family, uint32_t member)
     {
-        const GuestPtr<PhoneCallEntry> first = GuestPtr<PhoneCallEntry>::of(phone->calls), end = first + 4;
+        const GuestPtr<PhoneCallEntry> first = ptrTo(phone->calls), end = first + 4;
         for (GuestPtr<PhoneCallEntry> call = first; call < end; ++call)
         {
             if (call->family != family || call->member != member)
@@ -119,7 +119,7 @@ namespace mm
     // was shown). The result is 1 when no call is on.
     int PhoneCall_Update(GuestPtr<PhoneCalls> phone, GuestPtr<CityScene> city)
     {
-        const auto entryOf = [&](int32_t index) { return GuestPtr<PhoneCallEntry>::of(phone->calls[0]) + index; };
+        const auto entryOf = [&](int32_t index) { return ptrTo(phone->calls) + index; };
         const auto endCall = [&](bool clearNotice) {
             int32_t index = phone->shown;
             for (; index < 3; ++index)
@@ -139,7 +139,7 @@ namespace mm
             const int z = sdk::fptosi(64.0f - who->z);
             return Map_FindPersonObjectOnTile(city->map, person & 0xFFFF, (x + (z << 7)) & 0xFFFF);
         };
-        const GuestPtr<char> caller = GuestPtr<char>::of(phone->caller);
+        const GuestPtr<char> caller = ptrTo(phone->caller);
         const int32_t state = phone->state;
         if (state == kNoCall)
         {
@@ -171,7 +171,7 @@ namespace mm
                     else if (Family_GetFriendship(family, entry->member) == 0)
                         sdk::sprintf(caller, globals::kPhoneTextStranger);
                     else
-                        sdk::sprintf(caller, globals::kPhoneTextCaller, GuestPtr<char>::of(record->members[entry->member].surname));
+                        sdk::sprintf(caller, globals::kPhoneTextCaller, ptrTo(record->members[entry->member].surname));
                 }
             }
             if (phone->caller[0] != 0)

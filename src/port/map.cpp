@@ -33,7 +33,7 @@ namespace mm
             const int z = sdk::fptosi(64.0f - person->z);
             const int x = sdk::fptosi(64.0f + person->x);
             GuestPtr<MapObject> obj = Map_GetTileFirstObject(map, x + (z << 7));
-            while (People_UnlinkFromList(map, GuestPtr<uint16_t>::of(obj->firstPerson), index) == 0 && obj->nextOnTile != kNoObject)
+            while (People_UnlinkFromList(map, ptrTo(obj->firstPerson), index) == 0 && obj->nextOnTile != kNoObject)
                 obj = map->objects + obj->nextOnTile;
             const GuestPtr<MapObject> home = Map_GetRecord(map, person->home);
             person->x = 0.5f + worldX(xOf(home->tile));
@@ -700,7 +700,7 @@ namespace mm
         const GuestPtr<BuildingType> btype = globals::buildingType(map->objects[object].type);
         if ((btype->flags & type_flag::kFamilyMovesIn) != 0)
             map->objectsChanged = 1;
-        People_RemoveChain(map, GuestPtr<uint16_t>::of(map->objects[object].firstPerson));
+        People_RemoveChain(map, ptrTo(map->objects[object].firstPerson));
         MapPeople_RemoveForObject(map, object);
         if (map->objects[object].type == 2)
             return;
@@ -798,7 +798,7 @@ namespace mm
         map->objectsChanged = 0;
         map->claimRecheck = 0;
         map->objectCount = 0;
-        sdk::memset(GuestPtr<void>::of(map->newBuildings), 0, 6);
+        sdk::memset(ptrTo(map->newBuildings), 0, 6);
         map->refreshDelay = 0;
         map->applicantWait = 0;
         for (int32_t &count : map->categoryCount)
@@ -983,7 +983,7 @@ namespace mm
         TileLists_InsertAll(map->tileLists, object,
                             Claim_GetSupplies(btype->claimC).as<uint16_t>());
         ++map->objectCount;
-        const GuestPtr<int32_t> categoryCount = GuestPtr<int32_t>::of(map->categoryCount[0]) + btype->category;
+        const GuestPtr<int32_t> categoryCount = ptrTo(map->categoryCount) + btype->category;
         if (btype->category == category::kField)
         {
             if ((btype->flags & type_flag::kField) == 0)
@@ -1005,7 +1005,7 @@ namespace mm
         TileLists_RemoveAll(map->tileLists, object, Claim_GetSupplies(btype->claimC).as<int16_t>());
         map->objects[object].type = 0;
         --map->objectCount;
-        const GuestPtr<int32_t> categoryCount = GuestPtr<int32_t>::of(map->categoryCount[0]) + btype->category;
+        const GuestPtr<int32_t> categoryCount = ptrTo(map->categoryCount) + btype->category;
         if (btype->category == category::kField)
         {
             if ((btype->flags & type_flag::kField) == 0)
@@ -1065,9 +1065,9 @@ namespace mm
     // after it move up one place and the later lists start one item later.
     void TileLists_InsertAll(GuestPtr<TileLists> lists, uint16_t item, GuestPtr<uint16_t> pairs)
     {
-        const GuestPtr<uint16_t> items = GuestPtr<uint16_t>::of(lists->items[0]);
-        const GuestPtr<uint16_t> start = GuestPtr<uint16_t>::of(lists->start[0]);
-        const GuestPtr<uint16_t> count = GuestPtr<uint16_t>::of(lists->count[0]);
+        const GuestPtr<uint16_t> items = ptrTo(lists->items);
+        const GuestPtr<uint16_t> start = ptrTo(lists->start);
+        const GuestPtr<uint16_t> count = ptrTo(lists->count);
         for (uint16_t list = *pairs; list != 0; list = *pairs)
         {
             const uint16_t at = start[list];
@@ -1183,7 +1183,7 @@ namespace mm
             const int z = sdk::fptosi(64.0f - person.z);
             const int x = sdk::fptosi(64.0f + person.x);
             for (GuestPtr<MapObject> obj = Map_GetTileFirstObject(map, tileOf(x, z));; obj = map->objects + obj->nextOnTile)
-                if (People_UnlinkFromList(map, GuestPtr<uint16_t>::of(obj->firstPerson), i) != 0 ||
+                if (People_UnlinkFromList(map, ptrTo(obj->firstPerson), i) != 0 ||
                     obj->nextOnTile == kNoObject)
                     break;
             person.charType = char_type::kNone;
@@ -1293,7 +1293,7 @@ namespace mm
             MapPerson &person = map->people[*head];
             person.flags |= person_flag::kOffTile;
             *head = kNoPerson;
-            head = GuestPtr<uint16_t>::of(person.nextHere);
+            head = ptrTo(person.nextHere);
         }
     }
 
@@ -1517,7 +1517,7 @@ namespace mm
             }
             if (category == category::kHome && btype->size >= 3)
                 ++map->bigCategory5Count;
-            const GuestPtr<int32_t> counts = GuestPtr<int32_t>::of(map->categoryCount[0]); // a category past 10 counts past the array, as in the original
+            const GuestPtr<int32_t> counts = ptrTo(map->categoryCount); // a category past 10 counts past the array, as in the original
             ++counts[category];
         }
     }

@@ -251,7 +251,6 @@ namespace mm
                 angle = (angle - 3.1415927f) - ps2f(3.1415927f);
             return angle;
         };
-        const auto box = [&]() { return laptop->text; };
         const auto showSelected = [&]() {
             Laptop_SetItemText(laptop, city, globals::laptopEntries[laptop->selected]);
         };
@@ -288,26 +287,26 @@ namespace mm
             laptop->state = kPicking;
             laptop->radius.z = -2.0f;
             laptop->text = lifetime::newTextBox(11, 5, -1);
-            TextBox_SetPos(box(), screen::x(40), screen::y(140), 100000);
+            TextBox_SetPos(laptop->text, screen::x(40), screen::y(140), 100000);
             showSelected();
             break;
         case kPicking:
             if ((Pad_Pressed(0) & pad::kTriangle) != 0)
             {
-                TextBox_SetText(box(), globals::kLaptopEmptyText, 0);
+                TextBox_SetText(laptop->text, globals::kLaptopEmptyText, 0);
                 laptop->state = kLaptopCloses;
                 Sound_PlaySe(se::kLaptopShuts, 0, kOwnPitch, 0.0f, 0.0f);
                 laptop->cancelled = 1;
             }
             else if ((Pad_Pressed(0) & pad::kCross) != 0)
             {
-                TextBox_SetText(box(), globals::kLaptopEmptyText, 0);
+                TextBox_SetText(laptop->text, globals::kLaptopEmptyText, 0);
                 laptop->state = kLaptopCloses;
                 laptop->cancelled = 0;
             }
             else if ((Pad_GetRepeat() & pad::kLeft) != 0)
             {
-                TextBox_SetText(box(), globals::kLaptopEmptyText, 0);
+                TextBox_SetText(laptop->text, globals::kLaptopEmptyText, 0);
                 --laptop->selected;
                 if (laptop->selected < 0)
                     laptop->selected = globals::laptopEntryCount - 1;
@@ -318,7 +317,7 @@ namespace mm
             }
             else if ((Pad_GetRepeat() & pad::kRight) != 0)
             {
-                TextBox_SetText(box(), globals::kLaptopEmptyText, 0);
+                TextBox_SetText(laptop->text, globals::kLaptopEmptyText, 0);
                 ++laptop->selected;
                 if (laptop->selected >= globals::laptopEntryCount)
                     laptop->selected = 0;
@@ -366,7 +365,7 @@ namespace mm
             laptop->radius.z = 0.0f;
             if (laptop->text)
             {
-                TextBox_dtor(box(), 1);
+                TextBox_dtor(laptop->text, 1);
                 laptop->text = null;
             }
             result = 1;
@@ -437,7 +436,7 @@ namespace mm
             *radius = laptop->radius;
             Math_MulMatVecVu0(place, turnY, radius);
             vf(4) = load(place);
-            vf(5) = load(GuestPtr<Vec4>::of(laptop->centre));
+            vf(5) = load(ptrTo(laptop->centre));
             set(vf(4), add(vf(4), vf(5)), XYZW);
             store(place, vf(4));
             const GuestPtr<Vec4> entry = laptop.field(&Laptop::entryMatrices) + 4 * i;
@@ -664,8 +663,8 @@ namespace mm
                     number[k + 1] = number[k];
                 number[4] = '-'; // 1234-5678
                 number[9] = 0;
-                sdk::strcpy(name, GuestPtr<char>::of(record->name));
-                if (sdk::strlen(GuestPtr<char>::of(record->name)) >= 19)
+                sdk::strcpy(name, ptrTo(record->name));
+                if (sdk::strlen(ptrTo(record->name)) >= 19)
                 {
                     name[0x12] = static_cast<char>(0xCD);
                     name[0x13] = 0;
@@ -694,8 +693,6 @@ namespace mm
     // flip plays the model out and back, the page changed at 23.
     void TownPages_Update(GuestPtr<TownPages> pages, GuestPtr<CityScene> city)
     {
-        const auto book = [pages]() { return pages->book; };
-        const auto state = [pages](int32_t value) { pages->mode = value; };
         const auto placeX = [](int32_t row) { return globals::kTownPagesCursor[2 * row]; };
         const auto placeY = [](int32_t row) { return globals::kTownPagesCursor[2 * row + 1]; };
         const auto clearBoxes = [&]() {
@@ -704,7 +701,7 @@ namespace mm
         };
         // The book closes: the time 25, the boxes freed in their order, the index freed, sound 8.
         const auto closeBook = [&]() {
-            state(kBookCloses);
+            pages->mode = kBookCloses;
             pages->openTime = 25.0f;
             for (const int i : {1, 0, 4, 3, 2, 5})
                 lifetime::destroy(pages->text[i]);
@@ -729,11 +726,10 @@ namespace mm
         const auto goBack = [&]() {
             pages->targetPage = pages->savedPage;
             pages->targetRow = pages->savedRow;
-            state(kFlipsTo);
+            pages->mode = kFlipsTo;
             pages->openTime = 0.0f;
             clearBoxes();
         };
-        const auto applicantsEnabled = [city](uint8_t value) { city->applicants->enabled = value; };
         const uint32_t current = pages->mode;
         if (current > kFlipsTo)
             return;
@@ -741,10 +737,10 @@ namespace mm
         {
         case kBookStarts:
             pages->openTime = 0.0f;
-            state(kBookOpens);
+            pages->mode = kBookOpens;
             city->shown[city_part::kPeople] = 0;
             city->shown[city_part::kCursor] = 0;
-            applicantsEnabled(0);
+            city->applicants->enabled = 0;
             Sound_PlaySe(se::kOpen, 0, kOwnPitch, 0.0f, 0.0f);
             return;
         case kBookOpens:
@@ -756,10 +752,10 @@ namespace mm
                 slide(time);
                 return;
             }
-            A3D_Animate(book(), 0, 8.0f * (time - 10.0f));
+            A3D_Animate(pages->book, 0, 8.0f * (time - 10.0f));
             if (pages->openTime < 25.0f)
                 return;
-            state(kBookOpen);
+            pages->mode = kBookOpen;
             struct Layout { int columns, rows, x, y, a, b, c, d; };
             static constexpr Layout kLayouts[6] = {
                 {0xA, 0xA, 0x71E0, 0x7DE0, 0, 0, 0xB0, 0}, {0xA, 0xA, 0x82B0, 0x7D60, 0, 0, 0xB0, 0}, {0xA, 1, 0x71E0, 0x7CC0, 0, 0, 0xB0, 0},
@@ -813,7 +809,7 @@ namespace mm
                     pages->savedPage = pages->page;
                     pages->savedRow = pages->row;
                     pages->targetPage = pages->index[entry].startPage;
-                    state(kFlipsTo);
+                    pages->mode = kFlipsTo;
                     pages->openTime = 0.0f;
                     clearBoxes();
                     Sound_PlaySe(se::kDecide, 0, kOwnPitch, 0.0f, 0.0f);
@@ -841,12 +837,12 @@ namespace mm
                     const int target = TownPages_ClampCursor(pages, row == 10 ? 4 : row - 5, 3);
                     pages->targetRow = target;
                     cursorSound(target != pages->row);
-                    state(kCursorSlides);
+                    pages->mode = kCursorSlides;
                     return;
                 }
                 if (pages->page <= 0)
                     return;
-                state(kTurnsPage);
+                pages->mode = kTurnsPage;
                 pages->turnBack = 1;
                 pages->openTime = 120.0f;
                 Sound_PlaySe(se::kTurnPage, 0, kOwnPitch, 0.0f, 0.0f);
@@ -859,7 +855,7 @@ namespace mm
                 {
                     if (pages->page >= pages->pageCount - 1)
                         return;
-                    state(kTurnsPage);
+                    pages->mode = kTurnsPage;
                     pages->turnBack = 0;
                     pages->openTime = 0.0f;
                     Sound_PlaySe(se::kTurnPage, 0, kOwnPitch, 0.0f, 0.0f);
@@ -867,7 +863,7 @@ namespace mm
                 }
                 Sound_PlaySe(se::kMove, 0, kOwnPitch, 0.0f, 0.0f);
                 pages->targetRow = TownPages_ClampCursor(pages, row + 5, 1);
-                state(kCursorSlides);
+                pages->mode = kCursorSlides;
                 return;
             }
             if ((Pad_Held(0) & pad::kUp) != 0)
@@ -875,7 +871,7 @@ namespace mm
                 const int32_t before = pages->targetRow;
                 pages->targetRow = TownPages_ClampCursor(pages, pages->row - 1, 0);
                 cursorSound(before != pages->targetRow);
-                state(kCursorSlides);
+                pages->mode = kCursorSlides;
                 return;
             }
             if ((Pad_Held(0) & pad::kDown) != 0)
@@ -883,7 +879,7 @@ namespace mm
                 const int32_t before = pages->targetRow;
                 pages->targetRow = TownPages_ClampCursor(pages, pages->row + 1, 2);
                 cursorSound(before != pages->targetRow);
-                state(kCursorSlides);
+                pages->mode = kCursorSlides;
             }
             return;
         }
@@ -897,11 +893,11 @@ namespace mm
                 pages->page += back ? -1 : 1;
                 TownPages_FillPage(pages);
             }
-            A3D_Animate(book(), 0, 120.0f + pages->openTime);
+            A3D_Animate(pages->book, 0, 120.0f + pages->openTime);
             const auto settle = [&](int direction) {
                 const int row = TownPages_ClampCursor(pages, pages->row, direction);
                 pages->targetRow = row;
-                state(row == pages->row ? 2 : 5);
+                pages->mode = row == pages->row ? 2 : 5;
             };
             if (back)
             {
@@ -924,7 +920,7 @@ namespace mm
             pages->openTime = time;
             if (!(time < 10.0f))
             {
-                A3D_Animate(book(), 0, 4.0f * (time - 10.0f));
+                A3D_Animate(pages->book, 0, 4.0f * (time - 10.0f));
                 return;
             }
             slide(time);
@@ -932,8 +928,8 @@ namespace mm
                 return;
             city->shown[city_part::kPeople] = 1;
             city->shown[city_part::kCursor] = 1;
-            applicantsEnabled(1);
-            state(kBookStarts);
+            city->applicants->enabled = 1;
+            pages->mode = kBookStarts;
             const uint32_t family = pages->chosenFamily;
             if (family == 0)
             {
@@ -960,7 +956,7 @@ namespace mm
                 if (pages->cursorY == placeY(row))
                 {
                     pages->row = row;
-                    state(kBookOpen);
+                    pages->mode = kBookOpen;
                     return;
                 }
                 xDiff = 0;
@@ -983,14 +979,14 @@ namespace mm
             const ps2f time = pages->openTime;
             if (time <= 10.0f)
             {
-                A3D_Animate(book(), 0, ps2f(120.0f) - ps2f(10.0f) * time);
+                A3D_Animate(pages->book, 0, ps2f(120.0f) - ps2f(10.0f) * time);
                 pages->openTime += 1.0f;
             }
             else if (time == 11.0f)
                 pages->openTime = time + 1.0f;
             else if (time <= 22.0f)
             {
-                A3D_Animate(book(), 0, 10.0f * (time - 10.0f));
+                A3D_Animate(pages->book, 0, 10.0f * (time - 10.0f));
                 pages->openTime += 1.0f;
             }
             else if (time == 23.0f)
@@ -1002,7 +998,7 @@ namespace mm
                 else
                     pages->targetRow = 0;
                 TownPages_FillPage(pages);
-                state(kCursorSlides);
+                pages->mode = kCursorSlides;
             }
             return;
         }
@@ -1454,14 +1450,13 @@ namespace mm
         const uint32_t held = Pad_Held(0);
         const auto box = [scene] { return scene->hintText; };
         const auto page = [scene] { return scene->testPage; };
-        const auto setPage = [scene](uint32_t value) { scene->testPage = value; };
         if (pressed == pad::kStart && page() < kStartsTest && scene->bankLoading == 0)
-            setPage(kLeaves);
+            scene->testPage = kLeaves;
         switch (page())
         {
         case kLeaving:
             if (Sound_IsBusy() == 0)
-                setPage(kLeft);
+                scene->testPage = kLeft;
             break;
         case kLeaves:
             TextBox_SetText(box(), globals::kSoundTestHeading, 0);
@@ -1473,12 +1468,12 @@ namespace mm
             Sound_ResetVoices(1);
             SoundCmd_MidiOpen(music::kSlot, globals::kTitleBankSq, globals::kTitleBankHd,
                               globals::kTitleBankBd, 0);
-            setPage(page() + 1);
+            scene->testPage = page() + 1;
             break;
         case kStartsWaiting:
             if (Sound_IsBusy() == 0)
             {
-                setPage(kEffects);
+                scene->testPage = kEffects;
                 soundTestText(scene);
             }
             break;
@@ -1489,7 +1484,7 @@ namespace mm
                 SoundCmd_WaveCloseBankSet();
                 Sound_ResetVoices(0);
                 Sound_LoadPlaylandBanks();
-                setPage(page() + 1);
+                scene->testPage = page() + 1;
             }
             break;
         case kStartsTest:
@@ -1504,7 +1499,7 @@ namespace mm
             scene->pan = 0;
             scene->distance = 0;
             scene->playingSong = -1;
-            setPage(page() + 1);
+            scene->testPage = page() + 1;
             break;
         default:
             break;
@@ -1523,14 +1518,14 @@ namespace mm
         if (page() == kMusic)
         {
             if (swap)
-                setPage(kEffects);
+                scene->testPage = kEffects;
             else
                 changed = SoundTest_BgmPage(scene, repeated, pressed, held);
         }
         else if (page() == kEffects)
         {
             if (swap)
-                setPage(kMusic);
+                scene->testPage = kMusic;
             else
                 changed = SoundTest_SePage(scene, repeated, pressed, held);
         }

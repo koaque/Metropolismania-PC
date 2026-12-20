@@ -158,6 +158,13 @@ namespace mm
     static_assert(sizeof(GuestPtr<int>) == 4 && std::is_standard_layout_v<GuestPtr<int>> &&
                   std::is_trivially_copyable_v<GuestPtr<int>>);
 
+    // The guest address of something in guest memory, as a pointer of its own type: what &view->eye would be. An array gives the pointer
+    // to its first element.
+    template <typename T>
+    inline GuestPtr<std::remove_const_t<T>> ptrTo(T &object) { return GuestPtr<std::remove_const_t<T>>{port::guest(&object)}; }
+    template <typename T, std::size_t N>
+    inline GuestPtr<std::remove_const_t<T>> ptrTo(T (&array)[N]) { return GuestPtr<std::remove_const_t<T>>{port::guest(&array[0])}; }
+
     // A global variable of the game at a fixed guest address (game_globals.h), read and written like a variable of type T:
     // every use is one load or one store. Take the value with get() where the type is deduced (auto, templates).
     template <typename T>

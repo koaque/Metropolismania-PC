@@ -539,7 +539,7 @@ namespace mm
             MsgWin_TypeNext(msgwin);
             return callerS0;
         }
-        return Widget_Update(GuestPtr<Widget>::of(msgwin->base));
+        return Widget_Update(ptrTo(msgwin->base));
     }
 
     void MsgWin_Draw(GuestPtr<MsgWin> msgwin, int pass)
@@ -576,15 +576,15 @@ namespace mm
     {
         if (msgwin->base.state != widget_state::kActive)
             return 0;
-        sdk::strcpy(GuestPtr<char>::of(msgwin->source), text);
+        sdk::strcpy(ptrTo(msgwin->source), text);
         msgwin->base.state = widget_state::kTyping;
-        msgwin->readAt = GuestPtr<char>::of(msgwin->source);
+        msgwin->readAt = ptrTo(msgwin->source);
         const int length = sdk::strcspn(msgwin->readAt, globals::kMsgWinWordBreaks);
         msgwin->wordEnd = msgwin->readAt + length;
-        if ((msgwin->writeAt - GuestPtr<char>::of(msgwin->lines)) / 36 >= 4)
+        if ((msgwin->writeAt - ptrTo(msgwin->lines)) / 36 >= 4)
         {
-            sdk::memmove(GuestPtr<char>::of(msgwin->lines), GuestPtr<char>::of(msgwin->lines) + 0x24, 109);
-            TextBox_SetText(msgwin->text, GuestPtr<char>::of(msgwin->lines), 1);
+            sdk::memmove(ptrTo(msgwin->lines), ptrTo(msgwin->lines) + 0x24, 109);
+            TextBox_SetText(msgwin->text, ptrTo(msgwin->lines), 1);
             msgwin->writeAt -= 36;
         }
         msgwin->typeDelay = 4;
@@ -602,9 +602,9 @@ namespace mm
         msgwin->typeDelay = 0;
         msgwin->source[0] = static_cast<char>(0);
         msgwin->lines[0] = static_cast<char>(0);
-        msgwin->readAt = GuestPtr<char>::of(msgwin->source);
+        msgwin->readAt = ptrTo(msgwin->source);
         msgwin->wordEnd = msgwin->readAt;
-        msgwin->writeAt = GuestPtr<char>::of(msgwin->lines);
+        msgwin->writeAt = ptrTo(msgwin->lines);
         msgwin->exactFit = 0;
         TextBox_SetText(msgwin->text, globals::kMsgWinEmptyText, 1);
         return 1;
@@ -643,7 +643,7 @@ namespace mm
         globals::msgWinTypeFrames = 0;
         cursor = msgwin->readAt;
         const GuestPtr<char> typed = msgwin->writeAt; // what this call adds begins here
-        const GuestPtr<char> lines = GuestPtr<char>::of(msgwin->lines);
+        const GuestPtr<char> lines = ptrTo(msgwin->lines);
         const auto write = [&](char c) {
             const GuestPtr<char> at = msgwin->writeAt;
             msgwin->writeAt = at + 1;
@@ -698,7 +698,7 @@ namespace mm
         *msgwin->writeAt = 0;
         if (newLine && (msgwin->writeAt - lines) / 36 > 3 && *msgwin->readAt != 0)
         {
-            sdk::memmove(lines, GuestPtr<char>::of(msgwin->lines) + 0x24, 109);
+            sdk::memmove(lines, ptrTo(msgwin->lines) + 0x24, 109);
             TextBox_SetText(msgwin->text, lines, 1);
             msgwin->writeAt -= 0x24;
         }
@@ -709,13 +709,13 @@ namespace mm
     // The windows fade in and out by a tenth a frame: when the step ends they are open (state 3) or gone (0).
     void MsgWin_Closing(GuestPtr<MsgWin> msgwin)
     {
-        if (widgetStep(GuestPtr<Widget>::of(msgwin->base), 0.1f) != 0)
+        if (widgetStep(ptrTo(msgwin->base), 0.1f) != 0)
             msgwin->base.state = widget_state::kIdle;
     }
 
     void MsgWin_Opening(GuestPtr<MsgWin> msgwin)
     {
-        if (widgetStep(GuestPtr<Widget>::of(msgwin->base), 0.1f) != 0)
+        if (widgetStep(ptrTo(msgwin->base), 0.1f) != 0)
             msgwin->base.state = widget_state::kActive;
     }
 
@@ -813,7 +813,7 @@ namespace mm
         // looked up as guest addresses like the original.
         GuestPtr<ListMenuItem> listItem(GuestPtr<ListMenu> menu, int item)
         {
-            return GuestPtr<ListMenuItem>::of(menu->items[0]) + item;
+            return ptrTo(menu->items) + item;
         }
     }
 
@@ -1024,7 +1024,7 @@ namespace mm
             item = menu->boxedItems;
         if (item >= 32)
             return;
-        const GuestPtr<ListMenuItem> entry = GuestPtr<ListMenuItem>::of(menu->items[0]) + item; // up to 31, as the original
+        const GuestPtr<ListMenuItem> entry = ptrTo(menu->items) + item; // up to 31, as the original
         if (entry->text)
             return;
         const GuestPtr<TextBox> box = lifetime::newTextBox(columns, rows, style);
@@ -1057,7 +1057,7 @@ namespace mm
         if (menu)
         {
             for (uint32_t i = 0; i < 32; ++i)
-                lifetime::destroy((GuestPtr<ListMenuItem>::of(menu->items[0]) + static_cast<int32_t>(i))->text);
+                lifetime::destroy((ptrTo(menu->items) + static_cast<int32_t>(i))->text);
             lifetime::destroy(menu->cursorFrame);
             if (0 < deleteFlag)
                 sdk::operator_delete(menu);
@@ -1069,7 +1069,7 @@ namespace mm
 
     GuestPtr<MenuWin> MenuWin_ctor(GuestPtr<MenuWin> menuwin)
     {
-        Widget_ctor(GuestPtr<Widget>::of(menuwin->base));
+        Widget_ctor(ptrTo(menuwin->base));
         menuwin->base.vtable = globals::kMenuWinVtable;
         menuwin->wideList = 0;
         menuwin->model = globals::talkSceneModel;
@@ -1142,14 +1142,14 @@ namespace mm
 
     void MenuWin_Opening(GuestPtr<MenuWin> menuwin)
     {
-        if (widgetStep(GuestPtr<Widget>::of(menuwin->base), 0.1f) != 0)
+        if (widgetStep(ptrTo(menuwin->base), 0.1f) != 0)
             menuwin->base.state = widget_state::kActive;
     }
 
     // The menu window's update: a pressed choice runs the close slot.
     void MenuWin_Update(GuestPtr<MenuWin> menuwin)
     {
-        if (ListMenu_HandleInput(menuwin->list, GuestPtr<int32_t>::of(menuwin->choice)) != 0)
+        if (ListMenu_HandleInput(menuwin->list, ptrTo(menuwin->choice)) != 0)
             callVirtual(menuwin, &WidgetVtable::close);
     }
 
@@ -1350,8 +1350,8 @@ namespace mm
         {
             if ((entry->blink & 0xF) == 0)
             {
-                sdk::strcpy(name, GuestPtr<char>::of(entry->name));
-                for (int length = sdk::strlen(GuestPtr<char>::of(entry->name)); length < entry->maxLength; ++length)
+                sdk::strcpy(name, ptrTo(entry->name));
+                for (int length = sdk::strlen(ptrTo(entry->name)); length < entry->maxLength; ++length)
                     sdk::strcat(name, globals::kNameEntryMark);
                 if (entry->blink == 16)
                 {
@@ -1367,12 +1367,12 @@ namespace mm
                 if (entry->hintStep > 9)
                 {
                     entry->hintStep = 0;
-                    sdk::strcpy(scroll, GuestPtr<char>::of(entry->hint) + entry->hintScroll);
-                    sdk::strcat(scroll, GuestPtr<char>::of(entry->hint));
+                    sdk::strcpy(scroll, ptrTo(entry->hint) + entry->hintScroll);
+                    sdk::strcat(scroll, ptrTo(entry->hint));
                     scroll[10] = 0;
                     TextBox_SetText(entry->hintText, scroll, 1);
                     ++entry->hintScroll;
-                    if (static_cast<uint32_t>(sdk::strlen(GuestPtr<char>::of(entry->hint))) <= static_cast<uint32_t>(entry->hintScroll))
+                    if (static_cast<uint32_t>(sdk::strlen(ptrTo(entry->hint))) <= static_cast<uint32_t>(entry->hintScroll))
                         entry->hintScroll = 0;
                 }
             }
@@ -1415,13 +1415,13 @@ namespace mm
         entry->slideFrames = 0;
         entry->moreAbove = 0;
         entry->moreBelow = 0;
-        sdk::strcpy(GuestPtr<char>::of(entry->hint), !hint ? globals::kNameEntryEmptyText : hint);
+        sdk::strcpy(ptrTo(entry->hint), !hint ? globals::kNameEntryEmptyText : hint);
         entry->hintStep = 0;
         GuestPtr<TextBox> shown;
-        if (static_cast<uint32_t>(sdk::strlen(GuestPtr<char>::of(entry->hint))) < 11)
+        if (static_cast<uint32_t>(sdk::strlen(ptrTo(entry->hint))) < 11)
         {
             entry->hintScroll = -1;
-            TextBox_SetText(entry->hintText, GuestPtr<char>::of(entry->hint), 1);
+            TextBox_SetText(entry->hintText, ptrTo(entry->hint), 1);
             shown = entry->nameText;
         }
         else
@@ -1435,13 +1435,13 @@ namespace mm
             TextBox_SetText(entry->nameText, empty(), 0);
         else
         {
-            sdk::strcpy(GuestPtr<char>::of(entry->name), text);
-            TextBox_SetText(entry->nameText, GuestPtr<char>::of(entry->name), 1);
+            sdk::strcpy(ptrTo(entry->name), text);
+            TextBox_SetText(entry->nameText, ptrTo(entry->name), 1);
         }
-        entry->length = sdk::strlen(GuestPtr<char>::of(entry->name));
+        entry->length = sdk::strlen(ptrTo(entry->name));
         if (static_cast<int32_t>(entry->maxLength) <= entry->length)
             --entry->length;
-        for (int length = sdk::strlen(GuestPtr<char>::of(entry->name)); length < static_cast<int>(entry->maxLength); ++length)
+        for (int length = sdk::strlen(ptrTo(entry->name)); length < static_cast<int>(entry->maxLength); ++length)
             TextBox_AppendText(entry->nameText, globals::kNameEntryMark, 0);
         if (entry->noSlide == 0)
         {
@@ -1508,7 +1508,7 @@ namespace mm
             click(0);
         };
         const auto erase = [&] {
-            entry->length = sdk::strlen(GuestPtr<char>::of(entry->name));
+            entry->length = sdk::strlen(ptrTo(entry->name));
             const int32_t at = entry->length;
             if (at == 0)
                 return;
@@ -1711,7 +1711,7 @@ namespace mm
     // The laptop's minimap model follows the camera: turned by `angle`, moved against the camera's x and z.
     void Minimap_SetView(GuestPtr<Minimap> minimap, GuestPtr<ps2f> camera, ps2f angle)
     {
-        const GuestPtr<Vec4> matrix = GuestPtr<Vec4>::of(minimap->model->matrix[0]);
+        const GuestPtr<Vec4> matrix = ptrTo(minimap->model->matrix);
         sdk::sceVu0RotMatrixZ(matrix, globals::kIdentityMatrix, angle); // from the identity
         matrix[3].z = 2.0f;
         matrix[3].x = ps2f(1.75f) - ps2f(0.0105f) * camera[0];
@@ -1766,7 +1766,7 @@ namespace mm
         if ((blink & 7) == 0)
             globals::minimapBlinkB = (blink & 8) != 0 ? 0x6000F0F0u : 0x60545AA3u;
         A3DObject_Draw(minimap->frameModel);
-        Dma_AppendCall(GuestPtr<uint8_t>::of(minimap->packet[0]));
+        Dma_AppendCall(ptrTo(minimap->packet));
         A3DObject_Draw(minimap->model);
     }
 
@@ -1952,9 +1952,9 @@ namespace mm
             minuteSeconds -= 0xE10;
         const GuestPtr<A3DNode> hourHand = modelNode(panel->model, 1), minuteHand = modelNode(panel->model, 2);
         const ps2f pi = ps2f(3.1415927f);
-        sdk::sceVu0RotMatrixZ(GuestPtr<Vec4>::of(hourHand->local[0]), globals::kIdentityMatrix,
+        sdk::sceVu0RotMatrixZ(ptrTo(hourHand->local), globals::kIdentityMatrix,
                               (pi * fromInt(hour)) / 6.0f);
-        sdk::sceVu0RotMatrixZ(GuestPtr<Vec4>::of(minuteHand->local[0]), globals::kIdentityMatrix,
+        sdk::sceVu0RotMatrixZ(ptrTo(minuteHand->local), globals::kIdentityMatrix,
                               (pi * fromInt(minuteSeconds)) / 1800.0f);
         hourHand->local[3].z = -0.01f; // -0.01, over the minute hand
         // A word of the panel's packet, by its offset.
@@ -2129,7 +2129,7 @@ namespace mm
         };
         for (int32_t parity = 0; parity < 2; ++parity)
         {
-            const GuestPtr<CityCursorView> view = GuestPtr<CityCursorView>::of(cursor->views[parity]);
+            const GuestPtr<CityCursorView> view = ptrTo(cursor->views[parity]);
             for (int32_t i = 0; i < 5; ++i)
             {
                 const GuestPtr<TextBox> text = lifetime::create(TextBox_Init, 15, 1, -1);
@@ -2165,7 +2165,7 @@ namespace mm
         if (cursor->visible == 0)
             return;
         const uint32_t parity = globals::frameParity & 1;
-        const GuestPtr<CityCursorView> view = GuestPtr<CityCursorView>::of(cursor->views[parity]);
+        const GuestPtr<CityCursorView> view = ptrTo(cursor->views[parity]);
         Dma_AppendCall(view->frame);
         // lineCount is not checked against 5, so the lines are read as guest addresses like the original.
         const GuestPtr<GuestPtr<TextBox>> lines = view.field(&CityCursorView::lines);
@@ -2226,7 +2226,7 @@ namespace mm
             cursor->frameY = lineY * 16;
         }
         const uint32_t parity = globals::frameParity & 1;
-        const GuestPtr<CityCursorView> view = GuestPtr<CityCursorView>::of(cursor->views[parity]);
+        const GuestPtr<CityCursorView> view = ptrTo(cursor->views[parity]);
         // As in CityCursor_Draw, lineCount is not checked against 5.
         const GuestPtr<GuestPtr<TextBox>> lineText = view.field(&CityCursorView::lines);
         const GuestPtr<GuestPtr<Frame>> lineFrames = view.field(&CityCursorView::lineFrames);
@@ -2369,14 +2369,13 @@ namespace mm
         port::GuestFrame<0xF0> frame;
         const GuestPtr<Vec4> place = frame.local<Vec4>(0xC0);
         const GuestPtr<char> text = frame.local<char>(0xD0);
-        const GuestPtr<Vec4> matrix = GuestPtr<Vec4>::of(city->cityCamera->base.worldScreenA);
+        const GuestPtr<Vec4> matrix = ptrTo(city->cityCamera->base.worldScreenA);
         *place = cursor->targetPos;
         ps2f lift(0.0f);
         // The view of this frame's parity; its lines are indexed by guest address, any count, as the original does.
-        const GuestPtr<CityCursorView> view = GuestPtr<CityCursorView>::of(cursor->views[globals::frameParity & 1]);
-        const auto lineBox = [&](int32_t index) { return (GuestPtr<GuestPtr<TextBox>>::of(view->lines[0]) + index)[0]; };
-        const auto lineFrame = [&](int32_t index) { return (GuestPtr<GuestPtr<Frame>>::of(view->lineFrames[0]) + index)[0]; };
-        const auto count = [&]() { return cursor->lineCount; };
+        const GuestPtr<CityCursorView> view = ptrTo(cursor->views[globals::frameParity & 1]);
+        const auto lineBox = [&](int32_t index) { return (ptrTo(view->lines) + index)[0]; };
+        const auto lineFrame = [&](int32_t index) { return (ptrTo(view->lineFrames) + index)[0]; };
         for (int i = 0; i < 5; ++i)
             Frame_SetStyle(lineFrame(i), 0);
         cursor->lineCount = 0;
@@ -2396,10 +2395,10 @@ namespace mm
                     const GuestPtr<MapObject> here = Map_GetRecord(city->map, *next);
                     const GuestPtr<Family> record = Family_Prefetch(here->family, 1);
                     if (!record)
-                        TextBox_SetText(lineBox(count()), globals::kCursorEmptyText, 1);
+                        TextBox_SetText(lineBox(cursor->lineCount), globals::kCursorEmptyText, 1);
                     else
                     {
-                        TextBox_SetText(lineBox(count()), record.field(&Family::name), 1);
+                        TextBox_SetText(lineBox(cursor->lineCount), record.field(&Family::name), 1);
                         const uint32_t family = here->family;
                         int band = 0;
                         const GuestPtr<Family> again = Family_Prefetch(family, 1);
@@ -2411,9 +2410,9 @@ namespace mm
                                     band = found;
                             }
                         if (band != 0)
-                            Frame_SetStyle(lineFrame(count()), band + 9);
+                            Frame_SetStyle(lineFrame(cursor->lineCount), band + 9);
                     }
-                    cursor->lineCount = count() + 1;
+                    ++cursor->lineCount;
                     next = here.field(&MapObject::nextOnTile);
                 }
             }
@@ -2429,17 +2428,17 @@ namespace mm
                     place->x = who->x;
                     place->z = who->z;
                     const FamilyMember &member = record->members[who->member];
-                    sdk::sprintf(text, globals::kCursorTextName, GuestPtr<char>::of(member.givenName), GuestPtr<char>::of(member.surname));
-                    TextBox_SetText(lineBox(count()), text, 1);
+                    sdk::sprintf(text, globals::kCursorTextName, ptrTo(member.givenName), ptrTo(member.surname));
+                    TextBox_SetText(lineBox(cursor->lineCount), text, 1);
                     const int band = Family_GetFriendshipBand(who->family, who->member);
                     if (band != 0)
-                        Frame_SetStyle(lineFrame(count()), band + 9);
-                    cursor->lineCount = count() + 1;
+                        Frame_SetStyle(lineFrame(cursor->lineCount), band + 9);
+                    ++cursor->lineCount;
                 }
             }
         }
         const GuestPtr<Frame> windowFrame = view->frame;
-        if (count() == 0)
+        if (cursor->lineCount == 0)
             Frame_SetStyle(windowFrame, 50);
         else if (Player_GetMode(city->player) == player_mode::kExpulsionOrder)
             Frame_SetStyle(windowFrame, 53);
@@ -2475,7 +2474,6 @@ namespace mm
             return;
         const uint32_t parity = globals::frameParity & 1;
         CityCursor_UpdateInfo(cursor, city);
-        const auto map = [city]() { return city->map; };
         switch (cursor->mode)
         {
         case kPointing:
@@ -2502,7 +2500,7 @@ namespace mm
                             CityScene_StartTalk(city, 0, id, kNoPerson, talk_origin::kCursor);
                         return;
                     }
-                    at = Map_GetRecord(map(), id).field(&MapObject::nextOnTile);
+                    at = Map_GetRecord(city->map, id).field(&MapObject::nextOnTile);
                     ++index;
                 }
             }
@@ -2544,13 +2542,13 @@ namespace mm
         }
         case kTearsDown:
         {
-            openPickBox(cursor, GuestPtr<CityCursorView>::of(cursor->views[parity]), frame.at(&Locals::box));
+            openPickBox(cursor, ptrTo(cursor->views[parity]), frame.at(&Locals::box));
             const int32_t left = cursor->openTimer - 1;
             cursor->openTimer = left;
             if (left != 0)
                 return;
             const int32_t picked = cursor->picked;
-            const GuestPtr<MapObject> record = Map_GetRecord(map(), picked);
+            const GuestPtr<MapObject> record = Map_GetRecord(city->map, picked);
             const GuestPtr<BuildingType> type = typeOf(record);
             if ((type->flags & type_flag::kField) == 0)
                 Sound_PlaySe(se::kTearDown, 0, kOwnPitch, 0.0f, 0.0f);
@@ -2559,8 +2557,8 @@ namespace mm
             const int size = type->size;
             CityScene_AddApproval(city, -20);
             Applicants_RemoveFamily(city->applicants, record->family);
-            port::callGuest<void>(map()->vtable->clearObject, map(), picked);
-            Map_PlaceRubbleArea(map(), xOf(tile), zOf(tile), size, city);
+            port::callGuest<void>(city->map->vtable->clearObject, city->map, picked);
+            Map_PlaceRubbleArea(city->map, xOf(tile), zOf(tile), size, city);
             CityScene_PopMode(city);
             if (CityScene_GetMode(city) == city_mode::kBuildingList)
                 CityScene_PopMode(city);

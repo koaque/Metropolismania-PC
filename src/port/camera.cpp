@@ -37,7 +37,7 @@ namespace mm
         using namespace vu0;
         port::GuestFrame<0x30> frame;
         const GuestPtr<Vec4> direction = frame.local<Vec4>(0x20);
-        const auto at = [](const Vec4 &v) { return GuestPtr<Vec4>::of(v); };
+        const auto at = [](const Vec4 &v) { return ptrTo(v); };
         const auto set4 = [](Vec4 &v, float x, float y, float z, float w) {
             v.x = x;
             v.y = y;
@@ -70,8 +70,8 @@ namespace mm
         set4(camera->eye, 0.0f, 0.0f, -5.0f, 1.0f);
         set4(camera->target, 0.0f, 0.0f, 0.0f, 1.0f);
         set4(camera->up, 0.0f, 1.0f, 0.0f, 1.0f);
-        vf(4) = load(GuestPtr<Vec4>::of(camera->target));
-        vf(5) = load(GuestPtr<Vec4>::of(camera->eye));
+        vf(4) = load(ptrTo(camera->target));
+        vf(5) = load(ptrTo(camera->eye));
         set(vf(4), sub(vf(4), vf(5)), XYZW);
         store(direction, vf(4));
         Vec3_Normalize(direction, direction);
@@ -96,7 +96,7 @@ namespace mm
     // cleared afterwards).
     void Camera_UpdateLightMatrices(GuestPtr<Camera> camera)
     {
-        const auto at = [](const Vec4 &v) { return GuestPtr<Vec4>::of(v); };
+        const auto at = [](const Vec4 &v) { return ptrTo(v); };
         sdk::sceVu0NormalLightMatrix(at(camera->normalLight[0]), at(camera->lightDir[0]), at(camera->lightDir[1]), at(camera->lightDir[2]));
         sdk::sceVu0LightColorMatrix(at(camera->lightColour[0]), at(camera->lightRgb[0]), at(camera->lightRgb[1]), at(camera->lightRgb[2]),
                                     at(camera->ambient));
@@ -110,10 +110,10 @@ namespace mm
     void Camera_UpdateMatrices(GuestPtr<Camera> camera)
     {
         using namespace vu0;
-        const auto at = [](const Vec4 &v) { return GuestPtr<Vec4>::of(v); };
+        const auto at = [](const Vec4 &v) { return ptrTo(v); };
         port::GuestLocal<Vec4> direction;
-        vf(4) = load(GuestPtr<Vec4>::of(camera->target));
-        vf(5) = load(GuestPtr<Vec4>::of(camera->eye));
+        vf(4) = load(ptrTo(camera->target));
+        vf(5) = load(ptrTo(camera->eye));
         set(vf(4), sub(vf(4), vf(5)), XYZW);
         store(direction, vf(4));
         vf(1) = load(direction);
@@ -143,7 +143,7 @@ namespace mm
         const ps2f halfWidth = zNear * camera->viewWidth / camera->distance;
         const ps2f span = -zNear + zFar;
         const ps2f depthOffset = (-depthMin * zNear + depthMax * zFar) / span;
-        const auto matrix = [](Vec4 &row0Of) { return GuestPtr<Vec4>::of(row0Of); };
+        const auto matrix = [](Vec4 &row0Of) { return ptrTo(row0Of); };
 
         sdk::sceVu0UnitMatrix(matrix(camera->screenA[0]));
         camera->screenA[0].x = camera->distance;
@@ -352,8 +352,8 @@ namespace mm
         bands[24] = lowColour;                                   // RGBAQ: the low colour
         Camera_SetFogColour(camera.as<Camera>(), bands[24]);
 
-        vf(4) = load(GuestPtr<Vec4>::of(base.target));
-        vf(5) = load(GuestPtr<Vec4>::of(base.eye));
+        vf(4) = load(ptrTo(base.target));
+        vf(5) = load(ptrTo(base.eye));
         set(vf(4), sub(vf(4), vf(5)), XYZW);
         store(view, vf(4));
         Vec3_Normalize(view, view);
@@ -415,7 +415,7 @@ namespace mm
                              wanted = frame.local<Vec4>(0xE0);
         const GuestPtr<Vec4> levels = frame.local<Vec4>(0xF0), ahead = frame.local<Vec4>(0x130), distance = frame.local<Vec4>(0x140);
         Camera &base = camera->base;
-        const GuestPtr<Camera> cam = GuestPtr<Camera>::of(base);
+        const GuestPtr<Camera> cam = ptrTo(base);
         base.viewWidth = 2046.0f;
         base.viewHeight = 2046.0f;
         base.unk_1D8 = 1.0f;
@@ -526,7 +526,7 @@ namespace mm
         ps2f step = 0.8f;
         if (CityScene_GetMode(city) == city_mode::kFirstMorning)
             step = 0.1f;
-        vf(4) = load(GuestPtr<Vec4>::of(base.eye));
+        vf(4) = load(ptrTo(base.eye));
         vf(5) = load(wanted);
         set(vf(6), sub(vf(5), vf(4)), XYZW);
         set(vf(7), mul(vf(6), vf(6)), XYZ);
@@ -651,8 +651,8 @@ namespace mm
 
     void CityCamera_LoadState(GuestPtr<CityCamera> camera, GuestPtr<McManager> mc)
     {
-        SaveFile_Read(mc, GuestPtr<int32_t>::of(camera->zoomLevel), 4);
-        SaveFile_Read(mc, GuestPtr<Vec4>::of(camera->base.eye), kSavedCameraBytes);
+        SaveFile_Read(mc, ptrTo(camera->zoomLevel), 4);
+        SaveFile_Read(mc, ptrTo(camera->base.eye), kSavedCameraBytes);
     }
 
     GuestPtr<CityCamera> CityCamera_DeletingDtor(GuestPtr<CityCamera> camera, int16_t deleteFlag)
@@ -730,9 +730,9 @@ namespace mm
     // The three sky packets built into the city camera.
     void Sky_Draw(GuestPtr<CityCamera> camera)
     {
-        Dma_AppendCall(GuestPtr<void>::of(camera->skyBands));
-        Dma_AppendCall(GuestPtr<void>::of(camera->skyGlow));
-        Dma_AppendCall(GuestPtr<void>::of(camera->skyPicture));
+        Dma_AppendCall(ptrTo(camera->skyBands));
+        Dma_AppendCall(ptrTo(camera->skyGlow));
+        Dma_AppendCall(ptrTo(camera->skyPicture));
     }
 
     // Loads the sky model (file 0x1B7F50) and drops it again at once, then sends an image transfer to the GS (BITBLTBUF,

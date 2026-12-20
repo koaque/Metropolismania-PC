@@ -42,8 +42,8 @@ namespace mm
         TextBox_SetPos(applicants->cardText, screen::x(220), screen::y(120), -0x100000);
         applicants->frameModel = globals::applicantFrameModel;
         applicants->cardModel = globals::applicantCardModel;
-        applicants->frameMatrix = GuestPtr<Vec4>::of(applicants->frameModel->matrix[0]);
-        applicants->cardMatrix = GuestPtr<Vec4>::of(applicants->cardModel->matrix[0]);
+        applicants->frameMatrix = ptrTo(applicants->frameModel->matrix);
+        applicants->cardMatrix = ptrTo(applicants->cardModel->matrix);
         applicants->cardNodeA = worldMatrix(modelNode(applicants->cardModel, 0));
         applicants->cardNodeB = worldMatrix(modelNode(applicants->cardModel, 2));
         applicants->top = 0;
@@ -85,7 +85,7 @@ namespace mm
         applicants->cardPoint.y = 2.3f;
         applicants->cardPoint.z = 0.0f;
         applicants->cardPoint.w = 1.0f;
-        Applicants_PlaceAt(applicants, GuestPtr<ps2f>::of(applicants->cardPoint.x));
+        Applicants_PlaceAt(applicants, ptrTo(applicants->cardPoint.x));
         Applicants_SetMode(applicants, 0);
         Applicants_ScrollTo(applicants, -1);
         return applicants;
@@ -207,7 +207,7 @@ namespace mm
     int Applicants_Find(GuestPtr<Applicants> applicants, uint32_t family)
     {
         // count is not limited to 32 here, so step through guest memory like the original.
-        const GuestPtr<ApplicantEntry> entries = GuestPtr<ApplicantEntry>::of(applicants->entries[0]);
+        const GuestPtr<ApplicantEntry> entries = ptrTo(applicants->entries);
         for (int i = 0; i < applicants->count; ++i)
             if (entries[i].family == family)
                 return 1;
@@ -221,7 +221,7 @@ namespace mm
         {
             const ApplicantEntry &entry = applicants->entries[(*iterator)++];
             if (static_cast<uint16_t>(entry.state) == state)
-                return GuestPtr<ApplicantEntry>::of(entry);
+                return ptrTo(entry);
         }
         return null;
     }
@@ -248,8 +248,8 @@ namespace mm
         applicants->top = clamp(applicants->top);
         if (applicants->rollDir == 0.0f)
             applicants->relight = 1;
-        const GuestPtr<ApplicantEntry> entries = GuestPtr<ApplicantEntry>::of(applicants->entries[0]);
-        const GuestPtr<uint16_t> claims = GuestPtr<uint16_t>::of(applicants->claims[0]);
+        const GuestPtr<ApplicantEntry> entries = ptrTo(applicants->entries);
+        const GuestPtr<uint16_t> claims = ptrTo(applicants->claims);
         for (int i = 0; i < applicants->count; ++i)
             claims[i] = globals::buildingType(entries[i].type)->claimC;
     }
@@ -260,8 +260,8 @@ namespace mm
     {
         for (int32_t axis = 0; axis < 3; ++axis)
         {
-            (GuestPtr<ps2f>::of(applicants->frameMatrix[3].x) + axis)[0] = point[axis];
-            (GuestPtr<ps2f>::of(applicants->cardMatrix[3].x) + axis)[0] = point[axis];
+            (ptrTo(applicants->frameMatrix[3].x) + axis)[0] = point[axis];
+            (ptrTo(applicants->cardMatrix[3].x) + axis)[0] = point[axis];
         }
         const ps2f depth = point[2];
         const auto scaled = [](float factor, ps2f value) { return sdk::fptosi(ps2f(factor) * value); };
@@ -279,7 +279,7 @@ namespace mm
     // Removes entry `index`, moving the later ones up, and frees the last slot.
     void Applicants_RemoveAt(GuestPtr<Applicants> applicants, int index)
     {
-        const GuestPtr<ApplicantEntry> entries = GuestPtr<ApplicantEntry>::of(applicants->entries[0]);
+        const GuestPtr<ApplicantEntry> entries = ptrTo(applicants->entries);
         int i = index;
         for (; i < applicants->count - 1; ++i)
             entries[i] = entries[i + 1];
@@ -423,7 +423,7 @@ namespace mm
         if (index >= 32)
             return 0;
         const GuestPtr<Family> record = Family_Get(family, 0);
-        const GuestPtr<ApplicantEntry> entry = GuestPtr<ApplicantEntry>::of(applicants->entries[index]);
+        const GuestPtr<ApplicantEntry> entry = ptrTo(applicants->entries[index]);
         entry->state = state;
         entry->family = family;
         entry->month = month;
@@ -450,7 +450,7 @@ namespace mm
     // otherwise it waits for the building to be built, moves the family in (mm_Family_AssignHome) and leaves the list.
     void Applicants_AssignToBuilding(GuestPtr<Applicants> applicants, GuestPtr<CityScene> city, int index)
     {
-        const GuestPtr<ApplicantEntry> entry = GuestPtr<ApplicantEntry>::of(applicants->entries[index]);
+        const GuestPtr<ApplicantEntry> entry = ptrTo(applicants->entries[index]);
         const auto setState = [&](uint16_t state) { entry->state = state; };
         const auto tick = [&] {
             const int32_t timer = entry->timer + 1;
@@ -744,12 +744,11 @@ namespace mm
             }
             index = clamped;
         };
-        const auto model = [&]() { return applicants->frameModel; };
         const auto lightAll = [&](GuestPtr<Vec4> colour) {
             for (uint32_t node = 0; node < 8; ++node)
-                A3DObject_ChangeLuminosity(model(), colour, globals::applicantNodeGroups[node]);
+                A3DObject_ChangeLuminosity(applicants->frameModel, colour, globals::applicantNodeGroups[node]);
         };
-        const auto lightFirst = [&](GuestPtr<Vec4> colour) { A3DObject_ChangeLuminosity(model(), colour, 0); };
+        const auto lightFirst = [&](GuestPtr<Vec4> colour) { A3DObject_ChangeLuminosity(applicants->frameModel, colour, 0); };
         const GuestPtr<Vec4> forward = frame.at(&Locals::forward), backward = frame.at(&Locals::backward);
         const GuestPtr<Vec4> settled = frame.at(&Locals::settled);
         if (applicants->rollDir == 0.0f)
@@ -829,8 +828,6 @@ namespace mm
         };
         static_assert(offsetof(Locals, colour) == 0x90 && offsetof(Locals, relit) == 0xA0 && sizeof(Locals) == 0xB0);
         port::GuestFrameOf<Locals> frame;
-        const auto cardModel = [applicants]() { return applicants->frameModel; };
-        const auto iconModel = [applicants]() { return applicants->cardModel; };
         const GuestPtr<Vec4> colour = frame.at(&Locals::colour), relit = frame.at(&Locals::relit);
         const uint8_t mode = applicants->enabled;
         if (mode == 0)
@@ -842,17 +839,17 @@ namespace mm
             if (count > 0)
             {
                 Applicants_DrawDetails(applicants);
-                A3D_Animate(cardModel(), 0, applicants->rollPhase);
+                A3D_Animate(applicants->frameModel, 0, applicants->rollPhase);
                 const int32_t relight = applicants->relight;
                 applicants->relight = 0;
                 if (relight != 0)
                 {
                     entryColour(applicants, applicants->top, relit);
-                    A3DObject_ChangeLuminosity(cardModel(), relit, 0);
+                    A3DObject_ChangeLuminosity(applicants->frameModel, relit, 0);
                     for (uint32_t node = 0; node < 8; ++node)
-                        A3DObject_ChangeLuminosity(cardModel(), relit, globals::applicantNodeGroups[node]);
+                        A3DObject_ChangeLuminosity(applicants->frameModel, relit, globals::applicantNodeGroups[node]);
                 }
-                A3DObject_Draw(cardModel());
+                A3DObject_Draw(applicants->frameModel);
                 const int32_t shown = applicants->count;
                 const int32_t before = applicants->shownCount;
                 applicants->shownCount = shown;
@@ -869,7 +866,7 @@ namespace mm
                         continue;
                     const uint32_t kind = applicants->entries[i].state;
                     const uint32_t node = globals::kApplicantFrameNodes[kind >= 4 && kind < 8 ? 1 : 0];
-                    const GuestPtr<Vec4> world = GuestPtr<Vec4>::of(iconModel()->model->nodes[node].slot.matrix[0]);
+                    const GuestPtr<Vec4> world = ptrTo(applicants->cardModel->model->nodes[node].slot.matrix);
                     Mat4_Copy(world, globals::kIdentityMatrix);
                     const Vec4 &card = applicants->cardMatrix[3];
                     const ps2f place = fromInt(i) * spacing;
@@ -884,7 +881,7 @@ namespace mm
                         world[3].z = (card.z + 0.001f * fromInt(distance)) - 0.03f;
                     }
                     entryColour(applicants, i, colour);
-                    Instance_DrawNode(iconModel(), colour, node, 0);
+                    Instance_DrawNode(applicants->cardModel, colour, node, 0);
                 }
                 const uint8_t marker = applicants->stateColour;
                 if (marker != 0xFF)
@@ -895,7 +892,7 @@ namespace mm
                     markerAt.x = frameAt.x + globals::kApplicantMarkerX[marker];
                     markerAt.y = frameAt.y;
                     markerAt.z = frameAt.z;
-                    Instance_DrawNode(iconModel(), colour, 2, 0);
+                    Instance_DrawNode(applicants->cardModel, colour, 2, 0);
                 }
             }
             else
@@ -904,7 +901,7 @@ namespace mm
                 frame->colour.y = 255.0f;
                 frame->colour.z = 255.0f;
                 colour->w = fromBits(12); // colour table entry 12
-                Instance_DrawMesh(iconModel(), applicants->frameMatrix, colour, 4, 0);
+                Instance_DrawMesh(applicants->cardModel, applicants->frameMatrix, colour, 4, 0);
             }
         }
         if (applicants->sliding != 0)
@@ -912,7 +909,7 @@ namespace mm
             Applicants_Layout(applicants);
             DmaList_QueueClearZ();
             entryColour(applicants, applicants->top, colour);
-            Instance_DrawNode(iconModel(), colour, 0, 0);
+            Instance_DrawNode(applicants->cardModel, colour, 0, 0);
         }
         if (applicants->cardShown != 0 && applicants->count != 0)
             TextBox_Draw(applicants->cardText);

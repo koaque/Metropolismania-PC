@@ -495,7 +495,7 @@ namespace mm
         };
         for (int i = 0; i < record->memberCount; ++i)
         {
-            const GuestPtr<FamilyMember> member = GuestPtr<FamilyMember>::of(record->members[0]) + i;
+            const GuestPtr<FamilyMember> member = ptrTo(record->members) + i;
             const uint32_t index = nextFreePerson(map);
             const GuestPtr<MapPerson> person = place(index);
             person->charType = member->charType;

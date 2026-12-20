@@ -119,10 +119,10 @@ namespace mm
                 EventQueue_InsertByPriority(queue, slot.as<EventQueueEntry>(), 6, 0);
             for (int i = 0; i < 2; ++i)
             {
-                const GuestPtr<GuestPtr<EventData>> talkAt = GuestPtr<GuestPtr<EventData>>::of(events->talks[i]);
+                const GuestPtr<GuestPtr<EventData>> talkAt = ptrTo(events->talks[i]);
                 const GuestPtr<EventData> talk = *talkAt;
                 if (talk->kind != 0)
-                    EventQueue_InsertByPriority(queue, GuestPtr<uint8_t>::of(talk->kind).as<EventQueueEntry>(), 6, 0);
+                    EventQueue_InsertByPriority(queue, ptrTo(talk->kind).as<EventQueueEntry>(), 6, 0);
                 sdk::operator_delete(*talkAt);
             }
             sdk::operator_delete(events->talks[2]);
@@ -263,7 +263,7 @@ namespace mm
     // claims call).
     int64_t Event_CallHandlerSlot(GuestPtr<EventMgr> events, GuestPtr<CityScene> city, int index, int arg)
     {
-        const GuestPtr<GuestPtr<EventData>> cell = GuestPtr<GuestPtr<EventData>>::of(events->talks[index]);
+        const GuestPtr<GuestPtr<EventData>> cell = ptrTo(events->talks[index]);
         const GuestPtr<EventType> row = globals::eventType((*cell)->kind);
         const uint32_t claimList = row->claimList;
         if (claimList != 0)
@@ -337,7 +337,7 @@ namespace mm
         // The finished event leaves the manager: its id goes back to the queue at `level` and its data is cleared.
         void returnEvent(GuestPtr<GuestPtr<EventData>> cell, uint32_t level)
         {
-            EventQueue_InsertByPriority(globals::eventQueue, GuestPtr<uint8_t>::of((*cell)->kind).as<EventQueueEntry>(),
+            EventQueue_InsertByPriority(globals::eventQueue, ptrTo((*cell)->kind).as<EventQueueEntry>(),
                                         level, 0);
             const GuestPtr<EventData> talk = *cell;
             sdk::memset(eventData(talk), 0, eventSize(talk));
@@ -348,7 +348,7 @@ namespace mm
     // for a type with level 4) as it was.
     void Event_Abort(GuestPtr<EventMgr> events, GuestPtr<CityScene> city, int index)
     {
-        const GuestPtr<GuestPtr<EventData>> cell = GuestPtr<GuestPtr<EventData>>::of(events->talks[index]);
+        const GuestPtr<GuestPtr<EventData>> cell = ptrTo(events->talks[index]);
         const GuestPtr<EventData> talk = *cell;
         const GuestPtr<EventType> row = globals::eventType(talk->kind);
         endEventHandler(row, talk, city);
@@ -363,7 +363,7 @@ namespace mm
     // register as the caller had it.
     void Event_Finish(GuestPtr<EventMgr> events, GuestPtr<CityScene> city, int index)
     {
-        const GuestPtr<GuestPtr<EventData>> cell = GuestPtr<GuestPtr<EventData>>::of(events->talks[index]);
+        const GuestPtr<GuestPtr<EventData>> cell = ptrTo(events->talks[index]);
         const GuestPtr<EventData> talk = *cell;
         const GuestPtr<EventType> row = globals::eventType(talk->kind);
         endEventHandler(row, talk, city);
@@ -389,7 +389,7 @@ namespace mm
     {
         // The queue's buckets (EventQueue): bucket k runs from entry starts[k] up to the start of k + 1. Each bucket is
         // kept in the order of the types' priorities (EventType.priority), lowest first.
-        GuestPtr<EventQueueEntry> entryAt(GuestPtr<EventQueue> queue, int32_t index) { return GuestPtr<EventQueueEntry>::of(queue->entries[0]) + index; }
+        GuestPtr<EventQueueEntry> entryAt(GuestPtr<EventQueue> queue, int32_t index) { return ptrTo(queue->entries) + index; }
 
         GuestPtr<EventQueueEntry> bucketBegin(GuestPtr<EventQueue> queue, int bucket) { return entryAt(queue, queue->starts[bucket]); }
 
@@ -522,7 +522,7 @@ namespace mm
         const GuestPtr<EventQueueEntry> end = bucketBegin(queue, 6);
         if (!(entry < end))
             return 0;
-        const GuestPtr<GuestPtr<EventData>> cell = GuestPtr<GuestPtr<EventData>>::of(events->talks[index]);
+        const GuestPtr<GuestPtr<EventData>> cell = ptrTo(events->talks[index]);
         do
         {
             if (entry->type == position && Event_CheckCondition(events, city, entry.field(&EventQueueEntry::type), person) != 0)
@@ -772,8 +772,8 @@ namespace mm
         const uint32_t counter = events->minute;
         if (minute == counter)
             return;
-        const GuestPtr<GuestPtr<EventData>> cellA = GuestPtr<GuestPtr<EventData>>::of(events->talks[0]);
-        const GuestPtr<GuestPtr<EventData>> cellB = GuestPtr<GuestPtr<EventData>>::of(events->talks[1]);
+        const GuestPtr<GuestPtr<EventData>> cellA = ptrTo(events->talks);
+        const GuestPtr<GuestPtr<EventData>> cellB = ptrTo(events->talks[1]);
         const auto talkKind = [&](GuestPtr<GuestPtr<EventData>> cell) { return (*cell)->kind; };
         port::GuestFrame<0x90> frame;
         // The tests handed to the queue's moves, where the original kept them in its frame.
@@ -1123,15 +1123,15 @@ namespace mm
     // by that member's name, cut to fit 24 characters and ended with a 0xC4 byte when it is cut. Built at 0x1C5990.
     GuestPtr<char> Event_FormatText(GuestPtr<EventMgr> events, int slot)
     {
-        const GuestPtr<EventSlot> entry = GuestPtr<EventSlot>::of(events->slots[slot]);
+        const GuestPtr<EventSlot> entry = ptrTo(events->slots[slot]);
         const uint32_t kind = entry->kind;
         const uint32_t familyB = entry->familyB;
-        const GuestPtr<char> title = GuestPtr<char>::of(globals::eventType(kind)->name);
+        const GuestPtr<char> title = ptrTo(globals::eventType(kind)->name);
         if (familyB == 0)
             return title;
         const GuestPtr<Family> family = Family_Get(familyB, 0);
         sdk::strcpy(globals::eventTextBuffer, title);
-        const GuestPtr<char> name = GuestPtr<char>::of(family->members[entry->memberB].surname);
+        const GuestPtr<char> name = ptrTo(family->members[entry->memberB].surname);
         const int length = sdk::strlen(globals::eventTextBuffer);
         const int nameLength = sdk::strlen(name);
         if (static_cast<uint32_t>(length + nameLength) < 25)
@@ -1161,7 +1161,7 @@ namespace mm
         };
         static_assert(offsetof(Locals, asked) == 0x88 && sizeof(Locals) == 0x90);
         port::GuestFrameOf<Locals> frame;
-        const GuestPtr<EventSlot> entry = GuestPtr<EventSlot>::of(events->slots[choice]);
+        const GuestPtr<EventSlot> entry = ptrTo(events->slots[choice]);
         const GuestPtr<MemberId> member = familyMember.as<MemberId>();
         const uint32_t family = member->family, index = member->member;
         if (entry->familyB == family && entry->memberB == index)
@@ -1191,7 +1191,7 @@ namespace mm
         int result = 2;
         for (uint32_t k = 0; k < 5; ++k)
         {
-            const GuestPtr<MemberId> list = GuestPtr<MemberId>::of(entry->joined[k]);
+            const GuestPtr<MemberId> list = ptrTo(entry->joined[k]);
             if (list->family == 0)
             {
                 const uint32_t checkType = type->handler;
@@ -1235,7 +1235,7 @@ namespace mm
     // bucket for the first entry whose type has no lower priority; the later buckets' starts move up one entry.
     void EventQueue_InsertByPriority(GuestPtr<EventQueue> queue, GuestPtr<EventQueueEntry> entry, int bucket, int start)
     {
-        const GuestPtr<EventQueueEntry> entries = GuestPtr<EventQueueEntry>::of(queue->entries[0]);
+        const GuestPtr<EventQueueEntry> entries = ptrTo(queue->entries);
         const auto priority = [](uint8_t type) { return globals::eventType(type)->priority; };
         GuestPtr<EventQueueEntry> slot = entries + (queue->starts[bucket] + start);
         const GuestPtr<EventQueueEntry> end = entries + queue->starts[bucket + 1];
@@ -1253,7 +1253,7 @@ namespace mm
     // counted from the entry) and the starts of buckets `bucket` + 1 to 8 move back one (the last is the count).
     void EventQueue_RemoveAt(GuestPtr<EventQueue> queue, int bucket, GuestPtr<EventQueueEntry> entry)
     {
-        const GuestPtr<EventQueueEntry> end = GuestPtr<EventQueueEntry>::of(queue->entries[0]) + queue->starts[8];
+        const GuestPtr<EventQueueEntry> end = ptrTo(queue->entries) + queue->starts[8];
         sdk::memmove(entry, entry + 1, (end - entry) * sizeof(EventQueueEntry));
         for (int i = bucket + 1; i < 9; ++i)
             --queue->starts[i];

@@ -24,7 +24,7 @@ namespace mm
             music.track = -1;
         bag->model = globals::bagModel;
         bag->state = 0;
-        bag->matrix = GuestPtr<Vec4>::of(bag->model->matrix[0]);
+        bag->matrix = ptrTo(bag->model->matrix);
         bag->matrix[2].z = 7.0f;
         bag->matrix[1].y = 7.0f;
         bag->matrix[0].x = 7.0f;
@@ -203,7 +203,7 @@ namespace mm
             return;
         }
         const GuestPtr<GoodsRecord> record = globals::goodsAt(group, slot->index);
-        TextBox_SetText(nameBox, GuestPtr<char>::of(record->text[0]), 0);
+        TextBox_SetText(nameBox, ptrTo(record->text), 0);
         GuestPtr<char> action;
         int32_t usable = 1;
         switch (record->kind)
@@ -404,9 +404,7 @@ namespace mm
         };
         static_assert(offsetof(Locals, text) == 0x40 && sizeof(Locals) == 0x80);
         port::GuestFrameOf<Locals> frame;
-        const auto setState = [&](int32_t state) { bag->state = state; };
         const auto selected = [&]() { return bag.field(&Bag::slots) + bag->cursor; };
-        const auto model = [&]() { return bag->model; };
         const auto hudBack = [&]() {
             city->shown[city_part::kPeople] = 1;
             city->shown[city_part::kCursor] = 1;
@@ -416,7 +414,7 @@ namespace mm
         {
         case kShut:
             bag->slide = 0.0f;
-            setState(kSlidesIn);
+            bag->state = kSlidesIn;
             city->shown[city_part::kPeople] = 0;
             city->shown[city_part::kCursor] = 0;
             city->applicants->enabled = 0;
@@ -426,10 +424,10 @@ namespace mm
         {
             bag->slide += 10.0f;
             slideBag(bag, bag->slide, globals::kBagShown);
-            A3D_Animate(model(), 0, bag->slide);
+            A3D_Animate(bag->model, 0, bag->slide);
             if (bag->slide < 120.0f)
                 break;
-            setState(kOpen);
+            bag->state = kOpen;
             const GuestPtr<ListMenu> list = lifetime::create(ListMenu_ctor, 6, 16, 295, 90, 60, 0xFF0000);
             bag->list = list;
             bag->list->canSelect = 0;
@@ -465,7 +463,7 @@ namespace mm
             {
                 if (selected()->group != 0)
                 {
-                    setState(kThrowAway);
+                    bag->state = kThrowAway;
                     const GuestPtr<MenuWin> question = lifetime::create(MenuWin_ctor);
                     bag->question = question;
                     MenuWin_Open(bag->question, 0, 2);
@@ -475,7 +473,7 @@ namespace mm
             }
             else if ((Pad_Pressed(0) & pad::kTriangle) != 0)
             {
-                setState(kSlidesOut);
+                bag->state = kSlidesOut;
                 bag->slide = 120.0f;
                 lifetime::destroy(bag->list, ListMenu_dtor);
                 lifetime::destroyVirtual(bag->question);
@@ -489,11 +487,11 @@ namespace mm
             break;
         case kSlidesOut:
             bag->slide -= 10.0f;
-            A3D_Animate(model(), 0, bag->slide);
+            A3D_Animate(bag->model, 0, bag->slide);
             slideBag(bag, bag->slide, globals::kBagShown);
             if (bag->slide <= 0.0f)
             {
-                setState(kShut);
+                bag->state = kShut;
                 CityScene_PopMode(city);
                 hudBack();
             }
@@ -504,7 +502,7 @@ namespace mm
             if (callVirtual<int>(bag->question, &WidgetVtable::isIdle) == 0)
                 break;
             const int32_t answer = bag->question->choice;
-            setState(kOpen);
+            bag->state = kOpen;
             lifetime::destroyVirtual(bag->question);
             if (answer == 0)
             {
@@ -538,25 +536,25 @@ namespace mm
         case kPutAway:
             bag->slide -= 10.0f;
             slideBag(bag, bag->slide, globals::kBagAway);
-            A3D_Animate(model(), 0, bag->slide);
+            A3D_Animate(bag->model, 0, bag->slide);
             if (bag->slide <= 0.0f)
             {
                 city->shown[city_part::kPeople] = 1;
                 CityScene_PushMode(city, city_mode::kPlaceGoods);
                 Player_SetMode(city->player, player_mode::kPlaceGoods);
-                setState(kPlacing);
+                bag->state = kPlacing;
             }
             break;
         case kComesBack:
             bag->slide += 10.0f;
             slideBag(bag, bag->slide, globals::kBagAway);
-            A3D_Animate(model(), 0, bag->slide);
+            A3D_Animate(bag->model, 0, bag->slide);
             if (bag->slide < 120.0f)
                 break;
             Notice_Clear(city->notice);
             city->shown[city_part::kPeople] = 0;
             CityScene_PopMode(city);
-            setState(kOpen);
+            bag->state = kOpen;
             break;
         default:
             break;

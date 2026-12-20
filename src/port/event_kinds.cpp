@@ -113,7 +113,7 @@ namespace mm
         data->actor.object = kNoObject;
         data->actor.family = globals::firstFamily(types::kBossHome);
         data->actor.member = 0;
-        GuestPtr<int32_t> out = GuestPtr<int32_t>::of(adoption->applicants[0]); // runs on past the ten words like the original
+        GuestPtr<int32_t> out = ptrTo(adoption->applicants); // runs on past the ten words like the original
         for (uint32_t family = 0; family < kFamilies; ++family)
         {
             if (Applicants_Find(city->applicants, family) == 0)
@@ -123,7 +123,7 @@ namespace mm
         }
         for (int i = 0; i < 6; ++i)
             frame->specialists[i] = globals::kClaimSpecialists[i];
-        return sdk::memcpy(GuestPtr<void>::of(adoption->specialists), frame.at(&Locals::specialists), 24).address;
+        return sdk::memcpy(ptrTo(adoption->specialists), frame.at(&Locals::specialists), 24).address;
     }
 
     // The boss' lessons (jump table 0x1BA780). He phones about each (phases 1, 4, 7, 10, 13 and 15: the call waits 60 minutes, plus
@@ -136,7 +136,7 @@ namespace mm
     void EvAdoption_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         const GuestPtr<EvAdoptionData> adoption = data.as<EvAdoptionData>();
-        const GuestPtr<ActorRef> boss = GuestPtr<ActorRef>::of(data->actor);
+        const GuestPtr<ActorRef> boss = ptrTo(data->actor);
         const auto phones = [&] {
             if (EvActor_Phone(city, boss) == 0)
                 return false;
@@ -242,7 +242,7 @@ namespace mm
                 break;
             }
             port::GuestLocal<uint32_t> count;
-            const GuestPtr<ClaimSpecialist> specialists = GuestPtr<ClaimSpecialist>::of(adoption->specialists[0]);
+            const GuestPtr<ClaimSpecialist> specialists = ptrTo(adoption->specialists);
             for (int list = 0; list < 80; ++list)
             {
                 const GuestPtr<uint16_t> items = Map_GetTileList(city->map, list, count);
@@ -348,7 +348,7 @@ namespace mm
             return !road ? 1 : !housing ? 0 : 2;
         }
         case 1:
-            for (GuestPtr<int32_t> entry = GuestPtr<int32_t>::of(adoption->applicants[0]); *entry != 0; ++entry)
+            for (GuestPtr<int32_t> entry = ptrTo(adoption->applicants); *entry != 0; ++entry)
                 if (*entry == actor->family)
                     return 1;
             return 0;
@@ -356,7 +356,7 @@ namespace mm
             return adoption->specialists[5].claim == 0 ? 1 : 0;
         case 3:
         {
-            const GuestPtr<ClaimSpecialist> specialists = GuestPtr<ClaimSpecialist>::of(adoption->specialists[0]);
+            const GuestPtr<ClaimSpecialist> specialists = ptrTo(adoption->specialists);
             const int32_t index = adoption->pick;
             const GuestPtr<ClaimSpecialist> specialist = specialists + index;
             CityScene_AddApplicantFamily(city, familyFor(specialist), 1);
@@ -368,13 +368,13 @@ namespace mm
         case 5:
         {
             int32_t room = 0x20 - city->applicants->count;
-            for (GuestPtr<ClaimSpecialist> specialist = GuestPtr<ClaimSpecialist>::of(adoption->specialists[1]); room >= 0; ++specialist, --room)
+            for (GuestPtr<ClaimSpecialist> specialist = ptrTo(adoption->specialists[1]); room >= 0; ++specialist, --room)
                 if (specialist->claim == 0)
                     return 0;
             return 1;
         }
         case 6:
-            for (GuestPtr<ClaimSpecialist> specialist = GuestPtr<ClaimSpecialist>::of(adoption->specialists[0]); specialist->claim != 0; ++specialist)
+            for (GuestPtr<ClaimSpecialist> specialist = ptrTo(adoption->specialists); specialist->claim != 0; ++specialist)
                 CityScene_AddApplicantFamily(city, familyFor(specialist), 1);
             return 0;
         default:
@@ -464,7 +464,7 @@ namespace mm
             break;
         case 2:
         case 4:
-            if (EvActor_Phone(city, GuestPtr<ActorRef>::of(data->actor)) == 0)
+            if (EvActor_Phone(city, ptrTo(data->actor)) == 0)
                 break;
             ad->callMinutes = 60;
             ++data->var;
@@ -518,7 +518,7 @@ namespace mm
     int EvAdvertise_Answer(GuestPtr<EventData> data, GuestPtr<CityScene> city, GuestPtr<ActorRef> actor, int mode)
     {
         const GuestPtr<EvAdvertiseData> ad = data.as<EvAdvertiseData>();
-        const GuestPtr<MemberId> first = GuestPtr<MemberId>::of(ad->visitors[0]), end = first + 15;
+        const GuestPtr<MemberId> first = ptrTo(ad->visitors), end = first + 15;
         const auto told = [&](GuestPtr<MemberId> entry) { return entry->family == actor->family && entry->member == actor->member; };
         const auto count = [&] { return ad->visitorCount; };
         switch (mode)
@@ -538,7 +538,7 @@ namespace mm
             {
                 if (entry->family == 0)
                 {
-                    if (EvAdvertise_ClaimsMatch(city, actor, GuestPtr<ActorRef>::of(data->actor)) == 0)
+                    if (EvAdvertise_ClaimsMatch(city, actor, ptrTo(data->actor)) == 0)
                         continue;
                     return Map_GetRecord(city->map, data->actor.object)->occupants < 15 ? 2 : 1;
                 }
@@ -565,7 +565,7 @@ namespace mm
                 if (told(entry))
                     return 0;
             }
-            EvActor_MoveTo(city, actor, GuestPtr<ActorRef>::of(data->actor), 1);
+            EvActor_MoveTo(city, actor, ptrTo(data->actor), 1);
             ad->visitorCount = count() + 1;
             if (count() >= 15)
                 data->var = 4;
@@ -575,7 +575,7 @@ namespace mm
                 return 2;
             return count() >= 5 ? 1 : 0;
         case 4:
-            Family_AddFriendship(actor->family, actor->member, GuestPtr<int32_t>::of(city->approval), 3 * count());
+            Family_AddFriendship(actor->family, actor->member, ptrTo(city->approval), 3 * count());
             return 0;
         default:
             return 0;
@@ -823,7 +823,7 @@ namespace mm
     void EvAlien_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         const GuestPtr<EvAlienData> ev = data.as<EvAlienData>();
-        const auto actor = [&](int i) { return GuestPtr<ActorRef>::of(ev->actors[i]); };
+        const auto actor = [&](int i) { return ptrTo(ev->actors[i]); };
         const GuestPtr<ActorRef> child = actor(alien_cast::kChild);
         const auto advance = [&] { ++data->var; };
         switch (data->var)
@@ -965,7 +965,7 @@ namespace mm
         if (mode != 0)
             return 0;
         const GuestPtr<EvEscortData> escort = data.as<EvEscortData>();
-        const int distance = Player_DistanceToBuilding(city, GuestPtr<ActorRef>::of(data->actor));
+        const int distance = Player_DistanceToBuilding(city, ptrTo(data->actor));
         int state;
         if (distance < 2)
             state = 4;
@@ -1582,7 +1582,7 @@ namespace mm
         case 28: // he does
             if (city->monthCount < cult->waitMonth || city->clock < cult->waitTime)
                 break;
-            if (EvActor_Phone(city, GuestPtr<ActorRef>::of(data->actor)) == 0)
+            if (EvActor_Phone(city, ptrTo(data->actor)) == 0)
                 break;
             ++data->var;
             cult->callMinutes = 60;
@@ -1647,7 +1647,7 @@ namespace mm
                 const int32_t number = globals::kCultTrioForAnswer[k];
                 if (number == 0)
                     return 0;
-                if (actor->family != (GuestPtr<ActorRef>::of(cult->actors[0]) + number)->family)
+                if (actor->family != (ptrTo(cult->actors) + number)->family)
                     continue;
                 const int32_t bit = 1 << k;
                 const int32_t bits = cult->metBits;
@@ -1773,7 +1773,7 @@ namespace mm
             break;
         case 2:
         case 5: // too late: the shop phones
-            if (EvActor_Phone(city, GuestPtr<ActorRef>::of(data->actor)) == 0) // the shop
+            if (EvActor_Phone(city, ptrTo(data->actor)) == 0) // the shop
                 break;
             delivery->callMinutes = 60;
             ++data->var;
@@ -1872,7 +1872,7 @@ namespace mm
     int EvEscort_Start(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         markBuilding(city, data->actor.object);
-        const GuestPtr<ActorRef> actor = GuestPtr<ActorRef>::of(data->actor);
+        const GuestPtr<ActorRef> actor = ptrTo(data->actor);
         EvActor_FollowPlayer(city, actor);
         const int distance = Player_DistanceToBuilding(city, actor);
         data.as<EvEscortData>()->distance = distance;
@@ -1886,7 +1886,7 @@ namespace mm
     void EvEscort_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         const GuestPtr<EvEscortData> escort = data.as<EvEscortData>();
-        const GuestPtr<ActorRef> actor = GuestPtr<ActorRef>::of(data->actor);
+        const GuestPtr<ActorRef> actor = ptrTo(data->actor);
         bool arrived = false;
         ++escort->minutes;
         if (escort->minutes >= 10)
@@ -1943,7 +1943,7 @@ namespace mm
     void EvEscort_End(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         releaseWantHolds(data, city, 1);
-        EvActor_StopFollowing(city, GuestPtr<ActorRef>::of(data->actor));
+        EvActor_StopFollowing(city, ptrTo(data->actor));
         unmarkBuilding(city, data->actor.object);
     }
 
@@ -2476,7 +2476,7 @@ namespace mm
                 message->callPosted = 0;
                 return true;
             }
-            if (data->var != 1 || EvActor_Phone(city, GuestPtr<ActorRef>::of(data->actor)) == 0)
+            if (data->var != 1 || EvActor_Phone(city, ptrTo(data->actor)) == 0)
                 return false;
             ++data->var;
             message->callPosted = 1;
@@ -2641,7 +2641,7 @@ namespace mm
         if (!found)
             return 0;
         const GuestPtr<EvNoodlesData> noodles = data.as<EvNoodlesData>();
-        for (GuestPtr<ActorRef> actor = GuestPtr<ActorRef>::of(noodles->actors[0]); actor < GuestPtr<ActorRef>::of(noodles->actors[0]) + noodle_cast::kCount; ++actor)
+        for (GuestPtr<ActorRef> actor = ptrTo(noodles->actors); actor < ptrTo(noodles->actors) + noodle_cast::kCount; ++actor)
         {
             actor->person = kNoPerson;
             actor->object = kNoObject;
@@ -2651,14 +2651,14 @@ namespace mm
             if (reporters[k] == 0)
                 continue;
             const GuestPtr<MapPerson> reporter{reporters[k]};
-            const GuestPtr<ActorRef> actor = GuestPtr<ActorRef>::of(noodles->actors[noodle_cast::kReporters]) + k;
+            const GuestPtr<ActorRef> actor = ptrTo(noodles->actors[noodle_cast::kReporters]) + k;
             actor->person = reporter->index;
             actor->object = reporter->home;
             actor->family = reporter->family;
             actor->member = reporter->member;
         }
         for (uint32_t k = 0; k < 3; ++k)
-            (GuestPtr<ActorRef>::of(noodles->actors[noodle_cast::kOffices]) + k)->object = offices[k];
+            (ptrTo(noodles->actors[noodle_cast::kOffices]) + k)->object = offices[k];
         return 1;
     }
 
@@ -3425,7 +3425,7 @@ namespace mm
         globals::shoppingSerial = serial + 1;
         if (serial + 1 >= globals::shoppingListCount)
             globals::shoppingSerial = 0;
-        sdk::memcpy(frame.at(&Locals::wanted), GuestPtr<uint16_t>::of(list->goods[0]), 8);
+        sdk::memcpy(frame.at(&Locals::wanted), ptrTo(list->goods), 8);
         int remaining = 0;
         while (remaining < 4 && frame->wanted[remaining] != 0)
             ++remaining;
@@ -3461,7 +3461,7 @@ namespace mm
                         if (wanted == 0 || wanted != goods->name)
                             continue;
                         frame->wanted[k] = 0;
-                        const GuestPtr<ActorRef> slot = GuestPtr<ActorRef>::of(shopping->actors[0]) + (k + shopping_cast::kSellers);
+                        const GuestPtr<ActorRef> slot = ptrTo(shopping->actors) + (k + shopping_cast::kSellers);
                         slot->object = obj->id;
                         slot->family = obj->family;
                         slot->member = 0;
@@ -3492,7 +3492,7 @@ namespace mm
     void EvShopping_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         const GuestPtr<EvShoppingData> shopping = data.as<EvShoppingData>();
-        const GuestPtr<ActorRef> customer = GuestPtr<ActorRef>::of(data->actor);
+        const GuestPtr<ActorRef> customer = ptrTo(data->actor);
         EvActor_MoveTo(city, customer, customer, 0);
         const auto time = [&] { return static_cast<int>(globals::eventTypeCopy(data->kind)->finishAt); };
         const auto phone = [&] {
@@ -3574,7 +3574,7 @@ namespace mm
     int EvShopping_Answer(GuestPtr<EventData> data, GuestPtr<CityScene> city, GuestPtr<ActorRef>, int mode)
     {
         const GuestPtr<EvShoppingData> shopping = data.as<EvShoppingData>();
-        const GuestPtr<uint16_t> goods = GuestPtr<uint16_t>::of(globals::shoppingList(shopping->shop)->goods[0]);
+        const GuestPtr<uint16_t> goods = ptrTo(globals::shoppingList(shopping->shop)->goods);
         const auto bag = [&] { return city->bag; };
         switch (mode)
         {
@@ -3666,7 +3666,7 @@ namespace mm
     void EvShoppingTogether_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         const GuestPtr<EvShoppingTogetherData> ev = data.as<EvShoppingTogetherData>();
-        const GuestPtr<ActorRef> resident = GuestPtr<ActorRef>::of(ev->actors[together_cast::kResident]), shop = GuestPtr<ActorRef>::of(ev->actors[together_cast::kShop]);
+        const GuestPtr<ActorRef> resident = ptrTo(ev->actors[together_cast::kResident]), shop = ptrTo(ev->actors[together_cast::kShop]);
         // The player is three tiles ahead or more: every tenth minute the resident calls after them.
         const auto farOff = [&] {
             if (Player_DistanceToPerson(city, resident) < 3.0f)
@@ -3839,7 +3839,7 @@ namespace mm
     void EvThief_Update(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
         const GuestPtr<EvThiefData> ev = data.as<EvThiefData>();
-        const auto actor = [&](int i) { return GuestPtr<ActorRef>::of(ev->actors[i]); };
+        const auto actor = [&](int i) { return ptrTo(ev->actors[i]); };
         const GuestPtr<ActorRef> thief = actor(thief_cast::kThief), officer = actor(thief_cast::kOfficer);
         const GuestPtr<ActorRef> partner = actor(thief_cast::kPartner), victim = actor(thief_cast::kVictim);
         const auto advance = [&](int step) { data->var += step; };
@@ -4153,7 +4153,7 @@ namespace mm
         }
         if (data->var != 1 || city->monthCount == man->month || city->clock < clockTime(9))
             return;
-        if (EvActor_Phone(city, GuestPtr<ActorRef>::of(data->actor)) == 0)
+        if (EvActor_Phone(city, ptrTo(data->actor)) == 0)
             return;
         man->minutes = 60;
         ++data->var;

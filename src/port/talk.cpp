@@ -20,7 +20,7 @@ namespace mm
 
     GuestPtr<TalkSession> Talk_ctor(GuestPtr<TalkSession> talk)
     {
-        Widget_ctor(GuestPtr<Widget>::of(talk->base));
+        Widget_ctor(ptrTo(talk->base));
         talk->base.vtable = globals::kTalkVtable;
         talk->city = null;
         talk->view = null;
@@ -325,7 +325,6 @@ namespace mm
             store(frame.at(&Locals::distance), vf(9));
             isNear = frame->distance.x <= 20.0f;
         }
-        const auto cityNow = [&]() { return talk->city; };
         if (byFamily == 0)
         {
             if (talk->peopleInside != 0)
@@ -333,43 +332,43 @@ namespace mm
                 if (talk->person == kNoPerson)
                 {
                     if (isMyHome != 0)
-                        talk->view = lifetime::createSized(0x2A0, MyHome_ctor, cityNow(), talk->building);
+                        talk->view = lifetime::createSized(0x2A0, MyHome_ctor, talk->city, talk->building);
                     else if (isNear)
-                        talk->view = lifetime::createSized(0x290, TalkBldgNear_ctor, cityNow(), talk->building);
+                        talk->view = lifetime::createSized(0x290, TalkBldgNear_ctor, talk->city, talk->building);
                     else
-                        talk->view = lifetime::createSized(0x290, TalkBldgFar_ctor, cityNow(), talk->building);
+                        talk->view = lifetime::createSized(0x290, TalkBldgFar_ctor, talk->city, talk->building);
                     talk->singleTarget = 0;
                 }
                 else
                 {
                     if (isNear)
-                        talk->view = lifetime::createSized(0x2A0, TalkOccupantNear_ctor, cityNow(), talk->building, talk->person);
+                        talk->view = lifetime::createSized(0x2A0, TalkOccupantNear_ctor, talk->city, talk->building, talk->person);
                     else
-                        talk->view = lifetime::createSized(0x2A0, TalkOccupantFar_ctor, cityNow(), talk->building, talk->person);
+                        talk->view = lifetime::createSized(0x2A0, TalkOccupantFar_ctor, talk->city, talk->building, talk->person);
                     talk->singleTarget = 1;
                 }
             }
             else
             {
                 if (isNear)
-                    talk->view = lifetime::createSized(0x2A0, TalkPersonNear_ctor, cityNow(), talk->person);
+                    talk->view = lifetime::createSized(0x2A0, TalkPersonNear_ctor, talk->city, talk->person);
                 else
-                    talk->view = lifetime::createSized(0x2A0, TalkPersonFar_ctor, cityNow(), talk->person);
+                    talk->view = lifetime::createSized(0x2A0, TalkPersonFar_ctor, talk->city, talk->person);
                 talk->singleTarget = 1;
             }
         }
         else if (talk->member == 6)
         {
-            talk->view = lifetime::createSized(0x270, TalkPhoneFamily_ctor, cityNow(), talk->family);
+            talk->view = lifetime::createSized(0x270, TalkPhoneFamily_ctor, talk->city, talk->family);
             talk->singleTarget = 0;
         }
         else
         {
-            talk->view = lifetime::createSized(0x2A0, TalkPhoneMember_ctor, cityNow(), talk->family, talk->member);
+            talk->view = lifetime::createSized(0x2A0, TalkPhoneMember_ctor, talk->city, talk->family, talk->member);
             talk->singleTarget = 1;
         }
         callVirtual(talk->view, &WidgetVtable::open);
-        talk->conversation = lifetime::create(TalkConv_ctor, cityNow()).as<Widget>();
+        talk->conversation = lifetime::create(TalkConv_ctor, talk->city).as<Widget>();
         Widget_Open(talk.as<Widget>());
         city->shown[city_part::kPeople] = 0;
         city->shown[city_part::kCursor] = 0;
@@ -414,7 +413,7 @@ namespace mm
     // entered (state 8), the name entry.
     void TalkConv_Draw(GuestPtr<TalkConv> conv, int pass)
     {
-        MsgWin_Draw(GuestPtr<MsgWin>::of(conv->base), pass);
+        MsgWin_Draw(ptrTo(conv->base), pass);
         callVirtual(conv->menu, &WidgetVtable::draw, pass);
         callVirtual(conv->card, &WidgetVtable::draw, pass);
         if (conv->panel)
@@ -462,7 +461,7 @@ namespace mm
         {
             conv->script = Words_LoadForFamily(target, buildingOrMember, origin, conv->city);
             TalkCard_Show(conv->card, kNoPerson, target, buildingOrMember, slot);
-            charType = (GuestPtr<FamilyMember>::of(Family_Get(target, 0)->members[0]) + buildingOrMember)->charType;
+            charType = (ptrTo(Family_Get(target, 0)->members) + buildingOrMember)->charType;
             conv->family = target;
             conv->member = buildingOrMember;
             conv->peopleInside = 1;
@@ -546,8 +545,8 @@ namespace mm
                     const GuestPtr<MapPerson> person = city->map->people + conv->person;
                     const bool asleep = origin != 2 && origin != 3 && conv->peopleInside != 0 && person->activity == activity::kAsleep;
                     if (!asleep)
-                        TalkStatus_AddFriendshipAfterBreak(person->family, person->member, GuestPtr<uint8_t>::of(person->status), points(person->charType),
-                                             GuestPtr<int32_t>::of(city->approval));
+                        TalkStatus_AddFriendshipAfterBreak(person->family, person->member, ptrTo(person->status), points(person->charType),
+                                             ptrTo(city->approval));
                 }
                 else
                 {
@@ -555,9 +554,9 @@ namespace mm
                     if (origin == 3 || Schedule_MemberActivity(city, family, member) != 5)
                     {
                         const GuestPtr<Family> record = Family_Get(family, 0);
-                        const GuestPtr<FamilyMember> who = GuestPtr<FamilyMember>::of(record->members[0]) + member;
+                        const GuestPtr<FamilyMember> who = ptrTo(record->members) + member;
                         MemberStatus_AddFriendshipAfterBreak(family, member, points(who->charType),
-                                               GuestPtr<int32_t>::of(city->approval));
+                                               ptrTo(city->approval));
                     }
                 }
                 conv->ended = 1;
@@ -594,9 +593,9 @@ namespace mm
             if (origin != 2 && origin != 3 && conv->peopleInside != 0 && person->activity == activity::kAsleep)
                 return;
             if (conv->ended != 0 || Words_FriendshipChanged() != 0)
-                TalkStatus_RecordTalk(GuestPtr<uint8_t>::of(person->status));
+                TalkStatus_RecordTalk(ptrTo(person->status));
             else
-                lowerLevel(GuestPtr<uint8_t>::of(person->status));
+                lowerLevel(ptrTo(person->status));
             return;
         }
         if (origin != 3 && Schedule_MemberActivity(city, conv->family, conv->member) == 5)
@@ -723,7 +722,7 @@ namespace mm
     // status, 2 with a middle status, 1 with a low one.
     void TalkCard_Show(GuestPtr<TalkCard> card, int person, int family, int member, int slot)
     {
-        Widget_Open(GuestPtr<Widget>::of(card->base));
+        Widget_Open(ptrTo(card->base));
         card->person = person;
         card->family = family;
         card->member = member;
@@ -843,7 +842,7 @@ namespace mm
         GuestPtr<FamilyMember> member;
         if (card->person == kNoPerson)
         {
-            const GuestPtr<FamilyMember> who = GuestPtr<FamilyMember>::of(Family_Get(card->family, 0)->members[0]) + card->member;
+            const GuestPtr<FamilyMember> who = ptrTo(Family_Get(card->family, 0)->members) + card->member;
             charType = who->charType;
             variant = who->look;
             member = who;
@@ -854,13 +853,13 @@ namespace mm
             Map_GetRecord(card->city->map, person->home);
             const GuestPtr<Family> family = Family_Get(person->family, 0);
             charType = person->charType;
-            member = GuestPtr<FamilyMember>::of(family->members[0]) + person->member;
+            member = ptrTo(family->members) + person->member;
             variant = person->flags & person_flag::kLook;
         }
         const int friendship = sdk::fptosi(card->friendship);
         const uint32_t tier = friendship <= 0 ? 0 : (friendship < 24 ? 1 : (friendship < 48 ? 2 : (friendship < 100 ? 3 : 4)));
         Text_FormatPadded(number, member->age, 2);
-        sdk::sprintf(line, globals::kTalkCardName, GuestPtr<char>::of(member->givenName), GuestPtr<char>::of(member->surname), number);
+        sdk::sprintf(line, globals::kTalkCardName, ptrTo(member->givenName), ptrTo(member->surname), number);
         TextBox_SetText(card->upperText, line, 0);
         sdk::sprintf(line, globals::kTalkCardLine, globals::talkTierTexts[tier]);
         const GuestPtr<uint16_t> profiles = globals::profileBlock;
@@ -972,13 +971,13 @@ namespace mm
 
     void TalkMoney_Closing(GuestPtr<TalkMoney> money)
     {
-        if (widgetStep(GuestPtr<Widget>::of(money->base), 0.1f) != 0)
+        if (widgetStep(ptrTo(money->base), 0.1f) != 0)
             money->base.state = widget_state::kIdle;
     }
 
     void TalkMoney_Opening(GuestPtr<TalkMoney> money)
     {
-        if (widgetStep(GuestPtr<Widget>::of(money->base), 0.1f) != 0)
+        if (widgetStep(ptrTo(money->base), 0.1f) != 0)
             money->base.state = widget_state::kActive;
     }
 
@@ -1003,7 +1002,7 @@ namespace mm
     // a grey colour and its packet, no windows yet and every person slot idle (animation 7).
     GuestPtr<TalkView> TalkView_ctor(GuestPtr<TalkView> view, GuestPtr<CityScene> city)
     {
-        Widget_ctor(GuestPtr<Widget>::of(view->base));
+        Widget_ctor(ptrTo(view->base));
         view->base.vtable = globals::kTalkViewVtable;
         view->forcedChoice = -1;
         view->forceLit = 0;
@@ -1145,8 +1144,8 @@ namespace mm
         back->y = 0.0f;
         back->z = 0.4f;
         back->w = 0.0f;
-        vf(4) = load(GuestPtr<Vec4>::of(view->target));
-        vf(5) = load(GuestPtr<Vec4>::of(view->eye));
+        vf(4) = load(ptrTo(view->target));
+        vf(5) = load(ptrTo(view->eye));
         set(vf(4), sub(vf(4), vf(5)), XYZW);
         store(direction, vf(4));
         direction->y = 0.0f;
@@ -1196,7 +1195,7 @@ namespace mm
         }
         else
         {
-            Math_MulMatVecVu0(eye, turn, GuestPtr<Vec4>::of(btype->talkEye));
+            Math_MulMatVecVu0(eye, turn, ptrTo(btype->talkEye));
         }
         vf(4) = load(target);
         vf(5) = load(eye);
@@ -1354,9 +1353,9 @@ namespace mm
         }
 
         // The view's animation state and time of person slot `slot`, handed to a class's draw.
-        GuestPtr<int32_t> animSlots(GuestPtr<TalkView> view, int slot) { return GuestPtr<int32_t>::of(view->anim[0]) + slot; }
+        GuestPtr<int32_t> animSlots(GuestPtr<TalkView> view, int slot) { return ptrTo(view->anim) + slot; }
 
-        GuestPtr<ps2f> animTimes(GuestPtr<TalkView> view, int slot) { return GuestPtr<ps2f>::of(view->animTime[0]) + slot; }
+        GuestPtr<ps2f> animTimes(GuestPtr<TalkView> view, int slot) { return ptrTo(view->animTime) + slot; }
 
         // After the person's draw: its first animation slot, when it has run out its time, returns to the idle animation.
         void idleAfterDraw(GuestPtr<TalkView> view)
@@ -1376,14 +1375,14 @@ namespace mm
         if (!who)
             return;
         const GuestPtr<CharClass> cls = globals::charClass(who->charType);
-        Dma_AppendCall(GuestPtr<uint8_t>::of(view->packet[0]));
+        Dma_AppendCall(ptrTo(view->packet));
         const GuestPtr<Vec4> matrix = frame.local<Vec4>(0x90);
         Mat4_Copy(matrix, globals::kIdentityMatrix);
         setTalkPlace(matrix[3]);
         if ((cls->flags & class_flag::kSmallChild) != 0)
         {
             const GuestPtr<A3DObject> model = view->personModel;
-            Mat4_Copy(GuestPtr<Vec4>::of(model->matrix[0]), globals::kIdentityMatrix);
+            Mat4_Copy(ptrTo(model->matrix), globals::kIdentityMatrix);
             copyPlace(model->matrix[3], matrix[3]);
             Instance_DrawModel(view->personModel, globals::kDefaultColour, 0, 0);
             matrix[3].y -= 0.15f;
@@ -1401,7 +1400,7 @@ namespace mm
         if (!who)
             return;
         const GuestPtr<CharClass> cls = globals::charClass(who->charType);
-        Dma_AppendCall(GuestPtr<uint8_t>::of(view->packet[0]));
+        Dma_AppendCall(ptrTo(view->packet));
         const GuestPtr<Vec4> matrix = frame.local<Vec4>(0x60);
         sdk::sceVu0RotMatrixY(matrix, globals::kIdentityMatrix, angle);
         matrix[3].x = who->x;
@@ -1505,14 +1504,14 @@ namespace mm
         if (!record)
             return;
         const GuestPtr<CharClass> cls = globals::charClass(record->members[member].charType);
-        Dma_AppendCall(GuestPtr<uint8_t>::of(view->packet[0]));
+        Dma_AppendCall(ptrTo(view->packet));
         const GuestPtr<Vec4> matrix = frame.local<Vec4>(0xA0);
         Mat4_Copy(matrix, globals::kIdentityMatrix);
         setTalkPlace(matrix[3]);
         if ((cls->flags & class_flag::kSmallChild) != 0)
         {
             const GuestPtr<A3DObject> model = view->personModel;
-            Mat4_Copy(GuestPtr<Vec4>::of(model->matrix[0]), globals::kIdentityMatrix);
+            Mat4_Copy(ptrTo(model->matrix), globals::kIdentityMatrix);
             copyPlace(model->matrix[3], matrix[3]);
             Instance_DrawModel(view->personModel, globals::kDefaultColour, 0, 0);
             const ps2f dropped = matrix[3].y - 0.15f;
@@ -1647,7 +1646,7 @@ namespace mm
         // seed (the square root of its float through VU0, whose bits modulo 90 give the frames).
         const auto drawAway = [&](int seed, GuestPtr<Vec4> phaseAt) {
             const GuestPtr<A3DObject> model = view->awayModel;
-            Mat4_Copy(GuestPtr<Vec4>::of(model->matrix[0]), globals::kIdentityMatrix);
+            Mat4_Copy(ptrTo(model->matrix), globals::kIdentityMatrix);
             copyPlace(model->matrix[3], *pos);
             phaseAt->x = fromBits(seed);
             vf(4) = load(phaseAt);
@@ -1678,7 +1677,7 @@ namespace mm
             if ((cls->flags & class_flag::kSmallChild) != 0)
             {
                 const GuestPtr<A3DObject> model = view->personModel;
-                Mat4_Copy(GuestPtr<Vec4>::of(model->matrix[0]), globals::kIdentityMatrix);
+                Mat4_Copy(ptrTo(model->matrix), globals::kIdentityMatrix);
                 copyPlace(model->matrix[3], *pos);
                 Instance_DrawModel(model, allAsleep ? globals::kTalkDimPerson : globals::kDefaultColour, 0, 0);
                 const ps2f lowered = row3.y - 0.15f;
@@ -1693,9 +1692,9 @@ namespace mm
         const auto drawLabel = [&](GuestPtr<FamilyMember> who, int row, int depth, int family, int member) {
             const GuestPtr<TextBox> box = view->nameBoxes[drawn];
             TextBox_SetPos(box, screenX(0x7060), screen::y(row), depth);
-            TextBox_SetText(box, GuestPtr<char>::of(who->givenName[0]), 0);
+            TextBox_SetText(box, ptrTo(who->givenName), 0);
             TextBox_AppendText(box, globals::kTalkTextSeparator, 0);
-            TextBox_AppendText(box, GuestPtr<char>::of(who->surname[0]), 0);
+            TextBox_AppendText(box, ptrTo(who->surname), 0);
             TextBox_Draw(box);
             const int band = Family_GetFriendshipBand(family, member);
             if (band != 0)
@@ -1812,7 +1811,7 @@ namespace mm
         // The far view of a building (allocated 0x2A0 bytes) keeps the camera to return to: the eye in the base
         // view's last 16 bytes (farReturnEye, over targetObject and targetPerson) and the target in returnTarget. The
         // building is `building` (TalkFarView).
-        GuestPtr<Vec4> farReturnEye(GuestPtr<TalkView> view) { return GuestPtr<Vec4>::of(view->farReturnEye); }
+        GuestPtr<Vec4> farReturnEye(GuestPtr<TalkView> view) { return ptrTo(view->farReturnEye); }
 
         int farBuilding(GuestPtr<TalkView> view) { return view.as<TalkFarView>()->building; }
     }
@@ -1834,7 +1833,7 @@ namespace mm
 
     namespace
     {
-        GuestPtr<Vec4> farReturnTarget(GuestPtr<TalkView> view) { return GuestPtr<Vec4>::of(view.as<TalkFarView>()->returnTarget); }
+        GuestPtr<Vec4> farReturnTarget(GuestPtr<TalkView> view) { return ptrTo(view.as<TalkFarView>()->returnTarget); }
 
         void cameraBack(GuestPtr<TalkView> view) { cameraAt(view, farReturnEye(view), farReturnTarget(view)); }
     }
@@ -1902,13 +1901,13 @@ namespace mm
     void TalkBldgFar_Open(GuestPtr<TalkView> view)
     {
         CityScene_StartFade(view->city, 8);
-        Widget_Open(GuestPtr<Widget>::of(view->base));
+        Widget_Open(ptrTo(view->base));
     }
 
     void TalkBldgFar_Close(GuestPtr<TalkView> view)
     {
         CityScene_StartFade(view->city, 8);
-        Widget_Close(GuestPtr<Widget>::of(view->base));
+        Widget_Close(ptrTo(view->base));
     }
 
     namespace
@@ -2022,7 +2021,7 @@ namespace mm
         void fadeOpen(GuestPtr<TalkView> view)
         {
             CityScene_StartFade(view->city, 8);
-            Widget_Open(GuestPtr<Widget>::of(view->base));
+            Widget_Open(ptrTo(view->base));
         }
     }
 
@@ -2033,7 +2032,7 @@ namespace mm
         void fadeClose(GuestPtr<TalkView> view)
         {
             CityScene_StartFade(view->city, 8);
-            Widget_Close(GuestPtr<Widget>::of(view->base));
+            Widget_Close(ptrTo(view->base));
         }
     }
 
