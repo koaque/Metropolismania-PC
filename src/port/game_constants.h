@@ -268,6 +268,29 @@ namespace mm
     // SeVoice.sound, SeRequest.sound and the like: none.
     inline constexpr uint8_t kNoSound = 0xFF;
 
+    // SeSound.flags; the low four bits are the priority.
+    namespace sound_flag
+    {
+        inline constexpr uint8_t kOwned = 0x10;       // plays for an owner until that one stops it
+        inline constexpr uint8_t kSharedOwner = 0x20; // for nobody in particular
+    }
+
+    // SeVoice.voiceParam, SeRequest.voiceParam: the script in the low byte, the table's flags above it.
+    namespace voice_param
+    {
+        inline constexpr uint16_t kScript = 0xFF, kOwned = 0x100;
+    }
+
+    // What a building or a place sounds like right now (mm_Se_BuildingSoundState, mm_Se_PickTerrainAmbience, mm_Se_InTimeWindow): the
+    // sound in the low byte (kNoSound for none), and what else is known of it.
+    namespace sound_state
+    {
+        inline constexpr uint32_t kSound = 0xFF;
+        inline constexpr uint32_t kLate = 0x100;    // past the lead part of its window: a voice that plays goes on, none starts
+        inline constexpr uint32_t kBuilt = 0x200;
+        inline constexpr uint32_t kTypesOwn = 0x400;
+    }
+
     // The city's music (globals::bgmState): what it goes by. It plays on sequence voice 15 from bank slot 7.
     namespace music
     {

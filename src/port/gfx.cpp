@@ -180,23 +180,24 @@ namespace mm
                               gif::last(183), gif::kOneRegister, gif::kAd, 0,
                               0x5000F, 0, kGsTest1, 0,
                               0, 0, kGsTex1_1, 0,
-                              100, 0x50, kGsAlpha1, 0,
+                              blend::kMix, 0x50, kGsAlpha1, 0,
                               0x60808080, bitsOf(1.0f), kGsRgbaq, 0,
                               0x56, 0, kGsPrim, 0});
             for (uint32_t row = 0; row < 7; ++row)
                 for (uint32_t column = 0; column < 5; ++column)
                 {
                     const uint32_t block = picture * 2240 + (row * 5 + column) * 64;
-                    const uint32_t top = 0x78FC + row * 0x200, left = 0x6BF8 + column * 0x800;
-                    p = emitWords(p, {block + 0x5C008000u, 5, kGsTex0_1, 0,
+                    const uint32_t top = screen::y(0) - 4 + row * screen::size(32), left = screen::x(0) - 8 + column * screen::size(128);
+                    const uint64_t tex0 = packTex0({.tbp0 = block, .tbw = 2, .psm = kPsmCt32, .tw = 7, .th = 5, .tcc = 1});
+                    p = emitWords(p, {low(tex0), high(tex0), kGsTex0_1, 0,
                                       0, 0, kGsSt, 0,
                                       (top << 16) | left, 0, kGsXyzf2, 0,
                                       bitsOf(1.0f), bitsOf(1.0f), kGsSt, 0,
-                                      ((top + 0x200) << 16) | (left + 0x800), 0, kGsXyzf2, 0});
+                                      ((top + screen::size(32)) << 16) | (left + screen::size(128)), 0, kGsXyzf2, 0});
                 }
             p = emitWords(p, {0x60, 0, kGsTex1_1, 0,
                               0x5000F, 0, kGsTest1, 0,
-                              0x44, 0x20, kGsAlpha1, 0,
+                              blend::kOver, 0x20, kGsAlpha1, 0,
                               kRet, 0, 0, 0});
         }
     }
@@ -351,7 +352,7 @@ namespace mm
             p = emitWords(p, {cnt(5), 0, vif::kFlush, vif::direct(5),
                               3, gif::kOneRegister, gif::kAd, 0,
                               width, height, kGsTrxreg, 0,
-                              0, clutBlock | 0x10000u, kGsBitbltbuf, 0,
+                              0, destination(clutBlock, 1, kPsmCt32), kGsBitbltbuf, 0,
                               0, 0, kGsTrxdir, 0,
                               gif::last(qwc), gif::kImage, 0, 0,
                               ref(qwc), dmaAddress(palette), 0, vif::direct(qwc)});
@@ -373,7 +374,7 @@ namespace mm
             {
                 p = emitWords(p, {cnt(4), 0, 0, vif::direct(4),
                                   2, gif::kOneRegister, gif::kAd, 0,
-                                  0, (psm << 24) | textureBlock | ((side >> 6) << 16), kGsBitbltbuf, 0,
+                                  0, destination(textureBlock, side >> 6, psm), kGsBitbltbuf, 0,
                                   0, 0, kGsTrxdir, 0,
                                   qwc | 0x8000, 0x08000000, 0, 0,
                                   ref(qwc), dmaAddress(texels), 0, vif::direct(qwc)});
@@ -504,7 +505,7 @@ namespace mm
                 4, gif::kOneRegister, gif::kAd, 0,
                 0, 0, kGsTrxpos, 0,
                 small ? 8u : 16, small ? 2u : 16, kGsTrxreg, 0, // the palette's size
-                0, 0x00011E00u, kGsBitbltbuf, 0, // block 0x1E00, width 1, 32-bit
+                0, destination(0x1E00, 1, kPsmCt32), kGsBitbltbuf, 0,
                 0, 0, kGsTrxdir, 0, // host to local
                 gif::last(quarter), gif::kImage, 0, 0,
                 ref(entries >> 2), dmaAddress(palette), 0, vif::direct(quarter), // the entries
@@ -524,9 +525,8 @@ namespace mm
         sprite->upload += image->tilesAcross * (image->tileWords * sprite->frameY) * 4;
 
         const uint32_t bitblt = texelBase + (psm << 24) + (static_cast<uint32_t>(bufferWidth) << 16);
-        const uint64_t tex0 = (texelBase & 0x3FFF) | (static_cast<uint64_t>(bufferWidth & 0x3F) << 14) | (static_cast<uint64_t>(psm & 0x3F) << 20) |
-                              (static_cast<uint64_t>(log2Width & 0xF) << 26) | (static_cast<uint64_t>(log2Height & 0xF) << 30) |
-                              (1ull << 34) | (0x1E00ull << 37) | (2ull << 61); // TCC 1, CBP 0x1E00, CLD 2
+        const uint64_t tex0 = packTex0({.tbp0 = texelBase, .tbw = static_cast<uint32_t>(bufferWidth), .psm = psm, .tw = static_cast<uint32_t>(log2Width),
+                                        .th = static_cast<uint32_t>(log2Height), .tcc = 1, .cbp = 0x1E00, .cld = 2});
         for (uint32_t row = sprite->frameY; row < sprite->clipHeight; ++row)
         {
             const uint32_t top = row * drawHeight;

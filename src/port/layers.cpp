@@ -216,8 +216,8 @@ namespace mm
             at = emitWords(at, {
                 cnt(5), 0, vif::kFlush, vif::direct(5),
                 gif::last(4), gif::kOneRegister, gif::kAd, 0,
-                0x48, 0x50, kGsAlpha1, 0,
-                0x64, 0x50, kGsAlpha2, 0,
+                blend::kAdd, 0x50, kGsAlpha1, 0,
+                blend::kMix, 0x50, kGsAlpha2, 0,
                 0x9930A78Cu, 0x4004F105u, kGsTex0_1, 0,
                 0x9930A78Cu, 0x4004F105u, kGsTex0_2, 0,
                 kCall, globals::kVu1WaterProgram, 0, 0,
@@ -260,7 +260,7 @@ namespace mm
         return emitWords(packet, {
             cnt(2), 0, vif::kFlush, vif::direct(2),
             gif::last(1), gif::kOneRegister, gif::kAd, 0,
-            0x48, 0x30, kGsAlpha1, 0,
+            blend::kAdd, 0x30, kGsAlpha1, 0,
             cnt(), 0, 0, vif::kFlush,
             kCall, globals::kVu1LitRoadProgram, 0, 0,
             ref(19), tagAddress(layer->params), vif::kWhole, vif::unpack(19, 0x1C),
@@ -330,7 +330,7 @@ namespace mm
             cnt(), 0, 0, vif::kFlush,
             cnt(2), 0, vif::kFlush, vif::direct(2),
             gif::last(1), gif::kOneRegister, gif::kAd, 0,
-            0x48, 0x30, kGsAlpha1, 0,
+            blend::kAdd, 0x30, kGsAlpha1, 0,
             kCall, globals::kVu1HighlightProgram, 0, 0,
             ref(7), tagAddress(layer->fillColour), vif::kWhole, vif::unpack(7, 0x1C),
             cnt(), 0, vif::base(0x56), vif::offset(0x1D5),
@@ -339,7 +339,7 @@ namespace mm
         layer->markerPacket = emitWords(layer->endPacket, {
             cnt(2), 0, vif::kFlush, vif::direct(2),
             gif::last(1), gif::kOneRegister, gif::kAd, 0,
-            0x44, 0x20, kGsAlpha1, 0,
+            blend::kOver, 0x20, kGsAlpha1, 0,
             kRet, 0, 0, 0,
         });
         return emitWords(layer->markerPacket, {
@@ -347,7 +347,7 @@ namespace mm
             cnt(), 0, 0, vif::kFlush,
             cnt(2), 0, vif::kFlush, vif::direct(2),
             gif::last(1), gif::kOneRegister, gif::kAd, 0,
-            0x48, 0x30, kGsAlpha1, 0,
+            blend::kAdd, 0x30, kGsAlpha1, 0,
             kCall, globals::kVu1UnlitProgram, 0, 0,
             kRet, 0, vif::base(0x42), vif::offset(0x1DF),
         });
@@ -444,7 +444,7 @@ namespace mm
         return emitWords(layer->endPacket, {
             cnt(2), 0, vif::kFlush, vif::direct(2),
             gif::last(1), gif::kOneRegister, gif::kAd, 0,
-            0x44, 0x20, kGsAlpha1, 0,
+            blend::kOver, 0x20, kGsAlpha1, 0,
             kRet, 0, 0, 0,
         });
     }
@@ -594,7 +594,7 @@ namespace mm
             at = emitWords(at, {
                 cnt(2), 0, vif::kFlush, vif::direct(2),
                 gif::last(1), gif::kOneRegister, gif::kAd, 0,
-                0x64, 0xFF, kGsAlpha1, 0,
+                blend::kMix, 0xFF, kGsAlpha1, 0,
                 cnt(), 0, 0, vif::kFlush,
                 kCall, globals::kVu1RainGroundProgram, 0, 0,
                 ref(19), tagAddress(layer->ground), vif::kWhole, vif::unpack(19, 0x1C),
@@ -607,7 +607,7 @@ namespace mm
         return emitWords(at, {
             cnt(2), 0, vif::kFlush, vif::direct(2),
             gif::last(1), gif::kOneRegister, gif::kAd, 0,
-            0x44, 0x20, kGsAlpha1, 0,
+            blend::kOver, 0x20, kGsAlpha1, 0,
             kRet, 0, 0, 0,
         });
     }
@@ -695,7 +695,7 @@ namespace mm
                 cnt(4), 0, vif::kFlush, vif::direct(4),
                 gif::last(3), gif::kOneRegister, gif::kAd, 0,
                 0x80808080u, bitsOf(1.0f), kGsRgbaq, 0,
-                0x48, 0x30, kGsAlpha1, 0,
+                blend::kAdd, 0x30, kGsAlpha1, 0,
                 low(tex0), high(tex0), kGsTex0_1, 0,
                 kCall, globals::kVu1SnowProgram, 0, 0,
                 ref(86), tagAddress(*layer), vif::kWhole, vif::unpack(86, 0x12),
@@ -708,7 +708,7 @@ namespace mm
             at = emitWords(at, {
                 cnt(2), 0, vif::kFlush, vif::direct(2),
                 gif::last(1), gif::kOneRegister, gif::kAd, 0,
-                0x64, 0x60, kGsAlpha1, 0,
+                blend::kMix, 0x60, kGsAlpha1, 0,
                 cnt(), 0, 0, vif::kFlush,
                 kCall, globals::kVu1SnowGroundProgram, 0, 0,
                 ref(19), tagAddress(layer->ground), vif::kWhole, vif::unpack(19, 0x1C),
@@ -721,7 +721,7 @@ namespace mm
         return emitWords(at, {
             cnt(2), 0, vif::kFlush, vif::direct(2),
             gif::last(1), gif::kOneRegister, gif::kAd, 0,
-            0x44, 0x20, kGsAlpha1, 0,
+            blend::kOver, 0x20, kGsAlpha1, 0,
             kRet, 0, 0, 0,
         });
     }

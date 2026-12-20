@@ -258,10 +258,11 @@ namespace mm
     // positioned and sized from the point's x, y and depth (z) through fixed factors.
     void Applicants_PlaceAt(GuestPtr<Applicants> applicants, GuestPtr<ps2f> point)
     {
-        for (int32_t axis = 0; axis < 3; ++axis)
+        for (const GuestPtr<Vec4> matrix : {applicants->frameMatrix, applicants->cardMatrix})
         {
-            (ptrTo(applicants->frameMatrix[3].x) + axis)[0] = point[axis];
-            (ptrTo(applicants->cardMatrix[3].x) + axis)[0] = point[axis];
+            matrix[3].x = point[0];
+            matrix[3].y = point[1];
+            matrix[3].z = point[2];
         }
         const ps2f depth = point[2];
         const auto scaled = [](float factor, ps2f value) { return sdk::fptosi(ps2f(factor) * value); };

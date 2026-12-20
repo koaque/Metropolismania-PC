@@ -262,8 +262,8 @@ namespace mm
     void TerrainGen_Basin(GuestPtr<CityMap> map, int cx, int cz, int sea)
     {
         port::GuestFrame<0x110> frame;
-        const int centreX = (cx << 4) + 8, centreZ = (cz << 4) + 8;
-        const uint32_t flags = sea != 0 ? 0x20 : 0;
+        const int centreX = cx * 16 + 8, centreZ = cz * 16 + 8;
+        const uint32_t flags = sea != 0 ? tile_flag::kSea : 0;
         const ps2f wobbleUnit(0.0001f), shrink(0.3f), base(5.0f);
         const auto draw = [] { return static_cast<int32_t>(Random_Next()); };
         const auto jitter = [&] { return draw() % 4 - 2; };
@@ -279,14 +279,14 @@ namespace mm
         int x = 7, y = 0, error = 7;
         do
         {
-            bump(0xC350, x, y);
-            bump(0x7530, x, -y);
-            bump(0x7530, -x, y);
-            bump(0x7530, -x, -y);
-            bump(0x7530, y, x);
-            bump(0x7530, y, -x);
-            bump(0x7530, -y, x);
-            bump(0x7530, -y, -x);
+            bump(50000, x, y);
+            bump(30000, x, -y);
+            bump(30000, -x, y);
+            bump(30000, -x, -y);
+            bump(30000, y, x);
+            bump(30000, y, -x);
+            bump(30000, -y, x);
+            bump(30000, -y, -x);
             error -= 2 * y - 1;
             ++y;
             if (error < 0)

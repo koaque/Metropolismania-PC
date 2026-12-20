@@ -114,9 +114,12 @@ namespace mm
         const uint32_t kind = record->typeClass;
         if (kind >= building_class::kCount)
             return GuestPtr<BuildingType>{static_cast<uint32_t>(port::guestV0())};
-        constexpr uint32_t sizes[building_class::kCount] = {0x160, 0x160, 0x170, 0x170, 0x210, 0x160, 0x160, 0x170,
-                                                            0x160, 0x160, 0x160, 0x160, 0x160, 0x160, 0x160, 0x160};
-        const GuestPtr<BuildingType> btype = sdk::operator_new(sizes[kind]).as<BuildingType>();
+        const uint32_t size = kind == building_class::kLeveledLand ? sizeof(LeveledType)
+                              : kind == building_class::kRoad      ? sizeof(RoadType)
+                              : kind == building_class::kField     ? sizeof(FieldType)
+                              : kind == building_class::kOffice    ? sizeof(OfficeType)
+                                                                   : sizeof(BuildingType);
+        const GuestPtr<BuildingType> btype = sdk::operator_new(size).as<BuildingType>();
         if (!btype)
             return null;
         switch (kind)

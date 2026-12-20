@@ -540,7 +540,7 @@ namespace mm
                     nextStep();
                 break;
             case 2:
-                MsgWin_SetMessage(scene->window, 1, 0x3C);
+                MsgWin_SetMessage(scene->window, 1, 0x3C); // the plain message sound (mm_Se_PlayMessageSound)
                 nextStep();
                 break;
             case 3:

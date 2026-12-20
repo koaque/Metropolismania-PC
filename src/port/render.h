@@ -129,6 +129,15 @@ namespace mm::packet
     // The pixel formats the game's textures use (TEX0 PSM).
     inline constexpr uint32_t kPsmCt32 = 0x00u, kPsmT8 = 0x13u, kPsmT4 = 0x14u;
 
+    // BITBLTBUF's second word: where in the GS's memory a transfer goes (a block of 256 bytes, the width in 64 pixels, the format).
+    constexpr uint32_t destination(uint32_t block, uint32_t width, uint32_t format) { return format << 24 | width << 16 | block; }
+
+    // ALPHA's first word: how a pixel goes over what is there. The second word is the share for kMix (0x80 all of it).
+    namespace blend
+    {
+        inline constexpr uint32_t kOver = 0x44, kAdd = 0x48, kMix = 0x64; // by the pixel's alpha, added by it, by a fixed share
+    }
+
     // GS register addresses, as A+D writes name them.
     inline constexpr uint32_t kGsPrim = 0x00u, kGsRgbaq = 0x01u, kGsSt = 0x02u, kGsUv = 0x03u, kGsXyzf2 = 0x04u, kGsXyz2 = 0x05u,
                               kGsTex0_1 = 0x06u, kGsTex0_2 = 0x07u, kGsClamp1 = 0x08u, kGsTex1_1 = 0x14u, kGsTexflush = 0x3Fu,

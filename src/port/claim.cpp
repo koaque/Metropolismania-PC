@@ -51,21 +51,14 @@ namespace mm
         port::GuestLocal<GameFile> file;
         File_ctor(file, 0);
         globals::claimData = File_LoadWhole(file, globals::kPathClaimBin, null).as<uint32_t>();
-        struct Section
-        {
-            uint32_t global;
-            int32_t word;
-        };
-        const Section sections[] = {
-            {globals::claimListOffsets.address, 2}, {globals::claimSupplyOffsets.address, 3}, {globals::claimGroupOffsets.address, 4},
-            {globals::eventClaimLists.address, 5},  {globals::claimIconSets.address, 6},  {globals::claimIconColours.address, 7},
-            {globals::claimTexts.address, 8},
-        };
-        for (const Section &section : sections)
-        {
-            const GuestPtr<uint32_t> data = globals::claimData;
-            *GuestPtr<uint32_t>{section.global} = data.address + data[section.word] * 4;
-        }
+        const auto section = [](int word) { return globals::claimData.get() + globals::claimData[word]; };
+        globals::claimListOffsets = section(2);
+        globals::claimSupplyOffsets = section(3);
+        globals::claimGroupOffsets = section(4);
+        globals::eventClaimLists = section(5);
+        globals::claimIconSets = section(6).as<uint8_t>();
+        globals::claimIconColours = section(7).as<Vec4>();
+        globals::claimTexts = section(8).as<uint16_t>();
         File_dtor(file, -1);
     }
 

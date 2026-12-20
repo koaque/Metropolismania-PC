@@ -15,35 +15,23 @@ namespace mm
     // the sound code expects; all arithmetic is on 16-bit seconds, as in the original.
     int Se_InTimeWindow(GuestPtr<MapObject> obj, uint32_t start, int length)
     {
-        const uint32_t stagger = obj ? (static_cast<int16_t>(obj->id % 6) * 600) : 0;
-        const uint32_t from = (stagger + (start & 0xFFFF)) & 0xFFFF;
-        const uint32_t to = static_cast<uint32_t>(length) + stagger;
-        const uint32_t now = (globals::soundClock % 3600) & 0xFFFF;
-        if (from < 3600)
+        const uint16_t stagger = obj ? obj->id % 6 * 600 : 0;
+        const uint16_t from = stagger + start, to = stagger + length;
+        const uint16_t now = globals::soundClock % kSecondsPerHour;
+        if (from < kSecondsPerHour)
         {
             if (from < now || now < stagger)
-                return 0xFF;
-            if ((to & 0xFFFF) <= now)
-                return 0x100;
+                return kNoSound;
+            return to <= now ? sound_state::kLate : 0;
         }
-        else
-        {
-            if (((from - 3600) & 0xFFFF) < now && now < stagger)
-                return 0xFF;
-            if ((to & 0xFFFF) < 3600)
-            {
-                if ((to & 0xFFFF) <= now)
-                    return 0x100;
-            }
-            else
-            {
-                if (now < (((to & 0xFFFF) - 3600) & 0xFFFF))
-                    return 0;
-                if (now < stagger)
-                    return 0x100;
-            }
-        }
-        return 0;
+        // The window runs past the hour.
+        if (from - kSecondsPerHour < now && now < stagger)
+            return kNoSound;
+        if (to < kSecondsPerHour)
+            return to <= now ? sound_state::kLate : 0;
+        if (now < to - kSecondsPerHour)
+            return 0;
+        return now < stagger ? sound_state::kLate : 0;
     }
 
     // Once per frame from mm_GameUpdate.
@@ -402,7 +390,7 @@ namespace mm
     int Se_Request(uint16_t owner, uint32_t group, uint8_t sound, uint8_t updateOnly, uint8_t cooldown, uint16_t pitch,
                    uint8_t note, uint8_t hold, ps2f angle, ps2f distance)
     {
-        if (!(distance <= 16.0f) || sound == 0xFF || (group & 0xFF) >= 4)
+        if (!(distance <= 16.0f) || sound == kNoSound || (group & 0xFF) >= 4)
             return port::guestV0();
         const GuestPtr<SeSound> entry = globals::seSound(sound);
         const GuestPtr<SeRequest> requests{globals::seRequests};
@@ -418,7 +406,7 @@ namespace mm
             SeRequest &request = requests[globals::seRequestCount];
             request.sound = sound;
             request.voice = voice;
-            request.owner = ((flags & 0x20) != 0 ? 0xFFFF : owner) + ((channel & 0xFF) << 16);
+            request.owner = ((flags & sound_flag::kSharedOwner) != 0 ? 0xFFFF : owner) + ((channel & 0xFF) << 16);
             request.voiceParam = entry->voices[2 * k + 1] + ((flags & 0xF0) << 4);
             const uint32_t half = sdk::fptoui(distance / 2.0f);
             result = half;
@@ -478,7 +466,7 @@ namespace mm
     int Sound_PlaySe(int sound, int pitch, int note, ps2f angle, ps2f distance)
     {
         const uint8_t flags = globals::seSound(sound & 0xFF)->flags;
-        if ((flags & 0x10) == 0)
+        if ((flags & sound_flag::kOwned) == 0)
         {
             port::setGuestV0(0);
             return Se_Request(0, 0, sound, 0, 0, pitch, note, 0, angle, distance);
@@ -640,7 +628,7 @@ namespace mm
                 --sounds[id].cooldown;
         }
         for (int index = 0; index < kGroupA + kGroupB; ++index)
-            if (voices[index].sound != kNoSound && (voices[index].voiceParam & 0x100) != 0)
+            if (voices[index].sound != kNoSound && (voices[index].voiceParam & voice_param::kOwned) != 0)
                 ++sounds[voices[index].sound].playing;
 
         for (int i = 0; i < globals::seRequestCount; ++i)
@@ -680,7 +668,7 @@ namespace mm
                 --voice.hold;
                 continue;
             }
-            if ((voice.voiceParam & 0x100) != 0)
+            if ((voice.voiceParam & voice_param::kOwned) != 0)
                 continue;
             SoundCmd_WaveFade(static_cast<uint8_t>(index), 0, 0, 0x800, 0x800, 0);
             voice.sound = kNoSound;
@@ -695,7 +683,7 @@ namespace mm
                 --voice.hold;
                 continue;
             }
-            if ((voice.voiceParam & 0x100) != 0)
+            if ((voice.voiceParam & voice_param::kOwned) != 0)
                 continue;
             SoundCmd_MidiStop(index, 0);
             voice.sound = kNoSound;
@@ -751,7 +739,7 @@ namespace mm
 
         ScriptStep scriptStep(const SeVoice &voice)
         {
-            const SeScript &script = globals::kSeScripts[voice.voiceParam & 0xFF];
+            const SeScript &script = globals::kSeScripts[voice.voiceParam & voice_param::kScript];
             return {script.ops[voice.scriptStep], script.args[voice.scriptStep]};
         }
 
@@ -789,7 +777,7 @@ namespace mm
         // next owner id, as Sound_PlaySe does.
         void requestPlain(uint8_t sound, uint16_t pitch)
         {
-            if ((globals::seSound(sound)->flags & 0x10) == 0)
+            if ((globals::seSound(sound)->flags & sound_flag::kOwned) == 0)
             {
                 Se_Request(0, 0, sound, 0, 0, pitch, kOwnPitch, 0, 0.0f, 0.0f);
                 return;
@@ -817,7 +805,7 @@ namespace mm
             switch (step.op)
             {
             case script_op::kEnd:
-                if ((voice.voiceParam & 0x100) != 0)
+                if ((voice.voiceParam & voice_param::kOwned) != 0)
                 {
                     SoundCmd_WaveFade(id, 0, 0, 0x800, 0x800, 0);
                     voice.sound = kNoSound;
@@ -826,7 +814,7 @@ namespace mm
             case script_op::kStart:
                 voice.flags = 3;
                 Se_ApplyVoiceParams(index);
-                SoundCmd_WavePlay(index, 0, 0, voice.voice, voice.note, playCount(step.arg), (voice.voiceParam & 0x100) != 0 ? 1 : 0, 0);
+                SoundCmd_WavePlay(index, 0, 0, voice.voice, voice.note, playCount(step.arg), (voice.voiceParam & voice_param::kOwned) != 0 ? 1 : 0, 0);
                 ++voice.scriptStep;
                 return;
             case script_op::kWaitForEnd:
@@ -894,7 +882,7 @@ namespace mm
             switch (step.op)
             {
             case script_op::kEnd:
-                if ((voice.voiceParam & 0x100) != 0)
+                if ((voice.voiceParam & voice_param::kOwned) != 0)
                 {
                     SoundCmd_MidiStop(index, 0);
                     voice.sound = kNoSound;
@@ -904,7 +892,7 @@ namespace mm
                 voice.flags = 1;
                 sendVolumeB(index, voice);
                 SoundCmd_MidiPlay(index, voice.voice + 0x38, playCount(step.arg),
-                                      (voice.voiceParam & 0x100) != 0 ? 1 : 0, 0);
+                                      (voice.voiceParam & voice_param::kOwned) != 0 ? 1 : 0, 0);
                 ++voice.scriptStep;
                 return;
             case script_op::kWaitForEnd:
@@ -1110,23 +1098,23 @@ namespace mm
     uint32_t Se_BuildingSoundState(GuestPtr<MapObject> obj, GuestPtr<BuildingType> btype)
     {
         if ((btype->flags & type_flag::kPeopleInside) == 0 || obj->id == 0)
-            return 0xFF;
+            return kNoSound;
         if ((obj->flags & object_flag::kVisited) != 0)
-            return 0x4FF;
-        obj->flags |= 4;
+            return sound_state::kTypesOwn | kNoSound;
+        obj->flags |= object_flag::kVisited;
         uint32_t state = btype->ambientSound;
-        if (state != 0xFF)
-            state = (state + 0x400) & 0xFFFF;
+        if (state != kNoSound)
+            state = (state + sound_state::kTypesOwn) & 0xFFFF;
         uint32_t built = 0;
         if ((obj->flags & object_flag::kBuilt) != 0)
         {
-            state = (state + 0x200) & 0xFFFF;
-            built = 0x200;
+            state = (state + sound_state::kBuilt) & 0xFFFF;
+            built = sound_state::kBuilt;
         }
         else
-            state = (obj->variant & 0xFF) >> 3 == 2 ? 6 : 0xFF;
-        const uint32_t sound = state & 0xFF;
-        if (sound == 0xFF)
+            state = (obj->variant & 0xFF) >> 3 == 2 ? 6 : kNoSound;
+        const uint32_t sound = state & sound_state::kSound;
+        if (sound == kNoSound)
             return state;
 
         const GuestPtr<CityScene> city = globals::soundCity;
@@ -1135,7 +1123,7 @@ namespace mm
             const uint32_t isOpen = btype->vtable->isOpen;
             return port::callGuest<int64_t>(isOpen, btype, city, obj) != 0 && obj->firstPerson != kNoPerson;
         };
-        const uint32_t late = (state + 0x100) & 0xFFFF;
+        const uint32_t late = (state + sound_state::kLate) & 0xFFFF;
         const auto onTheHour = [&] { return clock % kSecondsPerHour < 601 ? state : late; };
         const auto inWindow = [&](GuestPtr<MapObject> staggerBy) {
             return (state | Se_InTimeWindow(staggerBy, 0x708, 300)) & 0xFFFF;
@@ -1182,7 +1170,7 @@ namespace mm
                 return state;
             break;
         }
-        return (static_cast<uint32_t>(built) + 0xFF) & 0xFFFF;
+        return (static_cast<uint32_t>(built) + kNoSound) & 0xFFFF;
     }
 
     namespace
@@ -1268,7 +1256,7 @@ namespace mm
         const ps2f centre = 64.0f;
         if (group == 10)
         {
-            if ((sound & 0xFF) != 0xFF)
+            if ((sound & sound_state::kSound) != kNoSound)
             {
                 const uint16_t next = globals::soundNextOwner;
                 globals::soundNextOwner = next + 1;
@@ -1292,9 +1280,9 @@ namespace mm
         {
             const GuestPtr<MapObject> obj = Map_GetRecord(city->map, object & 0xFFFF);
             const GuestPtr<BuildingType> btype = typeOf(obj);
-            if ((sound & 0xFF) == 0xFF)
+            if ((sound & sound_state::kSound) == kNoSound)
                 sound = btype->ambientSound;
-            if ((sound & 0xFF) == 0xFF || alreadyRequested())
+            if ((sound & sound_state::kSound) == kNoSound || alreadyRequested())
                 return;
             const ps2f size = fromInt(btype->size);
             const ps2f x = worldX(xOf(obj->tile)) + size / 2.0f;
@@ -1309,7 +1297,7 @@ namespace mm
             const GuestPtr<MapPerson> person = city->map->people + (object & 0xFFFF);
             place(1, sound, soundPosition(person->x, person->y, person->z));
         }
-        else if ((sound & 0xFF) != 0xFF)
+        else if ((sound & sound_state::kSound) != kNoSound)
             Se_Request(owner, 0, sound, 0, cooldown, pitch,
                        kOwnPitch, 0, 0.0f, 0.0f);
     }
@@ -1396,14 +1384,14 @@ namespace mm
                 const uint32_t state = Se_BuildingSoundState(obj, btype) & 0xFFFF;
                 if ((state & 0x200) != 0)
                     ++built;
-                if ((state & 0xFF) != 0xFF)
+                if ((state & sound_state::kSound) != kNoSound)
                 {
                     const ps2f size = fromInt(btype->size);
                     const ps2f x = worldX(xOf(obj->tile)) + size / 2.0f;
                     const ps2f z = worldZ(zOf(obj->tile)) - size / 2.0f;
                     const ps2f y = Map_GetTileHeightWord(city->map, obj->tile);
                     const Bearing b = bearing(soundPosition(x, y, z), listener + 1, listener + 3);
-                    Se_Request(obj->id, 2, state, (state & 0x100) != 0 ? 1 : 0, 0, 0, kOwnPitch, 5,
+                    Se_Request(obj->id, 2, state, (state & sound_state::kLate) != 0 ? 1 : 0, 0, 0, kOwnPitch, 5,
                                b.cosine, b.distance - size / 2.0f);
                 }
 
@@ -1429,7 +1417,7 @@ namespace mm
                 {
                     const int cx = std::clamp(blockX, 0, 127), cz = std::clamp(blockZ, 0, 127);
                     const uint32_t terrain = Se_PickTerrainAmbience(cx, cz, kind) & 0xFFFF;
-                    if (terrain != 0xFF)
+                    if (terrain != kNoSound)
                     {
                         const ps2f x = half + worldX(cx);
                         const ps2f z = worldZ(cz) - half;
@@ -1506,7 +1494,7 @@ namespace mm
     {
         const GuestPtr<CityScene> city = globals::soundCity;
         if (!city)
-            return 0xFF;
+            return kNoSound;
         const ps2f height = Map_GetHeightAt(globals::soundCity->map, x, z);
         if (globals::soundCity->waterLevel < height)
             return Map_TileIsSea(globals::soundCity->map, x, z) != 0 ? 0x1C : 0x1D;
@@ -1515,19 +1503,19 @@ namespace mm
         const AmbienceCell &gridCell = globals::ambienceGrid[cell];
         const uint8_t sound = gridCell.sound;
         if (sound == 0 || wanted != gridCell.variant)
-            return 0xFF;
+            return kNoSound;
         const int weather = globals::soundCity->weatherToday;
         const uint32_t weatherIndex = weather == 1 || weather == 2 || weather == 3 ? weather : 0;
         const GuestPtr<AmbienceSound> entry = globals::kAmbienceCounts + ((sound - 1) & 0xFF);
         const uint8_t hourFrom = entry->hours[weatherIndex][0];
         if (hourFrom == 0xFF)
-            return 0xFF;
+            return kNoSound;
         const int match = Se_MatchSchedule(entry->monthFrom, entry->monthTo, hourFrom, entry->hours[weatherIndex][1], entry->length,
                                            (cell % 6) & 0xFF, entry->lead);
         if (match == 0)
-            return 0xFF;
+            return kNoSound;
         const uint32_t id = entry->sound;
-        return match == 2 ? (id + 0x100): id;
+        return match == 2 ? id + sound_state::kLate : id;
     }
 
     // Whether a scheduled sound plays now: within the months monthFrom..monthTo (0 = any), the hours
@@ -1825,7 +1813,7 @@ namespace mm
     void Se_PlayMessageSound(char code)
     {
         uint8_t sound = 0x13;
-        uint16_t pitch = 0;
+        int16_t pitch = 0;
         switch (code)
         {
         case 0x14:
@@ -1834,17 +1822,17 @@ namespace mm
             break;
         case 0x0A:
             sound = 0x3F;
-            pitch = 0xFED4;
+            pitch = -300;
             break;
         case 0x09:
-            pitch = 0xFED4;
+            pitch = -300;
             break;
         case 0x08:
             sound = 0x3F;
-            pitch = 0xFF9C;
+            pitch = -100;
             break;
         case 0x07:
-            pitch = 0xFF9C;
+            pitch = -100;
             break;
         case 0x06:
             sound = 0x3F;
@@ -1859,7 +1847,7 @@ namespace mm
         default:
             break;
         }
-        if ((globals::seSound(sound)->flags & 0x10) == 0)
+        if ((globals::seSound(sound)->flags & sound_flag::kOwned) == 0)
         {
             Se_Request(0, 0, sound, 0, 0, pitch, kOwnPitch, 0, 0.0f, 0.0f);
             return;

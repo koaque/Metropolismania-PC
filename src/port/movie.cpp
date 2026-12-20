@@ -686,11 +686,11 @@ namespace mm
         words(kHeader, {
             cnt(8), 0, vif::kFlush, vif::direct(8),
             6, gif::kOneRegister, gif::kAd, 0,
-            0x44, 0x10000020u, kGsAlpha1, 0,
+            blend::kOver, 0x10000020u, kGsAlpha1, 0,
             0xF, 0x10000000u, kGsTest1, 0,
             0, 0, kGsTrxpos, 0,
             0x8, 0x2, kGsTrxreg, 0,
-            0, 0x12580u, kGsBitbltbuf, 0,
+            0, destination(0x2580, 1, kPsmCt32), kGsBitbltbuf, 0,
             0, 0, kGsTrxdir, 0,
             gif::last(4), gif::kImage, 0, 0,
             ref(4), dmaAddress(globals::kMovieGlyphSheet), 0, vif::direct(4),
@@ -714,7 +714,7 @@ namespace mm
                 words(cell, {
                     cnt(4), 0, vif::kFlush, vif::direct(4),
                     2, gif::kOneRegister, gif::kAd, 0,
-                    0, 0x14012581u, kGsBitbltbuf, 0,
+                    0, destination(0x2581, 1, kPsmT4), kGsBitbltbuf, 0,
                     0, 0, kGsTrxdir, 0,
                     gif::last(9), gif::kImage, 0, 0,
                     ref(9), 0, 0, vif::direct(9),

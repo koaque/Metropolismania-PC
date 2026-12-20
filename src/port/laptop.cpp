@@ -756,16 +756,21 @@ namespace mm
             if (pages->openTime < 25.0f)
                 return;
             pages->mode = kBookOpen;
-            struct Layout { int columns, rows, x, y, a, b, c, d; };
+            struct Layout { int columns, rows, x, y, charWidth, charHeight, pitchX, pitchY; };
             static constexpr Layout kLayouts[6] = {
-                {0xA, 0xA, 0x71E0, 0x7DE0, 0, 0, 0xB0, 0}, {0xA, 0xA, 0x82B0, 0x7D60, 0, 0, 0xB0, 0}, {0xA, 1, 0x71E0, 0x7CC0, 0, 0, 0xB0, 0},
-                {4, 1, 0x7620, 0x8520, 0, 0x90, 0, 0xA0}, {4, 1, 0x8710, 0x8520, 0, 0x90, 0, 0xA0}, {4, 1, 0x8B40, 0x8480, 0, 0x90, 0, 0xA0}};
+                {10, 10, screen::x(94), screen::y(78), 0, 0, screen::size(11), 0},
+                {10, 10, screen::x(363), screen::y(70), 0, 0, screen::size(11), 0},
+                {10, 1, screen::x(94), screen::y(60), 0, 0, screen::size(11), 0},
+                {4, 1, screen::x(162), screen::y(194), 0, screen::size(9), 0, screen::size(10)},
+                {4, 1, screen::x(433), screen::y(194), 0, screen::size(9), 0, screen::size(10)},
+                {4, 1, screen::x(500), screen::y(184), 0, screen::size(9), 0, screen::size(10)},
+            };
             for (int i = 0; i < 6; ++i)
             {
                 const Layout &l = kLayouts[i];
                 pages->text[i] = lifetime::newTextBox(l.columns, l.rows, -2);
                 TextBox_SetPos(pages->text[i], l.x, l.y, -0x100000);
-                TextBox_SetCharSize(pages->text[i], l.a, l.b, l.c, l.d);
+                TextBox_SetCharSize(pages->text[i], l.charWidth, l.charHeight, l.pitchX, l.pitchY);
             }
             TownPages_BuildIndex(pages);
             TownPages_FillPage(pages);
@@ -1266,7 +1271,7 @@ namespace mm
             if (pitch + 10 < 0x4000)
                 scene->pitch = pitch + 10;
         }
-        else if ((repeated & 0x8000) != 0)
+        else if ((repeated & pad::kLeft) != 0)
         {
             changed = 1;
             if (-0x4000 < pitch + 10)
@@ -1379,7 +1384,7 @@ namespace mm
             if (tempo < 255)
                 setTempo(tempo + 1);
         }
-        else if ((repeated & 0x8000) != 0 && -255 < tempo)
+        else if ((repeated & pad::kLeft) != 0 && -255 < tempo)
             setTempo(tempo - 1);
         if ((pressed & 0x200) != 0)
             setTempo(0);
@@ -1414,7 +1419,7 @@ namespace mm
             play();
             return changed;
         }
-        if ((Sound_GetStatus()->midiPlaying & 0x8000) == 0)
+        if ((Sound_GetStatus()->midiPlaying & 1u << music::kVoice) == 0)
         {
             scene->bankLoading = 0;
             SoundCmd_MidiClose(music::kSlot, 0);
@@ -1478,7 +1483,7 @@ namespace mm
             }
             break;
         case kStartsBanks:
-            if ((Sound_GetStatus()->midiPlaying & 0x8000) == 0)
+            if ((Sound_GetStatus()->midiPlaying & 1u << music::kVoice) == 0)
             {
                 SoundCmd_MidiClose(music::kSlot, 0);
                 SoundCmd_WaveCloseBankSet();

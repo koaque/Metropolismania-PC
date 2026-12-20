@@ -323,7 +323,7 @@ namespace mm
                               4, gif::kOneRegister, gif::kAd, 0,
                               0, 0, kGsTrxpos, 0,
                               8, 2, kGsTrxreg, 0,
-                              0, 0x11E00, kGsBitbltbuf, 0,
+                              0, destination(0x1E00, 1, kPsmCt32), kGsBitbltbuf, 0,
                               0, 0, kGsTrxdir, 0,
                               gif::last(4), gif::kImage, 0, 0,
                               ref(4), dmaAddress(clut), 0, vif::direct(4)});
@@ -335,7 +335,7 @@ namespace mm
         {
             emitWords(p, {cnt(4), 0, vif::kFlush, vif::direct(4),
                           2, gif::kOneRegister, gif::kAd, 0,
-                          0, 0x14011E01u + 2 * static_cast<uint32_t>(i), kGsBitbltbuf, 0,
+                          0, destination(0x1E01 + 2 * i, 1, kPsmT4), kGsBitbltbuf, 0,
                           0, 0, kGsTrxdir, 0,
                           gif::last(9), gif::kImage, 0, 0,
                           ref(9)}); // the glyph's address is put in with the text
@@ -352,9 +352,6 @@ namespace mm
                           static_cast<uint32_t>(cells), 0x500B4000, 0x52526, 0});
         textbox->sprites = p.address;
 
-        // TEX0: TBW 1, PSMT4 (0x14), 32 x 32, TCC 1, CLUT at block 0x1E00 loaded (CLD 2); TBP0 per cell.
-        constexpr uint64_t kTex0 = (1ull << 14) | (0x14ull << 20) | (5ull << 26) | (5ull << 30) | (1ull << 34) |
-                                   (0x1E00ull << 37) | (2ull << 61);
         int y = textbox->y;
         for (int row = 0; row < textbox->rows; ++row, y += textbox->pitchY)
         {
@@ -363,8 +360,9 @@ namespace mm
             for (int column = 0; column < textbox->columns; ++column, x += textbox->pitchX)
             {
                 x = keepOnAxis(x, textbox->charWidth);
-                const uint32_t block = ((column + row * textbox->columns) * 2 + 0x1E01) & 0x3FFF;
-                const uint64_t tex0 = kTex0 | block;
+                // The cell's glyph: 32 by 32, with the palette loaded above.
+                const uint32_t cell = column + row * textbox->columns;
+                const uint64_t tex0 = packTex0({.tbp0 = 0x1E01 + 2 * cell, .tbw = 1, .psm = kPsmT4, .tw = 5, .th = 5, .tcc = 1, .cbp = 0x1E00, .cld = 2});
                 const uint32_t z = textbox->z;
                 p = emitWords(p, {low(tex0), high(tex0), kGsTex0_1, 0,
                                   0, 0, kGsPrim, 0,
@@ -423,11 +421,11 @@ namespace mm
     {
         textbox->columns = columns << 1;
         textbox->rows = rows;
-        textbox->x = 0x6C00;
-        textbox->y = 0x7900;
+        textbox->x = screen::x(0);
+        textbox->y = screen::y(0);
         textbox->z = 16000000;
-        textbox->charWidth = 0xC0;
-        textbox->charHeight = 0xB0;
+        textbox->charWidth = screen::size(12);
+        textbox->charHeight = screen::size(11);
         textbox->pitchX = textbox->charWidth;
         textbox->pitchY = textbox->charHeight;
         textbox->cursor = 0;
@@ -438,7 +436,7 @@ namespace mm
             style = globals::kTextBoxStyleAlternate;
         const int32_t paletteQuads = style != 0 ? 8 : 0;
         textbox->clut = style;
-        textbox->packet = sdk::malloc(static_cast<uint32_t>(paletteQuads + 0xC + cells * 11) << 4).as<uint32_t>();
+        textbox->packet = sdk::malloc((paletteQuads + 12 + cells * 11) * 16).as<uint32_t>();
         TextBox_Build(textbox, textbox->clut);
         textbox->cursor = 0;
         const int32_t count = textbox->columns * textbox->rows;
@@ -1558,7 +1556,7 @@ namespace mm
                 click(0);
             }
         }
-        else if ((repeat & 0x8000) != 0)
+        else if ((repeat & pad::kLeft) != 0)
         {
             entry->blink = 0;
             --entry->column;
@@ -1634,11 +1632,11 @@ namespace mm
             field = lifetime::newTextBox(columns, rows, style);
             TextBox_SetPos(field, x, y, 0x10001000);
         };
-        box(entry->hintText, 0x10, 1, -1, 0x71E0, 0x7CB0);
-        box(entry->keysText, 3, 4, -2, 0x7200, 0x7E20);
+        box(entry->hintText, 16, 1, -1, screen::x(94), screen::y(59));
+        box(entry->keysText, 3, 4, -2, screen::x(96), screen::y(82));
         TextBox_SetCharSize(entry->keysText, screen::size(21), screen::size(13), screen::size(21), screen::size(14));
-        box(entry->nameText, 0xC, 1, -1, 0x7DA0, 0x8120);
-        box(entry->lineText, 0x10, 1, -1, 0x7D30, 0x7FD0);
+        box(entry->nameText, 12, 1, -1, screen::x(282), screen::y(130));
+        box(entry->lineText, 16, 1, -1, screen::x(275), screen::y(109));
         entry->model = globals::nameEntryModel;
         entry->boardMatrix = entry->model.field(&A3DObject::matrix);
         entry->markerMatrix = worldMatrix(modelNode(entry->model, 1));
@@ -1725,14 +1723,13 @@ namespace mm
     // 0x56), grey, TEX0 (PSMT4 128 x 128, CLUT at 0x1E00) and two (ST, XYZ2) corners.
     void Minimap_BuildPacket(GuestPtr<Minimap> minimap)
     {
-        constexpr uint64_t kTex0 = 0x1E01ull | (2ull << 14) | (0x14ull << 20) | (7ull << 26) | (7ull << 30) | (1ull << 34) |
-                                   (0x1E00ull << 37) | (2ull << 61);
+        constexpr uint64_t kTex0 = packTex0({.tbp0 = 0x1E01, .tbw = 2, .psm = kPsmT4, .tw = 7, .th = 7, .tcc = 1, .cbp = 0x1E00, .cld = 2});
         emitWords(minimap.field(&Minimap::packet).as<uint32_t>(),
                   {cnt(6), 0, vif::kFlush, vif::direct(6),
                    4, gif::kOneRegister, gif::kAd, 0,
                    0, 0, kGsTrxpos, 0,
                    8, 2, kGsTrxreg, 0,
-                   0, 0x11E00, kGsBitbltbuf, 0,
+                   0, destination(0x1E00, 1, kPsmCt32), kGsBitbltbuf, 0,
                    0, 0, kGsTrxdir, 0,
                    gif::last(4), gif::kImage, 0, 0,
                    ref(4), dmaAddress(globals::kMinimapUpload), 0, vif::direct(4),
@@ -1740,7 +1737,7 @@ namespace mm
                    4, gif::kOneRegister, gif::kAd, 0,
                    0, 0, kGsTrxpos, 0,
                    0x80, 0x80, kGsTrxreg, 0,
-                   0, 0x14021E01, kGsBitbltbuf, 0,
+                   0, destination(0x1E01, 2, kPsmT4), kGsBitbltbuf, 0,
                    0, 0, kGsTrxdir, 0,
                    gif::last(512), gif::kImage, 0, 0,
                    ref(512), dmaAddress(minimap.address), 0, vif::direct(512),
@@ -1805,7 +1802,7 @@ namespace mm
                                   4, gif::kOneRegister, gif::kAd, 0,
                                   0, 0, kGsTrxpos, 0,
                                   8, 2, kGsTrxreg, 0,
-                                  0, 0x13F7Bu, kGsBitbltbuf, 0,
+                                  0, destination(0x3F7B, 1, kPsmCt32), kGsBitbltbuf, 0,
                                   0, 0, kGsTrxdir, 0,
                                   gif::last(4), gif::kImage, 0, 0,
                                   ref(4), globals::alertColours.address, 0, vif::direct(4),
@@ -1817,10 +1814,10 @@ namespace mm
             TextBox_SetPos(text, x, y, -0x100000);
             TextBox_SetCharSize(text, 0, 0, screen::size(11), 0);
         };
-        box(panel->text[0], 0xC, 8, 0x8140, 0x7CC0);
-        box(panel->text[2], 0xC, 1, 0x8140, 0x8280);
-        box(panel->text[1], 0xC, 1, 0x8140, 0x8350);
-        box(panel->text[3], 5, 1, 0x8140, 0x8420);
+        box(panel->text[0], 12, 8, screen::x(340), screen::y(60));
+        box(panel->text[2], 12, 1, screen::x(340), screen::y(152));
+        box(panel->text[1], 12, 1, screen::x(340), screen::y(165));
+        box(panel->text[3], 5, 1, screen::x(340), screen::y(178));
         TextBox_SetText(panel->text[3], globals::kStatusTextStrength, 0);
         panel->detailModel = globals::statusDetailModel;
         panel->detail = 0;
@@ -1886,8 +1883,8 @@ namespace mm
     GuestPtr<uint32_t> StatusPanel_BuildPacket(GuestPtr<StatusPanel> panel, GuestPtr<uint32_t> packet)
     {
         panel->panelPacket = packet;
-        const uint64_t tex0 = 0x3F7C | (4ull << 14) | (0x13ull << 20) | (static_cast<uint64_t>(Math_Log2(256) & 0xF) << 26) |
-                              (static_cast<uint64_t>(Math_Log2(128) & 0xF) << 30) | (1ull << 34) | (0x3FFCull << 37) | (1ull << 61);
+        const uint32_t width = Math_Log2(256), height = Math_Log2(128);
+        const uint64_t tex0 = packTex0({.tbp0 = 0x3F7C, .tbw = 4, .psm = kPsmT8, .tw = width, .th = height, .tcc = 1, .cbp = 0x3FFC, .cld = 1});
         const uint32_t header[20] = {
             cnt(83), 0, vif::kFlush, vif::direct(83),
             gif::last(82), gif::kOneRegister, gif::kAd, 0,
@@ -1951,7 +1948,7 @@ namespace mm
         if (hour + 6 >= 12)
             hour -= 12;
         if (minuteSeconds + 0x708 >= 3600)
-            minuteSeconds -= 0xE10;
+            minuteSeconds -= kSecondsPerHour;
         const GuestPtr<A3DNode> hourHand = modelNode(panel->model, 1), minuteHand = modelNode(panel->model, 2);
         const ps2f pi = ps2f(3.1415927f);
         sdk::sceVu0RotMatrixZ(ptrTo(hourHand->local), globals::kIdentityMatrix,
@@ -2191,10 +2188,9 @@ namespace mm
         }
     }
 
-    // Places the info window next to the projected cursor point (GS units, 4 fraction bits): x kept within
-    // 0x7080..0x9140, the lines stacked upwards from 24 pixels above it, or from 12 pixels below it when they
-    // would run off the top (y 0x7A60 at least), and kept above y 0x8700 at the bottom. The fade frame goes 0x6C0
-    // to the left, each line's frame behind its text, and the window frame from the point 0x180 to the left.
+    // Places the info window next to the projected cursor point: x kept between the pixels 72 and 596, the lines stacked upwards from 24
+    // lines above it, or from 12 below it when they would run off the top, and kept above the line 224 at the bottom. The fade frame
+    // goes 108 pixels to the left, each line's frame behind its text, and the window frame from the point 24 pixels to the left.
     void CityCursor_LayoutInfo(GuestPtr<CityCursor> cursor, GuestPtr<Vec4> point, GuestPtr<Vec4> matrix)
     {
         port::GuestLocal<Vec4> screen;
@@ -2202,45 +2198,46 @@ namespace mm
         int32_t &sx = projected[0], &sy = projected[1];
         Math_ProjectPoint(cursor.address, screen, point, matrix);
         int x = sx;
-        x = x < 0x7080 ? 0x7080 : x > 0x9140 ? 0x9140 : x;
+        x = x < screen::x(72) ? screen::x(72) : x > screen::x(596) ? screen::x(596) : x;
         sx = x;
         const int column = x & 0xFFF0;
-        cursor->frameX = column - 0x6C0;
+        cursor->frameX = column - screen::size(108);
         const int pixelY = sy / 16;
-        cursor->frameY = (pixelY - 24) * 16;
+        cursor->frameY = screen::size(pixelY - 24);
         int windowTop = pixelY - 12;
         int lineY = pixelY - 24;
         const int lines = cursor->lineCount;
-        if (windowTop - lines * 12 < 1958)
+        constexpr int kTop = 1958, kBottom = 2148; // the lines 22 and 212 in whole pixels of the drawing space
+        if (windowTop - lines * 12 < kTop)
         {
-            if (windowTop < 1958)
-                sy = 0x7A60;
+            if (windowTop < kTop)
+                sy = screen::size(kTop);
             const int below = sy / 16;
             windowTop = below + 12;
             lineY = below + lines * 12;
-            cursor->frameY = lineY * 16;
+            cursor->frameY = screen::size(lineY);
         }
-        else if (windowTop >= 2149)
+        else if (windowTop > kBottom)
         {
-            sy = 0x8700;
-            windowTop = 0x864;
-            lineY = 0x864 - lines * 12;
-            cursor->frameY = lineY * 16;
+            sy = screen::size(kBottom + 12);
+            windowTop = kBottom;
+            lineY = kBottom - lines * 12;
+            cursor->frameY = screen::size(lineY);
         }
         const uint32_t parity = globals::frameParity & 1;
         const GuestPtr<CityCursorView> view = ptrTo(cursor->views[parity]);
         // As in CityCursor_Draw, lineCount is not checked against 5.
         const GuestPtr<GuestPtr<TextBox>> lineText = view.field(&CityCursorView::lines);
         const GuestPtr<GuestPtr<Frame>> lineFrames = view.field(&CityCursorView::lineFrames);
-        int y = lineY << 4;
+        int y = screen::size(lineY);
         for (int i = 0; i < cursor->lineCount; ++i)
         {
-            TextBox_SetPos(lineText[i], column - 0x400, y, -0x100000);
-            Frame_SetCorners(lineFrames[i], column - 0x580, y, column - 0x400, y + 0xC0);
-            y -= 0xC0;
+            TextBox_SetPos(lineText[i], column - screen::size(64), y, -0x100000);
+            Frame_SetCorners(lineFrames[i], column - screen::size(88), y, column - screen::size(64), y + screen::size(12));
+            y -= screen::size(12);
         }
         x = sx;
-        Frame_SetCorners(view->frame, x - 0x180, windowTop << 4, x, sy);
+        Frame_SetCorners(view->frame, x - screen::size(24), screen::size(windowTop), x, sy);
     }
 
     void CityCursor_SetTarget(GuestPtr<CityCursor> cursor, uint16_t target, int isPerson, GuestPtr<Vec4> position)

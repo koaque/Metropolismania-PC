@@ -476,17 +476,15 @@ namespace mm
     void McManager_NewSaveName(GuestPtr<McManager>, uint32_t card)
     {
         port::GuestFrame<0x70> frame;
-        const GuestPtr<uint8_t> clock = frame.local<uint8_t>(0x68);
+        const GuestPtr<BcdClock> clock = frame.local<BcdClock>(0x68);
         uint32_t value;
-        if (sdk::sceCdReadClock(clock) == 0)
+        if (sdk::sceCdReadClock(clock.as<uint8_t>()) == 0)
             value = Random_TimerMix();
         else
         {
-            const auto decimal = [&](int at) {
-                const uint32_t bcd = clock[at];
-                return (bcd & 0xF) + (bcd >> 4) * 10;
-            };
-            value = decimal(6) * 0x28DE80u + decimal(5) * 0x15180u + decimal(3) * 0xE10 + decimal(2) * 0x3C + decimal(1);
+            const auto decimal = [](uint32_t bcd) { return (bcd & 0xF) + (bcd >> 4) * 10; };
+            value = decimal(clock->month) * 31 * kSecondsPerDay + decimal(clock->day) * kSecondsPerDay + decimal(clock->hour) * kSecondsPerHour +
+                    decimal(clock->minute) * 60 + decimal(clock->second);
         }
         const GuestPtr<char> name = globals::saveSlotFolder(card & 0xFF), prefix = globals::saveFolderPrefix;
         sdk::strcpy(name, prefix);

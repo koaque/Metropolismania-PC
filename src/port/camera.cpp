@@ -676,8 +676,8 @@ namespace mm
     void Sky_BuildPackets(GuestPtr<CityCamera> camera)
     {
         const auto tex0 = [](uint32_t block, uint32_t width, int log2W, int log2H, uint32_t palette) {
-            return block | (static_cast<uint64_t>(width) << 14) | (0x14ull << 20) | (static_cast<uint64_t>(log2W & 0xF) << 26) |
-                   (static_cast<uint64_t>(log2H & 0xF) << 30) | (1ull << 34) | (static_cast<uint64_t>(palette) << 37) | (1ull << 61);
+            return packTex0({.tbp0 = block, .tbw = static_cast<uint32_t>(width), .psm = kPsmT4, .tw = static_cast<uint32_t>(log2W), .th = static_cast<uint32_t>(log2H),
+                             .tcc = 1, .cbp = static_cast<uint32_t>(palette), .cld = 1});
         };
         const int skyW = Math_Log2(512), skyH = Math_Log2(128);
         const uint64_t skyTex = tex0(0x3EAE, 8, skyW, skyH, 0x3F2E);
@@ -711,7 +711,7 @@ namespace mm
             // skyGlow: the glow
             cnt(10), 0, vif::kFlush, vif::direct(10),
             gif::last(9), gif::kOneRegister, gif::kAd, 0,
-            0x48, 0x30, kGsAlpha1, 0, // additive, fixed 0x30
+            blend::kAdd, 0x30, kGsAlpha1, 0, // additive, fixed 0x30
             0xFFFFFFFFu, bitsOf(1.0f), kGsRgbaq, 0,
             low(glowTex), high(glowTex), kGsTex0_1, 0,
             0x56, 0, kGsPrim, 0,
@@ -719,7 +719,7 @@ namespace mm
             0x79006C00u, 1, kGsXyzf2, 0,
             bitsOf(1.0f), bitsOf(1.0f), kGsSt, 0,
             0x80009400u, 1, kGsXyzf2, 0,
-            0x44, 0x20, kGsAlpha1, 0, // the usual blend
+            blend::kOver, 0x20, kGsAlpha1, 0, // the usual blend
             kRet, 0, 0, 0,
         };
         const GuestPtr<uint32_t> p = camera.field(&CityCamera::skyBands);
@@ -747,7 +747,7 @@ namespace mm
                                   4, gif::kOneRegister, gif::kAd, 0,
                                   0, 0, kGsTrxpos, 0,
                                   8, 2, kGsTrxreg, 0,
-                                  0, 0x13F2Eu, kGsBitbltbuf, 0,
+                                  0, destination(0x3F2E, 1, kPsmCt32), kGsBitbltbuf, 0,
                                   0, 0, kGsTrxdir, 0,
                                   gif::last(4), gif::kImage, 0, 0,
                                   ref(4), globals::kSkyUpload, 0, vif::direct(4),
