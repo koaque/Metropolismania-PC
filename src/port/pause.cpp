@@ -70,8 +70,8 @@ namespace mm
     void PauseMenu_Draw(GuestPtr<PauseMenu> pause)
     {
         const GuestPtr<A3DObject> window = globals::menuWindowModel;
-        const ps2f t = pause->openTime / ps2f(120.0f);
-        const ps2f rest = ps2f(1.0f) - t;
+        const ps2f t = pause->openTime / 120.0f;
+        const ps2f rest = 1.0f - t;
         const GuestPtr<Vec4> open{globals::kPauseWindowOpen}, closed{globals::kPauseWindowClosed};
         const GuestPtr<Vec4> matrix = worldMatrix(modelNode(window, 0));
         matrix[3].x = rest * closed->x + t * open->x;
@@ -143,7 +143,7 @@ namespace mm
     // shows that its reason is gone, the main menu comes back (Resume, Save, Quit, the cursor on Save).
     void PauseMenu_StateMain(GuestPtr<PauseMenu> pause)
     {
-        pause->waitFrames = pause->waitFrames + 1;
+        ++pause->waitFrames;
         bool done = Pad_Pressed(0) != 0 || pause->waitFrames > 210;
         if (!done)
         {
@@ -633,9 +633,9 @@ namespace mm
         case kSlidesIn:
         {
             McManagerUpdate(mc());
-            const ps2f time = ps2f(static_cast<float>(pause->openTime)) + ps2f(10.0f);
-            pause->openTime = static_cast<float>(time);
-            if (time < ps2f(120.0f))
+            const ps2f time = pause->openTime + 10.0f;
+            pause->openTime = time;
+            if (time < 120.0f)
                 return 0;
             mainItems();
             applicantsEnabled(0);
@@ -722,10 +722,10 @@ namespace mm
         }
         case kSlidesOut:
         {
-            const ps2f time = ps2f(static_cast<float>(pause->openTime)) - ps2f(10.0f);
-            pause->openTime = static_cast<float>(time);
+            const ps2f time = pause->openTime - 10.0f;
+            pause->openTime = time;
             const int busy = McManagerUpdate(mc());
-            if (!(time <= ps2f(0.0f)))
+            if (!(time <= 0.0f))
                 return 0;
             if (busy == 2)
             {
@@ -741,7 +741,7 @@ namespace mm
         case kFadesOut:
         {
             const int busy = McManagerUpdate(mc());
-            city->fadeLevel = city->fadeLevel + 2;
+            city->fadeLevel += 2;
             bool done = false;
             if (!(city->fadeLevel < 129))
             {

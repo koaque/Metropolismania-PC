@@ -125,11 +125,11 @@ namespace mm
         if (id != packet::kEnd)
         {
             if (id == packet::kCnt)
-                r->tag = r->tag + (r->qwc + 1u) * 16u; // past its data
+                r->tag += (r->qwc + 1u) * 16u; // past its data
             else if (id == packet::kRet)
                 return 0;
             else
-                r->tag = r->tag + 16u;
+                r->tag += 16u;
         }
         const GuestPtr<uint32_t> tag{r->tag};
         r->id = tag[0] & 0x70000000u;
@@ -332,10 +332,10 @@ namespace mm
     {
         globals::instanceLimitedCount = 0;
         const ps2f load = globals::frameLoad;
-        if (load <= ps2f(95.0f))
+        if (load <= 95.0f)
             ++globals::instanceLimit;
         else
-            globals::instanceLimit = sdk::fptosi(fromInt(globals::instanceLimit) - ps2f(12.0f) * (load - ps2f(95.0f)));
+            globals::instanceLimit = sdk::fptosi(fromInt(globals::instanceLimit) - 12.0f * (load - 95.0f));
         const int limit = globals::instanceLimit;
         globals::instanceLimit = limit < 0xFF ? 0xFF : (limit < 0x3A8 ? limit : 0x3A7);
     }
@@ -517,7 +517,7 @@ namespace mm
                 quarter + 0x8000u, 0x08000000u, 0, 0,                          // GIF tag: image, eop
                 (entries >> 2) | 0x30000000u, palette & 0x7FFFFFFFu, 0, quarter | 0x50000000u, // ref the entries; direct
             });
-            sprite->upload = sprite->upload + 4u * entries;
+            sprite->upload += 4u * entries;
             texelBase += quarter;
             psm = small ? 0x14u : 0x13u;
             tileQwords >>= small ? 3 : 2;
@@ -529,7 +529,7 @@ namespace mm
             5, 0, 0x08u, 0,                                                    // CLAMP_1: clamp
             sprite->blend != 0 ? 0x56u : 0x16u, 0, 0, 0,                       // PRIM: textured sprite (blended)
         });
-        sprite->upload = sprite->upload + image->tilesAcross * (image->tileWords * sprite->frameY) * 4u;
+        sprite->upload += image->tilesAcross * (image->tileWords * sprite->frameY) * 4u;
 
         const uint32_t bitblt = texelBase + (psm << 24) + (static_cast<uint32_t>(bufferWidth) << 16);
         const uint64_t tex0 = (texelBase & 0x3FFFu) | (static_cast<uint64_t>(bufferWidth & 0x3F) << 14) | (static_cast<uint64_t>(psm & 0x3Fu) << 20) |
@@ -538,7 +538,7 @@ namespace mm
         for (uint32_t row = sprite->frameY; row < sprite->clipHeight; ++row)
         {
             const uint32_t top = row * drawHeight;
-            sprite->upload = sprite->upload + image->tileWords * sprite->frameX * 4u;
+            sprite->upload += image->tileWords * sprite->frameX * 4u;
             for (uint32_t column = sprite->frameX; column < sprite->clipWidth; ++column)
             {
                 const uint32_t left = static_cast<uint32_t>(sprite->x) + column * drawWidth;
@@ -564,9 +564,9 @@ namespace mm
                     0x3F800000u, 0x3F800000u, 0x02u, 0,                         // ST 1, 1
                     ((y1 + 0x7900u) << 16) | (x1 + 0x6C00u), static_cast<uint32_t>(sprite->z), 0x05u, 0, // XYZ2
                 });
-                sprite->upload = sprite->upload + image->tileWords * 4u;
+                sprite->upload += image->tileWords * 4u;
             }
-            sprite->upload = sprite->upload + image->tileWords * (image->tilesAcross - sprite->clipWidth) * 4u;
+            sprite->upload += image->tileWords * (image->tilesAcross - sprite->clipWidth) * 4u;
         }
         packet::emitWords(p, {
             0x10000002u, 0, 0x11000000u, 0x50000002u,                          // cnt 2; flush, direct 2
@@ -687,7 +687,7 @@ namespace mm
                     continue;
                 const ps2f t = (time - a[3]) / (b[3] - a[3]);
                 ps2f dot = (a[6] * b[6] + (a[4] * b[4] + a[5] * b[5])) + a[7] * b[7];
-                if (dot < ps2f(0.0f))
+                if (dot < 0.0f)
                 {
                     b[4] = -b[4];
                     dot = -dot;
@@ -695,9 +695,9 @@ namespace mm
                     b[6] = -b[6];
                     b[7] = -b[7];
                 }
-                const ps2f rest = ps2f(1.0f) - t;
+                const ps2f rest = 1.0f - t;
                 ps2f weightA = rest, weightB = t;
-                if (!(ps2f(1.0f) - dot <= ps2f(0.001f)))
+                if (!(1.0f - dot <= 0.001f))
                 {
                     const ps2f angle = sdk::acosf(dot);
                     const ps2f partA = sdk::sinf(angle * weightA);
@@ -878,7 +878,7 @@ namespace mm
         // A node's matrices; the world matrix's last word doubles as the "up to date" mark, cleared before an update.
         GuestPtr<Vec4> localMatrix(GuestPtr<A3DNode> node) { return GuestPtr<Vec4>::of(node->local[0]); }
 
-        bool worldMatrixDone(GuestPtr<A3DNode> node) { return !(node->slot.matrix[3].w == ps2f(0.0f)); }
+        bool worldMatrixDone(GuestPtr<A3DNode> node) { return !(node->slot.matrix[3].w == 0.0f); }
     }
 
     // A node's world matrix: its local matrix times its parent's world matrix, or the model's for a root. A parent whose
@@ -926,7 +926,7 @@ namespace mm
                 Mat4_MulVu0(worldMatrix(node), localMatrix(node), GuestPtr<Vec4>::of(model->matrix[0]));
                 continue;
             }
-            if (parent->slot.matrix[3].w == ps2f(0.0f))
+            if (parent->slot.matrix[3].w == 0.0f)
                 A3DObject_UpdateNodeMatrix(model, parent);
             Mat4_MulVu0(worldMatrix(node), localMatrix(node), worldMatrix(parent));
         }
@@ -1380,11 +1380,11 @@ namespace mm
         int next = segment + 1;
         if (next >= 12)
             next -= 12;
-        const ps2f rest = ps2f(7200.0f) - t;
+        const ps2f rest = 7200.0f - t;
         const auto blend = [&](uint32_t table, uint32_t component) {
             const ps2f now = GuestPtr<ps2f>{table + set + 12u * static_cast<uint32_t>(segment) + 4u * component}[0];
             const ps2f then = GuestPtr<ps2f>{table + set + 12u * static_cast<uint32_t>(next) + 4u * component}[0];
-            return (rest * now + t * then) / ps2f(7200.0f);
+            return (rest * now + t * then) / 7200.0f;
         };
         Vec4 &colourA = lights->groupA[1], &colourB = lights->groupB[1];
         colourA.x = blend(globals::kLightColoursA, 0);
@@ -1503,7 +1503,7 @@ namespace mm
             for (int i = 0; i < map->sortedCount; ++i)
             {
                 const GuestPtr<MapObject> obj = map->objects + map->sorted[i].object;
-                obj->flags = static_cast<uint16_t>(obj->flags & ~object_flag::kVisited);
+                obj->flags &= ~object_flag::kVisited;
             }
         }
 
@@ -1530,15 +1530,15 @@ namespace mm
                 const GuestPtr<MapObject> obj = map->objects + index;
                 if ((obj->flags & object_flag::kVisited) == 0)
                 {
-                    obj->flags = static_cast<uint16_t>(obj->flags | object_flag::kVisited);
+                    obj->flags |= object_flag::kVisited;
                     const int facing = Map_GetTileFacing(map, obj->tile);
                     const GuestPtr<BuildingType> btype = typeOf(obj);
                     const uint32_t tile = obj->tile;
-                    const ps2f half = fromInt(btype->size) / ps2f(2.0f);
+                    const ps2f half = fromInt(btype->size) / 2.0f;
                     const ps2f x = footprintX(tile, half);
                     const ps2f y = map->tiles[tile].height;
                     const ps2f z = footprintZ(tile, half);
-                    const int mode = ps2f(1.0f) + node->distance <= fogNear ? 0 : 2;
+                    const int mode = 1.0f + node->distance <= fogNear ? 0 : 2;
                     port::store<uint32_t>(flagsAt, 0);
                     const GuestPtr<MapObject> current = map->objects + node->object;
                     const GuestPtr<BuildingType> type = typeOf(current);
@@ -1581,14 +1581,14 @@ namespace mm
                 const GuestPtr<MapObject> obj = map->objects + index;
                 if ((obj->flags & object_flag::kVisited) == 0)
                 {
-                    obj->flags = static_cast<uint16_t>(obj->flags | object_flag::kVisited);
+                    obj->flags |= object_flag::kVisited;
                     if ((obj->flags & object_flag::kHidden) == 0)
                     {
                         const int facing = Map_GetTileFacing(map, obj->tile);
                         GuestPtr<BuildingType> btype = typeOf(obj);
                         const ps2f size = fromInt(btype->size);
                         const uint32_t tile = obj->tile;
-                        const ps2f half = size / ps2f(2.0f);
+                        const ps2f half = size / 2.0f;
                         ps2f y = map->tiles[tile].height;
                         const ps2f x = footprintX(tile, half);
                         const ps2f z = footprintZ(tile, half);
@@ -1596,7 +1596,7 @@ namespace mm
                         port::store<uint32_t>(flagsAt, stack_part::kBottom);
                         const ps2f distance = node->distance;
                         int mode;
-                        if (camera->base.eye.y < ps2f(-10.0f) || fogNear < distance + half)
+                        if (camera->base.eye.y < -10.0f || fogNear < distance + half)
                             mode = 2;
                         else
                             mode = distance < size + half ? 1 : 0;
@@ -1634,7 +1634,7 @@ namespace mm
                                 }
                             }
                             port::store<uint32_t>(flagsAt, (port::load<uint32_t>(flagsAt) & stack_part::kRoofSign) | stack_part::kMiddle);
-                            y = y - ps2f(0.8f);
+                            y -= 0.8f;
                             reached = (map->objects + reached)->nextOnTile;
                         }
                         if (best != 0)

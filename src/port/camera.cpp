@@ -164,18 +164,18 @@ namespace mm
         sdk::sceVu0MulMatrix(matrix(camera->screenA[0]), scale, matrix(camera->screenA[0]));
 
         sdk::sceVu0UnitMatrix(matrix(camera->screenB[0]));
-        camera->screenB[0].x = ps2f(2.0f) * camera->zNear / (halfWidth + halfWidth);
-        camera->screenB[1].y = ps2f(2.0f) * camera->zNear / (halfHeight + halfHeight);
+        camera->screenB[0].x = 2.0f * camera->zNear / (halfWidth + halfWidth);
+        camera->screenB[1].y = 2.0f * camera->zNear / (halfHeight + halfHeight);
         camera->screenB[2].z = (camera->zFar + camera->zNear) / (camera->zFar - camera->zNear);
-        camera->screenB[3].z = ps2f(-2.0f) * (camera->zFar * camera->zNear) / (camera->zFar - camera->zNear);
+        camera->screenB[3].z = -2.0f * (camera->zFar * camera->zNear) / (camera->zFar - camera->zNear);
         camera->screenB[2].w = 1.0f;
         camera->screenB[3].w = 0.0f;
 
         sdk::sceVu0UnitMatrix(matrix(camera->screenC[0]));
         camera->screenC[0].x = halfWidth * (camera->distance * camera->scaleX) / camera->zNear;
         camera->screenC[1].y = halfHeight * (camera->distance * camera->scaleY) / camera->zNear;
-        camera->screenC[2].z = (-camera->depthMin + camera->depthMax) / ps2f(2.0f);
-        camera->screenC[3].z = (camera->depthMin + camera->depthMax) / ps2f(2.0f);
+        camera->screenC[2].z = (-camera->depthMin + camera->depthMax) / 2.0f;
+        camera->screenC[3].z = (camera->depthMin + camera->depthMax) / 2.0f;
         camera->screenC[3].x = camera->centreX;
         camera->screenC[3].y = camera->centreY;
         camera->screenC[3].w = 1.0f;
@@ -188,13 +188,13 @@ namespace mm
         camera->fogNear = fogNear;
         camera->fogFar = fogFar;
         const ps2f range = fogFar - fogNear;
-        ps2f offset = ps2f(-255.0f) * (fogFar + fogNear);
-        offset = offset / range;
+        ps2f offset = -255.0f * (fogFar + fogNear);
+        offset /= range;
         ps2f scale = fogFar * fogNear;
-        scale = scale * ps2f(255.0f);
-        offset = ps2f(255.0f) + offset;
-        scale = scale / range;
-        camera->fogA = Vec4{0.0f, 0.0f, 0.0f, offset / ps2f(2.0f)};
+        scale *= 255.0f;
+        offset = 255.0f + offset;
+        scale /= range;
+        camera->fogA = Vec4{0.0f, 0.0f, 0.0f, offset / 2.0f};
         camera->fogB = Vec4{0.0f, 0.0f, 0.0f, scale};
     }
 
@@ -262,9 +262,9 @@ namespace mm
             return zoom;
         port::GuestFrame<0x20> frame; // Map_SampleHeight's stack vectors land where they did in the original
         const ps2f height = camera->base.eye.y - Map_SampleHeight(city->map, camera->base.eye.x, camera->base.eye.z);
-        if (ps2f(-1.15f) < height)
+        if (-1.15f < height)
             return 0;
-        if (ps2f(-7.1f) < height)
+        if (-7.1f < height)
             return 1;
         return 2;
     }
@@ -316,7 +316,7 @@ namespace mm
 
         *dir0 = *globals::kSunDirections;
         *dir1 = *(globals::kSunDirections + 1);
-        sdk::sceVu0RotMatrixZ(turn, identity, (twoPi * fromInt(city->clock)) / ps2f(86400.0f) - pi);
+        sdk::sceVu0RotMatrixZ(turn, identity, (twoPi * fromInt(city->clock)) / 86400.0f - pi);
         sdk::sceVu0RotMatrixX(tilt, identity, eighthPi);
         Mat4_MulVu0(turn, tilt, turn);
         Math_MulMatVecVu0(dir0, turn, dir0);
@@ -337,7 +337,7 @@ namespace mm
         setColour(base.ambient, globals::kAmbientBySlot);
         Camera_UpdateLightMatrices(camera.as<Camera>());
 
-        const auto skyByte = [&](uint32_t table, uint32_t lane) { return sdk::fptoui(ps2f(256.0f) * blend(table, lane)); };
+        const auto skyByte = [&](uint32_t table, uint32_t lane) { return sdk::fptoui(256.0f * blend(table, lane)); };
         const uint32_t topR = skyByte(globals::kSkyColourBySlotA, 0);
         const uint32_t topG = skyByte(globals::kSkyColourBySlotA, 1);
         const uint32_t topB = skyByte(globals::kSkyColourBySlotA, 2);
@@ -357,7 +357,7 @@ namespace mm
         set(vf(4), sub(vf(4), vf(5)), XYZW);
         store(view, vf(4));
         Vec3_Normalize(view, view);
-        int horizon = 0u - static_cast<uint32_t>(sdk::fptosi(ps2f(2048.0f) * view->y));
+        int horizon = 0u - static_cast<uint32_t>(sdk::fptosi(2048.0f * view->y));
         if (horizon < -0x400)
             horizon = -0x400;
         else if (!(horizon < 513))
@@ -372,13 +372,13 @@ namespace mm
         const ps2f heading = sdk::atan2f(-view->x, -view->z);
         ps2f angle = (scrollStep * fromInt(scroll) - pi) + heading;
         if (!(angle <= pi))
-            angle = angle - twoPi;
+            angle -= twoPi;
         else if (angle <= -pi)
-            angle = angle + twoPi;
+            angle += twoPi;
         const ps2f scrollUnits = toUnits * angle;
         putFloat(picture[20], scrollUnits); // ST: the picture's left and right s, scrolled
         putFloat(picture[28], one + scrollUnits);
-        const uint32_t lift = static_cast<uint32_t>(sdk::fptosi(ps2f(4096.0f) * -view->y)) << 16;
+        const uint32_t lift = static_cast<uint32_t>(sdk::fptosi(4096.0f * -view->y)) << 16;
         picture[24] = lift + 0x70806A00u; // XYZ2: the corners, raised by the pitch
         picture[32] = lift + 0x81009400u;
         glow[28] = lift + 0x70806A00u;
@@ -426,13 +426,13 @@ namespace mm
         Player_GetMatrix(city->player, playerMatrix);
         if ((Pad_Pressed(0) & pad::kL1) != 0 || (Pad_Pressed(0) & pad::kR1) != 0)
         {
-            camera->zoomLevel = camera->zoomLevel + 1;
+            ++camera->zoomLevel;
             if (!(camera->zoomLevel < 4))
                 camera->zoomLevel = 3;
         }
         if ((Pad_Pressed(0) & pad::kL2) != 0 || (Pad_Pressed(0) & pad::kR2) != 0)
         {
-            camera->zoomLevel = camera->zoomLevel - 1;
+            --camera->zoomLevel;
             if (camera->zoomLevel < 0)
                 camera->zoomLevel = 0;
         }
@@ -482,7 +482,7 @@ namespace mm
         *position = playerMatrix[3];
         const int zoom = camera->zoomLevel;
         *wanted = levels[zoom];
-        if (!(zoom < 2) && position->y < ps2f(0.0f))
+        if (!(zoom < 2) && position->y < 0.0f)
         {
             const ps2f z = wanted->z + position->y;
             wanted->z = z;
@@ -519,7 +519,7 @@ namespace mm
         store(wanted, vf(4));
         if (wanted->y < levels[3].y)
             wanted->y = levels[3].y;
-        const ps2f eyeGround = Map_SampleHeight(city->map, wanted->x, wanted->z) - ps2f(0.6f);
+        const ps2f eyeGround = Map_SampleHeight(city->map, wanted->x, wanted->z) - 0.6f;
         if (!(wanted->y <= eyeGround))
             wanted->y = eyeGround;
 
@@ -538,13 +538,13 @@ namespace mm
         if (distance->x <= step)
             step = distance->x;
         if (zoom == 0)
-            base.eye.y = playerMatrix[3].y - ps2f(0.5f);
+            base.eye.y = playerMatrix[3].y - 0.5f;
         else
         {
             const ps2f y = base.eye.y;
             if (!(y <= wanted->y))
             {
-                const ps2f risen = y - ps2f(1.5f) * step;
+                const ps2f risen = y - 1.5f * step;
                 base.eye.y = risen;
                 if (risen < wanted->y)
                     base.eye.y = wanted->y;
@@ -555,7 +555,7 @@ namespace mm
                 base.eye.y = sunk;
                 if (!(sunk <= wanted->y))
                     base.eye.y = wanted->y;
-                step = step * ps2f(1.3f);
+                step *= 1.3f;
             }
         }
         const auto approach = [&](ps2f &value, ps2f goal) {
@@ -579,7 +579,7 @@ namespace mm
         if (!(zoom < 2))
         {
             base.target = *position;
-            base.target.y = base.target.y - ps2f(0.7f);
+            base.target.y -= 0.7f;
         }
         else
         {
@@ -589,19 +589,19 @@ namespace mm
             base.target.z = position->z + ahead->z;
             if (zoom == 1)
                 base.target.y = position->y + ahead->y;
-            const ps2f targetGround = Map_SampleHeight(city->map, base.target.x, base.target.z) - ps2f(0.7f);
+            const ps2f targetGround = Map_SampleHeight(city->map, base.target.x, base.target.z) - 0.7f;
             const auto ease = [&](ps2f goal) {
                 const ps2f y = base.target.y;
                 if (y < goal)
                 {
-                    const ps2f eased = y + (goal - y) / ps2f(5.0f);
+                    const ps2f eased = y + (goal - y) / 5.0f;
                     base.target.y = eased;
                     if (!(eased <= goal))
                         base.target.y = goal;
                 }
                 else if (!(y <= goal))
                 {
-                    const ps2f eased = y + (goal - y) / ps2f(5.0f);
+                    const ps2f eased = y + (goal - y) / 5.0f;
                     base.target.y = eased;
                     if (eased < goal)
                         base.target.y = goal;
@@ -609,17 +609,17 @@ namespace mm
             };
             if (zoom == 0)
             {
-                ps2f goal = ps2f(2.0f) * (base.eye.y / ps2f(3.0f)) - ps2f(0.5f);
+                ps2f goal = 2.0f * (base.eye.y / 3.0f) - ps2f(0.5f);
                 if (!(goal <= targetGround))
                     goal = targetGround;
-                if (ps2f(0.0f) == city->player->jumpSpeed)
+                if (0.0f == city->player->jumpSpeed)
                     ease(goal);
                 else
                     base.target.y = goal;
             }
             else
                 ease(targetGround);
-            if (!(base.target.y <= ps2f(-0.2f)))
+            if (!(base.target.y <= -0.2f))
                 base.target.y = -0.2f;
         }
         Camera_UpdateMatrices(cam);
@@ -636,10 +636,10 @@ namespace mm
         if (city->weatherToday != 0)
             extra = 14.0f;
         else if (lateBeforeWeather)
-            extra = fromInt(city->clock - clockTime(22)) / ps2f(512.0f);
+            extra = fromInt(city->clock - clockTime(22)) / 512.0f;
         else if (earlyAfterWeather)
-            extra = ps2f(14.0f) - fromInt(city->clock) / ps2f(512.0f);
-        Camera_SetFogRange(cam, fogFar - (ps2f(3.0f) + extra), fogFar);
+            extra = 14.0f - fromInt(city->clock) / 512.0f;
+        Camera_SetFogRange(cam, fogFar - (3.0f + extra), fogFar);
         CityCamera_UpdateTimeOfDay(camera, city);
     }
 

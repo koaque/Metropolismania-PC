@@ -135,7 +135,7 @@ namespace mm
             if (globals::cardStatus0 == card_status::kChecking || globals::cardStatus1 == card_status::kChecking)
                 return 0;
             TextBox_SetPos(scene->hintText, screen::x(60), screen::y(50), 0xFFF00000u);
-            scene->pressStep = scene->pressStep + 1;
+            ++scene->pressStep;
             return 0;
         case 1:
             TextBox_SetText(scene->hintText, globals::kCardTextHeading, 0);
@@ -155,7 +155,7 @@ namespace mm
             }
             TextBox_AppendText(scene->hintText, globals::kCardTextEnd, 0);
             TextBox_Draw(scene->hintText);
-            scene->pressStep = scene->pressStep + 1;
+            ++scene->pressStep;
             return 0;
         case 2:
             if (noPolling == 0)
@@ -163,30 +163,30 @@ namespace mm
                 const int first = McManager_GetCardStatus(scene->mc, 0);
                 const int second = McManager_GetCardStatus(scene->mc, 1);
                 if (McManager_HasAnySave() != 0 || fine(first) || fine(second))
-                    scene->pressStep = scene->pressStep + 1;
+                    ++scene->pressStep;
                 else if ((globals::cardStatus0 != first || globals::cardStatus1 != second) &&
                          first != card_status::kChecking && second != card_status::kChecking)
                 {
                     globals::cardStatus0 = first;
                     globals::cardStatus1 = second;
-                    scene->pressStep = scene->pressStep - 1;
+                    --scene->pressStep;
                 }
             }
             if (Pad_Pressed(0) == pad::kCross) // cross
             {
                 Sound_PlaySe(se::kDecide, 0, kOwnPitch, 0.0f, 0.0f);
-                scene->pressStep = scene->pressStep + 1;
+                ++scene->pressStep;
                 scene->waitFrames = 0;
             }
             TextBox_Draw(scene->hintText);
             return 0;
         case 3:
-            scene->waitFrames = scene->waitFrames + 1;
+            ++scene->waitFrames;
             if (scene->waitFrames < 41)
                 return 0;
             TextBox_SetText(scene->hintText, globals::kEmptyText, 0);
             TextBox_Draw(scene->hintText);
-            scene->pressStep = scene->pressStep + 1;
+            ++scene->pressStep;
             return 0;
         case 4:
             scene->waitFrames = 0;
@@ -215,20 +215,20 @@ namespace mm
         if (step == 3)
         {
             if (Title_DrawCommon(scene, kLayersLogo | 1) == 1)
-                scene->pressStep = scene->pressStep + 1;
+                ++scene->pressStep;
         }
         else if (step == 2)
         {
             TexSprite_Draw(scene->logoSprite);
-            scene->introFrame = scene->introFrame - 1;
+            --scene->introFrame;
             if (!(scene->introFrame > 0))
-                scene->pressStep = scene->pressStep + 1;
+                ++scene->pressStep;
         }
         else if (step == 1)
         {
             if (Title_DrawCommon(scene, kLayersLogo) == 1)
             {
-                scene->pressStep = scene->pressStep + 1;
+                ++scene->pressStep;
                 scene->introFrame = 0x8C;
             }
         }
@@ -237,7 +237,7 @@ namespace mm
             const GuestPtr<char> path = logo == 1 ? globals::kPathMfUsTex : (logo == 0 ? globals::kPathNatsumeTex : globals::kPathLogoTex);
             scene->logoSprite = lifetime::create(TexSprite_Load, path, 0);
             TexSprite_SetPosScale(scene->logoSprite, 0, 0, 0x3E00, 1.0f, 1.0f);
-            scene->pressStep = scene->pressStep + 1;
+            ++scene->pressStep;
         }
         return 0;
     }
@@ -531,7 +531,7 @@ namespace mm
             TexImage_dtor(buffer, -1);
         };
         const auto place = [](GuestPtr<TexSprite> sprite, int x, int y, int z) {
-            TexSprite_SetPosScale(sprite, x, y, z, ps2f(1.0f), ps2f(1.0f));
+            TexSprite_SetPosScale(sprite, x, y, z, 1.0f, 1.0f);
         };
         const auto message = [scene]() { return scene->messageBox; };
         const int32_t step = scene->waitFrames;
@@ -819,25 +819,25 @@ namespace mm
             SoundCmd_MidiPlay(music::kVoice, music::kSlot, 0, 0, 0);
             scene->logoTime = 0.0f;
             scene->logoSound = 0;
-            scene->pressStep = scene->pressStep + 1;
+            ++scene->pressStep;
             [[fallthrough]];
         case 1:
             A3D_Animate(scene->logoModel, 0, scene->logoTime);
             playDueSound();
-            scene->logoTime = scene->logoTime + ps2f(1.0f);
+            scene->logoTime += 1.0f;
             if (Title_DrawCommon(scene, kLayersLogoModel) == 1)
-                scene->pressStep = scene->pressStep + 1;
+                ++scene->pressStep;
             return 0;
         case 2:
         {
             A3D_Animate(scene->logoModel, 0, scene->logoTime);
             A3DObject_Draw(scene->logoModel);
             playDueSound();
-            scene->logoTime = scene->logoTime + ps2f(1.0f);
+            scene->logoTime += 1.0f;
             const ps2f length = A3D_GetAnimLength(scene->logoModel, 0);
             if (scene->logoTime < length)
                 return 0;
-            scene->pressStep = scene->pressStep + 1;
+            ++scene->pressStep;
             scene->introFrame = 0;
             return 0;
         }
@@ -851,7 +851,7 @@ namespace mm
             TexSprite_Draw(scene->titleSprite);
             if (scene->introFrame < 128)
                 return 0;
-            scene->pressStep = scene->pressStep + 1;
+            ++scene->pressStep;
             scene->introFrame = 5;
             Sound_PlaySe(se::kTitleLogo, 0, kOwnPitch, 0.0f, 0.0f);
             return 0;
@@ -860,12 +860,12 @@ namespace mm
             TexSprite_Draw(scene->titleSprite);
             if (Title_LogoLetters(scene) == 0)
                 return 0;
-            scene->pressStep = scene->pressStep + 1;
+            ++scene->pressStep;
             scene->introFrame = 50;
             return 0;
         case 5:
             TexSprite_Draw(scene->titleSprite);
-            scene->introFrame = scene->introFrame - 1;
+            --scene->introFrame;
             return scene->introFrame > 0 ? 0 : 1;
         default:
             return 0;
@@ -921,13 +921,13 @@ namespace mm
         port::GuestFrame<0xF0> frame;
         const uint32_t sp = frame.ptr().address;
         const GuestPtr<Vec4> small{sp + 0x50u}, large{sp + 0x60u}, turnSmall{sp + 0x70u}, turnLarge{sp + 0xB0u};
-        scene->pulseFrame = scene->pulseFrame + 1;
+        ++scene->pulseFrame;
         *small = *globals::kChoiceWobbleSmall;
         *large = *globals::kChoiceWobbleLarge;
         const int count = scene->pulseFrame;
         const ps2f pi = 3.14159265f;
-        const ps2f angleSmall = fromInt(count % 62) / ps2f(10.0f) - pi;
-        const ps2f angleLarge = fromInt(count % 188) / ps2f(30.0f) - pi;
+        const ps2f angleSmall = fromInt(count % 62) / 10.0f - pi;
+        const ps2f angleLarge = fromInt(count % 188) / 30.0f - pi;
         sdk::sceVu0RotMatrixZ(turnSmall, globals::kIdentityMatrix, angleSmall);
         sdk::sceVu0RotMatrixZ(turnLarge, globals::kIdentityMatrix, angleLarge);
         Math_MulMatVecVu0(small, turnSmall, small);
@@ -989,7 +989,7 @@ namespace mm
             {
                 if (scene->choice > 0)
                 {
-                    scene->choice = scene->choice - 1;
+                    --scene->choice;
                     Sound_PlaySe(se::kMove, 0, kOwnPitch, 0.0f, 0.0f);
                 }
             }
@@ -997,7 +997,7 @@ namespace mm
             {
                 if (scene->choice + 1 < count)
                 {
-                    scene->choice = scene->choice + 1;
+                    ++scene->choice;
                     Sound_PlaySe(se::kMove, 0, kOwnPitch, 0.0f, 0.0f);
                 }
             }
@@ -1030,12 +1030,12 @@ namespace mm
         if (frame < 10)
         {
             dx = -frame;
-            scale = ps2f(1.0f) + fromInt(frame) / ps2f(100.0f);
+            scale = 1.0f + fromInt(frame) / 100.0f;
         }
         else
         {
             dx = frame % 10 - 9;
-            scale = ps2f(1.09f) - fromInt(frame % 10) / ps2f(100.0f);
+            scale = 1.09f - fromInt(frame % 10) / 100.0f;
         }
         const int dy = dx / 2;
         if (scene->choiceCount == 1 && scene->choice == 0)
@@ -1085,7 +1085,7 @@ namespace mm
         scene->previewTurn = -1.4f;
         scene->previewTime = 0.0f;
         const ps2f meshValue = A3D_GetAnimLength(scene->previewModel, scene->previewState);
-        scene->previewEnd = static_cast<float>(meshValue);
+        scene->previewEnd = meshValue;
         scene->previewTurnStep = globals::previewTurnSteps[pick];
         scene->previewText = GuestPtr<char>{globals::previewTexts[pick]};
         return 1;
@@ -1117,11 +1117,11 @@ namespace mm
             ps2f angle = ps2f(-1.5707964f);
             if (state == 1)
             {
-                if (scene->previewTurn < ps2f(0.2f))
-                    angle = angle * (ps2f(5.0f) * ps2f(scene->previewTurn));
+                if (scene->previewTurn < 0.2f)
+                    angle *= 5.0f * scene->previewTurn;
             }
-            else if (!(scene->previewTurn < ps2f(-0.1f)))
-                angle = angle * (ps2f(-10.0f) * ps2f(scene->previewTurn));
+            else if (!(scene->previewTurn < -0.1f))
+                angle *= -10.0f * scene->previewTurn;
             sdk::sceVu0RotMatrixY(turnMatrix, globals::kIdentityMatrix, angle);
             for (int i = 0; i < 4; ++i)
                 vf(1 + i) = load(rowOf(matrix, i));
@@ -1148,28 +1148,28 @@ namespace mm
         A3D_AnimateIfRoom(model, scene->previewState, scene->previewTime);
         A3DObject_UpdateMatrices(model);
         Instance_DrawModelEx(model, colour, 0, 0, 0, 0, 0, 4);
-        scene->previewTime = ps2f(scene->previewTime) + ps2f(2.0f);
+        scene->previewTime = scene->previewTime + 2.0f;
         if (state == 8)
         {
-            if (ps2f(scene->previewTime) <= ps2f(scene->previewEnd))
+            if (scene->previewTime <= scene->previewEnd)
                 return;
             scene->previewState = 1;
-            scene->previewTime = ps2f(scene->previewEnd) / ps2f(5.0f);
+            scene->previewTime = scene->previewEnd / 5.0f;
             scene->previewEnd = A3D_GetAnimLength(model, scene->previewState);
             LoadingScreen_SetText(scene->loading, globals::kEmptyText);
             return;
         }
-        if (!(ps2f(scene->previewTime) <= ps2f(scene->previewEnd)))
-            scene->previewTime = ps2f(scene->previewEnd) / ps2f(5.0f);
+        if (!(scene->previewTime <= scene->previewEnd))
+            scene->previewTime = scene->previewEnd / 5.0f;
         if (state == 1)
         {
-            scene->previewTurn = ps2f(scene->previewTurn) + ps2f(2.0f) * ps2f(scene->previewTurnStep);
-            if (!(scene->previewTurn < ps2f(1.4f)))
+            scene->previewTurn = scene->previewTurn + 2.0f * scene->previewTurnStep;
+            if (!(scene->previewTurn < 1.4f))
                 scene->previewModel = null;
             return;
         }
-        scene->previewTurn = ps2f(scene->previewTurn) + ps2f(scene->previewTurnStep);
-        if (scene->previewTurn < ps2f(0.0f))
+        scene->previewTurn = scene->previewTurn + scene->previewTurnStep;
+        if (scene->previewTurn < 0.0f)
             return;
         scene->previewState = 8;
         scene->previewTime = ps2f(0.0f);
@@ -1259,7 +1259,7 @@ namespace mm
             scene->savesListed = 0;
             ListMenu_ClearItem(menu(), -1);
             ListMenu_Place(menu(), 98, 44, 0xFF0000);
-            scene->pressStep = scene->pressStep + 1;
+            ++scene->pressStep;
         }
         else if (step != 1 && step != 2)
             return -1;
@@ -1286,7 +1286,7 @@ namespace mm
         if (scene->pressStep == 1)
         {
             ListMenu_ScrollTo(menu(), newest);
-            scene->pressStep = scene->pressStep + 1;
+            ++scene->pressStep;
         }
         const int32_t listed = scene->savesListed;
         if (listed != 0)

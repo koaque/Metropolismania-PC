@@ -118,16 +118,16 @@ namespace mm
         if (level == 1)
         {
             const int phase = globals::frameCounter % 60;
-            scale = fromInt(phase < 31 ? phase + 70 : 130 - phase) / ps2f(100.0f);
+            scale = fromInt(phase < 31 ? phase + 70 : 130 - phase) / 100.0f;
         }
         else
         {
             const int phase = globals::frameCounter % 20;
-            scale = fromInt(phase < 11 ? phase + 50 : 70 - phase) / ps2f(60.0f);
+            scale = fromInt(phase < 11 ? phase + 50 : 70 - phase) / 60.0f;
         }
-        colour->x = colour->x * scale;
-        colour->y = colour->y * scale;
-        colour->z = colour->z * scale;
+        colour->x *= scale;
+        colour->y *= scale;
+        colour->z *= scale;
         colour->w = colour->w;
     }
 
@@ -182,7 +182,7 @@ namespace mm
         const int before = claimBand(obj->claimMeter);
         const uint8_t step = globals::claimThresholds()->step;
         const uint16_t increase = obj->claimTimer < step * 10 ? step : static_cast<uint16_t>(obj->claimTimer / 10);
-        obj->claimMeter = static_cast<uint16_t>(obj->claimMeter + increase);
+        obj->claimMeter += increase;
         if (globals::claimThresholds()->low < obj->claimMeter)
             BldgClaims_WeighNeighbours(btype, city, obj);
         if (obj->claimMeter >= 255)
@@ -304,7 +304,7 @@ namespace mm
             const int z = zOf(tile) + half + dz;
             if (z < 0)
             {
-                weight = weight + 13;
+                weight += 13;
                 continue;
             }
             if (z > 127)
@@ -316,7 +316,7 @@ namespace mm
                     continue;
                 if (x > 127)
                 {
-                    weight = weight + ((12 - dx) / 2 + 1);
+                    weight += (12 - dx) / 2 + 1;
                     break;
                 }
                 if (*weight == 0)
@@ -340,7 +340,7 @@ namespace mm
                         if (theirs->id == claim->id && theirs->wish == claim->wish)
                         {
                             const int before = claimBand(other->claimMeter);
-                            other->claimMeter = static_cast<uint16_t>(other->claimMeter + *weight * limits->spreadStep);
+                            other->claimMeter += *weight * limits->spreadStep;
                             if (other->claimMeter > 254)
                             {
                                 other->flags |= object_flag::kMeterMaxed;
@@ -348,7 +348,7 @@ namespace mm
                                 other->claimMeter = 0xFF;
                             }
                             if (before < claimBand(other->claimMeter))
-                                city->pendingApproval = city->pendingApproval - 1;
+                                --city->pendingApproval;
                         }
                     }
                     if (other->nextOnTile == kNoObject)
@@ -384,7 +384,7 @@ namespace mm
             obj->claimTimer = 100;
             CityScene_AddApproval(city, 3);
             obj->claimMeter = 0;
-            city->paydayScore = city->paydayScore + 1;
+            ++city->paydayScore;
             obj->variant = 1; // starts the count shown with the claim met
             Se_RequestForObject(obj->tile, 3, 0x1B, 0, 1, 40);
             Minimap_Plot(city->minimap, obj->tile, btype->size, 5, 0);
@@ -476,7 +476,7 @@ namespace mm
             const int z = zOf(tile) + half + dz;
             if (z < 0)
             {
-                weight = weight + 13;
+                weight += 13;
                 continue;
             }
             if (z > 127)
@@ -488,7 +488,7 @@ namespace mm
                     continue;
                 if (x > 127)
                 {
-                    weight = weight + ((12 - dx) / 2 + 1);
+                    weight += (12 - dx) / 2 + 1;
                     break;
                 }
                 if (*weight == 0)
@@ -511,8 +511,8 @@ namespace mm
                         const GuestPtr<ClaimTally> slot = slotOf(Claim_GetList(type->claimB) + other->claimSlot);
                         if (slot->own != 0)
                         {
-                            slot->meters = static_cast<uint16_t>(slot->meters + other->claimMeter * *weight);
-                            slot->weight = static_cast<uint8_t>(slot->weight + *weight);
+                            slot->meters += other->claimMeter * *weight;
+                            slot->weight += *weight;
                             if (slot->weight > 200)
                             {
                                 full = true;
@@ -553,9 +553,9 @@ namespace mm
             const uint32_t meter = obj->claimMeter;
             const auto halfStep = static_cast<uint16_t>(static_cast<int32_t>(step) >> 1);
             if (!(average < meter * 2u) || !(static_cast<int32_t>(average - (step >> 1)) < static_cast<int32_t>(meter)))
-                obj->claimMeter = static_cast<uint16_t>(obj->claimMeter + halfStep);
+                obj->claimMeter += halfStep;
             else if (average + step < meter)
-                obj->claimMeter = static_cast<uint16_t>(obj->claimMeter - halfStep);
+                obj->claimMeter -= halfStep;
             return;
         }
         if (!(obj->claimMeter <= limits->high) || !(static_cast<uint32_t>(obj->claimMeter) * limits->switchFactor < bestMeters))
@@ -625,14 +625,14 @@ namespace mm
         const auto remove = [&](int i) {
             for (int k = wants->index[i].offset; k + 4 < 256; ++k)
                 wants->data[k] = wants->data[k + 4];
-            wants->wordsUsed = static_cast<uint16_t>(wants->wordsUsed - 4);
+            wants->wordsUsed -= 4;
             for (int k = i; k + 1 < 64; ++k)
             {
                 wants->index[k] = wants->index[k + 1];
                 if (wants->index[k].offset != 0)
-                    wants->index[k].offset = static_cast<uint16_t>(wants->index[k].offset - 4);
+                    wants->index[k].offset -= 4;
             }
-            wants->count = static_cast<uint16_t>(wants->count - 1);
+            --wants->count;
         };
         for (int i = 0; i < wants->count; ++i)
         {
@@ -669,8 +669,8 @@ namespace mm
         wants->index[wants->count].offset = wants->wordsUsed;
         wants->index[wants->count].held = eventId;
         wants->data[wants->wordsUsed] = static_cast<uint32_t>(value);
-        wants->count = static_cast<uint16_t>(wants->count + 1);
-        wants->wordsUsed = static_cast<uint16_t>(wants->wordsUsed + 1);
+        ++wants->count;
+        ++wants->wordsUsed;
         return 1;
     }
 
@@ -687,15 +687,15 @@ namespace mm
                 continue;
             for (uint32_t j = offset; j + 1 < 256; ++j)
                 wants->data[j] = wants->data[j + 1];
-            wants->wordsUsed = static_cast<uint16_t>(wants->wordsUsed - 1);
+            --wants->wordsUsed;
             for (int k = i; k + 1 < 64; ++k)
             {
                 port::store<uint32_t>(wants.address + 4u + 4u * static_cast<uint32_t>(k),
                                       port::load<uint32_t>(wants.address + 8u + 4u * static_cast<uint32_t>(k)));
                 if (wants->index[k].offset != 0)
-                    wants->index[k].offset = static_cast<uint16_t>(wants->index[k].offset - 1);
+                    --wants->index[k].offset;
             }
-            wants->count = static_cast<uint16_t>(wants->count - 1);
+            --wants->count;
         }
     }
 
@@ -715,8 +715,8 @@ namespace mm
         want->called = globals::claimThresholds()->high < obj->claimMeter ? 1 : 0;
         wants->index[wants->count].offset = wants->wordsUsed;
         wants->index[wants->count].held = 0;
-        wants->count = static_cast<uint16_t>(wants->count + 1);
-        wants->wordsUsed = static_cast<uint16_t>(wants->wordsUsed + 4);
+        ++wants->count;
+        wants->wordsUsed += 4;
         return 1;
     }
 
@@ -830,8 +830,8 @@ namespace mm
         }
         // The window model's matrix moved along the path between the two points at 0x1B08F0 and 0x1B0900 (the time over ten).
         const auto slide = [&](ps2f time) {
-            const ps2f t = time / ps2f(10.0f);
-            const ps2f rest = ps2f(1.0f) - t;
+            const ps2f t = time / 10.0f;
+            const ps2f rest = 1.0f - t;
             const GuestPtr<Vec4> to{globals::kWantsWinOpen}, from{globals::kWantsWinClosed};
             wants->matrix[3].x = rest * from->x + t * to->x;
             wants->matrix[3].y = rest * from->y + t * to->y;
@@ -871,16 +871,16 @@ namespace mm
             return;
         case kOpening:
         {
-            const ps2f time = wants->animTime + ps2f(1.0f);
+            const ps2f time = wants->animTime + 1.0f;
             wants->animTime = time;
-            if (time <= ps2f(10.0f))
+            if (time <= 10.0f)
             {
                 slide(time);
                 wants->textsShown = 0;
                 return;
             }
-            A3D_Animate(model(), 0, ps2f(8.0f) * (time - ps2f(10.0f)));
-            if (!(wants->animTime < ps2f(25.0f)))
+            A3D_Animate(model(), 0, 8.0f * (time - 10.0f));
+            if (!(wants->animTime < 25.0f))
             {
                 wants->state = kReading;
                 wants->texts[0] = lifetime::newTextBox(8, 10, -2);
@@ -942,24 +942,24 @@ namespace mm
         case kTurningPage:
         {
             const bool back = wants->turnBack != 0;
-            const ps2f time = back ? wants->animTime - ps2f(6.0f) : wants->animTime + ps2f(6.0f);
+            const ps2f time = back ? wants->animTime - 6.0f : wants->animTime + 6.0f;
             wants->animTime = time;
             if (sdk::fptosi(time) == 60)
             {
-                wants->page = wants->page + (back ? -1 : 1);
+                wants->page += back ? -1 : 1;
                 fillPage(back ? frame.at(&Locals::back) : frame.at(&Locals::forward));
                 Sound_PlaySe(se::kTurnPage, 0, kOwnPitch, 0.0f, 0.0f);
             }
-            A3D_Animate(model(), 0, ps2f(120.0f) + wants->animTime);
+            A3D_Animate(model(), 0, 120.0f + wants->animTime);
             if (back)
             {
-                if (wants->animTime <= ps2f(0.0f))
+                if (wants->animTime <= 0.0f)
                 {
                     wants->animTime = 0.0f;
                     wants->state = kReading;
                 }
             }
-            else if (!(wants->animTime <= ps2f(120.0f)))
+            else if (!(wants->animTime <= 120.0f))
             {
                 wants->animTime = 0.0f;
                 wants->state = kReading;
@@ -969,16 +969,16 @@ namespace mm
         }
         case kClosing:
         {
-            const ps2f time = wants->animTime - ps2f(1.0f);
+            const ps2f time = wants->animTime - 1.0f;
             wants->animTime = time;
-            if (!(time < ps2f(10.0f)))
+            if (!(time < 10.0f))
             {
-                A3D_Animate(model(), 0, ps2f(4.0f) * (time - ps2f(10.0f)));
+                A3D_Animate(model(), 0, 4.0f * (time - 10.0f));
                 wants->textsShown = 0;
                 return;
             }
             slide(time);
-            if (wants->animTime <= ps2f(0.0f))
+            if (wants->animTime <= 0.0f)
             {
                 wants->state = kShut;
                 city->hudVisible[1] = 1;

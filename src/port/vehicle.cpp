@@ -52,7 +52,7 @@ namespace mm
             else
                 person->y = lowered;
         }
-        if (!(person->y <= ps2f(0.5f)))
+        if (!(person->y <= 0.5f))
             return;
         const int clock = city->clock;
         const bool night = clock >= clockTime(17) || clock < clockTime(4);
@@ -98,10 +98,10 @@ namespace mm
                 const ps2f size = fromInt(typeOf(target)->size);
                 const ps2f centre = 64.0f;
                 goal->w = 1.0f;
-                goal->z = worldZ(zOf(vehicle->walkTile)) - size / ps2f(2.0f);
+                goal->z = worldZ(zOf(vehicle->walkTile)) - size / 2.0f;
                 goal->y = 0.0f;
                 here->w = 1.0f;
-                goal->x = worldX(xOf(vehicle->walkTile)) + size / ps2f(2.0f);
+                goal->x = worldX(xOf(vehicle->walkTile)) + size / 2.0f;
                 here->z = vehicle->z;
                 here->y = 0.0f;
                 here->x = vehicle->x;
@@ -114,7 +114,7 @@ namespace mm
                 if (way->x < nearZero && !(way->x <= -nearZero))
                     aim = way->z <= aim ? aim : -pi;
                 else if (way->z < nearZero && !(way->z <= -nearZero))
-                    aim = way->x <= ps2f(0.0f) ? halfPi : -halfPi;
+                    aim = way->x <= 0.0f ? halfPi : -halfPi;
                 else
                 {
                     Vec3_Normalize(way, way);
@@ -161,7 +161,7 @@ namespace mm
                 const ps2f gap = (pi + aim) - (pi + vehicle->heading);
                 if ((!(gap < -turnStep) && gap < turnStep) || gap <= -snapLimit || !(gap < snapLimit))
                     vehicle->heading = aim;
-                else if (gap < -pi || (!(gap < ps2f(0.0f)) && gap < pi))
+                else if (gap < -pi || (!(gap < 0.0f) && gap < pi))
                 {
                     const ps2f h = vehicle->heading + turnStep;
                     vehicle->heading = h;
@@ -179,16 +179,16 @@ namespace mm
 
             sdk::sceVu0RotMatrixY(turn, globals::kIdentityMatrix, vehicle->heading);
             step->w = 1.0f;
-            step->z = fromInt(-static_cast<int32_t>(vehicle->speed)) / ps2f(10000.0f);
+            step->z = fromInt(-static_cast<int32_t>(vehicle->speed)) / 10000.0f;
             step->y = 0.0f;
             step->x = 0.0f;
             Math_MulMatVecVu0(step, turn, step);
-            vehicle->x = vehicle->x + step->x;
-            vehicle->z = vehicle->z + step->z;
+            vehicle->x += step->x;
+            vehicle->z += step->z;
             if ((vehicle->flags & person_flag::kOffTile) != 0)
                 return;
-            const int tileX = sdk::fptosi(ps2f(64.0f) + vehicle->x);
-            const int tileZ = sdk::fptosi(ps2f(64.0f) - vehicle->z);
+            const int tileX = sdk::fptosi(64.0f + vehicle->x);
+            const int tileZ = sdk::fptosi(64.0f - vehicle->z);
             if (static_cast<uint32_t>(tile) != static_cast<uint32_t>(tileX) + (static_cast<uint32_t>(tileZ) << 7))
                 Map_UnlinkPersonFromTile(city->map, tile, vehicle->index);
         }
@@ -237,7 +237,7 @@ namespace mm
             const int x = xOf(obj->tile), z = zOf(obj->tile);
             int change = -5, floor = 300, ceiling = 800;
             const auto brake = [&](ps2f gap, int slow) {
-                if (gap < ps2f(1.2f))
+                if (gap < 1.2f)
                 {
                     change = rules.brake;
                     floor = 0;
@@ -306,7 +306,7 @@ namespace mm
                     if (sameWay(other->heading))
                     {
                         const ps2f gap = gapTo(*other);
-                        if (dir != 3 || gap < ps2f(3.0f))
+                        if (dir != 3 || gap < 3.0f)
                             brake(gap, -(speed / rules.follow));
                         return;
                     }
@@ -324,8 +324,8 @@ namespace mm
                     return;
                 const ps2f along = alongZ ? dz : dx;
                 const bool rising = dir == 0 || dir == 1;
-                const bool close = rising ? !(along <= ps2f(0.5f)) : along < ps2f(-0.5f);
-                const bool pastMiddle = rising ? !(along <= ps2f(0.0f)) : along < ps2f(0.0f);
+                const bool close = rising ? !(along <= 0.5f) : along < -0.5f;
+                const bool pastMiddle = rising ? !(along <= 0.0f) : along < 0.0f;
                 if (close)
                 {
                     change = rules.brake;
@@ -389,8 +389,8 @@ namespace mm
             if (Schedule_GetBuildingActivity(city, driver) != driver->activity)
                 vehicle->walkTile = Map_GetRecord(city->map, vehicle->inside)->tile;
         }
-        const int x = sdk::fptosi(ps2f(64.0f) + vehicle->x);
-        const int z = sdk::fptosi(ps2f(64.0f) - vehicle->z);
+        const int x = sdk::fptosi(64.0f + vehicle->x);
+        const int z = sdk::fptosi(64.0f - vehicle->z);
         const int tile = x + (z << 7);
         const auto carryDriver = [&]() {
             const GuestPtr<MapPerson> driver = city->map->people + vehicle->target;
@@ -411,7 +411,7 @@ namespace mm
                 vehicle->previousTile = kNoTile;
                 vehicle->speed = 0;
                 const GuestPtr<MapPerson> driver = city->map->people + vehicle->target;
-                driver->flags = static_cast<uint16_t>(driver->flags & ~person_flag::kAwayByCar);
+                driver->flags &= ~person_flag::kAwayByCar;
                 driver->inside = kNoObject;
                 driver->destination = kNoObject;
                 driver->walkTile = kNoTile;
@@ -432,22 +432,22 @@ namespace mm
         }
         else
         {
-            vehicle->awayTime = static_cast<uint16_t>(vehicle->awayTime + 3u);
+            vehicle->awayTime += 3u;
             if (static_cast<int32_t>(vehicle->awayTime) >= 64800)
             {
                 Map_UnlinkPersonFromTile(city->map, tile, vehicle->index);
                 vehicle->awayTime = 0;
                 const uint32_t home = Map_GetRecord(city->map, vehicle->home)->tile;
-                vehicle->x = ps2f(0.5f) + worldX(xOf(home));
-                vehicle->z = worldZ(zOf(home)) - ps2f(0.5f);
+                vehicle->x = 0.5f + worldX(xOf(home));
+                vehicle->z = worldZ(zOf(home)) - 0.5f;
                 vehicle->walkTile = kNoTile;
                 vehicle->previousTile = kNoTile;
             }
         }
         if ((vehicle->flags & person_flag::kOffTile) != 0)
         {
-            const int cx = sdk::fptosi(ps2f(64.0f) + vehicle->x);
-            const int cz = sdk::fptosi(ps2f(64.0f) - vehicle->z);
+            const int cx = sdk::fptosi(64.0f + vehicle->x);
+            const int cz = sdk::fptosi(64.0f - vehicle->z);
             const GuestPtr<MapObject> under = Map_GetTileObject(city->map, cx, cz);
             if (vehicle->inside != kNoObject)
             {
@@ -457,7 +457,7 @@ namespace mm
             else
                 MapObj_AddPerson(city->map, under->id, vehicle->index);
         }
-        vehicle->flags = static_cast<uint16_t>(vehicle->flags & ~person_flag::kDrawn);
+        vehicle->flags &= ~person_flag::kDrawn;
     }
 
     // The character classes: their own vtable, then CharType_dtor's base state.

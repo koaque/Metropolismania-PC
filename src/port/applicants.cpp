@@ -187,8 +187,8 @@ namespace mm
         Mat4_Copy(applicants->cardNodeA, globals::kIdentityMatrix);
         const Vec4 &frame = applicants->frameMatrix[3];
         Vec4 &card = applicants->cardNodeA[3];
-        card.x = (ps2f(frame.x) - ps2f(3.0f)).v;
-        card.y = (ps2f(frame.y) - ps2f(2.5f)).v;
+        card.x = frame.x - 3.0f;
+        card.y = frame.y - 2.5f;
         card.z = frame.z;
         Applicants_ScrollTo(applicants, -1);
         Applicants_BuildInfo(applicants);
@@ -246,7 +246,7 @@ namespace mm
         };
         applicants->cursor = clamp(applicants->cursor);
         applicants->top = clamp(applicants->top);
-        if (applicants->rollDir == ps2f(0.0f))
+        if (applicants->rollDir == 0.0f)
             applicants->relight = 1;
         const GuestPtr<ApplicantEntry> entries = GuestPtr<ApplicantEntry>::of(applicants->entries[0]);
         const GuestPtr<uint16_t> claims = GuestPtr<uint16_t>::of(applicants->claims[0]);
@@ -307,12 +307,12 @@ namespace mm
         // shrinks with it.
         void placeCardText(GuestPtr<Applicants> applicants, int x, int y, ps2f scale)
         {
-            const int xOffset = sdk::fptosi(ps2f(45.0f) * scale);
-            const int yOffset = sdk::fptosi(ps2f(7.1f) * scale);
-            const int width1 = 0xC0 - sdk::fptosi(ps2f(16.8f) * scale);
-            const int width2 = 0xB0 - sdk::fptosi(ps2f(16.0f) * scale);
-            const int width3 = 0xB0 - sdk::fptosi(ps2f(14.7f) * scale);
-            const int width4 = 0xC0 - sdk::fptosi(ps2f(16.3f) * scale);
+            const int xOffset = sdk::fptosi(45.0f * scale);
+            const int yOffset = sdk::fptosi(7.1f * scale);
+            const int width1 = 0xC0 - sdk::fptosi(16.8f * scale);
+            const int width2 = 0xB0 - sdk::fptosi(16.0f * scale);
+            const int width3 = 0xB0 - sdk::fptosi(14.7f * scale);
+            const int width4 = 0xC0 - sdk::fptosi(16.3f * scale);
             TextBox_SetPosAndSize(applicants->cardText, (x + 0x77E + xOffset) * 16,
                                   ((y + 0x7D6) - yOffset) * 16, width1, width2, width3, width4, -0x100000);
         }
@@ -323,25 +323,25 @@ namespace mm
     // the cursor and the top entry take the saved entry (savedTop) and the list scrolls back to its first entry.
     void Applicants_Layout(GuestPtr<Applicants> applicants)
     {
-        applicants->slideFrame = applicants->slideFrame + 1;
+        ++applicants->slideFrame;
         const int32_t frame = applicants->slideFrame;
         Vec4 &place = applicants->cardNodeA[3];
         if (frame < 20)
         {
-            place.x = ps2f(place.x) + ps2f(0.15f);
+            place.x = place.x + 0.15f;
             const ps2f x = place.x, scale = place.z, y = place.y;
             const int pixelX = sdk::fptosi(ps2f(144.0f) * (ps2f(0.015f) + ps2f(1.1f) * x));
-            const int pixelY = sdk::fptosi(ps2f(72.0f) * (y - ps2f(0.03f)));
+            const int pixelY = sdk::fptosi(72.0f * (y - 0.03f));
             placeCardText(applicants, pixelX, pixelY, scale);
         }
         else if (frame >= 60)
         {
             if (frame < 66)
             {
-                place.y = ps2f(place.y) + ps2f(0.4f);
+                place.y = place.y + 0.4f;
                 const ps2f x = place.x, scale = place.z, y = place.y;
-                const int pixelX = sdk::fptosi(ps2f(144.0f) * x);
-                const int pixelY = sdk::fptosi(ps2f(72.0f) * (ps2f(1.11f) * y - ps2f(0.1f) * y));
+                const int pixelX = sdk::fptosi(144.0f * x);
+                const int pixelY = sdk::fptosi(ps2f(72.0f) * (1.11f * y - 0.1f * y));
                 placeCardText(applicants, pixelX, pixelY, scale);
             }
             else
@@ -432,7 +432,7 @@ namespace mm
         entry->tile = kNoTile;
         entry->index = static_cast<uint16_t>(index);
         entry->timer = 0;
-        applicants->count = applicants->count + 1;
+        ++applicants->count;
         return index;
     }
 
@@ -528,7 +528,7 @@ namespace mm
         const auto place = [&]() { Applicants_PlaceAt(applicants, applicants.field(&Applicants::cardPoint).as<ps2f>()); };
         // The cursor stays among the entries; the family of the entry it lands on is prefetched.
         const auto moveCursor = [&](int32_t step) {
-            applicants->cursor = applicants->cursor + step;
+            applicants->cursor += step;
             const int32_t moved = applicants->cursor;
             int32_t clamped = 0;
             if (moved >= 0)
@@ -571,8 +571,8 @@ namespace mm
         case kSlidesIn:
         {
             const ps2f arrival(0.21f);
-            applicants->cardPoint.y = applicants->cardPoint.y - applicants->step;
-            applicants->step = applicants->step + applicants->step;
+            applicants->cardPoint.y -= applicants->step;
+            applicants->step += applicants->step;
             if (applicants->cardPoint.y <= arrival)
             {
                 applicants->mode = kOpen;
@@ -609,8 +609,8 @@ namespace mm
         case kSlidesOut:
         {
             const ps2f out(2.3f);
-            applicants->cardPoint.y = applicants->cardPoint.y + applicants->step;
-            applicants->step = applicants->step + applicants->step;
+            applicants->cardPoint.y += applicants->step;
+            applicants->step += applicants->step;
             if (!(applicants->cardPoint.y < out))
             {
                 applicants->mode = kShut;
@@ -643,11 +643,11 @@ namespace mm
         }
         case kFliesAway:
         {
-            applicants->cardPoint.x = applicants->cardPoint.x - ps2f(0.8f) * applicants->step;
-            applicants->cardPoint.y = applicants->cardPoint.y + ps2f(0.5f) * applicants->step;
-            applicants->cardPoint.z = applicants->cardPoint.z + ps2f(2.0f) * applicants->step;
-            applicants->step = applicants->step + applicants->step;
-            if (!(applicants->cardPoint.y < ps2f(1.8f)))
+            applicants->cardPoint.x -= 0.8f * applicants->step;
+            applicants->cardPoint.y += 0.5f * applicants->step;
+            applicants->cardPoint.z += 2.0f * applicants->step;
+            applicants->step += applicants->step;
+            if (!(applicants->cardPoint.y < 1.8f))
             {
                 const GuestPtr<ApplicantEntry> entry{selected()};
                 if (static_cast<uint16_t>(entry->state) == applicant_state::kToBePlaced)
@@ -670,10 +670,10 @@ namespace mm
         case kFliesBack:
         {
             const ps2f arrival(0.21f);
-            applicants->cardPoint.x = applicants->cardPoint.x + ps2f(0.8f) * applicants->step;
-            applicants->cardPoint.y = applicants->cardPoint.y - ps2f(0.5f) * applicants->step;
-            applicants->cardPoint.z = applicants->cardPoint.z - ps2f(2.0f) * applicants->step;
-            applicants->step = applicants->step + applicants->step;
+            applicants->cardPoint.x += 0.8f * applicants->step;
+            applicants->cardPoint.y -= 0.5f * applicants->step;
+            applicants->cardPoint.z -= 2.0f * applicants->step;
+            applicants->step += applicants->step;
             if (applicants->cardPoint.y <= arrival)
             {
                 Player_SetMode(city->player, player_mode::kBack);
@@ -704,10 +704,10 @@ namespace mm
             for (ps2f Vec4::*lane : {&Vec4::x, &Vec4::y, &Vec4::z})
             {
                 const ps2f value = (*out).*lane;
-                if (value < ps2f(1.0f))
-                    (*out).*lane = ps2f(1.0f) - ps2f(0.5f) * (ps2f(1.0f) - value);
+                if (value < 1.0f)
+                    (*out).*lane = ps2f(1.0f) - ps2f(0.5f) * (1.0f - value);
                 else
-                    (*out).*lane = ps2f(1.0f) + ps2f(0.5f) * (value - ps2f(1.0f));
+                    (*out).*lane = ps2f(1.0f) + ps2f(0.5f) * (value - 1.0f);
             }
             port::store<int32_t>(out.field(&Vec4::w).address, 12);
         }
@@ -751,7 +751,7 @@ namespace mm
         const auto lightFirst = [&](GuestPtr<Vec4> colour) { A3DObject_ChangeLuminosity(model(), colour, 0); };
         const GuestPtr<Vec4> forward = frame.at(&Locals::forward), backward = frame.at(&Locals::backward);
         const GuestPtr<Vec4> settled = frame.at(&Locals::settled);
-        if (applicants->rollDir == ps2f(0.0f))
+        if (applicants->rollDir == 0.0f)
         {
             if (applicants->count == 0)
                 return;
@@ -780,11 +780,11 @@ namespace mm
             }
             return;
         }
-        if (applicants->rollPhase == ps2f(20.0f))
+        if (applicants->rollPhase == 20.0f)
         {
             const int32_t top = applicants->top, cursor = applicants->cursor;
             if (std::abs(top - cursor) < 2)
-                applicants->top = applicants->top + sdk::fptosi(applicants->rollDir);
+                applicants->top += sdk::fptosi(applicants->rollDir);
             else if (cursor < top)
                 applicants->top = cursor + 1;
             else
@@ -795,9 +795,9 @@ namespace mm
             Applicants_BuildInfo(applicants);
             Sound_PlaySe(se::kTurnPage, 0, kOwnPitch, 0.0f, 0.0f);
         }
-        const ps2f phase = applicants->rollPhase + ps2f(2.0f) * applicants->rollDir;
+        const ps2f phase = applicants->rollPhase + 2.0f * applicants->rollDir;
         applicants->rollPhase = phase;
-        if (phase < ps2f(40.0f) && !(phase < ps2f(0.0f)))
+        if (phase < 40.0f && !(phase < 0.0f))
             return;
         applicants->rollPhase = 0.0f;
         applicants->rollDir = 0.0f;
@@ -857,10 +857,10 @@ namespace mm
                 applicants->shownCount = shown;
                 if (shown != before)
                     Applicants_ScrollTo(applicants, -1);
-                ps2f spacing = ps2f(2.2f) / ps2f(static_cast<float>(applicants->count));
-                if (spacing < ps2f(0.05f))
+                ps2f spacing = 2.2f / fromInt(applicants->count);
+                if (spacing < 0.05f)
                     spacing = ps2f(0.05f);
-                else if (!(spacing <= ps2f(0.1f)))
+                else if (!(spacing <= 0.1f))
                     spacing = ps2f(0.1f);
                 for (int32_t i = 0; i < applicants->count; ++i)
                 {
@@ -873,16 +873,16 @@ namespace mm
                     const GuestPtr<Vec4> world = GuestPtr<Vec4>::of(iconModel()->model->nodes[static_cast<int32_t>(node)].slot.matrix[0]);
                     Mat4_Copy(world, globals::kIdentityMatrix);
                     const Vec4 &card = applicants->cardMatrix[3];
-                    const ps2f place = ps2f(static_cast<float>(i)) * spacing;
-                    world[3].x = (card.x + place) - ps2f(1.05f);
-                    world[3].y = ps2f(-0.73f) + card.y;
+                    const ps2f place = fromInt(i) * spacing;
+                    world[3].x = (card.x + place) - 1.05f;
+                    world[3].y = -0.73f + card.y;
                     const int32_t cursor = applicants->sliding != 0 ? applicants->savedTop : applicants->cursor;
                     if (cursor == i)
-                        world[3].z = card.z - ps2f(0.07f);
+                        world[3].z = card.z - 0.07f;
                     else
                     {
                         const int32_t distance = std::abs(cursor - i);
-                        world[3].z = (card.z + ps2f(0.001f) * ps2f(static_cast<float>(distance))) - ps2f(0.03f);
+                        world[3].z = (card.z + 0.001f * fromInt(distance)) - 0.03f;
                     }
                     entryColour(applicants, i, colour);
                     Instance_DrawNode(iconModel(), colour, node, 0);

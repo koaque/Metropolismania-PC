@@ -87,7 +87,10 @@ namespace mm
             return GuestPtr{address + static_cast<uint32_t>(i) * static_cast<uint32_t>(sizeof(T))};
         }
         GuestPtr operator-(int32_t i) const { return *this + -i; }
-        GuestPtr &operator++() { return *this = *this + 1; }
+        GuestPtr &operator+=(int32_t i) { return *this = *this + i; }
+        GuestPtr &operator-=(int32_t i) { return *this = *this - i; }
+        GuestPtr &operator++() { return *this += 1; }
+        GuestPtr &operator--() { return *this -= 1; }
         explicit operator bool() const { return address != 0; }
         operator GuestPtr<void>() const; // any pointer goes where the original takes a void *
         bool operator==(const GuestPtr &other) const { return address == other.address; }

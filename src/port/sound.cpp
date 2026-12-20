@@ -68,7 +68,7 @@ namespace mm
         if (bgmFade != 0)
         {
             // Music fade-out: the volume of voice 15 steps down every 10 counts, then the voice stops.
-            bgmFade = static_cast<int8_t>(bgmFade - 2);
+            bgmFade -= 2;
             globals::bgmFadeCounter = bgmFade;
             if (bgmFade <= 0)
             {
@@ -101,7 +101,7 @@ namespace mm
         int8_t seFade = globals::seFadeCounter;
         if (seFade != 0)
         {
-            seFade = static_cast<int8_t>(seFade - 2);
+            seFade -= 2;
             globals::seFadeCounter = seFade;
             if (seFade <= 0)
             {
@@ -341,7 +341,7 @@ namespace mm
             uint8_t track;
             do
             {
-                globals::bgmTrack = static_cast<uint8_t>(globals::bgmTrack + 1);
+                ++globals::bgmTrack;
                 if (globals::bgmTrack >= 13)
                     globals::bgmTrack = 0;
                 track = globals::bgmTrack;
@@ -402,11 +402,11 @@ namespace mm
     int Se_Request(uint16_t owner, uint32_t group, uint8_t sound, uint8_t updateOnly, uint8_t cooldown, uint16_t pitch,
                    uint8_t note, uint8_t hold, ps2f angle, ps2f distance)
     {
-        if (!(distance <= ps2f(16.0f)) || sound == 0xFF || (group & 0xFFu) >= 4)
+        if (!(distance <= 16.0f) || sound == 0xFF || (group & 0xFFu) >= 4)
             return port::guestV0();
         const GuestPtr<SeSound> entry = globals::seSound(sound);
         const GuestPtr<SeRequest> requests{globals::seRequests};
-        const int pan = sdk::fptosi(ps2f(4.0f) * angle);
+        const int pan = sdk::fptosi(4.0f * angle);
         int result = pan;
         uint32_t channel = (group << 4) & 0xFFu;
         for (uint32_t k = 0; k < 4; ++k, ++channel)
@@ -420,7 +420,7 @@ namespace mm
             request.voice = voice;
             request.owner = ((flags & 0x20u) != 0 ? 0xFFFFu : owner) + ((channel & 0xFFu) << 16);
             request.voiceParam = static_cast<uint16_t>(entry->voices[2 * k + 1] + ((flags & 0xF0u) << 4));
-            const uint32_t half = sdk::fptoui(distance / ps2f(2.0f));
+            const uint32_t half = sdk::fptoui(distance / 2.0f);
             result = half;
             request.priority = static_cast<uint16_t>(((flags & 0xFu) << 8) + half);
             request.updateOnly = updateOnly;
@@ -465,7 +465,7 @@ namespace mm
                     swapRequests(queued, request);
             }
             if (globals::seRequestCount < 578)
-                globals::seRequestCount = static_cast<uint16_t>(globals::seRequestCount + 1);
+                ++globals::seRequestCount;
         }
         return result;
     }
@@ -1113,7 +1113,7 @@ namespace mm
             return 0xFF;
         if ((obj->flags & object_flag::kVisited) != 0)
             return 0x4FF;
-        obj->flags = static_cast<uint16_t>(obj->flags | 4u);
+        obj->flags |= 4u;
         uint32_t state = btype->ambientSound;
         if (state != 0xFF)
             state = (state + 0x400) & 0xFFFFu;
@@ -1260,7 +1260,7 @@ namespace mm
         const auto place = [&](uint32_t placedGroup, uint32_t placedSound, __m128 position) {
             const Bearing b = bearing(position, listener + 1, listener + 3);
             ps2f distance = b.distance;
-            if (!(distance < ps2f(16.0f)) && clampFar != 0)
+            if (!(distance < 16.0f) && clampFar != 0)
                 distance = ps2f(15.5f);
             Se_Request(owner, placedGroup, static_cast<uint8_t>(placedSound), 0, static_cast<uint8_t>(cooldown),
                        static_cast<uint16_t>(pitch), kOwnPitch, 0, b.cosine, distance);
@@ -1283,8 +1283,8 @@ namespace mm
             if (alreadyRequested())
                 return;
             const uint32_t tile = object & 0xFFFFu;
-            const ps2f x = ps2f(0.5f) + worldX(xOf(tile));
-            const ps2f z = worldZ(zOf(tile)) - ps2f(0.5f);
+            const ps2f x = 0.5f + worldX(xOf(tile));
+            const ps2f z = worldZ(zOf(tile)) - 0.5f;
             const ps2f y = Map_GetTileHeightWord(city->map, tile);
             place(3, sound, soundPosition(x, y, z));
         }
@@ -1297,8 +1297,8 @@ namespace mm
             if ((sound & 0xFFu) == 0xFF || alreadyRequested())
                 return;
             const ps2f size = fromInt(btype->size);
-            const ps2f x = worldX(xOf(obj->tile)) + size / ps2f(2.0f);
-            const ps2f z = worldZ(zOf(obj->tile)) - size / ps2f(2.0f);
+            const ps2f x = worldX(xOf(obj->tile)) + size / 2.0f;
+            const ps2f z = worldZ(zOf(obj->tile)) - size / 2.0f;
             const ps2f y = Map_GetTileHeightWord(city->map, obj->tile);
             place(2, sound, soundPosition(x, y, z));
         }
@@ -1399,12 +1399,12 @@ namespace mm
                 if ((state & 0xFFu) != 0xFF)
                 {
                     const ps2f size = fromInt(btype->size);
-                    const ps2f x = worldX(xOf(obj->tile)) + size / ps2f(2.0f);
-                    const ps2f z = worldZ(zOf(obj->tile)) - size / ps2f(2.0f);
+                    const ps2f x = worldX(xOf(obj->tile)) + size / 2.0f;
+                    const ps2f z = worldZ(zOf(obj->tile)) - size / 2.0f;
                     const ps2f y = Map_GetTileHeightWord(city->map, obj->tile);
                     const Bearing b = bearing(soundPosition(x, y, z), listener + 1, listener + 3);
                     Se_Request(obj->id, 2, static_cast<uint8_t>(state), (state & 0x100u) != 0 ? 1 : 0, 0, 0, kOwnPitch, 5,
-                               b.cosine, b.distance - size / ps2f(2.0f));
+                               b.cosine, b.distance - size / 2.0f);
                 }
 
                 int kind = 0;
@@ -1448,7 +1448,7 @@ namespace mm
                 const ps2f z = worldZ(blockZ) - half;
                 const ps2f y = Map_GetHeightAt(city->map, blockX, blockZ);
                 const Bearing b = bearing(soundPosition(x, y, z), listener, listener + 2);
-                const ps2f distance = b.distance * ps2f(2.0f);
+                const ps2f distance = b.distance * 2.0f;
                 horn = Se_RequestTileSounds(blockX, blockZ, horn, b.cosine, distance);
                 horn = Se_RequestTileSounds(blockX + 1, blockZ, horn, b.cosine, distance);
                 horn = Se_RequestTileSounds(blockX, blockZ + 1, horn, b.cosine, distance);
@@ -1461,7 +1461,7 @@ namespace mm
                 const int blockX = (globals::listenerTileX + dx) / 2 * 2;
                 const int blockZ = (globals::listenerTileZ + dz) / 2 * 2;
                 const GuestPtr<MapObject> obj = Map_GetTileObject(city->map, blockX, blockZ);
-                obj->flags = static_cast<uint16_t>(obj->flags & 0xFFFBu);
+                obj->flags &= 0xFFFBu;
             }
 
         if (built >= 5 && city->map->population >= 100 && globals::soundClock == 61200)
@@ -1480,13 +1480,13 @@ namespace mm
         if (clock >= clockTime(2))
         {
             if (clock < clockTime(6))
-                distance = ps2f(16.0f) - fromInt((clock - clockTime(2)) / 650);
+                distance = 16.0f - fromInt((clock - clockTime(2)) / 650);
             else if (clock < clockTime(18))
                 distance = 0.0f;
             else if (clock < clockTime(22))
                 distance = fromInt((clock - clockTime(18)) / 650);
         }
-        if (distance <= ps2f(16.0f))
+        if (distance <= 16.0f)
             Se_Request(0, 0, 0x36, 0, 0, 0, kOwnPitch, 5, 0.0f, distance);
         const int months = globals::soundCity->monthCount;
         const int month = months % 12 + 1;
@@ -1630,7 +1630,7 @@ namespace mm
 
         const ps2f centre = 64.0f, half = 0.5f, step = 12.0f;
         const auto clampTile = [](int tile) { return tile < 0 ? 0 : tile >= kMapSize ? kMapSize - 1 : tile; };
-        const auto toFloat = [](int value) { return ps2f(static_cast<float>(value)); };
+        const auto toFloat = [](int value) { return fromInt(value); };
         globals::listenerTileX = sdk::fptosi(centre + listener[0].x);
         globals::listenerTileZ = sdk::fptosi(centre - listener[0].z);
         const int targetX = sdk::fptosi(centre + target->x);
@@ -1640,9 +1640,9 @@ namespace mm
         target->x = half + (toFloat(clampTile(targetX)) - centre);
         target->z = (toFloat(128 - clampTile(targetZ)) - centre) - half;
 
-        listener[0].y = listener[0].y / step;
+        listener[0].y /= step;
         globals::listenerLevel = sdk::fptosi(listener[0].y);
-        listener[1].y = listener[1].y / step;
+        listener[1].y /= step;
         listener[0].y = toFloat(globals::listenerLevel * 6);
         const int level = sdk::fptosi(listener[1].y);
         const GuestPtr<Vec4> turn = globals::buildingMatrices + 4 * 3;
@@ -1908,7 +1908,7 @@ namespace mm
             {
                 sdk::printf(globals::kTextSifBindFailed);
                 for (volatile int spin = 0;;)
-                    spin = spin + 1;
+                    ++spin;
             }
             port::accountCycles(10001u * 32u); // the original's 10000 empty turns: the IOP runs meanwhile and registers the server
         } while (port::load<uint32_t>(globals::soundRpcClient.address + 0x24u) == 0u);

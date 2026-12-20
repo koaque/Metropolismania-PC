@@ -661,7 +661,7 @@ namespace mm
             slot = *cursor;
             if (globals::saveSlotUsed(slot))
                 break;
-            *cursor = *cursor + 1;
+            ++*cursor;
             if (*cursor >= 16)
             {
                 *cursor = 0;
@@ -709,7 +709,7 @@ namespace mm
                      globals::numberSuffixes[suffix], yearText, hourText, minuteText);
         *isNewest = *cursor == newest ? 1u : 0u;
         McManager_FormatSlotLine(mc, *cursor, text, *cursor == newest ? 1 : 0);
-        *cursor = *cursor + 1;
+        ++*cursor;
         if (*cursor >= 16)
             *cursor = 0;
         return *cursor;

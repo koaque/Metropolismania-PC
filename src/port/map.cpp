@@ -30,15 +30,15 @@ namespace mm
             if (person->charType == 0)
                 continue;
             const uint16_t index = person->index;
-            const int z = sdk::fptosi(ps2f(64.0f) - ps2f(person->z));
-            const int x = sdk::fptosi(ps2f(64.0f) + ps2f(person->x));
+            const int z = sdk::fptosi(64.0f - person->z);
+            const int x = sdk::fptosi(64.0f + person->x);
             GuestPtr<MapObject> obj = Map_GetTileFirstObject(map, static_cast<uint32_t>(x + (z << 7)));
             while (People_UnlinkFromList(map, GuestPtr<uint16_t>::of(obj->firstPerson), index) == 0 && obj->nextOnTile != kNoObject)
                 obj = map->objects + obj->nextOnTile;
             const GuestPtr<MapObject> home = Map_GetRecord(map, person->home);
-            person->x = ps2f(0.5f) + worldX(xOf(home->tile));
+            person->x = 0.5f + worldX(xOf(home->tile));
             person->y = 0.0f;
-            person->z = worldZ(zOf(home->tile)) - ps2f(0.5f);
+            person->z = worldZ(zOf(home->tile)) - 0.5f;
             person->inside = kNoObject;
             person->destination = kNoObject;
             person->walkTile = kNoTile;
@@ -153,10 +153,10 @@ namespace mm
         port::GuestLocal<Vec4> c;
         port::GuestLocal<Vec4> b;
         port::GuestLocal<Vec4> a;
-        ps2f pz = z + ps2f(0.001f);
-        ps2f px = x + ps2f(0.001f);
-        int ix = sdk::fptosi(ps2f(64.0f) + px);
-        int iz = sdk::fptosi(ps2f(64.0f) - pz);
+        ps2f pz = z + 0.001f;
+        ps2f px = x + 0.001f;
+        int ix = sdk::fptosi(64.0f + px);
+        int iz = sdk::fptosi(64.0f - pz);
         if (ix < 0)
         {
             px = -64.0f;
@@ -210,7 +210,7 @@ namespace mm
         }
         plane->w = (-plane->x * corner->x - plane->y * corner->y) - plane->z * corner->z;
         const ps2f height = -(plane->w + (plane->x * px + plane->z * pz)) / plane->y;
-        if (height <= ps2f(0.0f))
+        if (height <= 0.0f)
             return height;
         return Map_BottomHeight(height);
     }
@@ -315,7 +315,7 @@ namespace mm
                     return 0;
                 if ((typeOf(obj)->flags & type_flag::kBuildOver) == 0)
                     return 0;
-                if ((btype->flags & type_flag::kPort) != 0 && Map_GetHeightAt(map, tx, tz) <= ps2f(0.0f))
+                if ((btype->flags & type_flag::kPort) != 0 && Map_GetHeightAt(map, tx, tz) <= 0.0f)
                     return 0;
                 const uint32_t accepts = btype->vtable->acceptsOn;
                 if (port::callGuest<int64_t>(accepts, btype, obj, type, map, tx, tz) == 0)
@@ -323,7 +323,7 @@ namespace mm
             }
         if (type == 2 || type == 3)
             return 1;
-        if (Map_GetTileHeightWord(map, tile) <= ps2f(0.5f))
+        if (Map_GetTileHeightWord(map, tile) <= 0.5f)
             return 1;
         return Placement_LandBeside(map, x, z, size) != 0 ? 1 : 0;
     }
@@ -469,10 +469,10 @@ namespace mm
             for (const int i : kCorner[v])
                 if (flagged[i])
                 {
-                    count = count + ps2f(1.0f);
-                    tile.verts[v] = tile.verts[v] + height[i];
+                    count += 1.0f;
+                    tile.verts[v] += height[i];
                 }
-            tile.verts[v] = tile.verts[v] / count;
+            tile.verts[v] /= count;
         }
     }
 
@@ -493,7 +493,7 @@ namespace mm
             if (map->objects[object].type == 0)
                 break;
             ++tries;
-            map->nextId = map->nextId + 1;
+            ++map->nextId;
             if (tries >= 0x3F81)
             {
                 object = 0;
@@ -529,12 +529,12 @@ namespace mm
                     const int nx = tx + globals::ringStepX[k];
                     if (nx < 0 || nx >= kMapSize)
                         continue;
-                    count = count + ps2f(1.0f);
-                    sum = sum + map->tiles[nx + nz * kMapSize].height;
+                    count += 1.0f;
+                    sum += map->tiles[nx + nz * kMapSize].height;
                 }
-                total = total + sum / count;
+                total += sum / count;
             }
-        total = total / fromInt(size * size);
+        total /= fromInt(size * size);
         for (int tz = z; tz < zEnd; ++tz)
             for (int tx = x; tx < xEnd; ++tx)
                 map->tiles[tileOf(tx, tz)].height = total;
@@ -839,7 +839,7 @@ namespace mm
         port::GuestFrame<0x60> frame; // the original's frame: the type slots' callees keep the stack they read
         if (map->refreshDelay > 0)
         {
-            map->refreshDelay = static_cast<int16_t>(map->refreshDelay - 1);
+            --map->refreshDelay;
             if (!(map->refreshDelay > 0))
                 map->objectsChanged = 1;
         }
@@ -864,13 +864,13 @@ namespace mm
             const uint32_t tile = map->objects[scan].tile;
             Map_PlaceRubbleArea(map, xOf(tile), zOf(tile), btype->size, city);
         }
-        map->tickSlice = map->tickSlice + 1;
+        ++map->tickSlice;
         if (map->tickSlice >= 128)
         {
             if (map->flag8Pending != 0 && map->flag8Objects > 0)
             {
-                map->flag8Objects = map->flag8Objects - 1;
-                city->pendingApproval = city->pendingApproval - 1;
+                --map->flag8Objects;
+                --city->pendingApproval;
             }
             map->flag8Pending = map->flag8Objects > 0 ? 1 : 0;
             map->tickSlice = 0;
@@ -878,12 +878,12 @@ namespace mm
                 map->applicantWait = 0;
             if (city->clock < clockTime(7) || !(city->clock < clockTime(19)))
                 map->applicantWait = 0;
-            map->applicantWait = map->applicantWait + 1;
+            ++map->applicantWait;
             if (!(map->applicantWait < 5))
                 map->applicantWait = 0;
         }
         if (map->claimRecheck > 0)
-            map->claimRecheck = static_cast<int16_t>(map->claimRecheck - 1);
+            --map->claimRecheck;
     }
 
     // The object array (its block starts 0x10 bytes before the first object) and the tile lists are deleted, then
@@ -927,7 +927,7 @@ namespace mm
         {
             if (id == object)
                 return height;
-            height = height - ps2f(0.8f);
+            height -= 0.8f;
         }
         return 0.0f;
     }
@@ -1034,10 +1034,10 @@ namespace mm
         for (int row = 0; row < 4; ++row)
             matrix[row] = globals::buildingMatrices[4 * facing + row];
         const GuestPtr<BuildingType> btype = typeOf(obj);
-        const ps2f half = fromInt(btype->size) / ps2f(2.0f);
-        matrix[3].x = static_cast<float>(worldX(xOf(obj->tile)) + half);
+        const ps2f half = fromInt(btype->size) / 2.0f;
+        matrix[3].x = worldX(xOf(obj->tile)) + half;
         port::store<uint32_t>(addressOf(matrix[3].y), 0);
-        matrix[3].z = static_cast<float>(worldZ(zOf(obj->tile)) - half);
+        matrix[3].z = worldZ(zOf(obj->tile)) - half;
         const uint32_t test = btype->vtable->rayHit;
         return port::callGuest<int64_t>(test, btype, obj, from, to, matrix, hit) != 0 ? 1 : 0;
     }
@@ -1050,8 +1050,8 @@ namespace mm
         for (int row = 0; row < 4; ++row)
             matrix[row] = globals::buildingMatrices[4 * facing + row];
         const int x = xOf(obj->tile), z = zOf(obj->tile);
-        const ps2f half = fromInt(typeOf(obj)->size) / ps2f(2.0f);
-        matrix[3].x = fromInt(x) - ps2f(64.0f) + half;
+        const ps2f half = fromInt(typeOf(obj)->size) / 2.0f;
+        matrix[3].x = fromInt(x) - 64.0f + half;
         matrix[3].y = Map_GetHeightAt(map, x, z);
         matrix[3].z = worldZ(z) - half;
     }
@@ -1079,7 +1079,7 @@ namespace mm
                 items[i] = items[i - 1];
             for (int l = list + 1; l < 80; ++l)
                 ++start[l];
-            pairs = pairs + 2;
+            pairs += 2;
             ++count[list];
             items[at] = item;
         }
@@ -1117,8 +1117,8 @@ namespace mm
             for (uint32_t j = at; j < 0x3F7Eu; ++j)
                 lists->items[j] = lists->items[j + 1];
             for (int k = list + 1; k < 80; ++k)
-                lists->start[k] = static_cast<uint16_t>(lists->start[k] - 1);
-            lists->count[list] = static_cast<uint16_t>(lists->count[list] - 1);
+                --lists->start[k];
+            --lists->count[list];
             return 1;
         }
         return 0;
@@ -1184,8 +1184,8 @@ namespace mm
                 continue;
             }
 
-            const int z = sdk::fptosi(ps2f(64.0f) - person.z);
-            const int x = sdk::fptosi(ps2f(64.0f) + person.x);
+            const int z = sdk::fptosi(64.0f - person.z);
+            const int x = sdk::fptosi(64.0f + person.x);
             for (GuestPtr<MapObject> obj = Map_GetTileFirstObject(map, tileOf(x, z));; obj = map->objects + obj->nextOnTile)
                 if (People_UnlinkFromList(map, GuestPtr<uint16_t>::of(obj->firstPerson), i) != 0 ||
                     obj->nextOnTile == kNoObject)
@@ -1334,7 +1334,7 @@ namespace mm
             if (!onMap(xs[i], zs[i]))
                 continue;
             const GuestPtr<MapObject> obj = map->objects + map->tiles[tileOf(xs[i], zs[i])].firstObject;
-            if (Map_GetTileHeightWord(map, obj->tile) < ps2f(0.5f))
+            if (Map_GetTileHeightWord(map, obj->tile) < 0.5f)
                 return 1;
         }
         return 0;
@@ -1431,8 +1431,8 @@ namespace mm
         }
         else if (type->size == 3)
         {
-            const int startX = ps2f(player->position.x) < fromInt(x - half) - ps2f(64.0f) + ps2f(1.5f) ? -3 : -1;
-            const int startZ = worldZ(z - half) - ps2f(1.5f) < ps2f(player->position.z) ? -3 : -1;
+            const int startX = player->position.x < fromInt(x - half) - ps2f(64.0f) + ps2f(1.5f) ? -3 : -1;
+            const int startZ = worldZ(z - half) - 1.5f < player->position.z ? -3 : -1;
             for (int j = 0; j < 5; ++j)
             {
                 int dz = startZ + j;
@@ -1477,7 +1477,7 @@ namespace mm
         {
             const GuestPtr<MapTile> tile = map->tiles + i;
             const GuestPtr<uint16_t> packed = map->packedTiles.as<uint16_t>() + 3 * i;
-            packed[0] = static_cast<uint16_t>(sdk::fptosi(ps2f(2048.0f) * tile->height));
+            packed[0] = static_cast<uint16_t>(sdk::fptosi(2048.0f * tile->height));
             packed[1] = tile->firstObject;
             packed[2] = tile->flags;
         }
@@ -1491,7 +1491,7 @@ namespace mm
         {
             const GuestPtr<MapTile> tile = map->tiles + i;
             const GuestPtr<uint16_t> packed = map->packedTiles.as<uint16_t>() + 3 * i;
-            tile->height = fromInt(static_cast<int16_t>(packed[0])) / ps2f(2048.0f);
+            tile->height = fromInt(static_cast<int16_t>(packed[0])) / 2048.0f;
             tile->firstObject = packed[1];
             tile->flags = packed[2];
         }
@@ -1516,13 +1516,13 @@ namespace mm
             if (category == 4)
             {
                 if ((btype->flags & type_flag::kField) == 0)
-                    map->categoryCount[4] = map->categoryCount[4] + 1;
+                    ++map->categoryCount[4];
                 continue;
             }
             if (category == 5 && btype->size >= 3)
-                map->bigCategory5Count = map->bigCategory5Count + 1;
+                ++map->bigCategory5Count;
             const GuestPtr<int32_t> counts = GuestPtr<int32_t>::of(map->categoryCount[0]); // a category past 10 counts past the array, as in the original
-            counts[category] = counts[category] + 1;
+            ++counts[category];
         }
     }
 

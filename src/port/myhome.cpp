@@ -45,9 +45,9 @@ namespace mm
         const GuestPtr<BuildingType> btype = typeOf(record);
         view->size = btype->size;
         const ps2f footprint = fromInt(btype->size);
-        const ps2f half = footprint / ps2f(2.0f);
+        const ps2f half = footprint / 2.0f;
         view->target.x = worldX(xOf(record->tile)) + half;
-        view->target.y = MapObj_GetHeight(view->base.city->map, object) - ps2f(0.5f);
+        view->target.y = MapObj_GetHeight(view->base.city->map, object) - 0.5f;
         view->target.z = worldZ(zOf(record->tile)) - half;
         view->target.w = 1.0f;
         view->position = view->target;
@@ -57,7 +57,7 @@ namespace mm
         sdk::sceVu0RotMatrixY(turn, globals::kIdentityMatrix, view->facing);
         frame->step.x = ps2f(0.0f);
         frame->step.y = ps2f(0.0f);
-        frame->step.z = ps2f(0.5f) * footprint - ps2f(0.1f);
+        frame->step.z = 0.5f * footprint - 0.1f;
         frame->step.w = ps2f(0.0f);
         applyMatrix(turn, step, step);
         vf(4) = load(view.field(&MyHomeView::position));
@@ -200,7 +200,7 @@ namespace mm
         uint32_t index = tableEntry(view, btype, 0);
         uint32_t offset = index * 4u;
         frame->below = view->position;
-        frame->below.y = frame->below.y + ps2f(0.51f);
+        frame->below.y += 0.51f;
         ps2f nearest(100.0f);
         while (index < tableEntry(view, btype, 1))
         {
@@ -221,7 +221,7 @@ namespace mm
             offset += 0x30u;
             index += 12u;
         }
-        return nearest == ps2f(100.0f) ? 0 : 1;
+        return nearest == 100.0f ? 0 : 1;
     }
 
     namespace
@@ -270,7 +270,7 @@ namespace mm
             offset += 0x30u;
             index += 12u;
         }
-        return *distance == ps2f(100.0f) ? 0 : 1;
+        return *distance == 100.0f ? 0 : 1;
     }
 
     namespace
@@ -316,21 +316,21 @@ namespace mm
             q() = rsqrt(x(vf(2)));
             set(vf(2), mul(vf(1), _mm_set1_ps(q())), XYZ);
             store(toWall, vf(2));
-            if (frame->distance == ps2f(0.0f))
+            if (frame->distance == 0.0f)
             {
                 frame->toWall.x = ps2f(0.5f);
                 frame->toWall.z = ps2f(0.5f);
                 frame->distance = ps2f(0.01f);
             }
             const ps2f push = ps2f(0.201f);
-            view->position.x = view->position.x - (push - frame->distance) * frame->toWall.x;
-            view->position.z = view->position.z - (push - frame->distance) * frame->toWall.z;
+            view->position.x -= (push - frame->distance) * frame->toWall.x;
+            view->position.z -= (push - frame->distance) * frame->toWall.z;
         }
         if (MyHome_FloorHit(talkView, matrix, hit) != 0)
-            view->position.y = frame->hit.y - ps2f(0.5f);
+            view->position.y = frame->hit.y - 0.5f;
         else
-            view->position.y = view->position.y + ps2f(0.05f);
-        if (!(view->position.y <= ps2f(-0.5f)))
+            view->position.y += 0.05f;
+        if (!(view->position.y <= -0.5f))
             view->position.y = ps2f(-0.5f);
     }
 
@@ -376,30 +376,30 @@ namespace mm
             frame->move.z = ps2f(0.04f);
         if ((Pad_Held(0) & pad::kRight) != 0)
         {
-            const ps2f turned = view->facing + ps2f(0.02f);
+            const ps2f turned = view->facing + 0.02f;
             view->facing = turned;
-            if (!(turned < ps2f(3.1415927f)))
+            if (!(turned < 3.1415927f))
                 view->facing = ps2f(-3.1415927f);
         }
         if ((Pad_Held(0) & pad::kLeft) != 0)
         {
-            const ps2f turned = view->facing - ps2f(0.02f);
+            const ps2f turned = view->facing - 0.02f;
             view->facing = turned;
-            if (turned < ps2f(-3.1415927f))
+            if (turned < -3.1415927f)
                 view->facing = ps2f(3.1415927f);
         }
         if ((Pad_Held(0) & pad::kRightStickUp) != 0)
-            view->pitch = view->pitch - ps2f(0.001f);
+            view->pitch -= 0.001f;
         if ((Pad_Held(0) & pad::kRightStickDown) != 0)
-            view->pitch = view->pitch + ps2f(0.001f);
+            view->pitch += 0.001f;
         if ((Pad_Held(0) & pad::kRightStickLeft) != 0)
             frame->move.x = ps2f(0.04f);
         if ((Pad_Held(0) & pad::kRightStickRight) != 0)
             frame->move.x = ps2f(-0.04f);
         ps2f pitch = view->pitch;
-        if (pitch < ps2f(-0.05f))
+        if (pitch < -0.05f)
             pitch = ps2f(-0.05f);
-        else if (!(pitch <= ps2f(0.1f)))
+        else if (!(pitch <= 0.1f))
             pitch = ps2f(0.1f);
         view->pitch = pitch;
         sdk::sceVu0RotMatrixY(turn, globals::kIdentityMatrix, view->facing);
@@ -409,16 +409,16 @@ namespace mm
         set(vf(4), add(vf(4), vf(5)), XYZW);
         store(view.field(&MyHomeView::position), vf(4));
         MyHome_Collide(talkView);
-        const ps2f floor = MapObj_GetHeight(city->map, view->base.targetObject) - ps2f(0.5f);
+        const ps2f floor = MapObj_GetHeight(city->map, view->base.targetObject) - 0.5f;
         if (!(view->position.y <= floor))
             view->position.y = floor;
-        frame->move = Vec4{ps2f(0.0f), ps2f(0.0f), ps2f(0.1f), ps2f(0.0f)};
+        frame->move = Vec4{0.0f, 0.0f, 0.1f, 0.0f};
         applyMatrix(turn, move, move);
         vf(4) = load(view.field(&MyHomeView::position));
         vf(5) = load(move);
         set(vf(4), sub(vf(4), vf(5)), XYZW);
         store(view.field(&MyHomeView::target), vf(4));
-        view->target.y = view->target.y + view->pitch;
+        view->target.y += view->pitch;
         Camera_SetEyeTarget(city->cityCamera.as<Camera>(), view.field(&MyHomeView::position), view.field(&MyHomeView::target));
         Camera_UpdateMatrices(city->cityCamera.as<Camera>());
         city->talkOverlay = 0;
@@ -455,7 +455,7 @@ namespace mm
                 for (uint32_t lane = 0; lane < 12; lane += 4)
                 {
                     const ps2f t = view->base.timer;
-                    const ps2f u = ps2f(1.0f) - t;
+                    const ps2f u = 1.0f - t;
                     const ps2f from = port::load<float>((opening ? current : dest) + lane);
                     const ps2f to = port::load<float>((opening ? dest : current) + lane);
                     port::store<float>(out + lane, static_cast<float>(u * from + t * to));

@@ -68,7 +68,7 @@ namespace mm
         if ((inCity & bit) == 0)
             return;
         globals::familiesInCityBits[word] = inCity & ~bit;
-        globals::familiesLeftBits[word] = globals::familiesLeftBits[word] | bit;
+        globals::familiesLeftBits[word] |= bit;
         --globals::familiesInCity;
         ++globals::familiesLeftSincePayday;
     }
@@ -78,7 +78,7 @@ namespace mm
     {
         const int32_t id = family;
         uint32_t &word = globals::familiesInCityBits[id / 32];
-        word = word | (1u << (id & 31));
+        word |= 1u << (id & 31);
         ++globals::familiesInCity;
         ++globals::familiesJoinedSincePayday;
     }
@@ -147,7 +147,7 @@ namespace mm
     void Family_ClearMemberFlag(int family, int member)
     {
         const GuestPtr<uint8_t> byte = memberByte(family, member);
-        *byte = *byte & 0x7Fu;
+        *byte &= 0x7Fu;
     }
 
     namespace
@@ -257,7 +257,7 @@ namespace mm
     {
         const int32_t id = family;
         uint32_t &word = globals::familiesKnown[id / 32];
-        word = word | (1u << (id & 31));
+        word |= 1u << (id & 31);
     }
 
     // Adds friendship points to a member's meter byte: the level (bits 3-6, steps of 8) carries a fraction in its low
@@ -299,7 +299,7 @@ namespace mm
         int change = after - before;
         if (change > 0 && before == 0)
             --change;
-        *approval = *approval + change;
+        *approval += change;
         return result;
     }
 
@@ -309,7 +309,7 @@ namespace mm
         for (int family = 0; family < kFamilies; ++family)
         {
             uint32_t &word = globals::familiesKnown[family / 32];
-            word = word | (1u << (family & 31));
+            word |= 1u << (family & 31);
             globals::memberBytes[6u * static_cast<uint32_t>(family)] = 0xC0;
         }
     }
@@ -482,8 +482,8 @@ namespace mm
         const GuestPtr<Family> record = Family_Get(family, 0);
         const GuestPtr<MapObject> house = map->objects + object;
         const uint32_t tile = house->tile;
-        const ps2f x = ps2f(0.5f) + worldX(xOf(tile));
-        const ps2f z = worldZ(zOf(tile)) - ps2f(0.5f);
+        const ps2f x = 0.5f + worldX(xOf(tile));
+        const ps2f z = worldZ(zOf(tile)) - 0.5f;
         bool extra = false;
         const auto place = [&](uint32_t index) {
             const GuestPtr<MapPerson> person = map->people + index;
@@ -519,13 +519,13 @@ namespace mm
             if ((member->flags & member_flag::kDrives) != 0)
             {
                 extra = true;
-                person->flags = static_cast<uint16_t>(person->flags | person_flag::kHasCar);
+                person->flags |= person_flag::kHasCar;
             }
-            person->flags = static_cast<uint16_t>(person->flags | person_flag::kOffTile);
+            person->flags |= person_flag::kOffTile;
             const uint32_t traits = globals::charClass(person->charType)->traits;
             CityScene_RecordPlacementScore(city, (traits & 0x7000u) >> 12, (traits & 0xE00u) >> 9);
-            map->population = map->population + 1;
-            map->peopleInUse = map->peopleInUse + 1;
+            ++map->population;
+            ++map->peopleInUse;
         }
         const uint32_t schedule = typeOf(house)->schedule;
         if (schedule == 9 || schedule == 0xB)
@@ -546,8 +546,8 @@ namespace mm
             person->target = kNoPerson;
             person->family = kNoPerson;
             person->introduces = 0;
-            person->flags = static_cast<uint16_t>(person->flags | person_flag::kOffTile);
-            map->peopleInUse = map->peopleInUse + 1;
+            person->flags |= person_flag::kOffTile;
+            ++map->peopleInUse;
         }
         Family_MoveIn(family);
     }
@@ -596,13 +596,13 @@ namespace mm
         const uint32_t low = *status & 3u;
         if (low < 2)
             *status = static_cast<uint8_t>((*status & 0xFCu) | ((low + 1u) & 3u));
-        *status = static_cast<uint8_t>(*status & 0x0Fu);
+        *status &= 0x0Fu;
     }
 
     void TalkStatus_NewDay(GuestPtr<uint8_t> status)
     {
         if (((*status >> 2) & 3u) != 0)
-            *status = static_cast<uint8_t>(*status & 0xF3u);
+            *status &= 0xF3u;
     }
 
     // Levels 12 and 13 go one up (14 is the top).
@@ -679,7 +679,7 @@ namespace mm
         const uint32_t low = *status & 3u;
         if (low < 2)
             *status = static_cast<uint8_t>((*status & 0xFCu) | ((low + 1u) & 3u));
-        *status = static_cast<uint8_t>(*status & 0x0Fu);
+        *status &= 0x0Fu;
     }
 
     // From level 12 the member gains friendship points (mm_Family_AddFriendship); below it the result is the status

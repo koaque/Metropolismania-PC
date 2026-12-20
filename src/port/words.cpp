@@ -288,14 +288,14 @@ namespace mm
     int WordsFn_SetScriptFlagB(GuestPtr<WordsCtx> ctx)
     {
         const GuestPtr<uint32_t> word = bitWord(scriptFlagsB(), ctx->arg);
-        *word = *word | bitMask(ctx->arg);
+        *word |= bitMask(ctx->arg);
         return port::guestV0();
     }
 
     int WordsFn_ClearScriptFlagB(GuestPtr<WordsCtx> ctx)
     {
         const GuestPtr<uint32_t> word = bitWord(scriptFlagsB(), ctx->arg);
-        *word = *word & ~bitMask(ctx->arg);
+        *word &= ~bitMask(ctx->arg);
         return port::guestV0();
     }
 
@@ -704,8 +704,8 @@ namespace mm
         // (x + 64, 64 - z).
         GuestPtr<MapObject> buildingUnderPerson(GuestPtr<WordsCtx> ctx, GuestPtr<MapPerson> person)
         {
-            const int x = sdk::fptosi(ps2f(64.0f) + ps2f(person->x));
-            const int z = sdk::fptosi(ps2f(64.0f) - ps2f(person->z));
+            const int x = sdk::fptosi(64.0f + person->x);
+            const int z = sdk::fptosi(64.0f - person->z);
             const uint32_t tile = (static_cast<uint32_t>(x) + (static_cast<uint32_t>(z) << 7)) & 0xFFFFu;
             return Map_FindPersonObjectOnTile(ctx->city->map, person->index, tile);
         }
@@ -1271,7 +1271,7 @@ namespace mm
             else if (first == '\'' && last == 's' && from[1] == 's')
             {
                 sdk::strcat(buffer, globals::kWordsTextApostrophe); // "'"
-                from = from + 2;
+                from += 2;
             }
         }
         sdk::strcat(buffer, from);
@@ -1356,11 +1356,11 @@ namespace mm
         {
             if (sdk::strcmp(typed, bankString(bank, answerRecord(code)->first + static_cast<uint32_t>(i))) == 0)
             {
-                words->column = static_cast<uint16_t>(words->column + 1);
+                ++words->column;
                 break;
             }
         }
-        words->column = static_cast<uint16_t>(words->column + 1);
+        ++words->column;
     }
 
     // The number of choices of a choice code: from bank choice ranges for codes below -2005; for -2005 the entries of
@@ -1958,7 +1958,7 @@ namespace mm
         {
             if (slot == cacheEnd)
             {
-                slot = slot - 1;
+                --slot;
                 const GuestPtr<WordsBlock> entry = **slot;
                 entry->number = block;
                 const int32_t size = globals::wordsBlockSize;
@@ -2221,7 +2221,7 @@ namespace mm
         default:
             break;
         }
-        Sound_PlaySe(se::kBuy, 0, kOwnPitch, ps2f(0.0f), ps2f(0.0f));
+        Sound_PlaySe(se::kBuy, 0, kOwnPitch, 0.0f, 0.0f);
     }
 
     PORT_FN(WordsFn_BuyGoods);
@@ -2291,7 +2291,7 @@ namespace mm
         if (Family_CanApply(ctx->familyA, ctx->city) != 0)
         {
             CityScene_AddApplicantFamily(ctx->city, ctx->familyA, 1);
-            Sound_PlaySe(se::kNewApplicant, 0, kOwnPitch, ps2f(0.0f), ps2f(0.0f));
+            Sound_PlaySe(se::kNewApplicant, 0, kOwnPitch, 0.0f, 0.0f);
         }
     }
 
@@ -2304,7 +2304,7 @@ namespace mm
             CityScene_AddApplicantFamily(ctx->city, ctx->result, 1);
             Family_ClearMemberFlag(ctx->familyA, ctx->memberA);
             ctx->result = 0;
-            Sound_PlaySe(se::kNewApplicant, 0, kOwnPitch, ps2f(0.0f), ps2f(0.0f));
+            Sound_PlaySe(se::kNewApplicant, 0, kOwnPitch, 0.0f, 0.0f);
         }
     }
 
@@ -2394,7 +2394,7 @@ namespace mm
         words->scriptPos = 0;
         words->column = 0;
         if (memberAt(Family_Get(family, 0), member)->age < 13 || Family_GetFriendship(family, member) < 24)
-            globals::wordsHiddenChoices = static_cast<uint8_t>(globals::wordsHiddenChoices | 2u);
+            globals::wordsHiddenChoices |= 2u;
         const GuestPtr<uint32_t> block = Words_ReadBlock(memberAt(Family_Get(family, 0), member)->charType);
         loadEventWords(city->events->talks[0]->kind);
         pickScriptWords(block);
@@ -2429,7 +2429,7 @@ namespace mm
             }
         }
         if (memberAt(Family_Get(person->family, 0), person->member)->age < 13 || Family_GetFriendship(person->family, person->member) < 24)
-            globals::wordsHiddenChoices = static_cast<uint8_t>(globals::wordsHiddenChoices | 2u);
+            globals::wordsHiddenChoices |= 2u;
         return block.address;
     }
 
@@ -2825,7 +2825,7 @@ namespace mm
             const int32_t token = words->scriptWords[words->scriptPos];
             const auto cond = [&](int index) { return port::callGuest<int>(addr::Words_CallCond, words, index); };
             const auto skip = [&](int count) {
-                words->scriptPos = static_cast<uint16_t>(words->scriptPos + (static_cast<uint32_t>(count) & 0xFFFFu));
+                words->scriptPos += static_cast<uint32_t>(count) & 0xFFFFu;
             };
             if (token < -0x2332)
                 Words_SetArg(words, static_cast<uint16_t>(token + 0x2710));
@@ -2872,7 +2872,7 @@ namespace mm
                 words->scriptWords = GuestPtr<int16_t>{block.address + block->words};
                 words->scriptPos = 0xFFFFu;
             }
-            words->scriptPos = static_cast<uint16_t>(words->scriptPos + 1u);
+            ++words->scriptPos;
             if (result != talk_code::kNothing)
                 return static_cast<int16_t>(result);
         }

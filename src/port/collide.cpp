@@ -39,7 +39,7 @@ namespace mm
         uint32_t offset = index * 4u;
         ps2f nearest(100.0f);
         frame->above = *point;
-        frame->above.y = frame->above.y - lift;
+        frame->above.y -= lift;
         while (index < port::load<uint32_t>(collisionBlob() + row + 4u))
         {
             const uint32_t triangle = collisionBlob() + offset;
@@ -59,7 +59,7 @@ namespace mm
             offset += 0x30u;
             index += 12u;
         }
-        return nearest == ps2f(100.0f) ? 0 : 1;
+        return nearest == 100.0f ? 0 : 1;
     }
 
     // The same for a ray from `point` along the triangles' normals within `range`: the nearest crossing's distance
@@ -102,7 +102,7 @@ namespace mm
             offset += 0x30u;
             index += 12u;
         }
-        return *distance == ps2f(100.0f) ? 0 : 1;
+        return *distance == 100.0f ? 0 : 1;
     }
 
     PORT_FN(Collide_MeshFloorBelow);

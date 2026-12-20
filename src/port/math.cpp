@@ -146,12 +146,12 @@ namespace mm
         const ps2f halfWidth = zNear * screen[0] / distance;
         const ps2f halfHeight = zNear * screen[1] / distance;
         sdk::sceVu0UnitMatrix(matrix.as<Vec4>());
-        const ps2f twoNear = ps2f(2.0f) * zNear;
+        const ps2f twoNear = 2.0f * zNear;
         matrix[0] = twoNear / (halfWidth + halfWidth);
         matrix[5] = twoNear / (halfHeight + halfHeight);
         const ps2f depth = zFar - zNear;
         matrix[10] = (zFar + zNear) / depth;
-        matrix[14] = ps2f(-2.0f) * (zFar * zNear) / depth;
+        matrix[14] = -2.0f * (zFar * zNear) / depth;
         matrix[11] = 1.0f;
         matrix[15] = 0.0f;
     }
@@ -291,14 +291,14 @@ namespace mm
         const __m128 edgeAB = difference(b, a);
         const __m128 edgeAC = difference(c, a);
         const __m128 n1 = cross(edgeAB, edgeAC);
-        if (dot(n0, n1) < ps2f(0.0f))
+        if (dot(n0, n1) < 0.0f)
             return 0;
         const __m128 edgeBP = difference(p, b);
         const __m128 edgeBC = difference(c, b);
         const __m128 n2 = cross(edgeBP, edgeBC);
-        if (dot(n1, n2) < ps2f(0.0f))
+        if (dot(n1, n2) < 0.0f)
             return 0;
-        return dot(n2, n0) < ps2f(0.0f) ? 0 : 1;
+        return dot(n2, n0) < 0.0f ? 0 : 1;
     }
 
     // Whether the line from `origin` along the triangle's normal meets triangle (a, b, c) closer than `range`: the
@@ -373,7 +373,7 @@ namespace mm
         set(vf(4), add(vf(4), lane(vf(4), 1)), X);
         set(vf(4), add(vf(4), lane(vf(4), 2)), X);
         store(product, vf(4));
-        if (!(product->x <= ps2f(0.0f)))
+        if (!(product->x <= 0.0f))
             return 0;
         return Collide_PointInTriangle(a, b, c, hit) != 0 ? 1 : 0;
     }

@@ -40,7 +40,7 @@ namespace mm
         {
             int32_t &timer = globals::charTypeTimers[i];
             if (timer != 0)
-                timer = timer - 1;
+                --timer;
             if (timer == 0)
                 globals::charTypeSlots[i] = kNoPerson;
         }
@@ -115,7 +115,7 @@ namespace mm
     {
         CharType_ctor(GuestPtr<CharClass>::of(cls->base), record);
         cls->base.vtable = globals::kPersonVtable;
-        cls->walkSpeed = fromInt(record->walkSpeed) / ps2f(1000000.0f);
+        cls->walkSpeed = fromInt(record->walkSpeed) / 1000000.0f;
         return cls;
     }
 
@@ -149,7 +149,7 @@ namespace mm
         set(vf(4), add(vf(4), lane(vf(4), 2)), X);
         store(dot, vf(4));
         const auto root = [&] { return modelNode(model, 0); }; // read again for each use, as in the original
-        if (dot->x < ps2f(0.0f))
+        if (dot->x < 0.0f)
         {
             direction->x = root()->slot.matrix[0].z;
             direction->z = -root()->slot.matrix[0].x;
@@ -303,7 +303,7 @@ namespace mm
                 }
                 Map_GetTileVertexClamped(city->map, tx, tz, corners);
                 for (int c = 0; c < 4; ++c)
-                    if (!(corners[c] <= ps2f(0.05f)))
+                    if (!(corners[c] <= 0.05f))
                     {
                         open = false;
                         break;
@@ -383,9 +383,9 @@ namespace mm
         const GuestPtr<BuildingType> type = typeOf(obj);
         const ps2f size = fromInt(type->size);
         facing->w = 1.0f;
-        facing->z = worldZ(zOf(walkTile)) - size / ps2f(2.0f);
+        facing->z = worldZ(zOf(walkTile)) - size / 2.0f;
         facing->y = 0.0f;
-        facing->x = worldX(xOf(walkTile)) + size / ps2f(2.0f);
+        facing->x = worldX(xOf(walkTile)) + size / 2.0f;
         position->w = 1.0f;
         position->z = person->z;
         position->y = 0.0f;
@@ -408,9 +408,9 @@ namespace mm
         matrix[2].x = -fx;
         matrix[2].z = -fz;
         const ps2f walkSpeed = cls.as<PersonClass>()->walkSpeed;
-        ps2f step = ps2f(8.0f) * -(walkSpeed + fromInt(person->index & 3) / ps2f(2000.0f));
+        ps2f step = 8.0f * -(walkSpeed + fromInt(person->index & 3) / 2000.0f);
         if ((person->flags & person_flag::kRuns) != 0)
-            step = step * ps2f(2.0f);
+            step *= 2.0f;
         const GuestPtr<Vec4> walkStep{globals::kWalkStep};
         walkStep->z = step;
         for (int row = 0; row < 4; ++row)
@@ -421,12 +421,12 @@ namespace mm
         set(acc(), add(acc(), mul(vf(3), lane(vf(5), 2))), XYZW);
         set(vf(9), add(acc(), mul(vf(4), lane(vf(5), 3))), XYZW);
         store(moved, vf(9));
-        person->x = person->x + moved->x;
-        person->z = person->z + moved->z;
+        person->x += moved->x;
+        person->z += moved->z;
         if ((person->flags & person_flag::kOffTile) == 0)
         {
-            const int x = sdk::fptosi(ps2f(64.0f) + person->x);
-            const int z = sdk::fptosi(ps2f(64.0f) - person->z);
+            const int x = sdk::fptosi(64.0f + person->x);
+            const int z = sdk::fptosi(64.0f - person->z);
             if (tile != tileOf(x, z))
                 Map_UnlinkPersonFromTile(city->map, tile, person->index);
         }
@@ -506,7 +506,7 @@ namespace mm
         if (way->x < nearZero && !(way->x <= -nearZero))
             aim = way->z <= aim ? aim : -pi;
         else if (way->z < nearZero && !(way->z <= -nearZero))
-            aim = way->x <= ps2f(0.0f) ? halfPi : -halfPi;
+            aim = way->x <= 0.0f ? halfPi : -halfPi;
         else
         {
             Vec3_Normalize(way, way);
@@ -520,17 +520,17 @@ namespace mm
         if (Map_TileIndexWalkable(city->map, obj->tile) != 0)
         {
             const auto pavement = [&](ps2f f, ps2f oneSide, ps2f otherSide, ps2f straight) {
-                if ((!(f < ps2f(0.5f)) && f <= ps2f(1.0f)) || !(f <= ps2f(1.875f)))
+                if ((!(f < 0.5f) && f <= 1.0f) || !(f <= 1.875f))
                     return oneSide;
-                if ((!(f <= ps2f(1.0f)) && f <= ps2f(1.5f)) || f < ps2f(0.125f))
+                if ((!(f <= 1.0f) && f <= 1.5f) || f < 0.125f)
                     return otherSide;
                 if (blocked == 0)
                     return straight;
-                if (f < ps2f(0.25f))
+                if (f < 0.25f)
                     return otherSide;
-                if (f < ps2f(1.0f))
+                if (f < 1.0f)
                     return oneSide;
-                return f < ps2f(1.75f) ? otherSide : oneSide;
+                return f < 1.75f ? otherSide : oneSide;
             };
             if (!(aim < -quarterPi) && aim < quarterPi)
                 aim = pavement(acrossX, eighthPi, -eighthPi, 0.0f);
@@ -565,10 +565,10 @@ namespace mm
             person->heading = aim;
         else
         {
-            ps2f amount = gap * gap / ps2f(40.0f);
+            ps2f amount = gap * gap / 40.0f;
             if (amount < least)
                 amount = least;
-            if (!(gap <= ps2f(0.0f)))
+            if (!(gap <= 0.0f))
             {
                 const ps2f h = person->heading + amount;
                 person->heading = h;
@@ -586,14 +586,14 @@ namespace mm
 
         sdk::sceVu0RotMatrixY(turn, globals::kIdentityMatrix, person->heading);
         const ps2f walkSpeed = cls.as<PersonClass>()->walkSpeed;
-        ps2f stride = -(walkSpeed + fromInt(person->index & 3) / ps2f(2000.0f));
+        ps2f stride = -(walkSpeed + fromInt(person->index & 3) / 2000.0f);
         if ((person->flags & person_flag::kRuns) != 0)
-            stride = stride * two;
+            stride *= two;
         const GuestPtr<Vec4> walkStride{globals::kWalkStride};
         walkStride->z = stride;
         Math_MulMatVecVu0(moved, turn, walkStride);
-        person->x = person->x + moved->x;
-        person->z = person->z + moved->z;
+        person->x += moved->x;
+        person->z += moved->z;
         if ((person->flags & person_flag::kOffTile) != 0)
             return;
         const int tileX = sdk::fptosi(centre + person->x);
@@ -633,7 +633,7 @@ namespace mm
         {
             if (!(person->index < other->index))
                 return 0;
-            if (groundDistance(*person, *other, offset) <= ps2f(0.25f))
+            if (groundDistance(*person, *other, offset) <= 0.25f)
                 return 1;
         }
         return 0;
@@ -740,8 +740,8 @@ namespace mm
         // The person tile from the position (x + 64, 64 - z; z converted first, as the originals do).
         uint32_t personTileZFirst(GuestPtr<MapPerson> person)
         {
-            const int z = sdk::fptosi(ps2f(64.0f) - ps2f(person->z));
-            const int x = sdk::fptosi(ps2f(64.0f) + ps2f(person->x));
+            const int z = sdk::fptosi(64.0f - person->z);
+            const int x = sdk::fptosi(64.0f + person->x);
             return (static_cast<uint32_t>(x) + (static_cast<uint32_t>(z) << 7)) & 0xFFFFu;
         }
     }
@@ -780,8 +780,8 @@ namespace mm
     ps2f Person_Distance(GuestPtr<CityScene> city, GuestPtr<ActorRef> actorA, GuestPtr<ActorRef> actorB)
     {
         const GuestPtr<MapPerson> a = city->map->people + actorA->person, b = city->map->people + actorB->person;
-        const ps2f dx = ps2f(a->x) - ps2f(b->x);
-        const ps2f dz = ps2f(a->z) - ps2f(b->z);
+        const ps2f dx = a->x - b->x;
+        const ps2f dz = a->z - b->z;
         return sdk::sqrtf(dx * dx + dz * dz);
     }
 
@@ -794,7 +794,7 @@ namespace mm
         const GuestPtr<MapObject> obj = Map_GetRecord(city->map, person->inside);
         if (obj->id != person->home && obj->id != person->target &&
             (typeOf(obj)->flags & type_flag::kPeopleInside) != 0 && obj->occupants > 0)
-            obj->occupants = static_cast<uint8_t>(obj->occupants - 1);
+            --obj->occupants;
         person->walkTile = kNoTile;
         person->previousTile = kNoTile;
         person->inside = kNoObject;
@@ -807,8 +807,8 @@ namespace mm
         const int size = typeOf(obj)->size;
         const int x0 = xOf(obj->tile) - range, z0 = zOf(obj->tile) - range;
         const int x1 = range + (xOf(obj->tile) + size), z1 = range + (zOf(obj->tile) + size);
-        const int z = sdk::fptosi(ps2f(64.0f) - ps2f(person->z));
-        const int x = sdk::fptosi(ps2f(64.0f) + ps2f(person->x));
+        const int z = sdk::fptosi(64.0f - person->z);
+        const int x = sdk::fptosi(64.0f + person->x);
         if (x < x0 || x >= x1 || z < z0 || z >= z1)
             return 1;
         const GuestPtr<MapObject> on = Map_FindPersonObjectOnTile(city->map, person->index, (static_cast<uint32_t>(x) + (static_cast<uint32_t>(z) << 7)) & 0xFFFFu);
@@ -905,15 +905,15 @@ namespace mm
     // building.
     int16_t Person_ChooseDestination(GuestPtr<CityScene> city, GuestPtr<MapPerson> person, GuestPtr<uint32_t> activity, int exclude)
     {
-        const int x = sdk::fptosi(ps2f(64.0f) + person->x);
-        const int z = sdk::fptosi(ps2f(64.0f) - person->z);
+        const int x = sdk::fptosi(64.0f + person->x);
+        const int z = sdk::fptosi(64.0f - person->z);
         uint32_t destination = kNoObject;
         const int32_t timer = port::readHardware32(0x10000000u);
         if ((person->flags & person_flag::kLeads) != 0)
         {
-            person->flags = static_cast<uint16_t>(person->flags & ~person_flag::kLeads);
+            person->flags &= ~person_flag::kLeads;
             const GuestPtr<MapPerson> other = city->map->people + person->follow;
-            other->flags = static_cast<uint16_t>(other->flags & ~person_flag::kFollows);
+            other->flags &= ~person_flag::kFollows;
         }
         if (person->schedState == schedule::kNotChosen)
             person->schedState = Schedule_Evaluate(person->family, person->member);
@@ -940,7 +940,7 @@ namespace mm
                 if (person->target != kNoObject)
                 {
                     const GuestPtr<MapObject> goal = Map_GetRecord(city->map, person->target);
-                    goal->headingHere = static_cast<uint8_t>(goal->headingHere + 1);
+                    ++goal->headingHere;
                 }
             }
             return static_cast<uint32_t>(person->target);
@@ -1075,16 +1075,16 @@ namespace mm
         const uint32_t model = personPart(cls, person);
         if (!withinDrawBudget(model))
             return;
-        person->flags = static_cast<uint16_t>(person->flags | person_flag::kDrawn);
+        person->flags |= person_flag::kDrawn;
         const ps2f height = Map_SampleHeight(city->map, person->x, person->z);
         const ps2f y = person->y;
         if (y < height)
         {
-            if (!(height - y <= ps2f(0.2f)))
+            if (!(height - y <= 0.2f))
                 person->y = height;
             else
             {
-                const ps2f up = y + ps2f(0.1f);
+                const ps2f up = y + 0.1f;
                 person->y = up;
                 if (!(up <= height))
                     person->y = height;
@@ -1092,18 +1092,18 @@ namespace mm
         }
         else if (!(y <= height))
         {
-            if (!(y - height <= ps2f(0.2f)))
+            if (!(y - height <= 0.2f))
                 person->y = height;
             else
             {
-                const ps2f down = y - ps2f(0.1f);
+                const ps2f down = y - 0.1f;
                 person->y = down;
                 if (down < height)
                     person->y = height;
             }
         }
         const GuestPtr<Vec4> place = position.as<Vec4>(); // x, y, z and the heading
-        if (!(ps2f(place->y) <= ps2f(0.5f)))
+        if (!(place->y <= 0.5f))
             return;
         const GuestPtr<A3DObject> drawn{model};
         sdk::sceVu0RotMatrixY(GuestPtr<Vec4>::of(drawn->matrix), globals::kIdentityMatrix, place->w);
@@ -1119,7 +1119,7 @@ namespace mm
                 animFrame = 0;
         }
         const int length = sdk::fptosi(A3D_GetAnimLength(GuestPtr<A3DObject>{model}, animation));
-        animFrame = static_cast<uint16_t>(animFrame + static_cast<uint16_t>(globals::animFrameSteps[animation]));
+        animFrame += static_cast<uint16_t>(globals::animFrameSteps[animation]);
         if (!(static_cast<int32_t>(animFrame) < length))
         {
             const int32_t restart = globals::animRestarts[animation];
@@ -1179,10 +1179,10 @@ namespace mm
         for (int row = 0; row < 4; ++row)
             GuestPtr<A3DObject>{model}->matrix[row] = matrix[row];
         const ps2f now = *phase;
-        if (!(now < ps2f(0.0f)))
+        if (!(now < 0.0f))
         {
             const ps2f length = A3D_GetAnimLength(GuestPtr<A3DObject>{model}, *mesh);
-            const ps2f next = *phase + ps2f(2.0f);
+            const ps2f next = *phase + 2.0f;
             *phase = next;
             if (!(next < length))
             {
@@ -1263,10 +1263,10 @@ namespace mm
             const GuestPtr<BuildingType> homeType = typeOf(home);
             if ((homeType->flags & type_flag::kPeopleFallIll) != 0 && person->schedState >= 3)
             {
-                person->flags = static_cast<uint16_t>(person->flags & ~person_flag::kIllToday);
+                person->flags &= ~person_flag::kIllToday;
                 const int roll = Random_TimerMix() & 0xFF;
                 if (roll > ((city->flags & city_flag::kColdGoingRound) != 0 ? 200 : 230))
-                    person->flags = static_cast<uint16_t>(person->flags | person_flag::kIllToday);
+                    person->flags |= person_flag::kIllToday;
             }
         }
         if ((timeFlags & 8u) != 0)
@@ -1334,7 +1334,7 @@ namespace mm
                     const int targetZ = sdk::fptosi(centre - fz);
                     const int targetX = sdk::fptosi(centre + fx);
                     if (Map_GetTileObject(map, targetX, targetZ)->tile == here->tile)
-                        walk = !(distanceTo(fx, fz, frame.at(&PersonUpdateFrame::stay)) < ps2f(0.5f));
+                        walk = !(distanceTo(fx, fz, frame.at(&PersonUpdateFrame::stay)) < 0.5f);
                 }
                 if (!walk)
                 {
@@ -1344,7 +1344,7 @@ namespace mm
                     person->destination = kNoObject;
                     person->walkTile = kNoTile;
                     person->previousTile = kNoTile;
-                    person->flags = static_cast<uint16_t>(person->flags & ~person_flag::kWalking);
+                    person->flags &= ~person_flag::kWalking;
                 }
             }
             else
@@ -1361,10 +1361,10 @@ namespace mm
                     {
                         ps2f fx, fz;
                         followedPosition(fx, fz);
-                        if (distanceTo(fx, fz, frame.at(&PersonUpdateFrame::run)) <= ps2f(1.5f))
-                            person->flags = static_cast<uint16_t>(person->flags & ~person_flag::kRuns);
+                        if (distanceTo(fx, fz, frame.at(&PersonUpdateFrame::run)) <= 1.5f)
+                            person->flags &= ~person_flag::kRuns;
                         else
-                            person->flags = static_cast<uint16_t>(person->flags | person_flag::kRuns);
+                            person->flags |= person_flag::kRuns;
                     }
                     walk = true;
                 }
@@ -1375,7 +1375,7 @@ namespace mm
                     Person_Walk(cls, city, person, here, tile);
                 else
                     Person_UpdatePose(cls, city, person, 0, tile);
-                person->flags = static_cast<uint16_t>(person->flags | person_flag::kWalking);
+                person->flags |= person_flag::kWalking;
             }
         }
 
@@ -1419,12 +1419,12 @@ namespace mm
                             if ((type->flags & type_flag::kPeopleInside) != 0)
                                 ++destination->occupants;
                         }
-                        person->flags = static_cast<uint16_t>(person->flags & ~person_flag::kRuns);
-                        person->flags = static_cast<uint16_t>(person->flags & ~person_flag::kUmbrella);
+                        person->flags &= ~person_flag::kRuns;
+                        person->flags &= ~person_flag::kUmbrella;
                         if (city->weatherToday == weather::kRain || city->weatherToday == weather::kSnow)
-                            person->flags = static_cast<uint16_t>(person->flags | person_flag::kUmbrella);
+                            person->flags |= person_flag::kUmbrella;
                         else if ((static_cast<int32_t>(Random_Next()) & 7) == 3)
-                            person->flags = static_cast<uint16_t>(person->flags | person_flag::kRuns);
+                            person->flags |= person_flag::kRuns;
                         person->destination = here->id;
                         if ((person->flags & person_flag::kHasCar) != 0)
                         {
@@ -1438,7 +1438,7 @@ namespace mm
                             if (here->tile == homeObject->tile || here->tile == targetObject->tile)
                             {
                                 const ps2f apart = Path_TileDistance(cls.address, destination->tile, here->tile);
-                                if (apart < ps2f(9.0f) || (destinationType->flags & type_flag::kPeopleInside) == 0)
+                                if (apart < 9.0f || (destinationType->flags & type_flag::kPeopleInside) == 0)
                                     drive = false;
                             }
                             if (drive)
@@ -1448,7 +1448,7 @@ namespace mm
                                 {
                                     car->inside = person->inside;
                                     car->target = person->index;
-                                    person->flags = static_cast<uint16_t>(person->flags | person_flag::kAwayByCar);
+                                    person->flags |= person_flag::kAwayByCar;
                                     Map_UnlinkPersonFromTile(map, tile, person->index);
                                     return;
                                 }
@@ -1480,7 +1480,7 @@ namespace mm
             else
                 MapObj_AddPerson(map, onTile->id, person->index);
         }
-        person->flags = static_cast<uint16_t>(person->flags & ~person_flag::kDrawn);
+        person->flags &= ~person_flag::kDrawn;
     }
 
     // A person inside a building (not 0x3F80) is checked against the schedule: nothing happens for a person who follows someone or is
@@ -1505,7 +1505,7 @@ namespace mm
         {
             person->inside = kNoObject;
             person->walkTile = kNoTile;
-            person->flags = static_cast<uint16_t>(person->flags & ~person_flag::kWalking);
+            person->flags &= ~person_flag::kWalking;
             person->cooldown = 0;
         }
     }
@@ -1544,7 +1544,7 @@ namespace mm
                 if (!other)
                     break;
                 if (person->index < other->index && other->inside != kNoObject &&
-                    groundDistance(*person, *other, offset) <= ps2f(0.8f))
+                    groundDistance(*person, *other, offset) <= 0.8f)
                     return 1;
             }
         }
@@ -1607,8 +1607,8 @@ namespace mm
         port::GuestLocal<Vec4> junctionSlot;
         port::GuestLocal<Vec4> distanceSlot;
         const ps2f blockSize = 2.0f, edge = 0.05f, farEdge = 1.95f;
-        const ps2f inX = sdk::fmodf(ps2f(128.0f) + person->x, blockSize);
-        const ps2f inZ = sdk::fmodf(ps2f(128.0f) + person->z, blockSize);
+        const ps2f inX = sdk::fmodf(128.0f + person->x, blockSize);
+        const ps2f inZ = sdk::fmodf(128.0f + person->z, blockSize);
         int skip = -1;
         if (inZ < edge)
             skip = 2;
@@ -1767,7 +1767,7 @@ namespace mm
         if (peopleInside(here) && Map_TileIndexWalkable(city->map, here->entranceTile) != 0)
             return advance(here->entranceTile);
         const GuestPtr<Vec4> from{sp + 0xE0u}, to{sp + 0xD0u}, result{sp + 0xC0u};
-        if (tileDistanceIn(from, to, result, here->tile, dest->tile) < ps2f(8.0f))
+        if (tileDistanceIn(from, to, result, here->tile, dest->tile) < 8.0f)
             return advance(dest->tile);
         const int x = xOf(here->tile), z = zOf(here->tile);
         for (int ring = 0; ring < 3; ++ring)

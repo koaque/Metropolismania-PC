@@ -133,7 +133,7 @@ namespace mm
     void Movie_PictureQueuePop(GuestPtr<MoviePictureQueue> queue)
     {
         if (queue->count > 0)
-            queue->count = queue->count - 1;
+            --queue->count;
     }
 
     // An empty queue of `slots` pictures; every record's state cleared.
@@ -408,7 +408,7 @@ namespace mm
     {
         sdk::DIntr();
         queue->records[queue->write].state = 2;
-        queue->count = queue->count + 1;
+        ++queue->count;
         queue->write = remainder(queue->write + 1, queue->slots);
         sdk::EIntr();
     }
@@ -692,7 +692,7 @@ namespace mm
         words(kHeader + 0x100u, {0x80808080u, 0x3F800000u, 0x1u, 0u});
         uint32_t cell = kHeader + 0x110u;
         globals::movieSubtitleCells = cell;
-        const int32_t depth = sdk::fptosi(ps2f(16000000.0f));
+        const int32_t depth = sdk::fptosi(16000000.0f);
         int32_t top = 0x8440, bottom = 0x84F0;
         for (int row = 0; row < kSubtitleRows; ++row)
         {
@@ -904,7 +904,7 @@ namespace mm
     {
         sdk::WaitSema(ring->sema);
         ring->pending = wrapAdd(ring->pending, size);
-        ring->total = ring->total + static_cast<uint64_t>(static_cast<int64_t>(size));
+        ring->total += static_cast<uint64_t>(static_cast<int64_t>(size));
         sdk::SignalSema(ring->sema);
     }
 
@@ -2134,7 +2134,7 @@ namespace mm
             }
             else if (sound != 0)
             {
-                volume = static_cast<int16_t>(volume - 0x100);
+                volume -= 0x100;
                 if (volume < 0)
                     volume = 0;
                 Movie_SetVolume(volume);

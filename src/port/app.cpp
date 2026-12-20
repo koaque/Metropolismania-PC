@@ -168,7 +168,7 @@ namespace mm
             globals::timerAfterUpdate = port::readHardware32(kTimer0Count);
             sdk::sceGsSyncPath(0, 0);
             globals::timerAfterSync = port::readHardware32(kTimer0Count);
-            globals::frameLoad = ps2f(100.0f) * floatOfUnsigned(globals::timerAfterSync) / ps2f(9765.625f);
+            globals::frameLoad = 100.0f * floatOfUnsigned(globals::timerAfterSync) / 9765.625f;
             const int field = sdk::sceGsSyncV(0) == 0 ? 1 : 0;
             const auto parity = [] { return globals::frameParity.get() & 1u; };
             sdk::sceGsSetHalfOffset(parity() == 0u ? globals::kHalfOffsetA0 : globals::kHalfOffsetA1, 0x800, 0x800, field);

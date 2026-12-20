@@ -135,8 +135,8 @@ namespace mm
         // The object the person is standing on, if the map has one for the person's tile.
         const auto objectOf = [&](uint32_t person) {
             const GuestPtr<MapPerson> who = city->map->people + person;
-            const int x = sdk::fptosi(ps2f(64.0f) + who->x);
-            const int z = sdk::fptosi(ps2f(64.0f) - who->z);
+            const int x = sdk::fptosi(64.0f + who->x);
+            const int z = sdk::fptosi(64.0f - who->z);
             return Map_FindPersonObjectOnTile(city->map, person & 0xFFFFu, static_cast<uint32_t>(x + (z << 7)) & 0xFFFFu);
         };
         const GuestPtr<char> caller = GuestPtr<char>::of(phone->caller);
@@ -240,7 +240,7 @@ namespace mm
         colour->y = 1.0f;
         colour->z = 1.0f;
         port::store<int32_t>(packet::addressOf(colour->w), 0);
-        phone->ringFrames = phone->ringFrames + 1;
+        ++phone->ringFrames;
         const int32_t frames = phone->ringFrames;
         if ((divide(frames, 0x54) & 1) == 0)
         {
@@ -248,16 +248,16 @@ namespace mm
             port::store<int32_t>(packet::addressOf(colour->w), ((frames >> 1) & 1) != 0 ? 0xC : 0);
         }
         const int distance = sdk::abs(phone->iconSlide);
-        const ps2f slide = fromInt(10 - distance) / ps2f(10.0f);
+        const ps2f slide = fromInt(10 - distance) / 10.0f;
         const GuestPtr<Vec4> matrix = worldMatrix(modelNode(phone->iconModel, 1));
         Mat4_Copy(matrix, globals::kIdentityMatrix);
         matrix[3].x = -0.76f;
-        matrix[3].y = static_cast<float>(ps2f(0.62f) + slide);
+        matrix[3].y = 0.62f + slide;
         matrix[3].z = -2.62f;
         A3DObject_ChangeLuminosity(phone->iconModel, colour, 1);
         A3DObject_DrawNode(phone->iconModel, 1);
         if (phone->iconSlide < 10)
-            phone->iconSlide = phone->iconSlide + 1;
+            ++phone->iconSlide;
     }
 
     GuestPtr<PhoneCalls> PhoneCall_DeletingDtor(GuestPtr<PhoneCalls> phone, int16_t deleteFlag)

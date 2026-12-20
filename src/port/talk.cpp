@@ -333,8 +333,8 @@ namespace mm
             const GuestPtr<MapObject> object = Map_GetRecord(inside->map, talk->building);
             const ps2f size = fromInt(typeOf(object)->size);
             const uint32_t tile = object->tile;
-            const ps2f centreX = worldX(xOf(tile)) + size / ps2f(2.0f);
-            const ps2f centreZ = worldZ(zOf(tile)) - size / ps2f(2.0f);
+            const ps2f centreX = worldX(xOf(tile)) + size / 2.0f;
+            const ps2f centreZ = worldZ(zOf(tile)) - size / 2.0f;
             frame->eye.x = camera.x;
             frame->middle.x = centreX;
             frame->eye.z = camera.z;
@@ -347,7 +347,7 @@ namespace mm
             q() = sqrtQ(vu0::x(vf(8)));
             set(vf(9), add(vf(0), _mm_set1_ps(q())), XYZW);
             store(frame.at(&Locals::distance), vf(9));
-            isNear = frame->distance.x <= ps2f(20.0f);
+            isNear = frame->distance.x <= 20.0f;
         }
         const auto cityNow = [&]() { return talk->city; };
         if (byFamily == 0)
@@ -454,7 +454,7 @@ namespace mm
     // Once the opening (its Step slot, by 0.1) is done, the conversation goes to state 3 and its first line.
     void TalkConv_Opening(GuestPtr<TalkConv> conv)
     {
-        if (port::callGuest<int64_t>(conv->base.base.vtable->step, conv, ps2f(0.1f)) != 0)
+        if (port::callGuest<int64_t>(conv->base.base.vtable->step, conv, 0.1f) != 0)
         {
             conv->base.base.state = widget_state::kActive;
             TalkConv_NextLine(conv);
@@ -607,7 +607,7 @@ namespace mm
     // otherwise a status level of 14 or more drops back to 13.
     void TalkConv_Closing(GuestPtr<TalkConv> conv)
     {
-        if (port::callGuest<int64_t>(conv->base.base.vtable->step, conv, ps2f(0.1f)) == 0)
+        if (port::callGuest<int64_t>(conv->base.base.vtable->step, conv, 0.1f) == 0)
             return;
         lifetime::destroyVirtual(conv->panel);
         conv->base.base.state = widget_state::kIdle;
@@ -817,37 +817,37 @@ namespace mm
         const ps2f shown = card->friendship;
         if (!(target <= shown))
         {
-            const ps2f step = shown < ps2f(1.0f) ? ps2f(0.02f) : ps2f(0.1f);
+            const ps2f step = shown < 1.0f ? ps2f(0.02f) : ps2f(0.1f);
             card->friendship = target - shown <= step ? target : shown + step;
         }
         else
-            card->friendship = shown - target <= ps2f(0.1f) ? target : shown - ps2f(0.1f);
+            card->friendship = shown - target <= 0.1f ? target : shown - 0.1f;
         ps2f along = card->friendship;
         ps2f span = 1.0f;
-        if (!(along < ps2f(1.0f)))
+        if (!(along < 1.0f))
         {
-            if (along < ps2f(24.0f))
+            if (along < 24.0f)
             {
-                along = along - span;
+                along -= span;
                 span = 23.0f;
             }
-            else if (along < ps2f(48.0f))
+            else if (along < 48.0f)
             {
-                along = along - ps2f(24.0f);
+                along -= 24.0f;
                 span = 24.0f;
             }
-            else if (along < ps2f(100.0f))
+            else if (along < 100.0f)
             {
-                along = along - ps2f(48.0f);
+                along -= 48.0f;
                 span = 52.0f;
             }
             else
             {
-                along = along - ps2f(100.0f);
+                along -= 100.0f;
                 span = 20.0f;
             }
         }
-        if (along < ps2f(0.01f))
+        if (along < 0.01f)
             along = 0.0001f;
         const GuestPtr<Vec4> matrix = worldMatrix(modelNode(card->model, 9)); // the gauge
         Mat4_Copy(matrix, globals::kIdentityMatrix);
@@ -856,8 +856,8 @@ namespace mm
         port::store<uint32_t>(addressOf(matrix[3].y), 0xBD79DB23u);
         port::store<uint32_t>(addressOf(matrix[3].z), 0xC08CCCCDu);
         matrix[0].x = length; // the gauge's length as its x scale
-        matrix[0].x = matrix[0].x * ps2f(1.5f);
-        matrix[1].y = matrix[1].y * ps2f(1.3f);
+        matrix[0].x *= 1.5f;
+        matrix[1].y *= 1.3f;
         A3DObject_DrawNode(card->model, 9);
     }
 
@@ -926,8 +926,8 @@ namespace mm
             const ps2f value = ps2f(std::bit_cast<float>(port::load<uint32_t>(node + offset))) * factor;
             port::store<uint32_t>(node + offset, std::bit_cast<uint32_t>(value.v));
         };
-        scale(0, ps2f(1.5f));
-        scale(0x14, ps2f(1.3f));
+        scale(0, 1.5f);
+        scale(0x14, 1.3f);
         A3DObject_DrawNode(card->model, 8);
         TalkCard_FillText(card);
         TextBox_Draw(card->upperText);
@@ -975,13 +975,13 @@ namespace mm
     {
         if (money->amount < money->shown)
         {
-            money->shown = money->shown - 100;
+            money->shown -= 100;
             if (money->shown < money->amount)
                 money->shown = money->amount;
         }
         else if (money->shown < money->amount)
         {
-            money->shown = money->shown + 100;
+            money->shown += 100;
             if (money->amount < money->shown)
                 money->shown = money->amount;
         }
@@ -1109,9 +1109,9 @@ namespace mm
         else if (mode == 1)
         {
             if (view->scrollDir == 1)
-                view->rowX = view->rowX + ps2f(0.03f);
+                view->rowX += 0.03f;
             else
-                view->rowX = view->rowX - ps2f(0.03f);
+                view->rowX -= 0.03f;
             if (++view->scrollStep >= 10)
                 view->scrollMode = 0;
         }
@@ -1157,8 +1157,8 @@ namespace mm
                 }
             }
         }
-        view->idleTime = view->idleTime + ps2f(1.0f);
-        if (!(view->idleTime < ps2f(180.0f)))
+        view->idleTime += 1.0f;
+        if (!(view->idleTime < 180.0f))
             view->idleTime = 0.0f;
     }
 
@@ -1175,13 +1175,13 @@ namespace mm
         const GuestPtr<MapObject> obj = Map_GetRecord(view->city->map, object);
         const GuestPtr<BuildingType> btype = typeOf(obj);
         const ps2f size = fromInt(btype->size);
-        const ps2f half = size / ps2f(2.0f), centre = 64.0f;
+        const ps2f half = size / 2.0f, centre = 64.0f;
         target->x = worldX(xOf(obj->tile)) + half;
-        target->y = MapObj_GetHeight(view->city->map, object) - ps2f(0.5f);
-        target->z = worldZ(zOf(obj->tile)) - size / ps2f(2.0f);
+        target->y = MapObj_GetHeight(view->city->map, object) - 0.5f;
+        target->z = worldZ(zOf(obj->tile)) - size / 2.0f;
         target->w = 1.0f;
         if ((btype->flags & type_flag::kPort) != 0)
-            target->y = target->y - ps2f(2.5f);
+            target->y -= 2.5f;
         *eye = *target;
         back->x = 0.0f;
         back->y = 0.0f;
@@ -1222,7 +1222,7 @@ namespace mm
             TalkView_PersonCamera(view, object, target, eye);
             return;
         }
-        const ps2f half = fromInt(btype->size) / ps2f(2.0f), centre = 64.0f;
+        const ps2f half = fromInt(btype->size) / 2.0f, centre = 64.0f;
         target->x = worldX(xOf(obj->tile)) + half;
         target->y = MapObj_GetHeight(view->city->map, object);
         target->z = worldZ(zOf(obj->tile)) - half;
@@ -1234,7 +1234,7 @@ namespace mm
         {
             Math_MulMatVecVu0(eye, turn, globals::kTalkEyeOffset);
             if ((btype->flags & type_flag::kPort) != 0)
-                eye->y = eye->y - ps2f(2.5f);
+                eye->y -= 2.5f;
         }
         else
         {
@@ -1373,7 +1373,7 @@ namespace mm
             return;
         view->anim[slot] = view->animFlip[slot] == 0 ? 2 : 3;
         view->animTime[slot] = 0.0f;
-        view->animFlip[slot] = view->animFlip[slot] ^ 1;
+        view->animFlip[slot] ^= 1;
     }
 
     namespace
@@ -1403,7 +1403,7 @@ namespace mm
         // After the person's draw: its first animation slot, when it has run out its time, returns to the idle animation.
         void idleAfterDraw(GuestPtr<TalkView> view)
         {
-            if (ps2f(0.0f) == view->animTime[0] && view->anim[0] != 7)
+            if (0.0f == view->animTime[0] && view->anim[0] != 7)
                 view->anim[0] = 7;
         }
     }
@@ -1428,7 +1428,7 @@ namespace mm
             Mat4_Copy(GuestPtr<Vec4>::of(model->matrix[0]), globals::kIdentityMatrix);
             copyPlace(model->matrix[3], matrix[3]);
             Instance_DrawModel(view->personModel, globals::kDefaultColour, 0, 0);
-            matrix[3].y = static_cast<float>(ps2f(matrix[3].y) - ps2f(0.15f));
+            matrix[3].y = matrix[3].y - 0.15f;
         }
         port::callGuest<void>(cls->vtable->drawAt, cls, view->city, who, 0, 0,
                               matrix, globals::kDefaultColour, animSlots(view, 0), animTimes(view, 0));
@@ -1446,9 +1446,9 @@ namespace mm
         Dma_AppendCall(GuestPtr<uint8_t>::of(view->packet[0]));
         const GuestPtr<Vec4> matrix = frame.local<Vec4>(0x60);
         sdk::sceVu0RotMatrixY(matrix, globals::kIdentityMatrix, angle);
-        matrix[3].x = static_cast<float>(who->x);
-        matrix[3].y = static_cast<float>(who->y);
-        matrix[3].z = static_cast<float>(who->z);
+        matrix[3].x = who->x;
+        matrix[3].y = who->y;
+        matrix[3].z = who->z;
         port::callGuest<void>(cls->vtable->drawAt, cls, view->city, who, 0, 0,
                               matrix, globals::kDefaultColour, animSlots(view, 0), animTimes(view, 0));
         idleAfterDraw(view);
@@ -1473,7 +1473,7 @@ namespace mm
             if ((cls->flags & class_flag::kVehicle) != 0)
                 continue;
             if (person->inside == kNoObject || static_cast<int32_t>(person->inside) == view->building)
-                view->peopleCount = view->peopleCount + 1;
+                ++view->peopleCount;
         }
     }
 
@@ -1557,12 +1557,12 @@ namespace mm
             Mat4_Copy(GuestPtr<Vec4>::of(model->matrix[0]), globals::kIdentityMatrix);
             copyPlace(model->matrix[3], matrix[3]);
             Instance_DrawModel(view->personModel, globals::kDefaultColour, 0, 0);
-            const ps2f dropped = ps2f(matrix[3].y) - ps2f(0.15f);
-            matrix[3].y = dropped.v;
+            const ps2f dropped = matrix[3].y - 0.15f;
+            matrix[3].y = dropped;
         }
         port::callGuest<void>(cls->vtable->drawAt, cls, view->city, 0, family, member, matrix, globals::kDefaultColour,
                               animSlots(view, 0), animTimes(view, 0));
-        if (view->animTime[0] == ps2f(0.0f) && view->anim[0] != 7)
+        if (view->animTime[0] == 0.0f && view->anim[0] != 7)
             view->anim[0] = 7;
     }
 
@@ -1674,14 +1674,14 @@ namespace mm
         int slot = 0, drawn = 0;
         bool allAsleep = false;
 
-        const auto posX = [&] { return ps2f(pos->x); };
+        const auto posX = [&] { return pos->x; };
         const auto advance = [&] {
             ++slot;
-            pos->x = (posX() + step).v;
+            pos->x = posX() + step;
         };
         // The screen x for a label at the position: 9000 * (x + 0.3) rounded towards zero to a multiple of 16, plus `bias`.
         const auto screenX = [&](int bias) {
-            const int scaled = sdk::fptosi(ps2f(9000.0f) * (step + posX()));
+            const int scaled = sdk::fptosi(9000.0f * (step + posX()));
             return scaled / 16 * 16 + bias;
         };
         const auto classOf = [&](uint32_t charType) { return globals::charClass(charType); };
@@ -1699,8 +1699,8 @@ namespace mm
             set(vf(9), add(vf(0), _mm_set1_ps(q())), XYZW);
             store(GuestPtr<Vec4>{slotAt}, vf(9));
             ps2f phase = view->idleTime + fromInt(port::load<int32_t>(slotAt) % 90);
-            if (!(phase < ps2f(180.0f)))
-                phase = phase - ps2f(180.0f);
+            if (!(phase < 180.0f))
+                phase -= 180.0f;
             A3D_AnimateIfRoom(view->awayModel, 0, phase);
             Instance_DrawModel(view->awayModel, GuestPtr<Vec4>{allAsleep ? globals::kTalkDimAway : globals::kDefaultColour}, 0, 0);
         };
@@ -1724,12 +1724,12 @@ namespace mm
                 Mat4_Copy(GuestPtr<Vec4>::of(model->matrix[0]), globals::kIdentityMatrix);
                 copyPlace(model->matrix[3], *pos);
                 Instance_DrawModel(model, GuestPtr<Vec4>{allAsleep ? globals::kTalkDimPerson : globals::kDefaultColour}, 0, 0);
-                const ps2f lowered = ps2f(row3.y) - ps2f(0.15f);
-                row3.y = lowered.v;
+                const ps2f lowered = row3.y - 0.15f;
+                row3.y = lowered;
             }
             port::callGuest<void>(cls->vtable->drawAt, cls, view->city, person, family, member,
                                   matrix, colour, animSlots(view, slot), animTimes(view, slot));
-            if (view->animTime[slot] == ps2f(0.0f) && view->anim[slot] != 7)
+            if (view->animTime[slot] == 0.0f && view->anim[slot] != 7)
                 view->anim[slot] = 7;
         };
         // The name of the member at `record` in the next name box, and its friendship frame when the band is not 0.
@@ -2047,7 +2047,7 @@ namespace mm
                 for (uint32_t lane = 0; lane < 12; lane += 4)
                 {
                     const ps2f t = view->base.timer;
-                    const ps2f u = ps2f(1.0f) - t;
+                    const ps2f u = 1.0f - t;
                     const ps2f from = port::load<float>((opening ? current : dest) + lane);
                     const ps2f to = port::load<float>((opening ? dest : current) + lane);
                     port::store<float>(out + lane, static_cast<float>(u * from + t * to));
@@ -2277,11 +2277,11 @@ namespace mm
             const GuestPtr<MapPerson> who = city->map->people + view->base.targetObject;
             who->y = Map_SampleHeight(city->map, who->x, who->z);
             view->target.x = who->x;
-            view->target.y = who->y - ps2f(0.45f);
+            view->target.y = who->y - 0.45f;
             view->target.z = who->z;
             view->target.w = 1.0f;
             view->eye.x = who->x;
-            view->eye.y = who->y - ps2f(0.55f);
+            view->eye.y = who->y - 0.55f;
             view->eye.z = who->z;
             view->eye.w = 1.0f;
             frame->step.x = ps2f(0.0f);
@@ -2311,7 +2311,7 @@ namespace mm
             vf(5) = load(step);
             set(vf(4), add(vf(4), vf(5)), XYZW);
             store(view.field(&TalkPersonView::eye), vf(4));
-            const ps2f floor = Map_SampleHeight(city->map, view->eye.x, view->eye.z) - ps2f(0.5f);
+            const ps2f floor = Map_SampleHeight(city->map, view->eye.x, view->eye.z) - 0.5f;
             if (!(view->eye.y <= floor))
                 view->eye.y = floor;
             view->facing = sdk::atan2f(frame->direction.x, frame->direction.z);

@@ -145,7 +145,7 @@ namespace mm
             {
             case EnterPressModeWait:
                 if (sdk::scePadGetReqState(port, 0) == 1)
-                    state = state - 1;
+                    --state;
                 if (sdk::scePadGetReqState(port, 0) == 0)
                 {
                     state = Failed;
@@ -154,11 +154,11 @@ namespace mm
                 break;
             case EnterPressMode:
                 if (sdk::scePadEnterPressMode(port, 0) == 1)
-                    state = state + 1;
+                    ++state;
                 break;
             case InfoPressModeWait:
                 if (sdk::scePadGetReqState(port, 0) == 1)
-                    state = state - 1;
+                    --state;
                 if (sdk::scePadGetReqState(port, 0) == 0)
                 {
                     if (sdk::scePadInfoPressMode(port, 0) == 1)
@@ -176,24 +176,24 @@ namespace mm
                 for (uint32_t i = 2; i < 6u; ++i)
                     globals::padActAlignData[i] = 0xFF;
                 if (sdk::scePadSetActAlign(0, 0, globals::padActAlignData) != 0)
-                    state = state + 1;
+                    ++state;
                 break;
             case SetModeWait:
                 if (sdk::scePadGetReqState(port, 0) == 1)
-                    state = state - 1;
+                    --state;
                 if (sdk::scePadGetReqState(port, 0) == 0)
                     state = 0;
                 break;
             case SetMainMode:
                 if (sdk::scePadSetMainMode(port, 0, 1, 2) == 1)
-                    state = state + 1;
+                    ++state;
                 break;
             case QueryDualShock:
                 if (sdk::scePadInfoMode(port, 0, 4, -1) != 0)
                 {
-                    state = state + 1;
+                    ++state;
                     if (sdk::scePadSetMainMode(port, 0, 1, 2) == 1)
-                        state = state + 1;
+                        ++state;
                 }
                 else
                 {

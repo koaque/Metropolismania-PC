@@ -50,7 +50,7 @@ namespace mm
         city->weatherTomorrow = 0;
         city->weatherYesterday = 0;
         city->flags = 0u;
-        city->flags = city->flags | city_flag::kTintByClaim;
+        city->flags |= city_flag::kTintByClaim;
         city->pendingApproval = 0;
         city->trafficPhase = 0;
         city->trafficTimer = 0;
@@ -301,16 +301,16 @@ namespace mm
     // chance. The traffic lights then step (trafficTimer counts to 1000; phases from 0, 400, 500 and 900).
     void CityScene_TickClock(GuestPtr<CityScene> city)
     {
-        city->clock = city->clock + (city->clock < clockTime(6) ? 30 : 3);
+        city->clock += city->clock < clockTime(6) ? 30 : 3;
         ++globals::popularityTicks;
         if (globals::popularityTicks >= 110)
         {
             const uint32_t flags = city->flags;
             if ((flags & city_flag::kPopular) != 0)
             {
-                city->approval = city->approval - 1;
+                --city->approval;
                 if (city->approval < 100 || (city->flags & city_flag::kFarewellParty) != 0)
-                    city->flags = city->flags & ~city_flag::kPopular;
+                    city->flags &= ~city_flag::kPopular;
             }
             else if ((flags & city_flag::kFarewellParty) == 0)
             {
@@ -323,13 +323,13 @@ namespace mm
         }
         if (city->clock >= kSecondsPerDay)
         {
-            city->clock = city->clock - kSecondsPerDay;
-            city->monthCount = city->monthCount + 1;
+            city->clock -= kSecondsPerDay;
+            ++city->monthCount;
             const int month = city->monthCount % 12;
             if (month == 0 || month == 3 || month == 7 || month == 10)
-                city->flags = city->flags | city_flag::kHolidayMonth;
+                city->flags |= city_flag::kHolidayMonth;
             else
-                city->flags = city->flags & ~city_flag::kHolidayMonth;
+                city->flags &= ~city_flag::kHolidayMonth;
             city->weatherYesterday = city->weatherToday;
             city->weatherToday = city->weatherTomorrow;
             if (city->monthCount % 5 == 2)
@@ -340,11 +340,11 @@ namespace mm
             else
                 city->weatherTomorrow = 0;
             CityMap_PushNewBuildings(city->map);
-            city->flags = city->flags & ~city_flag::kColdGoingRound;
+            city->flags &= ~city_flag::kColdGoingRound;
             if ((month < 3 || month >= 9) && (Random_TimerMix() & 0x100) < 64)
-                city->flags = city->flags | city_flag::kColdGoingRound;
+                city->flags |= city_flag::kColdGoingRound;
         }
-        city->trafficTimer = city->trafficTimer + 1;
+        ++city->trafficTimer;
         if (city->trafficTimer >= 1000)
             city->trafficTimer = 0;
         const int timer = city->trafficTimer;
@@ -423,7 +423,7 @@ namespace mm
         for (int i = 3; i >= 0; --i)
             city->modeStack[i + 1] = city->modeStack[i];
         city->modeStack[0] = city_mode::kTalk;
-        city->modeDepth = city->modeDepth + 1;
+        ++city->modeDepth;
         city->applicants->enabled = 2;
         return 1;
     }
@@ -446,15 +446,15 @@ namespace mm
         const int32_t pending = city->pendingApproval;
         if (pending > 0)
         {
-            city->approval = city->approval + 1;
+            ++city->approval;
             moved = true;
             city->pendingApproval = pending - 1;
         }
         else if (pending < 0)
         {
-            city->approval = city->approval - 1;
+            --city->approval;
             moved = true;
-            city->pendingApproval = city->pendingApproval + 1;
+            ++city->pendingApproval;
         }
         int32_t rating = city->approval;
         if (rating < -0x63)
@@ -525,15 +525,15 @@ namespace mm
                 if ((Pad_Held(0) & (pad::kSelect | pad::kStart)) == (pad::kSelect | pad::kStart))
                 {
                     if ((Pad_Held(0) & pad::kL2) != 0u)
-                        globals::stageState->stage = globals::stageState->stage - 1;
-                    city->flags = city->flags | city_flag::kSceneEnds;
+                        --globals::stageState->stage;
+                    city->flags |= city_flag::kSceneEnds;
                 }
                 if ((Pad_Held(0) & pad::kStart) != 0u)
                 {
                     if ((Pad_Pressed(0) & pad::kUp) != 0u)
-                        city->pendingApproval = city->pendingApproval + 10;
+                        city->pendingApproval += 10;
                     if ((Pad_Pressed(0) & pad::kDown) != 0u)
-                        city->pendingApproval = city->pendingApproval - 10;
+                        city->pendingApproval -= 10;
                 }
             }
             break;
@@ -779,7 +779,7 @@ namespace mm
                 const GuestPtr<TexSprite> sprite = lifetime::create(TexSprite_Load,
                                                                   globals::kPathReportTex, 1);
                 globals::loadGameSprite = sprite;
-                TexSprite_SetPosScale(globals::loadGameSprite, 0, 0, 1, ps2f(2.0f), ps2f(2.0f));
+                TexSprite_SetPosScale(globals::loadGameSprite, 0, 0, 1, 2.0f, 2.0f);
                 const GuestPtr<McManager> manager = lifetime::create(McManager_ctor);
                 city->loadCard = manager;
                 McManager_ClearSlots(mc());

@@ -65,8 +65,8 @@ namespace mm
     // plays sound 5.
     void Player_UpdateAction(GuestPtr<Player> player, GuestPtr<Vec4> move, GuestPtr<CityScene> city)
     {
-        const bool deep = !(player->position.y < ps2f(0.4f) + city->waterLevel);
-        const auto still = [&] { return move->x == ps2f(0.0f) && move->z == ps2f(0.0f); };
+        const bool deep = !(player->position.y < 0.4f + city->waterLevel);
+        const auto still = [&] { return move->x == 0.0f && move->z == 0.0f; };
         int anim = 0;
         if (still())
             anim = deep ? 1 : (city->approval < 0 ? 2 : 0);
@@ -92,9 +92,9 @@ namespace mm
             player->animTime = 0.0f;
         }
         const ps2f length = A3D_GetAnimLength(player->model, player->animation);
-        player->animTime = player->animTime + ps2f(1.0f);
+        player->animTime += 1.0f;
         if (!(player->animTime < length))
-            player->animTime = player->animation < 4 ? ps2f(0.0f) : length / ps2f(5.0f);
+            player->animTime = player->animation < 4 ? ps2f(0.0f) : length / 5.0f;
         if (player->mode != player_mode::kChalk || (Pad_Held(0) & pad::kCross) == 0 || still())
             return;
         Sound_PlaySe(se::kLayRoad, 0, kOwnPitch, 0.0f, 0.0f);
@@ -111,13 +111,13 @@ namespace mm
         uint8_t variant;
         if (anim >= 4 && anim < 8)
         {
-            if (!(player->animTime == ps2f(10.0f)) && !(player->animTime == ps2f(30.0f)))
+            if (!(player->animTime == 10.0f) && !(player->animTime == 30.0f))
                 return;
             variant = 4;
             if (player->position.y < city->waterLevel)
             {
-                const int z = sdk::fptosi(ps2f(64.0f) - player->position.z);
-                const int x = sdk::fptosi(ps2f(64.0f) + player->position.x);
+                const int z = sdk::fptosi(64.0f - player->position.z);
+                const int x = sdk::fptosi(64.0f + player->position.x);
                 const GuestPtr<MapObject> obj = Map_GetTileObject(city->map, x, z);
                 const uint16_t type = obj->type;
                 const uint8_t kind = static_cast<uint8_t>(obj->entranceTile);
@@ -129,11 +129,11 @@ namespace mm
             if (city->weatherToday == 3 && variant == 0 && city->clock >= clockTime(3) && city->clock <= clockTime(23))
                 variant = 1;
         }
-        else if (anim >= 8 && anim < 12 && player->animTime == ps2f(10.0f))
+        else if (anim >= 8 && anim < 12 && player->animTime == 10.0f)
             variant = 3;
         else
             return;
-        if (player->jumpSpeed < ps2f(0.0f) || !(player->jumpSpeed <= ps2f(0.01f)))
+        if (player->jumpSpeed < 0.0f || !(player->jumpSpeed <= 0.01f))
             return;
         Se_PlayVariant(variant);
     }
@@ -175,10 +175,10 @@ namespace mm
                     dropTarget();
                 else
                 {
-                    const ps2f half = fromInt(typeOf(obj)->size) / ps2f(2.0f);
-                    aim->x = static_cast<float>(worldX(xOf(obj->tile)) + half);
+                    const ps2f half = fromInt(typeOf(obj)->size) / 2.0f;
+                    aim->x = worldX(xOf(obj->tile)) + half;
                     aim->y = 0.0f;
-                    aim->z = static_cast<float>(worldZ(zOf(obj->tile)) - half);
+                    aim->z = worldZ(zOf(obj->tile)) - half;
                     aim->w = 1.0f;
                 }
                 // A target found empty still takes the heading test, on the vector left in the frame.
@@ -187,8 +187,8 @@ namespace mm
             else
             {
                 const GuestPtr<MapPerson> person = city->map->people + player->target;
-                const int tx = sdk::fptosi(ps2f(64.0f) + person->x);
-                const int tz = sdk::fptosi(ps2f(64.0f) - person->z);
+                const int tx = sdk::fptosi(64.0f + person->x);
+                const int tz = sdk::fptosi(64.0f - person->z);
                 const GuestPtr<MapObject> obj = Map_FindPersonObjectOnTile(city->map, person->index, static_cast<uint32_t>(tileOf(tx, tz)) & 0xFFFFu);
                 if (!obj || (typeOf(obj)->flags & type_flag::kPeopleInside) != 0)
                     dropTarget();
@@ -216,8 +216,8 @@ namespace mm
             set(vf(2), mul(vf(1), _mm_set1_ps(q())), XYZ);
             store(direction, vf(2));
             const ps2f angle = sdk::atan2f(direction->x, direction->z);
-            const ps2f off = (ps2f(1.5707964f) + (-angle)) - player->heading;
-            if (off <= ps2f(-0.3926991f) || !(off < ps2f(0.3926991f)))
+            const ps2f off = (1.5707964f + (-angle)) - player->heading;
+            if (off <= -0.3926991f || !(off < 0.3926991f))
             {
                 ++globals::pickOffFrames;
                 if (globals::pickOffFrames >= 30)
@@ -242,16 +242,16 @@ namespace mm
         *step = *globals::kPickStep;
         Math_MulMatVecVu0(step, turn, step);
         *walk = *player.field(&Player::position);
-        const int endX = sdk::fptosi(ps2f(64.0f) + to->x);
-        const int endZ = sdk::fptosi(ps2f(64.0f) - to->z);
+        const int endX = sdk::fptosi(64.0f + to->x);
+        const int endZ = sdk::fptosi(64.0f - to->z);
 
         GuestPtr<MapObject> last = null;
         for (;;)
         {
-            walk->x = static_cast<float>(ps2f(walk->x) + step->x);
-            walk->z = static_cast<float>(ps2f(walk->z) + step->z);
-            const int tx = sdk::fptosi(ps2f(64.0f) + walk->x);
-            const int tz = sdk::fptosi(ps2f(64.0f) - walk->z);
+            walk->x = walk->x + step->x;
+            walk->z = walk->z + step->z;
+            const int tx = sdk::fptosi(64.0f + walk->x);
+            const int tz = sdk::fptosi(64.0f - walk->z);
             if (tx < 0 || tx >= kMapSize || tz < 0 || tz >= kMapSize || (tx == endX && tz == endZ))
                 break;
             const GuestPtr<MapObject> obj = Map_GetTileObject(city->map, tx, tz);
@@ -284,7 +284,7 @@ namespace mm
                     aim->z = person->z;
                     aim->w = 1.0f;
                     Math_RayPlaneDistance(from, to, aim, hit, distance);
-                    if (*distance <= ps2f(0.3f))
+                    if (*distance <= 0.3f)
                     {
                         vf(4) = load(from);
                         vf(5) = load(hit);
@@ -331,7 +331,7 @@ namespace mm
             if ((Pad_Held(0) & pad::kCircle) == 0)
             {
                 const auto start = [&](int step) {
-                    player->stepFrames = ps2f(2.0f) / player->moveSpeed;
+                    player->stepFrames = 2.0f / player->moveSpeed;
                     player->step = step;
                 };
                 if ((Pad_Held(0) & pad::kUp) != 0 || (Pad_Held(0) & pad::kRightStickUp) != 0) // up
@@ -354,7 +354,7 @@ namespace mm
                 }
             }
             const ps2f centre = 64.0f, half = 0.5f;
-            const auto toFloat = [](int v) { return ps2f(static_cast<float>(v)); };
+            const auto toFloat = [](int v) { return fromInt(v); };
             const ps2f x = player->position.x;
             const ps2f targetX = (half + (toFloat(sdk::fptosi(centre + x) | 1) - centre)) - half;
             const int column = sdk::fptosi(centre - player->position.z) | 1;
@@ -362,9 +362,9 @@ namespace mm
             const ps2f speed = player->moveSpeed;
             const ps2f dx = x - targetX;
             if (!(dx <= speed))
-                player->position.x = player->position.x - speed;
+                player->position.x -= speed;
             else if (dx <= -speed)
-                player->position.x = player->position.x + speed;
+                player->position.x += speed;
             else
                 player->position.x = targetX;
             const ps2f z = player->position.z;
@@ -398,7 +398,7 @@ namespace mm
             player->heading = heading;
         }
         const auto countDown = [&] {
-            const ps2f left = player->stepFrames - ps2f(1.0f);
+            const ps2f left = player->stepFrames - 1.0f;
             player->stepFrames = left;
             if (left <= zero)
             {
@@ -409,11 +409,11 @@ namespace mm
         switch (player->step)
         {
         case 1:
-            move->z = move->z - player->moveSpeed;
+            move->z -= player->moveSpeed;
             countDown();
             break;
         case 2:
-            move->z = move->z + player->moveSpeed;
+            move->z += player->moveSpeed;
             countDown();
             break;
         case 3:
@@ -435,11 +435,11 @@ namespace mm
             break;
         }
         case 5:
-            move->x = move->x + player->moveSpeed;
+            move->x += player->moveSpeed;
             countDown();
             break;
         case 6:
-            move->x = move->x - player->moveSpeed;
+            move->x -= player->moveSpeed;
             countDown();
             break;
         default:
@@ -479,13 +479,13 @@ namespace mm
         const ps2f pi = 3.14159274f;
         if ((Pad_Held(0) & pad::kRight) != 0)
         {
-            player->heading = player->heading + ps2f(0.02f);
+            player->heading += 0.02f;
             if (!(player->heading < pi))
                 player->heading = -pi;
         }
         if ((Pad_Held(0) & pad::kLeft) != 0)
         {
-            player->heading = player->heading - ps2f(0.02f);
+            player->heading -= 0.02f;
             if (player->heading < -pi)
                 player->heading = pi;
         }
@@ -518,8 +518,8 @@ namespace mm
         const int x0 = xOf(building->tile), z0 = zOf(building->tile), x1 = x0 + size, z1 = z0 + size;
         const GuestPtr<Vec4> matrix = frame.local<Vec4>(0x60);
         Player_GetMatrix(city->player, matrix);
-        const int px = sdk::fptosi(ps2f(64.0f) + ps2f(matrix[3].x));
-        const int pz = sdk::fptosi(ps2f(64.0f) - ps2f(matrix[3].z));
+        const int px = sdk::fptosi(64.0f + matrix[3].x);
+        const int pz = sdk::fptosi(64.0f - matrix[3].z);
         if (px >= x0 && px < x1 && pz >= z0 && pz < z1)
             return 0;
         int distance = x0 - px;
@@ -546,8 +546,8 @@ namespace mm
         ps2f distanceToPlayer(GuestPtr<CityScene> city, GuestPtr<Vec4> matrix, GuestPtr<float> point)
         {
             Player_GetMatrix(city->player, matrix);
-            const ps2f dx = ps2f(point[0]) - ps2f(matrix[3].x);
-            const ps2f dz = ps2f(point[2]) - ps2f(matrix[3].z);
+            const ps2f dx = point[0] - matrix[3].x;
+            const ps2f dz = point[2] - matrix[3].z;
             return sdk::sqrtf(dx * dx + dz * dz);
         }
     }
@@ -609,9 +609,9 @@ namespace mm
         }
         const uint32_t typeIndex = frame->kind + 0x115u;
         const int32_t size = globals::buildingType(typeIndex)->size;
-        const ps2f half = fromInt(size & 1) / ps2f(2.0f);
-        const int x = sdk::fptosi(ps2f(64.0f) + (player->position.x + half - ps2f(0.5f)));
-        const int z = sdk::fptosi(ps2f(64.0f) - (ps2f(0.5f) + (player->position.z - half)));
+        const ps2f half = fromInt(size & 1) / 2.0f;
+        const int x = sdk::fptosi(64.0f + (player->position.x + half - 0.5f));
+        const int z = sdk::fptosi(ps2f(64.0f) - (0.5f + (player->position.z - half)));
         const int before = (size - 1) / 2, after = size / 2;
         const int x0 = x - before, z0 = z - before;
         frame->footprint = TileRect{x0, z0, x + after, z + after};
@@ -666,9 +666,9 @@ namespace mm
         const uint32_t family = entry->family;
         const int typeIndex = Family_GetTypeIndex(family);
         const int32_t size = globals::buildingType(typeIndex)->size;
-        const ps2f half = fromInt(size & 1) / ps2f(2.0f);
-        const int x = sdk::fptosi(ps2f(64.0f) + (player->position.x + half - ps2f(0.5f)));
-        const int z = sdk::fptosi(ps2f(64.0f) - (ps2f(0.5f) + (player->position.z - half)));
+        const ps2f half = fromInt(size & 1) / 2.0f;
+        const int x = sdk::fptosi(64.0f + (player->position.x + half - 0.5f));
+        const int z = sdk::fptosi(ps2f(64.0f) - (0.5f + (player->position.z - half)));
         const int before = (size - 1) / 2, after = size / 2;
         const int x0 = x - before, z0 = z - before;
         frame->footprint = TileRect{x0, z0, x + after, z + after};
@@ -766,12 +766,12 @@ namespace mm
             player->moveSpeed = ps2f(0.02f);
         else
         {
-            const ps2f base = ps2f(static_cast<float>(count / 100000));
+            const ps2f base = fromInt(count / 100000);
             player->moveSpeed = base;
-            player->moveSpeed = ps2f(0.04f) + base / ps2f(140.0f);
+            player->moveSpeed = 0.04f + base / 140.0f;
         }
-        const int tileX = sdk::fptosi(ps2f(64.0f) + player->position.x);
-        const int tileZ = sdk::fptosi(ps2f(64.0f) - player->position.z);
+        const int tileX = sdk::fptosi(64.0f + player->position.x);
+        const int tileZ = sdk::fptosi(64.0f - player->position.z);
         const auto showHighlight = [&]() {
             Map_SetPlacementHighlight(map(), 0, frame.at(&PlayerUpdateFrame::idleRect), frame.at(&PlayerUpdateFrame::idleColour));
         };
@@ -807,7 +807,7 @@ namespace mm
         default:
             break;
         }
-        if (!(ps2f(0.0f) == move->x) || !(ps2f(0.0f) == move->z) || player->jumpSpeed < ps2f(0.0f))
+        if (!(0.0f == move->x) || !(0.0f == move->z) || player->jumpSpeed < 0.0f)
             Stamina_Tick(city->stamina, city);
         *before = player->position;
         const GuestPtr<Vec4> matrix = GuestPtr<Vec4>::of(player->model->matrix[0]);
@@ -823,7 +823,7 @@ namespace mm
         if ((Pad_Pressed(0) & pad::kTriangle) != 0u || (Pad_Pressed(0) & pad::kL3) != 0u || (Pad_Pressed(0) & pad::kR3) != 0u)
         {
             const ps2f speed = player->jumpSpeed;
-            if (!(speed < ps2f(-0.3f)) && speed <= ps2f(0.07f) && player->jumps < 2)
+            if (!(speed < -0.3f) && speed <= 0.07f && player->jumps < 2)
             {
                 player->jumpSpeed = ps2f(-0.25f);
                 player->airTime = 0.0f;
@@ -832,18 +832,18 @@ namespace mm
                 Se_PlayVariant(6);
             }
         }
-        if (!(ps2f(0.0f) == player->jumpSpeed))
+        if (!(0.0f == player->jumpSpeed))
         {
-            player->airTime = player->airTime + ps2f(0.016666668f);
-            const ps2f pull = ps2f(0.01f) * (ps2f(9.8f) * player->airTime);
+            player->airTime += 0.016666668f;
+            const ps2f pull = ps2f(0.01f) * (9.8f * player->airTime);
             const ps2f speed = player->jumpSpeed + pull;
             player->jumpSpeed = speed;
-            player->position.y = player->position.y + speed;
+            player->position.y += speed;
         }
         *spot = player->position;
-        spot->y = spot->y - ps2f(0.15f);
-        ps2f radius = ps2f(0.05f) + player->moveSpeed;
-        if (radius < ps2f(0.2f))
+        spot->y -= 0.15f;
+        ps2f radius = 0.05f + player->moveSpeed;
+        if (radius < 0.2f)
             radius = ps2f(0.2f);
         if (Player_NearestObject(map(), spot.as<ps2f>(), hit, distance, radius) != 0)
         {
@@ -853,7 +853,7 @@ namespace mm
                 if (step == 1 || step == 2)
                 {
                     player->step = step == 1 ? 2 : 1;
-                    player->stepFrames = ps2f(2.0f) / player->moveSpeed - player->stepFrames;
+                    player->stepFrames = 2.0f / player->moveSpeed - player->stepFrames;
                 }
             }
             else
@@ -872,9 +872,9 @@ namespace mm
                 q() = rsqrt(x(vf(2)));
                 set(vf(2), mul(vf(1), _mm_set1_ps(q())), XYZ);
                 store(push, vf(2));
-                const ps2f out = (ps2f(0.001f) + radius) - *distance;
-                spot->x = spot->x - player->push.x * out;
-                spot->z = spot->z - player->push.z * out;
+                const ps2f out = (0.001f + radius) - *distance;
+                spot->x -= player->push.x * out;
+                spot->z -= player->push.z * out;
             }
         }
         if (Player_NearestObject(map(), spot.as<ps2f>(), hit, distance, radius) != 0)
@@ -885,13 +885,13 @@ namespace mm
         player->position.x = spot->x;
         player->position.z = spot->z;
         ps2f ground = Map_SampleHeight(map(), player->position.x, player->position.z);
-        const ps2f ceiling = ps2f(0.4f) + city->waterLevel;
+        const ps2f ceiling = 0.4f + city->waterLevel;
         if (!(ground <= ceiling))
             ground = ceiling;
-        if (Player_FloorBelow(map(), GuestPtr<ps2f>::of(player->position.x), hit, ps2f(0.9f)) != 0)
+        if (Player_FloorBelow(map(), GuestPtr<ps2f>::of(player->position.x), hit, 0.9f) != 0)
             ground = hit->y;
         const ps2f speed = player->jumpSpeed;
-        if (!(speed <= ps2f(0.0f)))
+        if (!(speed <= 0.0f))
         {
             // Falling: lands when the player is below the ground.
             if (ground < player->position.y)
@@ -902,12 +902,12 @@ namespace mm
                 player->jumps = 0;
             }
         }
-        else if (ps2f(0.0f) == speed)
+        else if (0.0f == speed)
         {
             const ps2f height = player->position.y;
             const ps2f above = height - ground;
-            if (!(above <= ps2f(0.1f)))
-                player->jumpSpeed = (-above) / ps2f(5.0f);
+            if (!(above <= 0.1f))
+                player->jumpSpeed = (-above) / 5.0f;
             else if (ground < height)
             {
                 player->airTime = ps2f(0.0f);
@@ -916,7 +916,7 @@ namespace mm
             else
             {
                 const ps2f below = ground - height;
-                if (!(below <= ps2f(0.1f)))
+                if (!(below <= 0.1f))
                     player->jumpSpeed = ps2f(0.0005f);
                 else if (!(ground <= height))
                 {
@@ -953,8 +953,8 @@ namespace mm
         template <typename Visit>
         bool eachObjectNear(GuestPtr<CityMap> map, GuestPtr<ps2f> position, uint32_t list, uint32_t matrix, uint32_t flagsAt, Visit visit)
         {
-            const int tileX = sdk::fptosi(ps2f(64.0f) + ps2f(position[0]));
-            const int tileZ = sdk::fptosi(ps2f(64.0f) - ps2f(position[2]));
+            const int tileX = sdk::fptosi(64.0f + position[0]);
+            const int tileZ = sdk::fptosi(64.0f - position[2]);
             int count = 0;
             uint32_t listEnd = list;
             for (int dz = -1; dz < 2; ++dz)
@@ -996,7 +996,7 @@ namespace mm
                         for (int row = 0; row < 4; ++row)
                             GuestPtr<Vec4>{matrix}[row] = globals::buildingMatrices[4 * facing + row];
                         const GuestPtr<BuildingType> btype = typeOf(obj);
-                        const ps2f half = fromInt(btype->size) / ps2f(2.0f);
+                        const ps2f half = fromInt(btype->size) / 2.0f;
                         const uint32_t tile = obj->tile;
                         Vec4 &position = GuestPtr<Vec4>{matrix}[3];
                         position.x = worldX(xOf(tile)) + half;
@@ -1006,7 +1006,7 @@ namespace mm
                             return true;
                         if (obj->nextOnTile == kNoObject)
                             break;
-                        lift = lift - ps2f(0.8f);
+                        lift -= 0.8f;
                         obj = map->objects + obj->nextOnTile;
                         port::store<uint32_t>(flagsAt, (port::load<uint32_t>(flagsAt) & stack_part::kRoofSign) | stack_part::kMiddle);
                     }
@@ -1082,7 +1082,7 @@ namespace mm
             }
             return false;
         });
-        return ps2f(*distance) == ps2f(100.0f) ? 0 : 1;
+        return *distance == 100.0f ? 0 : 1;
     }
 
     void Player_LoadState(GuestPtr<Player> player, GuestPtr<McManager> mc) { SaveFile_Read(mc, player, offsetof(Player, animation)); }

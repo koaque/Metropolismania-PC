@@ -36,7 +36,7 @@ namespace mm
         const uint32_t sp = frame.ptr().address;
         const GuestPtr<Vec4> centre{sp + 0x80u}, point{sp + 0x90u}, distance{sp + 0xB0u};
         const ps2f half = 0.5f, middle = 64.0f;
-        const auto toFloat = [](int v) { return ps2f(static_cast<float>(v)); };
+        const auto toFloat = [](int v) { return fromInt(v); };
         const auto place = [&](GuestPtr<Vec4> at, int tx, int tz) {
             at->x = half + (toFloat(tx) - middle);
             at->y = 0.0f;
@@ -44,7 +44,7 @@ namespace mm
             at->w = 1.0f;
         };
         place(centre, x, z);
-        const int reach = sdk::fptosi(ps2f(1.0f) + radius);
+        const int reach = sdk::fptosi(1.0f + radius);
         const int x0 = std::max(x - reach - 4, 0);
         const int z0 = std::max(z - reach - 4, 0);
         const int x1 = x + reach + 4 < kMapSize ? x + reach + 4 : kMapSize - 1;
@@ -57,7 +57,7 @@ namespace mm
             {
                 if (tx < 0 || tx >= kMapSize)
                     continue;
-                if (ps2f(0.1f) < tileAt(map, tx, tz).height)
+                if (0.1f < tileAt(map, tx, tz).height)
                     continue;
                 place(point, tx, tz);
                 vf(4) = load(centre);
@@ -82,7 +82,7 @@ namespace mm
                     *mark = 0;
                 else
                 {
-                    const int chance = sdk::fptosi(ps2f(10.0f) * (ps2f(1.0f) - d / radius));
+                    const int chance = sdk::fptosi(ps2f(10.0f) * (1.0f - d / radius));
                     const int roll = static_cast<int32_t>(Random_Next()) % 10;
                     if (!(chance < roll))
                         *mark = static_cast<uint8_t>(kind);
@@ -99,16 +99,16 @@ namespace mm
         const auto lowered = [&](int tx, int tz) {
             if (tx < 0 || tx >= kMapSize || tz < 0 || tz >= kMapSize)
                 return false;
-            return !(tileAt(map, tx, tz).height <= ps2f(0.0f));
+            return !(tileAt(map, tx, tz).height <= 0.0f);
         };
         ps2f steps(0.0f);
         for (int d = 0; d < 16; ++d)
         {
             if (lowered(x + d, z) || lowered(x - d, z) || lowered(x, z + d) || lowered(x, z - d))
                 return steps;
-            steps = steps + ps2f(1.0f);
+            steps += 1.0f;
         }
-        return ps2f(100.0f);
+        return 100.0f;
     }
 
     // Terrain generation: raises the land within `radius` of tile (x, z)'s centre (the tiles in a window `reach` + 4
@@ -130,7 +130,7 @@ namespace mm
             at->w = 1.0f;
         };
         place(centre, cx, cz);
-        const int reach = sdk::fptosi(ps2f(1.0f) + radius);
+        const int reach = sdk::fptosi(1.0f + radius);
         const int x0 = std::max(cx - reach - 4, 0);
         const int z0 = std::max(cz - reach - 4, 0);
         const int x1 = cx + reach + 4 < kMapSize ? cx + reach + 4 : kMapSize;
@@ -157,11 +157,11 @@ namespace mm
                 if (!(d < radius))
                     continue;
                 const ps2f steps = TerrainGen_StepsToWater(map, x, z);
-                if (steps <= ps2f(0.0f))
+                if (steps <= 0.0f)
                     continue;
                 const ps2f squared = steps * steps;
                 ps2f pull = (strength * (radius - d)) / radius;
-                const ps2f cap = -(ps2f(0.022f) * squared);
+                const ps2f cap = -(0.022f * squared);
                 if (pull <= cap)
                     pull = cap;
                 if (pull <= top)
@@ -193,7 +193,7 @@ namespace mm
             at->w = 1.0f;
         };
         place(centre, x, z);
-        const int reach = sdk::fptosi(ps2f(1.0f) + radius);
+        const int reach = sdk::fptosi(1.0f + radius);
         const int x0 = std::max(x - reach - 4, 0);
         const int z0 = std::max(z - reach - 4, 0);
         const int x1 = x + reach + 4 < kMapSize ? x + reach + 4 : kMapSize;
@@ -229,14 +229,14 @@ namespace mm
                 }
                 else
                 {
-                    ps2f t = ps2f(1.0f) - d / radius;
-                    if (ps2f(4.0f) * t < ps2f(0.0f))
+                    ps2f t = 1.0f - d / radius;
+                    if (4.0f * t < 0.0f)
                         t = ps2f(0.0f);
-                    else if (ps2f(4.0f) * t <= ps2f(1.0f))
-                        t = ps2f(4.0f) * t;
+                    else if (4.0f * t <= 1.0f)
+                        t = 4.0f * t;
                     else
                         t = ps2f(1.0f);
-                    t = t * t;
+                    t *= t;
                     mode = 0; // the original's register: every tile after the first one takes the plain formula and the average
                     pull = height * (t * t);
                 }
@@ -250,11 +250,11 @@ namespace mm
                 else if (mode == 1)
                     tile.height = pull < tile.height ? pull : tile.height;
                 else if (mode == 0)
-                    tile.height = (pull + tile.height) / ps2f(2.0f);
+                    tile.height = (pull + tile.height) / 2.0f;
                 if (!(tile.height <= cap))
                     tile.height = cap;
-                if ((flags & 0x20u) != 0 && !(tile.height <= ps2f(0.0f)))
-                    tile.flags = static_cast<uint16_t>(tile.flags | tile_flag::kSea);
+                if ((flags & 0x20u) != 0 && !(tile.height <= 0.0f))
+                    tile.flags |= tile_flag::kSea;
             }
         }
     }
@@ -281,7 +281,7 @@ namespace mm
             const ps2f radius = base + wobble;
             TerrainGen_ApplyBump(map, dx + (centreX + offsetX), dz + (centreZ + offsetZ), 2, flags, shrink * radius, radius);
         };
-        TerrainGen_ApplyBump(map, centreX, centreZ, 0, flags, base, ps2f(9.0f));
+        TerrainGen_ApplyBump(map, centreX, centreZ, 0, flags, base, 9.0f);
         int x = 7, y = 0, error = 7;
         do
         {
@@ -326,14 +326,14 @@ namespace mm
         const GuestPtr<Vec4> position{sp + 0x160u}, step{sp + 0x170u}, moved{sp + 0x180u};
         const GuestPtr<Vec4> turnA{sp + 0xE0u}, turnB{sp + 0x120u};
         const ps2f widthF = fromInt(width);
-        position->x = ps2f(0.5f) + worldX(start << 5);
+        position->x = 0.5f + worldX(start << 5);
         position->y = 0.0f;
         position->z = ps2f(-69.0f);
         position->w = ps2f(1.0f);
         const ps2f three = ps2f(3.0f);
         const ps2f curveB_F = fromInt(curveB), curveA_F = fromInt(curveA);
         // The soft doubles are the original's: the turning scale, the heading's step and the sway.
-        const ps2f turnBase = sdk::dptofp(sdk::dpadd(0x3FDC28F5C28F5C29ull, sdk::fptodp(ps2f(0.04f) * (three - widthF))));
+        const ps2f turnBase = sdk::dptofp(sdk::dpadd(0x3FDC28F5C28F5C29ull, sdk::fptodp(0.04f * (three - widthF))));
         const ps2f turnScale = curveB_F * turnBase;
         const ps2f headingStep = ((ps2f(0.025f) + ps2f(0.0217f) * widthF) + curveA_F * (ps2f(0.015f) + ps2f(0.0084f) * widthF)) +
                                  (three - curveB_F) * (ps2f(0.013f) + ps2f(0.009f) * widthF);
@@ -346,11 +346,11 @@ namespace mm
         case 0: heading = ps2f(0.0f); break;
         }
         const ps2f wobbleF = fromInt(wobbleA);
-        const ps2f lead = sdk::dptofp(sdk::dpadd(0x3FC999999999999Aull, sdk::fptodp(ps2f(0.067f) * widthF)));
+        const ps2f lead = sdk::dptofp(sdk::dpadd(0x3FC999999999999Aull, sdk::fptodp(0.067f * widthF)));
         const ps2f phaseStep = lead + wobbleF * (ps2f(0.035f) + ps2f(0.045f) * widthF);
         const uint64_t swayBase = sdk::dpmul(0x3FD5604189374BC7ull, sdk::fptodp(fromInt(wobbleB)));
-        const ps2f swayScale = sdk::dptofp(sdk::dpadd(swayBase, sdk::fptodp(ps2f(0.1f) * wobbleF)));
-        const ps2f reach = ps2f(1.5f) + widthF;
+        const ps2f swayScale = sdk::dptofp(sdk::dpadd(swayBase, sdk::fptodp(0.1f * wobbleF)));
+        const ps2f reach = 1.5f + widthF;
         const ps2f pi = ps2f(3.1415927f), twoPi = ps2f(6.2831855f), mapHalf = ps2f(64.0f);
         ps2f phase(0.0f);
         bool first = true;
@@ -381,14 +381,14 @@ namespace mm
             }
             const auto bump = [&] {
                 const ps2f radius = reach + across;
-                ps2f height = ps2f(1.4f) * radius;
-                if (height < ps2f(3.2f))
+                ps2f height = 1.4f * radius;
+                if (height < 3.2f)
                     height = ps2f(3.2f);
                 TerrainGen_ApplyBump(map, x, z, 3, 0, height, radius);
             };
             if (first)
             {
-                if (onMap(x, z) && tileAt(map, x, z).height <= ps2f(1.0f))
+                if (onMap(x, z) && tileAt(map, x, z).height <= 1.0f)
                 {
                     bump();
                     first = false;
@@ -400,17 +400,17 @@ namespace mm
                 if (onMap(x, z))
                     ground = tileAt(map, x, z).height;
                 bump();
-                if (!(ground <= ps2f(1.6f)))
+                if (!(ground <= 1.6f))
                     return;
             }
             if (tileX < -4 || tileX >= kMapSize + 4 || tileZ < -4 || tileZ >= kMapSize + 4)
                 return;
-            phase = phase + phaseStep;
+            phase += phaseStep;
             if (!(phase <= pi))
-                phase = phase - twoPi;
-            heading = heading + headingStep;
+                phase -= twoPi;
+            heading += headingStep;
             if (!(heading <= pi))
-                heading = heading - twoPi;
+                heading -= twoPi;
         }
     }
 
@@ -472,8 +472,8 @@ namespace mm
                             kind = 0;
                         const int x = 0x80 - 16 * column + 4 * i + 2;
                         const int z = 0x80 - 16 * row + 4 * j + 2;
-                        TerrainGen_ScatterObjects(map, x, z, 2, ps2f(4.0f));
-                        TerrainGen_ScatterObjects(map, x, z, kind, ps2f(4.0f));
+                        TerrainGen_ScatterObjects(map, x, z, 2, 4.0f);
+                        TerrainGen_ScatterObjects(map, x, z, kind, 4.0f);
                     }
             }
         for (int i = 1, p = 0x10; i < 8; ++i, p += 0x10)
@@ -628,7 +628,7 @@ namespace mm
         {
             const auto raise = [](GuestPtr<Vec4> corner, ps2f height) {
                 Vec4 v = *corner;
-                v.y = static_cast<float>(height);
+                v.y = height;
                 v.w = 1.0f;
                 return v;
             };
@@ -707,10 +707,10 @@ namespace mm
         const GuestPtr<Vec4> a{sp + 0xA0u}, b{sp + 0xB0u}, c{sp + 0xC0u}, d{sp + 0xD0u};
         const ps2f half = 0.5f;
         const ps2f left = centreX - half, right = half + centreX, near = half + centreZ, far = centreZ - half;
-        *a = Vec4{static_cast<float>(left), 0.0f, static_cast<float>(near), 1.0f};
-        *b = Vec4{static_cast<float>(right), 0.0f, static_cast<float>(near), 1.0f};
-        *c = Vec4{static_cast<float>(right), 0.0f, static_cast<float>(far), 1.0f};
-        *d = Vec4{static_cast<float>(left), 0.0f, static_cast<float>(far), 1.0f};
+        *a = Vec4{left, 0.0f, near, 1.0f};
+        *b = Vec4{right, 0.0f, near, 1.0f};
+        *c = Vec4{right, 0.0f, far, 1.0f};
+        *d = Vec4{left, 0.0f, far, 1.0f};
         int tile;
         if (object == 0)
         {
@@ -763,7 +763,7 @@ namespace mm
             }
         if ((btype->flags & type_flag::kLeveled) == 0)
             for (const ps2f h : heights)
-                if (ps2f(0.0f) < h)
+                if (0.0f < h)
                 {
                     flags |= (map->tiles[tile].flags & tile_flag::kSea) != 0 ? 0x20u : 0x40u;
                     break;
@@ -824,8 +824,8 @@ namespace mm
                 ++k;
             const uint32_t i = 4u * static_cast<uint32_t>(k);
             const ps2f low = port::load<float>(heights + i), high = port::load<float>(heights + i + 4u);
-            const ps2f t = (ps2f(camera->y) - low) / (high - low);
-            const ps2f rest = ps2f(1.0f) - t;
+            const ps2f t = (camera->y - low) / (high - low);
+            const ps2f rest = 1.0f - t;
             const auto blend = [&](uint32_t table) {
                 return (rest * port::load<float>(table + i)) + t * port::load<float>(table + i + 4u);
             };
@@ -833,7 +833,7 @@ namespace mm
             screen->y = blend(globals::kTerrainScreenY);
             farDistance = blend(farTable);
             offset->z = blend(globals::kTerrainCameraZ);
-            reach = t < ps2f(0.5f) ? port::load<int32_t>(globals::kTerrainReach + i)
+            reach = t < 0.5f ? port::load<int32_t>(globals::kTerrainReach + i)
                                        : port::load<int32_t>(globals::kTerrainReach + i + 4u);
         }
         // Enhancements (widescreen, view distance) leave this walk as the original's, so the game's logic stays the PS2's:
@@ -841,21 +841,21 @@ namespace mm
         const bool record = port::enhance::extrasOn();
         if (record)
             port::enhance::clearPs2Tiles();
-        Math_ProjectionMatrix(projection.as<ps2f>(), screen.as<ps2f>(), ps2f(768.0f), ps2f(0.1f), farDistance);
+        Math_ProjectionMatrix(projection.as<ps2f>(), screen.as<ps2f>(), 768.0f, 0.1f, farDistance);
         sdk::sceVu0MulMatrix(projection, projection, view);
-        screen->x = ps2f(screen->x) + ps2f(200.0f);
-        Math_ProjectionMatrix(projectionWide.as<ps2f>(), screen.as<ps2f>(), ps2f(768.0f), ps2f(0.1f), farDistance);
+        screen->x = screen->x + 200.0f;
+        Math_ProjectionMatrix(projectionWide.as<ps2f>(), screen.as<ps2f>(), 768.0f, 0.1f, farDistance);
         sdk::sceVu0MulMatrix(projectionWide, projectionWide, view);
         // The view's rotation, inverted, turns the offset to where the camera looks from.
         std::memcpy(inverse.get(), view.get(), 3 * sizeof(Vec4));
         store(inverse + 3, vf(0));
         sdk::sceVu0InversMatrix(inverse, inverse);
         applyMatrix(inverse, offset, offset);
-        offset->x = ps2f(offset->x) + ps2f(camera->x);
-        offset->z = ps2f(offset->z) + ps2f(camera->z);
+        offset->x = offset->x + camera->x;
+        offset->z = offset->z + camera->z;
         const ps2f mapHalf = ps2f(64.0f), half = ps2f(0.5f), one = ps2f(1.0f);
-        const int tileX = sdk::fptosi(mapHalf + ps2f(offset->x));
-        const int tileZ = sdk::fptosi(mapHalf - ps2f(offset->z));
+        const int tileX = sdk::fptosi(mapHalf + offset->x);
+        const int tileZ = sdk::fptosi(mapHalf - offset->z);
         const int left = tileX - reach, top = tileZ - reach, right = tileX + reach, bottom = tileZ + reach;
         const ps2f startX = worldX(left) - half;
         // The distance buckets: a chain of 150 empty nodes.
@@ -887,11 +887,11 @@ namespace mm
         bool full = false;
         for (int row = top; row < bottom && !full; ++row)
         {
-            here->z = ps2f(here->z) - one;
+            here->z = here->z - one;
             here->x = startX;
             for (int col = left; col < right; ++col)
             {
-                here->x = ps2f(here->x) + one;
+                here->x = here->x + one;
                 const ps2f height = Map_GetHeightAt(map, col, row);
                 here->y = height;
                 uint32_t object = 0;
@@ -903,9 +903,9 @@ namespace mm
                     if ((placed->flags & object_flag::kHidden) != 0)
                         continue;
                     const ps2f size = fromInt(type->size);
-                    centre->x = worldX(xOf(placed->tile)) + size / ps2f(2.0f);
+                    centre->x = worldX(xOf(placed->tile)) + size / 2.0f;
                     centre->y = height;
-                    centre->z = worldZ(zOf(placed->tile)) - size / ps2f(2.0f);
+                    centre->z = worldZ(zOf(placed->tile)) - size / 2.0f;
                 }
                 else
                 {
@@ -934,10 +934,10 @@ namespace mm
                 store(distance, vf(10));
                 const ps2f dist = distance->x;
                 bool draw;
-                if (!(ps2f(camera->y) <= ps2f(-10.0f)))
+                if (!(camera->y <= -10.0f))
                 {
-                    if (dist < ps2f(9.0f))
-                        draw = (clip & 0x3Bu) == 0 || dist <= ps2f(2.0f);
+                    if (dist < 9.0f)
+                        draw = (clip & 0x3Bu) == 0 || dist <= 2.0f;
                     else
                         draw = dist <= farDistance && (clip & 0xFC0u) == 0;
                 }
@@ -949,7 +949,7 @@ namespace mm
                 TerrainEntry &node = map->sorted[entry];
                 node.object = object;
                 node.distance = dist;
-                int bucket = sdk::fptosi(ps2f(4.0f) * dist);
+                int bucket = sdk::fptosi(4.0f * dist);
                 bucket = bucket < 0 ? 0 : bucket >= 150 ? 149 : bucket;
                 TerrainNode &head = map->buckets[bucket];
                 const uint32_t at = GuestPtr<TerrainEntry>::of(node).address;

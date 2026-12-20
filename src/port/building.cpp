@@ -97,7 +97,7 @@ namespace mm
             }
         }
         if (btype->groupSpots[0] + btype->groupSpots[1] + btype->groupSpots[2] + btype->groupSpots[3] != 0)
-            btype->flags = static_cast<uint16_t>(btype->flags | type_flag::kPeopleSpots);
+            btype->flags |= type_flag::kPeopleSpots;
         return btype;
     }
 
@@ -238,8 +238,8 @@ namespace mm
     // fetches a fifth tile, from past the end of its offset table, and never looks at it.)
     void BldgType_PersonLight(GuestPtr<BuildingType> btype, GuestPtr<Vec4> colour, GuestPtr<MapPerson> person, GuestPtr<CityScene> city)
     {
-        const int x = sdk::fptosi(ps2f(64.0f) + person->x);
-        const int z = sdk::fptosi(ps2f(64.0f) - person->z);
+        const int x = sdk::fptosi(64.0f + person->x);
+        const int z = sdk::fptosi(64.0f - person->z);
         GuestPtr<MapObject> obj = Map_GetTileObject(city->map, x, z);
         const int tile = obj->tile;
         const int size = btype->size;
@@ -351,9 +351,9 @@ namespace mm
         const ps2f size = fromInt(btype->size);
         const int tileX = xOf(tile), tileZ = zOf(tile);
         port::GuestLocal<Vec4> centre;
-        centre->x = worldX(tileX) + size / ps2f(2.0f);
+        centre->x = worldX(tileX) + size / 2.0f;
         centre->y = 1.5f;
-        centre->z = worldZ(tileZ) - size / ps2f(2.0f);
+        centre->z = worldZ(tileZ) - size / 2.0f;
         centre->w = 2.5f;
         vf(4) = load(centre);
         vf(5) = load(position);
@@ -457,8 +457,8 @@ namespace mm
         rect->z0 = zOf(building->tile);
         rect->x1 = margin + (rect->x0 + size);
         rect->z1 = margin + (rect->z0 + size);
-        rect->x0 = rect->x0 - margin;
-        rect->z0 = rect->z0 - margin;
+        rect->x0 -= margin;
+        rect->z0 -= margin;
     }
 
     // ---- built buildings
@@ -524,17 +524,17 @@ namespace mm
             Map_SetTileFacing(city->map, obj->tile, *side);
             const ps2f height = Map_GetTileHeightWord(city->map, obj->tile);
             ps2f level = height;
-            if (!(height <= ps2f(0.0f)))
+            if (!(height <= 0.0f))
                 level = 0.1f;
             else
             {
                 const ps2f frac = sdk::fmodf(height, 0.5f);
-                if (!(ps2f(0.0f) == frac))
+                if (!(0.0f == frac))
                 {
-                    if (!(frac <= ps2f(0.1f)))
-                        level = height - ps2f(0.1f);
-                    else if (frac <= ps2f(-0.4f))
-                        level = (height - frac) - ps2f(0.5f);
+                    if (!(frac <= 0.1f))
+                        level = height - 0.1f;
+                    else if (frac <= -0.4f)
+                        level = (height - frac) - 0.5f;
                     else
                         level = height - frac;
                 }
@@ -564,7 +564,7 @@ namespace mm
         }
         else if (!(city->clock < clockTime(7)) && city->clock < clockTime(19))
         {
-            obj->variant = static_cast<uint8_t>(obj->variant + 1); // the construction work
+            ++obj->variant; // the construction work
             if (obj->variant >= 24)
             {
                 obj->flags |= object_flag::kBuilt | object_flag::kNewlyBuilt;
@@ -699,20 +699,20 @@ namespace mm
                 const GuestPtr<MapPerson> person = people + held;
                 // Spot `running` of the type; past the sixteen it reads on into the type's later fields, as the game does.
                 const GuestPtr<Vec4> spot = GuestPtr<Vec4>::of(btype->peopleSpots[0]) + static_cast<int32_t>(running);
-                position->x = static_cast<float>(x + spot->x);
-                position->y = static_cast<float>(y + spot->y);
-                position->z = static_cast<float>(z + spot->z);
-                const ps2f heading = ps2f(headings[facing]) + spot->w;
+                position->x = x + spot->x;
+                position->y = y + spot->y;
+                position->z = z + spot->z;
+                const ps2f heading = headings[facing] + spot->w;
                 person->heading = heading;
                 const ps2f pi = ps2f(3.1415927f);
                 if (heading <= -pi)
-                    position->w = static_cast<float>(heading + pi);
+                    position->w = heading + pi;
                 else if (heading <= pi)
-                    position->w = static_cast<float>(heading);
+                    position->w = heading;
                 else
                 {
-                    position->w = static_cast<float>(heading);
-                    position->w = static_cast<float>(ps2f(position->w) - ps2f(6.2831855f));
+                    position->w = heading;
+                    position->w = position->w - 6.2831855f;
                 }
                 *colour = *globals::kDefaultColour;
                 BldgType_PersonLight(btype, colour, person, city);
@@ -1228,7 +1228,7 @@ namespace mm
     void BldgSmallGoods_Draw(GuestPtr<BuildingType> btype, int facing, GuestPtr<CityScene> city, GuestPtr<MapObject> obj,
                              GuestPtr<uint32_t>, int mode, ps2f x, ps2f y, ps2f z)
     {
-        if ((btype->flags & type_flag::kLeveled) == 0 && !(y <= ps2f(0.0f)))
+        if ((btype->flags & type_flag::kLeveled) == 0 && !(y <= 0.0f))
             y = Map_BottomHeight(y);
         const GuestPtr<Vec4> matrix = placeFacing(facing, x, y, z);
         port::GuestLocal<Vec4> colour;
@@ -1246,15 +1246,15 @@ namespace mm
         // 0.1 takes 0.1 off, one of -0.4 or less goes on to the next half unit up, any other takes the remainder off.
         ps2f settledHeight(ps2f height, ps2f lowered)
         {
-            if (!(height <= ps2f(0.0f)))
+            if (!(height <= 0.0f))
                 return lowered;
-            const ps2f remainder = sdk::fmodf(height, ps2f(0.5f));
-            if (ps2f(0.0f) == remainder)
+            const ps2f remainder = sdk::fmodf(height, 0.5f);
+            if (0.0f == remainder)
                 return height;
-            if (!(remainder <= ps2f(0.1f)))
-                return height - ps2f(0.1f);
-            if (remainder <= ps2f(-0.4f))
-                return (height - remainder) - ps2f(0.5f);
+            if (!(remainder <= 0.1f))
+                return height - 0.1f;
+            if (remainder <= -0.4f)
+                return (height - remainder) - 0.5f;
             return height - remainder;
         }
     }
@@ -1271,7 +1271,7 @@ namespace mm
         if ((btype->flags & type_flag::kLeveled) != 0)
         {
             const ps2f ground = Map_GetTileHeightWord(city->map, obj->tile);
-            const ps2f height = settledHeight(ground, ps2f(0.1f));
+            const ps2f height = settledHeight(ground, 0.1f);
             if (height != ground)
             {
                 Map_SetAreaHeight(city->map, x, z, btype->size, height);
@@ -1331,7 +1331,7 @@ namespace mm
         }
         else
             obj->flags &= ~object_flag::kLit;
-        const GuestPtr<Vec4> matrix = placeFacing(facing, x, y - ps2f(2.5f), z);
+        const GuestPtr<Vec4> matrix = placeFacing(facing, x, y - 2.5f, z);
         if ((obj->flags & object_flag::kBuilt) != 0)
             Instance_DrawMesh(globals::businessModel, matrix, colour, btype->builtMesh, mode);
         else
@@ -1344,7 +1344,7 @@ namespace mm
                           GuestPtr<Vec4> hit, ps2f lift)
     {
         const int mesh = (obj->flags & object_flag::kBuilt) != 0 ? btype->builtCollision * 2 : static_cast<int>(variantMesh(btype, obj) * 2u);
-        matrix[3].y = ps2f(matrix[3].y) - ps2f(2.5f);
+        matrix[3].y = matrix[3].y - 2.5f;
         return Collide_MeshFloorBelow(btype, mesh, point, matrix, hit, lift);
     }
 
@@ -1352,7 +1352,7 @@ namespace mm
                           GuestPtr<Vec4> hit, GuestPtr<ps2f> distance, ps2f range)
     {
         const int mesh = (obj->flags & object_flag::kBuilt) != 0 ? btype->builtCollision * 2 : static_cast<int>(variantMesh(btype, obj) * 2u);
-        matrix[3].y = ps2f(matrix[3].y) - ps2f(2.5f);
+        matrix[3].y = matrix[3].y - 2.5f;
         return Collide_MeshNearestHit(btype, mesh, point, matrix, hit, distance, range);
     }
 
@@ -1409,10 +1409,10 @@ namespace mm
             if (open < time && time < close)
             {
                 if (time < close - 1000)
-                    frame += ps2f(1.0f);
+                    frame += 1.0f;
             }
-            else if (frame != ps2f(0.0f))
-                frame += ps2f(1.0f);
+            else if (frame != 0.0f)
+                frame += 1.0f;
             if (!model)
                 return;
             const ps2f length = A3D_GetAnimLength(model, 0);
@@ -1574,7 +1574,7 @@ namespace mm
         port::GuestLocal<uint16_t> cursor;
         *cursor = obj->firstPerson;
         int16_t &meter = reinterpret_cast<int16_t &>(obj->claimMeter);
-        meter = static_cast<int16_t>(meter - (Family_InCity(obj->family) != 0 ? 1 : 8));
+        meter -= Family_InCity(obj->family) != 0 ? 1 : 8;
         for (;;)
         {
             const GuestPtr<MapPerson> person = People_Next(city->map, cursor);
@@ -1582,7 +1582,7 @@ namespace mm
                 break;
             if (person->target != obj->id)
                 continue;
-            meter = static_cast<int16_t>(meter + (obj->claimSlot != 0 ? 25 : 6));
+            meter += obj->claimSlot != 0 ? 25 : 6;
             if (meter >= 120)
             {
                 obj->claimSlot = 1;
@@ -1631,21 +1631,21 @@ namespace mm
             }
             *colour = *globals::kDefaultColour;
             const GuestPtr<Vec4> spot = spots + (person->member < 2 ? static_cast<int32_t>(person->member) : 1);
-            const ps2f px = x + ps2f(spot->x);
+            const ps2f px = x + spot->x;
             person->x = px;
-            position->x = static_cast<float>(px);
-            const ps2f py = y + ps2f(spot->y);
+            position->x = px;
+            const ps2f py = y + spot->y;
             person->y = py;
-            position->y = static_cast<float>(py);
-            const ps2f pz = z + ps2f(spot->z);
+            position->y = py;
+            const ps2f pz = z + spot->z;
             person->z = pz;
-            position->z = static_cast<float>(pz);
-            position->w = static_cast<float>(person->heading);
+            position->z = pz;
+            position->w = person->heading;
             int pose = 5;
             if (obj->claimSlot != 0)
             {
                 pose = 9;
-                position->y = static_cast<float>(ps2f(position->y) + btype.as<FieldType>()->peopleLift);
+                position->y = position->y + btype.as<FieldType>()->peopleLift;
             }
             drawPerson(cls, city, person, colour.address, mode, position.address, pose);
             link = GuestPtr<uint16_t>::of(person->nextHere);
@@ -1678,13 +1678,13 @@ namespace mm
             Instance_DrawMesh(globals::fieldModel, matrix, globals::kDefaultColour, mesh, mode);
         if (field->growingMesh[stage] == 0)
             return;
-        const ps2f progress = fromInt(static_cast<int32_t>(static_cast<uint32_t>((step & 1) + 1) * static_cast<uint32_t>(city->clock))) / ps2f(172800.0f);
+        const ps2f progress = fromInt(static_cast<int32_t>(static_cast<uint32_t>((step & 1) + 1) * static_cast<uint32_t>(city->clock))) / 172800.0f;
         const GuestPtr<Vec4> scale = frame.local<Vec4>(0x90);
         Mat4_Copy(scale, globals::kIdentityMatrix);
         const int next = stage + 1 < 6 ? stage + 1 : 0;
         const ps2f following = field->growingHeight[next];
         const ps2f current = field->growingHeight[stage];
-        scale[1].y = progress * following + (ps2f(1.0f) - progress) * current; // the growing mesh's height
+        scale[1].y = progress * following + (1.0f - progress) * current; // the growing mesh's height
         for (int row = 0; row < 4; ++row)
             vf(1 + row) = load(matrix + row);
         for (int row = 0; row < 4; ++row)
@@ -1964,15 +1964,15 @@ namespace mm
         {
             const GuestPtr<MapPerson> person = people + list[i];
             const uint32_t corner = shapeCorners[4 * static_cast<int32_t>(obj->roadShape) + i];
-            const ps2f px = x + ps2f(cornerX[corner]);
+            const ps2f px = x + cornerX[corner];
             person->x = px;
-            position->x = static_cast<float>(px);
+            position->x = px;
             const ps2f pz = z + ps2f(cornerZ[static_cast<int32_t>(corner)]);
             person->z = pz;
-            position->z = static_cast<float>(pz);
+            position->z = pz;
             const ps2f py = Map_SampleHeight(city->map, person->x, person->z);
             person->y = py;
-            position->y = static_cast<float>(py);
+            position->y = py;
             const float heading = headings[static_cast<int32_t>(cornerHeading[static_cast<int32_t>(corner)])];
             person->heading = heading;
             position->w = heading;
@@ -2078,7 +2078,7 @@ namespace mm
         }
         int32_t least = word[0] < word[1] ? (word[2] <= word[0] ? word[2] : word[0]) : (word[2] <= word[1] ? word[2] : word[1]);
         obj->openSize = least + ((flags & object_flag::kHighlight) == 0 ? 1 : 0);
-        const ps2f height = settledHeight(ground, ps2f(0.05f));
+        const ps2f height = settledHeight(ground, 0.05f);
         if (height != ground)
             Map_SetTileHeight(city->map, obj->tile, height);
         const GuestPtr<uint32_t> cursor = frame.local<uint32_t>(0xBC);
@@ -2136,9 +2136,9 @@ namespace mm
     {
         if (obj->look[4] == 0)
             return;
-        facingMatrix(obj->look[2])[3].x = x + fromInt(obj->look[0]) / ps2f(400.0f);
+        facingMatrix(obj->look[2])[3].x = x + fromInt(obj->look[0]) / 400.0f;
         facingMatrix(obj->look[2])[3].y = y;
-        facingMatrix(obj->look[2])[3].z = z + fromInt(obj->look[1]) / ps2f(400.0f);
+        facingMatrix(obj->look[2])[3].z = z + fromInt(obj->look[1]) / 400.0f;
         Instance_DrawMesh(globals::wastelandModel, facingMatrix(obj->look[2]), globals::kDefaultColour,
                           obj->look[5] + (obj->look[4] - 1) * 3, mode);
     }
@@ -2223,7 +2223,7 @@ namespace mm
         Map_GetTileHeightWord(city->map, obj->tile);
         int wet = 0;
         const auto count = [&](ps2f height) {
-            if (!(height <= ps2f(city->waterLevel)))
+            if (!(height <= city->waterLevel))
                 ++wet;
         };
         count(Map_GetTileHeightWord(city->map, obj->tile));
@@ -2277,7 +2277,7 @@ namespace mm
         matrix[3].x = x;
         matrix[3].y = y;
         matrix[3].z = z;
-        if (Map_GetTileHeightWord(city->map, obj->tile) <= ps2f(0.8f))
+        if (Map_GetTileHeightWord(city->map, obj->tile) <= 0.8f)
         {
             Instance_DrawMesh(globals::propsModel, matrix, globals::kDefaultColour, btype->builtMesh, mode);
             return;

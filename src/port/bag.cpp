@@ -326,7 +326,7 @@ namespace mm
         bag->slide = 0.0f;
         const GuestPtr<BagSlot> slot = bag.field(&Bag::slots) + bag->setupSlot;
         if (used != 0)
-            slot->count = static_cast<int8_t>(slot->count - 1);
+            --slot->count;
         if (slot->count == 0)
             Bag_RemoveSlot(bag, slot);
         bag->setupSlot = -1;
@@ -349,7 +349,7 @@ namespace mm
         case goods::kPaving:
             bag->state = kPutAway;
             bag->slide = 120.0f;
-            Sound_PlaySe(se::kTakeOut, 0, kOwnPitch, ps2f(0.0f), ps2f(0.0f));
+            Sound_PlaySe(se::kTakeOut, 0, kOwnPitch, 0.0f, 0.0f);
             bag->setupSlot = static_cast<uint32_t>(bag->cursor);
             break;
         case goods::kClothes:
@@ -367,7 +367,7 @@ namespace mm
             Stamina_Eat(city->stamina, record);
             Bag_RemoveSlot(bag, slot);
             BagMenu_RefreshList(bag);
-            Sound_PlaySe(se::kEat, 0, kOwnPitch, ps2f(0.0f), ps2f(0.0f));
+            Sound_PlaySe(se::kEat, 0, kOwnPitch, 0.0f, 0.0f);
             break;
         default:
             break;
@@ -381,8 +381,8 @@ namespace mm
         void slideBag(GuestPtr<Bag> bag, ps2f time, GuestPtr<Vec4> start)
         {
             const GuestPtr<Vec4> end = globals::kApplicantsEnd;
-            const ps2f t = time / ps2f(120.0f);
-            const ps2f rest = ps2f(1.0f) - t;
+            const ps2f t = time / 120.0f;
+            const ps2f rest = 1.0f - t;
             Vec4 &place = bag->matrix[3];
             place.x = (rest * start->x) + (t * end->x);
             place.y = (rest * start->y) + (t * end->y);
@@ -425,10 +425,10 @@ namespace mm
             break;
         case kSlidesIn:
         {
-            bag->slide = bag->slide + ps2f(10.0f);
+            bag->slide += 10.0f;
             slideBag(bag, bag->slide, globals::kBagShown);
             A3D_Animate(model(), 0, bag->slide);
-            if (bag->slide < ps2f(120.0f))
+            if (bag->slide < 120.0f)
                 break;
             setState(kOpen);
             const GuestPtr<ListMenu> list = lifetime::create(ListMenu_ctor, 6, 16, 295, 90, 60, 0xFF0000);
@@ -489,10 +489,10 @@ namespace mm
             }
             break;
         case kSlidesOut:
-            bag->slide = bag->slide - ps2f(10.0f);
+            bag->slide -= 10.0f;
             A3D_Animate(model(), 0, bag->slide);
             slideBag(bag, bag->slide, globals::kBagShown);
-            if (bag->slide <= ps2f(0.0f))
+            if (bag->slide <= 0.0f)
             {
                 setState(kShut);
                 CityScene_PopMode(city);
@@ -538,10 +538,10 @@ namespace mm
             break;
         }
         case kPutAway:
-            bag->slide = bag->slide - ps2f(10.0f);
+            bag->slide -= 10.0f;
             slideBag(bag, bag->slide, globals::kBagAway);
             A3D_Animate(model(), 0, bag->slide);
-            if (bag->slide <= ps2f(0.0f))
+            if (bag->slide <= 0.0f)
             {
                 city->hudVisible[1] = 1;
                 CityScene_PushMode(city, city_mode::kPlaceGoods);
@@ -550,10 +550,10 @@ namespace mm
             }
             break;
         case kComesBack:
-            bag->slide = bag->slide + ps2f(10.0f);
+            bag->slide += 10.0f;
             slideBag(bag, bag->slide, globals::kBagAway);
             A3D_Animate(model(), 0, bag->slide);
-            if (bag->slide < ps2f(120.0f))
+            if (bag->slide < 120.0f)
                 break;
             Notice_Clear(city->notice);
             city->hudVisible[1] = 0;

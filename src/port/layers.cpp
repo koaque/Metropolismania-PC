@@ -140,10 +140,10 @@ namespace mm
         ps2f &direction = *globals::waveDirection;
         ps2f &scrollA = *globals::waveScrollA;
         ps2f &scrollB = *globals::waveScrollB;
-        phase = phase + ps2f(0.05f);
+        phase += 0.05f;
         if (!(phase < halfPi))
         {
-            direction = direction * ps2f(-1.0f);
+            direction *= -1.0f;
             phase = -halfPi;
         }
         layer->waveParamsA.w = pi;
@@ -153,34 +153,34 @@ namespace mm
         layer->waveParamsB.w = 0.0f;
         layer->waveParamsB.z = phase;
         layer->waveParamsB.y = waterLevel;
-        layer->waveParamsB.x = ps2f(0.06f) * direction;
+        layer->waveParamsB.x = 0.06f * direction;
         ps2f angleB = halfPi + phase;
         ps2f directionB = direction;
         if (!(angleB < halfPi))
         {
-            angleB = angleB - pi;
-            directionB = directionB * ps2f(-1.0f);
+            angleB -= pi;
+            directionB *= -1.0f;
         }
-        const ps2f swayA = direction * (ps2f(0.05f) * sdk::sinf(phase));
-        const ps2f swayB = directionB * (ps2f(0.05f) * sdk::sinf(angleB));
-        scrollA = scrollA + ps2f(0.002f);
-        if (!(scrollA < ps2f(1.0f)))
+        const ps2f swayA = direction * (0.05f * sdk::sinf(phase));
+        const ps2f swayB = directionB * (0.05f * sdk::sinf(angleB));
+        scrollA += 0.002f;
+        if (!(scrollA < 1.0f))
             scrollA = 0.0f;
-        scrollB = scrollB - ps2f(0.001f);
-        if (scrollB < ps2f(0.0f))
-            scrollB = scrollB + ps2f(1.0f);
+        scrollB -= 0.001f;
+        if (scrollB < 0.0f)
+            scrollB += 1.0f;
         for (int i = 0; i < 12; ++i)
         {
             layer->texCoordsA[i].y = layer->texCoordsRest[i].y + scrollA;
             const ps2f x = layer->texCoordsRest[i].x;
-            layer->texCoordsA[i].x = ps2f(0.5f) == x ? x + swayB : x + swayA;
+            layer->texCoordsA[i].x = 0.5f == x ? x + swayB : x + swayA;
         }
-        const ps2f swayA2 = ps2f(1.2f) * swayA, swayB2 = ps2f(1.2f) * swayB;
+        const ps2f swayA2 = 1.2f * swayA, swayB2 = 1.2f * swayB;
         for (int i = 0; i < 12; ++i)
         {
             layer->texCoordsB[i].y = layer->texCoordsRest[i].y + scrollB;
             const ps2f x = layer->texCoordsRest[i].x;
-            layer->texCoordsB[i].x = ps2f(0.7f) + (x + (ps2f(0.5f) == x ? swayA2 : swayB2));
+            layer->texCoordsB[i].x = 0.7f + (x + (0.5f == x ? swayA2 : swayB2));
         }
     }
 
@@ -399,19 +399,19 @@ namespace mm
         }
         else if (layer->rectActive == 2 && pass == 1)
         {
-            ps2f height = Map_GetHeightAt(map, layer->rect.x0, layer->rect.z0) - ps2f(0.8f);
+            ps2f height = Map_GetHeightAt(map, layer->rect.x0, layer->rect.z0) - 0.8f;
             GuestPtr<MapObject> obj = Map_GetTileObject(map, layer->rect.x0, layer->rect.z0);
             const GuestPtr<BuildingType> type = typeOf(obj);
             const int node = type->size == 3 ? 1 : 0;
             for (; obj->nextOnTile != kNoObject; obj = Map_GetRecord(map, obj->nextOnTile))
-                height = height - ps2f(0.8f);
+                height -= 0.8f;
             const GuestPtr<A3DObject> model = layer->marker;
             const GuestPtr<A3DNode> markerNode = model->model->nodes + node;
             Mat4_Copy(worldMatrix(markerNode), globals::kIdentityMatrix);
             Vec4 &position = markerNode->slot.matrix[3];
-            position.x = worldX(layer->rect.x0) + fromInt(type->size) / ps2f(2.0f);
+            position.x = worldX(layer->rect.x0) + fromInt(type->size) / 2.0f;
             position.y = height;
-            position.z = worldZ(layer->rect.z0) - fromInt(type->size) / ps2f(2.0f);
+            position.z = worldZ(layer->rect.z0) - fromInt(type->size) / 2.0f;
             Dma_AppendCall(layer->markerPacket);
             A3DObject_DrawNode(model, node);
             Dma_AppendCall(layer->endPacket);
@@ -518,12 +518,12 @@ namespace mm
         const auto instance = [&] { return claimMetInstance(layer, layer->count); };
         const ps2f step = fromInt(age - 1);
         instance()->meshPair = size - 1;
-        sdk::sceVu0RotMatrixY(GuestPtr<Vec4>::of(instance()->matrix), globals::kIdentityMatrix, ps2f(0.01f) * step);
+        sdk::sceVu0RotMatrixY(GuestPtr<Vec4>::of(instance()->matrix), globals::kIdentityMatrix, 0.01f * step);
         ps2f capped = ps2f(24.0f);
         if (step <= capped)
             capped = step;
         Mat4_Copy(scale, globals::kIdentityMatrix);
-        scale[1].y = ps2f(0.08f) * capped;
+        scale[1].y = 0.08f * capped;
         const GuestPtr<Vec4> turn = GuestPtr<Vec4>::of(instance()->matrix[0]);
         for (int row = 0; row < 4; ++row)
             vf(1 + row) = load(scale + row);
@@ -548,8 +548,8 @@ namespace mm
             fade = 0;
         instance()->fade = fade;
         if (!(age - 1 < 25))
-            instance()->matrix[3].y = instance()->matrix[3].y - ps2f(0.12f) * (step - ps2f(24.0f));
-        layer->count = layer->count + 1;
+            instance()->matrix[3].y -= 0.12f * (step - 24.0f);
+        ++layer->count;
     }
 
     GuestPtr<ClaimMetLayer> ClaimMetLayer_DeletingDtor(GuestPtr<ClaimMetLayer> layer, int16_t deleteFlag)
@@ -677,7 +677,7 @@ namespace mm
         }
         else
             clock = std::abs(clock - kSecondsPerDay);
-        layer->lowerColour.w = fromInt(clock) / ps2f(450.0f);
+        layer->lowerColour.w = fromInt(clock) / 450.0f;
         port::store<uint32_t>(addressOf(layer->lowerColour.z), 0x443F4000u); // 765.0
         port::store<uint32_t>(addressOf(layer->lowerColour.y), 0x443F4000u);
         port::store<uint32_t>(addressOf(layer->lowerColour.x), 0x443F4000u);
@@ -688,10 +688,10 @@ namespace mm
         {
             for (Vec4 &drop : layer->drops)
             {
-                ps2f y = drop.y + ps2f(0.4f);
+                ps2f y = drop.y + 0.4f;
                 drop.y = y;
-                if (ps2f(40.0f) <= y)
-                    drop.y = y - ps2f(40.0f);
+                if (40.0f <= y)
+                    drop.y = y - 40.0f;
             }
             if (globals::rainStarted == 0)
             {
@@ -805,7 +805,7 @@ namespace mm
     void SnowLayer_InitParams(GuestPtr<SnowLayer> layer)
     {
         port::GuestFrame<0x50> frame; // spills only: the callees' frames start where they did
-        const auto randomScale = [] { return fromInt(sdk::abs(Random_Next())) / ps2f(10000.0f); };
+        const auto randomScale = [] { return fromInt(sdk::abs(Random_Next())) / 10000.0f; };
         putWords(addressOf(layer->spriteST[0]), {0x0u, 0x0u, 0x3F800000u, 0x0u});
         putWords(addressOf(layer->spriteST[1]), {0x3F800000u, 0x3F800000u, 0x3F800000u, 0x0u});
         putWords(addressOf(layer->spriteSize), {0x41200000u, 0x40A00000u, 0x0u, 0x0u});
@@ -823,15 +823,15 @@ namespace mm
         layer->mask = 8;
         for (int i = 0; i < 8; ++i)
         {
-            const ps2f angle = sdk::fmodf(randomScale(), ps2f(6.2831855f)) - ps2f(3.1415927f);
+            const ps2f angle = sdk::fmodf(randomScale(), 6.2831855f) - ps2f(3.1415927f);
             layer->angles[i] = angle;
             sdk::sceVu0RotMatrixY(GuestPtr<Vec4>::of(layer->turns[4 * i]), globals::kIdentityMatrix, angle);
         }
         for (Vec4 &flake : layer->flakes)
         {
-            flake.x = sdk::fmodf(randomScale(), ps2f(1.0f)) - ps2f(0.5f);
-            flake.y = -sdk::fmodf(randomScale(), ps2f(40.0f));
-            flake.z = sdk::fmodf(randomScale(), ps2f(1.0f)) - ps2f(0.5f);
+            flake.x = sdk::fmodf(randomScale(), 1.0f) - ps2f(0.5f);
+            flake.y = -sdk::fmodf(randomScale(), 40.0f);
+            flake.z = sdk::fmodf(randomScale(), 1.0f) - ps2f(0.5f);
         }
         packet::putPassParams(layer->ground, {255.0f, 255.0f, 255.0f, 64.0f}, 0x9930A8F8u, 0x4004F685u, 0x6Cu);
         layer->ground.mask[0] = 0x8u;
@@ -874,16 +874,16 @@ namespace mm
         {
             for (int i = 0; i < 8; ++i)
             {
-                ps2f angle = layer->angles[i] + ps2f(0.03f);
+                ps2f angle = layer->angles[i] + 0.03f;
                 layer->angles[i] = angle;
-                if (!(angle <= ps2f(3.1415927f)))
-                    layer->angles[i] = angle - ps2f(6.2831855f);
+                if (!(angle <= 3.1415927f))
+                    layer->angles[i] = angle - 6.2831855f;
                 sdk::sceVu0RotMatrixY(GuestPtr<Vec4>::of(layer->turns[4 * i]), globals::kIdentityMatrix, layer->angles[i]);
             }
             for (Vec4 &flake : layer->flakes)
             {
-                ps2f y = flake.y + ps2f(0.03f);
-                if (!(y < ps2f(0.0f)))
+                ps2f y = flake.y + 0.03f;
+                if (!(y < 0.0f))
                     y = ps2f(-40.0f);
                 flake.y = y;
             }
@@ -892,8 +892,8 @@ namespace mm
         // own pass stays the original's)
         frame->screen = Vec4{800.0f * (port::enhance::inSidePass() ? port::enhance::widescreen() : 1.0f), 800.0f, 1.0f, 10.0f};
         const GuestPtr<Vec4> projection = GuestPtr<Vec4>::of(layer->projection[0]);
-        Math_ProjectionMatrix(projection.as<ps2f>(), frame.at(&Locals::screen).as<ps2f>(), ps2f(768.0f),
-                              ps2f(1.0f), ps2f(50.0f));
+        Math_ProjectionMatrix(projection.as<ps2f>(), frame.at(&Locals::screen).as<ps2f>(), 768.0f,
+                              ps2f(1.0f), 50.0f);
         for (int row = 0; row < 4; ++row)
             vf(1 + row) = load(view + row);
         for (int row = 0; row < 4; ++row)

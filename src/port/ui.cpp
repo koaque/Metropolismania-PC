@@ -71,10 +71,10 @@ namespace mm
     {
         const ps2f timer = widget->timer + dt;
         widget->timer = timer;
-        if (timer < ps2f(1.0f))
+        if (timer < 1.0f)
             return 0;
         widget->timer = 0.0f;
-        widget->state = widget->state + 1;
+        ++widget->state;
         if (widget->state >= widget_state::kTyping)
             widget->state = widget_state::kIdle;
         return 1;
@@ -153,7 +153,7 @@ namespace mm
         for (const FrameCell &cell : kFrameCells)
             if (cell.style == frame->style)
             {
-                const auto in32nds = [](int n) { return fromInt(n) / ps2f(32.0f); };
+                const auto in32nds = [](int n) { return fromInt(n) / 32.0f; };
                 frame->sprite.stA.s = in32nds(cell.s0);
                 frame->sprite.stA.t = in32nds(cell.t0);
                 frame->sprite.stB.s = in32nds(cell.s1);
@@ -195,10 +195,10 @@ namespace mm
         *y0 = static_cast<uint32_t>(static_cast<int32_t>(frame->sprite.xyzA.xy) >> 16) & 0xFFFFu;
         *x1 = frame->sprite.xyzB.xy & 0xFFFFu;
         *y1 = static_cast<uint32_t>(static_cast<int32_t>(frame->sprite.xyzB.xy) >> 16) & 0xFFFFu;
-        *y0 = *y0 - 0x8000u;
-        *y1 = *y1 - 0x8000u;
-        *y0 = *y0 + 0x8000u;
-        *y1 = *y1 + 0x8000u;
+        *y0 -= 0x8000u;
+        *y1 -= 0x8000u;
+        *y0 += 0x8000u;
+        *y1 += 0x8000u;
     }
 
     // A frame is drawn by queueing its sprite packet, which starts the frame (a jump to the one above).
@@ -241,7 +241,7 @@ namespace mm
         GuestPtr<uint32_t> cell = cellAt(textbox->cursor);
         const auto put = [&](char c) {
             cell[1] = static_cast<uint32_t>(Font_GetGlyph(static_cast<uint8_t>(c)));
-            cell = cell + kCellWords;
+            cell += kCellWords;
             ++textbox->cursor;
         };
         GuestPtr<char> p = text;
@@ -277,7 +277,7 @@ namespace mm
                     ++wordEnd;
                 else
                 {
-                    wordEnd = wordEnd + (sdk::strcspn((p + 1), globals::kWordDelimiters) + 1);
+                    wordEnd += sdk::strcspn((p + 1), globals::kWordDelimiters) + 1;
                     const int reach = static_cast<int32_t>(wordEnd.address - p.address) + remainder(textbox->cursor, textbox->columns);
                     lineBreak = textbox->columns < reach;
                     if (!lineBreak && reach == textbox->columns)
@@ -295,8 +295,8 @@ namespace mm
                 if (end == -1)
                     end = capacity();
                 blankFrom(start, end);
-                cell = cell + kCellWords * fill;
-                textbox->cursor = textbox->cursor + fill;
+                cell += kCellWords * fill;
+                textbox->cursor += fill;
             }
         }
         const int last = textbox->cursor;
@@ -349,7 +349,7 @@ namespace mm
                           0x30000009});
             p[22] = 0;
             p[23] = 0x50000009;
-            p = p + 24;
+            p += 24;
         }
         const uint32_t qwc = cells * 5 + 7;
         p = packet::emitWords(p, {qwc | 0x10000000u, 0, 0x11000000, qwc | 0x50000000u,
@@ -561,7 +561,7 @@ namespace mm
         if (msgwin->base.state == widget_state::kOpening)
             matrix[0].x = msgwin->base.timer;
         else if (msgwin->base.state == widget_state::kClosing)
-            matrix[0].x = ps2f(1.0f) - msgwin->base.timer;
+            matrix[0].x = 1.0f - msgwin->base.timer;
         A3DObject_DrawNode(msgwin->model, msgwin->node);
         const int state = msgwin->base.state;
         if (state == widget_state::kIdle || state == widget_state::kOpening || state == widget_state::kOpened || state == widget_state::kClosing ||
@@ -669,7 +669,7 @@ namespace mm
             {
                 const int32_t pad = 0x24 - column;
                 sdk::memset(msgwin->writeAt, 0x20, pad);
-                msgwin->writeAt = msgwin->writeAt + pad;
+                msgwin->writeAt += pad;
             }
             msgwin->exactFit = 0;
         }
@@ -686,7 +686,7 @@ namespace mm
                 {
                     sdk::memset(msgwin->writeAt, 0x20, room);
                     newLine = true;
-                    msgwin->writeAt = msgwin->writeAt + room;
+                    msgwin->writeAt += room;
                 }
                 else
                 {
@@ -700,15 +700,15 @@ namespace mm
                 msgwin->exactFit = 0;
                 newLine = true;
             }
-            msgwin->wordEnd = msgwin->wordEnd + word;
+            msgwin->wordEnd += word;
         }
-        msgwin->readAt = msgwin->readAt + 1;
+        ++msgwin->readAt;
         *msgwin->writeAt = 0;
         if (newLine && static_cast<int32_t>(msgwin->writeAt.address - lines.address) / 36 > 3 && *msgwin->readAt != 0)
         {
             sdk::memmove(lines, GuestPtr<char>::of(msgwin->lines) + 0x24, 109);
             TextBox_SetText(msgwin->text, lines, 1);
-            msgwin->writeAt = msgwin->writeAt - 0x24;
+            msgwin->writeAt -= 0x24;
         }
         else
             TextBox_AppendText(msgwin->text, typed, 1);
@@ -1100,7 +1100,7 @@ namespace mm
         if (menuwin->base.state == widget_state::kOpening)
             matrix[1].y = menuwin->base.timer;
         else if (menuwin->base.state == widget_state::kClosing)
-            matrix[1].y = ps2f(1.0f) - menuwin->base.timer;
+            matrix[1].y = 1.0f - menuwin->base.timer;
         A3DObject_DrawNode(menuwin->model, node);
         if (menuwin->list && menuwin->base.state == widget_state::kActive)
             ListMenu_Draw(menuwin->list);
@@ -1109,7 +1109,7 @@ namespace mm
     // Steps the window's closing by 0.1 (its Step slot); once it is done, the list is deleted and the state goes to 0.
     void MenuWin_Closing(GuestPtr<MenuWin> menuwin)
     {
-        if (port::callGuest<int64_t>(menuwin->base.vtable->step, menuwin, ps2f(0.1f)) != 0)
+        if (port::callGuest<int64_t>(menuwin->base.vtable->step, menuwin, 0.1f) != 0)
         {
             lifetime::destroy(menuwin->list, ListMenu_dtor);
             menuwin->base.state = widget_state::kIdle;
@@ -1320,18 +1320,18 @@ namespace mm
         }
         if (state != kEntrySlidesIn && state != kEntrySlidesOut)
             return entry->state;
-        const ps2f height = ps2f(0.3f) + ps2f(static_cast<float>(entry->restHeight)) -
-                            ps2f(0.012f) * fromInt(entry->slideFrames);    // 0.012 per frame
-        entry->boardMatrix[3].y = static_cast<float>(height);
+        const ps2f height = 0.3f + entry->restHeight -
+                            0.012f * fromInt(entry->slideFrames);    // 0.012 per frame
+        entry->boardMatrix[3].y = height;
         if (entry->state == kEntrySlidesIn)
         {
-            entry->slideFrames = entry->slideFrames + 1;
+            ++entry->slideFrames;
             if (entry->slideFrames >= 26)
                 entry->state = kEntryOpen;
         }
         else
         {
-            entry->slideFrames = entry->slideFrames - 1;
+            --entry->slideFrames;
             if (entry->slideFrames < 0)
                 entry->state = kEntryShut;
         }
@@ -1372,7 +1372,7 @@ namespace mm
             }
             if (entry->hintScroll >= 0)
             {
-                entry->hintStep = static_cast<uint8_t>(entry->hintStep + 1);
+                ++entry->hintStep;
                 if (entry->hintStep > 9)
                 {
                     entry->hintStep = 0;
@@ -1380,7 +1380,7 @@ namespace mm
                     sdk::strcat(scroll, GuestPtr<char>::of(entry->hint));
                     scroll[10] = 0;
                     TextBox_SetText(entry->hintText, scroll, 1);
-                    entry->hintScroll = entry->hintScroll + 1;
+                    ++entry->hintScroll;
                     if (static_cast<uint32_t>(sdk::strlen(GuestPtr<char>::of(entry->hint))) <= static_cast<uint32_t>(entry->hintScroll))
                         entry->hintScroll = 0;
                 }
@@ -1400,7 +1400,7 @@ namespace mm
         }
         else
             mesh(entry->boardMatrix, 0);
-        entry->blink = entry->blink + 1;
+        ++entry->blink;
         if (entry->blink >= 32)
             entry->blink = 0;
     }
@@ -1449,12 +1449,12 @@ namespace mm
         }
         entry->length = sdk::strlen(GuestPtr<char>::of(entry->name));
         if (static_cast<int32_t>(entry->maxLength) <= entry->length)
-            entry->length = entry->length - 1;
+            --entry->length;
         for (int length = sdk::strlen(GuestPtr<char>::of(entry->name)); length < static_cast<int>(entry->maxLength); ++length)
             TextBox_AppendText(entry->nameText, globals::kNameEntryMark, 0);
         if (entry->noSlide == 0)
         {
-            entry->boardMatrix[3].y = static_cast<float>(ps2f(static_cast<float>(entry->restHeight)) + ps2f(0.3f));
+            entry->boardMatrix[3].y = entry->restHeight + 0.3f;
             entry->state = kEntrySlidesIn;
         }
         else
@@ -1470,7 +1470,7 @@ namespace mm
         entry->keyCount = sdk::strlen(keys);
         entry->rows = entry->keyCount / 6;
         if (entry->keyCount % 6 != 0)
-            entry->rows = entry->rows + 1;
+            ++entry->rows;
         TextBox_SetText(entry->keysText, GuestPtr<char>{keys + 6u * static_cast<uint32_t>(entry->firstRow)}, 1);
         entry->markerMatrix[3].x = entry->markerX;
         entry->markerMatrix[3].y = entry->markerY;
@@ -1503,7 +1503,7 @@ namespace mm
             if (entry->name[entry->length] != 0)
             {
                 entry->blink = 0;
-                entry->length = entry->length + 1;
+                ++entry->length;
             }
             else if (entry->length < entry->maxLength)
             {
@@ -1513,7 +1513,7 @@ namespace mm
                 entry->name[at] = static_cast<char>(' ');
             }
             if (!(entry->length < entry->maxLength))
-                entry->length = entry->length - 1;
+                --entry->length;
             click(0);
         };
         const auto erase = [&] {
@@ -1531,10 +1531,10 @@ namespace mm
             if (entry->row != 0)
             {
                 entry->blink = 0;
-                entry->row = entry->row - 1;
+                --entry->row;
                 if (entry->row < entry->firstRow)
                 {
-                    entry->firstRow = entry->firstRow - 1;
+                    --entry->firstRow;
                     keysText();
                 }
                 else
@@ -1548,7 +1548,7 @@ namespace mm
             if (entry->row + 1 < entry->rows)
             {
                 entry->blink = 0;
-                entry->row = entry->row + 1;
+                ++entry->row;
                 if (!(entry->column + entry->row * 6 < entry->keyCount))
                 {
                     moved = true;
@@ -1558,7 +1558,7 @@ namespace mm
                     stayed = true;
                 else
                 {
-                    entry->firstRow = entry->firstRow + 1;
+                    ++entry->firstRow;
                     keysText();
                 }
                 arrows();
@@ -1568,7 +1568,7 @@ namespace mm
         else if ((repeat & 0x8000u) != 0)
         {
             entry->blink = 0;
-            entry->column = entry->column - 1;
+            --entry->column;
             if (entry->column < 0)
             {
                 entry->column = 5;
@@ -1581,7 +1581,7 @@ namespace mm
         else if ((repeat & 0x2000u) != 0)
         {
             entry->blink = 0;
-            entry->column = entry->column + 1;
+            ++entry->column;
             if (!(entry->column < 6))
                 entry->column = 0;
             if (!(entry->column + entry->row * 6 < entry->keyCount))
@@ -1612,7 +1612,7 @@ namespace mm
                 entry->length = at + 1;
                 entry->name[at] = static_cast<char>(code);
                 if (!(entry->length < entry->maxLength))
-                    entry->length = entry->length - 1;
+                    --entry->length;
                 click(0);
             }
         }
@@ -1623,11 +1623,11 @@ namespace mm
         }
         if (moved)
         {
-            entry->markerMatrix[3].x = static_cast<float>(ps2f(static_cast<float>(entry->markerX)) + ps2f(0.016f) * fromInt(entry->column));
+            entry->markerMatrix[3].x = entry->markerX + 0.016f * fromInt(entry->column);
         }
         if (stayed)
         {
-            entry->markerMatrix[3].y = static_cast<float>(ps2f(static_cast<float>(entry->markerY)) + ps2f(0.0227f) * fromInt(entry->row - entry->firstRow));
+            entry->markerMatrix[3].y = entry->markerY + 0.0227f * fromInt(entry->row - entry->firstRow);
         }
     }
 
@@ -1905,13 +1905,13 @@ namespace mm
         GuestPtr<uint32_t> p = packet;
         for (int32_t i = 0; i < 20; ++i)
             p[i] = header[i];
-        p = p + 20;
+        p += 20;
         const auto put = [&](uint32_t a, uint32_t b, uint32_t reg) {
             p[0] = a;
             p[1] = b;
             p[2] = reg;
             p[3] = 0;
-            p = p + 4;
+            p += 4;
         };
         for (uint32_t i = 0; i < 19; ++i)
         {
@@ -1963,9 +1963,9 @@ namespace mm
         const GuestPtr<A3DNode> hourHand = modelNode(panel->model, 1), minuteHand = modelNode(panel->model, 2);
         const ps2f pi = ps2f(3.1415927f);
         sdk::sceVu0RotMatrixZ(GuestPtr<Vec4>::of(hourHand->local[0]), globals::kIdentityMatrix,
-                              (pi * ps2f(static_cast<float>(hour))) / ps2f(6.0f));
+                              (pi * fromInt(hour)) / 6.0f);
         sdk::sceVu0RotMatrixZ(GuestPtr<Vec4>::of(minuteHand->local[0]), globals::kIdentityMatrix,
-                              (pi * ps2f(static_cast<float>(minuteSeconds))) / ps2f(1800.0f));
+                              (pi * fromInt(minuteSeconds)) / 1800.0f);
         hourHand->local[3].z = -0.01f; // -0.01, over the minute hand
         const uint32_t quads = panel->panelPacket.address;
         // The two glyph floats of `digit` go to the quad words at `at` and at + 0x20.
@@ -2054,7 +2054,7 @@ namespace mm
         glyph(0x4A0u, digitAt(2));
         if (panel->detail != 0)
         {
-            panel->infoFrames = panel->infoFrames + 1;
+            ++panel->infoFrames;
             if (!(static_cast<uint32_t>(panel->infoFrames) < 960u))
                 panel->infoFrames = 0;
             const GuestPtr<char> text = frame.at(&Locals::text), money = frame.at(&Locals::money);
@@ -2358,8 +2358,8 @@ namespace mm
         const GuestPtr<CityMap> map = city->map;
         const uint32_t person = cursor->target;
         const GuestPtr<MapPerson> record = map->people + person;
-        const int x = sdk::fptosi(ps2f(64.0f) + ps2f(record->x));
-        const int z = sdk::fptosi(ps2f(64.0f) - ps2f(record->z));
+        const int x = sdk::fptosi(64.0f + record->x);
+        const int z = sdk::fptosi(64.0f - record->z);
         const GuestPtr<MapObject> object = Map_FindPersonObjectOnTile(map, person, static_cast<uint16_t>(x + (z << 7)));
         CityScene_StartTalk(city, 0, object->id, cursor->target, 0);
     }
@@ -2396,7 +2396,7 @@ namespace mm
             if (cursor->targetIsPerson == 0)
             {
                 const GuestPtr<MapObject> object = Map_GetRecord(city->map, target);
-                const ps2f half = fromInt(typeOf(object)->size) / ps2f(2.0f);
+                const ps2f half = fromInt(typeOf(object)->size) / 2.0f;
                 place->x = worldX(xOf(object->tile)) + half;
                 place->z = worldZ(zOf(object->tile)) - half;
                 lift = ps2f(0.6f);
@@ -2542,7 +2542,7 @@ namespace mm
         case kListScrollsUp:
         case kListScrollsDown:
         {
-            cursor->frameStep = cursor->frameStep + (cursor->mode == kListScrollsUp ? 1 : -1);
+            cursor->frameStep += cursor->mode == kListScrollsUp ? 1 : -1;
             const int32_t timer = cursor->openTimer + 1;
             cursor->openTimer = timer;
             if (timer == 12)

@@ -128,7 +128,7 @@ namespace mm
             *laptopEntry(last) = -1;
             --globals::laptopEntryCount;
             if (*laptopEntry(i) == -1)
-                laptop->selected = laptop->selected - 1;
+                --laptop->selected;
             return;
         }
     }
@@ -163,7 +163,7 @@ namespace mm
         case laptop_entry::kTownPages:
             return city_mode::kTownPages;
         case laptop_entry::kCarNavigation:
-            globals::stageState->flags = static_cast<uint16_t>(globals::stageState->flags ^ stage_flag::kMinimap);
+            globals::stageState->flags ^= stage_flag::kMinimap;
             return mode;
         case laptop_entry::kSmallBag:
         case laptop_entry::kBigBag:
@@ -181,7 +181,7 @@ namespace mm
             return city_mode::kWalk;
         case laptop_entry::kScan:
             Family_BefriendAll();
-            globals::stageState->flags = static_cast<uint16_t>(globals::stageState->flags | stage_flag::kEveryoneFriend);
+            globals::stageState->flags |= stage_flag::kEveryoneFriend;
             for (const int added : {laptop_entry::kTownPages, laptop_entry::kCarNavigation, laptop_entry::kPrettyBag,
                                     laptop_entry::kExpulsionOrder, laptop_entry::kNotebook, laptop_entry::kResignationLetter})
                 Laptop_AddEntry(laptop, added);
@@ -248,9 +248,9 @@ namespace mm
         const auto storeF = [](uint32_t at, ps2f value) { port::store<uint32_t>(at, std::bit_cast<uint32_t>(value.v)); };
         // The angle of an entry: a full turn over the entries, folded into -pi..pi.
         const auto angleOf = [&](int32_t index) {
-            ps2f angle = (ps2f(6.2831855f) / fromInt(globals::laptopEntryCount)) * fromInt(index);
-            if (!(angle < ps2f(3.1415927f)))
-                angle = (angle - ps2f(3.1415927f)) - ps2f(3.1415927f);
+            ps2f angle = (6.2831855f / fromInt(globals::laptopEntryCount)) * fromInt(index);
+            if (!(angle < 3.1415927f))
+                angle = (angle - 3.1415927f) - ps2f(3.1415927f);
             return angle;
         };
         const auto box = [&]() { return laptop->text; };
@@ -282,9 +282,9 @@ namespace mm
             break;
         }
         case kOpening:
-            laptop->scale = laptop->scale + ps2f(0.1f);
-            laptop->radius.z = laptop->radius.z - ps2f(0.25f);
-            if (laptop->scale < ps2f(1.0f))
+            laptop->scale += 0.1f;
+            laptop->radius.z -= 0.25f;
+            if (laptop->scale < 1.0f)
                 break;
             laptop->scale = ps2f(1.0f);
             laptop->state = kPicking;
@@ -310,7 +310,7 @@ namespace mm
             else if ((Pad_GetRepeat() & pad::kLeft) != 0)
             {
                 TextBox_SetText(box(), globals::kLaptopEmptyText, 0);
-                laptop->selected = laptop->selected - 1;
+                --laptop->selected;
                 if (laptop->selected < 0)
                     laptop->selected = globals::laptopEntryCount - 1;
                 laptop->turnTarget = angleOf(laptop->selected);
@@ -321,7 +321,7 @@ namespace mm
             else if ((Pad_GetRepeat() & pad::kRight) != 0)
             {
                 TextBox_SetText(box(), globals::kLaptopEmptyText, 0);
-                laptop->selected = laptop->selected + 1;
+                ++laptop->selected;
                 if (!(laptop->selected < globals::laptopEntryCount))
                     laptop->selected = 0;
                 laptop->turnTarget = angleOf(laptop->selected);
@@ -335,22 +335,22 @@ namespace mm
             const int32_t direction = laptop->turnDir;
             if (direction == 0)
             {
-                const ps2f turn = laptop->turn - ps2f(0.1f);
+                const ps2f turn = laptop->turn - 0.1f;
                 laptop->turn = turn;
-                if (turn < ps2f(-3.1415927f))
-                    laptop->turn = turn + ps2f(6.2831855f);
+                if (turn < -3.1415927f)
+                    laptop->turn = turn + 6.2831855f;
             }
             else if (direction == 1)
             {
-                const ps2f turn = laptop->turn + ps2f(0.1f);
+                const ps2f turn = laptop->turn + 0.1f;
                 laptop->turn = turn;
-                if (!(turn < ps2f(3.1415927f)))
-                    laptop->turn = (turn - ps2f(3.1415927f)) - ps2f(3.1415927f);
+                if (!(turn < 3.1415927f))
+                    laptop->turn = (turn - 3.1415927f) - ps2f(3.1415927f);
             }
             else
                 break;
             const ps2f target = laptop->turnTarget, current = laptop->turn;
-            if (current < target - ps2f(0.2f) || !(current <= ps2f(0.2f) + target))
+            if (current < target - 0.2f || !(current <= 0.2f + target))
                 break;
             laptop->turn = target;
             laptop->state = kPicking;
@@ -359,9 +359,9 @@ namespace mm
         }
         case kLaptopCloses:
         {
-            laptop->scale = laptop->scale - ps2f(0.2f);
-            laptop->radius.z = laptop->radius.z + ps2f(0.2f);
-            if (!(laptop->scale < ps2f(0.1f)))
+            laptop->scale -= 0.2f;
+            laptop->radius.z += 0.2f;
+            if (!(laptop->scale < 0.1f))
                 break;
             laptop->scale = ps2f(0.1f);
             laptop->state = kShut;
@@ -430,9 +430,9 @@ namespace mm
             ps2f angle = (twoPi / fromInt(count)) * fromInt(count - i);
             if (!(angle < pi))
                 angle = (angle - pi) - pi;
-            angle = angle + laptop->turn;
+            angle += laptop->turn;
             if (angle < -pi)
-                angle = angle + twoPi;
+                angle += twoPi;
             else if (!(angle < pi))
                 angle = (angle - pi) - pi;
             sdk::sceVu0RotMatrixY(turnY, identity, angle);
@@ -556,7 +556,7 @@ namespace mm
             const int32_t type = Family_GetTypeIndex(family & 0xFFFFu);
             if (entry(type)->count == 0)
                 entry(type)->firstFamily = static_cast<uint16_t>(family);
-            entry(type)->count = static_cast<uint16_t>(entry(type)->count + 1u);
+            ++entry(type)->count;
         }
         int32_t knownTypes = 0, pageCount = 0;
         for (int32_t type = 0; type < types; ++type)
@@ -582,7 +582,7 @@ namespace mm
             if (start != 0xFFFFu)
                 e->startPage = static_cast<uint16_t>(start + static_cast<uint16_t>(pages->contentsPages));
         }
-        pages->pageCount = pages->pageCount + pages->contentsPages;
+        pages->pageCount += pages->contentsPages;
     }
 
     // A page of the Town's Pages: all six texts are cleared, the entry count of the page reset and the two page numbers written
@@ -729,8 +729,8 @@ namespace mm
         };
         // The book model's matrix moved along the path between the points at 0x1B1A50 and 0x1B1A60 (the time over ten).
         const auto slide = [&](ps2f time) {
-            const ps2f t = time / ps2f(10.0f);
-            const ps2f rest = ps2f(1.0f) - t;
+            const ps2f t = time / 10.0f;
+            const ps2f rest = 1.0f - t;
             const auto lerp = [&](ps2f to, ps2f from) { return rest * from + t * to; };
             const GuestPtr<Vec4> open = globals::kTownPagesOpen, closed = globals::kTownPagesClosed;
             pages->bookMatrix[3].x = lerp(open->x, closed->x);
@@ -761,15 +761,15 @@ namespace mm
             return;
         case kBookOpens:
         {
-            const ps2f time = pages->openTime + ps2f(1.0f);
+            const ps2f time = pages->openTime + 1.0f;
             pages->openTime = time;
-            if (time <= ps2f(10.0f))
+            if (time <= 10.0f)
             {
                 slide(time);
                 return;
             }
-            A3D_Animate(book(), 0, ps2f(8.0f) * (time - ps2f(10.0f)));
-            if (pages->openTime < ps2f(25.0f))
+            A3D_Animate(book(), 0, 8.0f * (time - 10.0f));
+            if (pages->openTime < 25.0f)
                 return;
             state(kBookOpen);
             struct Layout { int columns, rows, x, y, a, b, c, d; };
@@ -902,14 +902,14 @@ namespace mm
         case kTurnsPage:
         {
             const bool back = pages->turnBack != 0;
-            const ps2f time = back ? pages->openTime - ps2f(6.0f) : pages->openTime + ps2f(6.0f);
+            const ps2f time = back ? pages->openTime - 6.0f : pages->openTime + 6.0f;
             pages->openTime = time;
             if (sdk::fptosi(time) == 60)
             {
-                pages->page = pages->page + (back ? -1 : 1);
+                pages->page += back ? -1 : 1;
                 TownPages_FillPage(pages);
             }
-            A3D_Animate(book(), 0, ps2f(120.0f) + pages->openTime);
+            A3D_Animate(book(), 0, 120.0f + pages->openTime);
             const auto settle = [&](int direction) {
                 const int row = TownPages_ClampCursor(pages, pages->row, direction);
                 pages->targetRow = row;
@@ -917,13 +917,13 @@ namespace mm
             };
             if (back)
             {
-                if (pages->openTime <= ps2f(0.0f))
+                if (pages->openTime <= 0.0f)
                 {
                     pages->openTime = 0.0f;
                     settle(3);
                 }
             }
-            else if (!(pages->openTime <= ps2f(120.0f)))
+            else if (!(pages->openTime <= 120.0f))
             {
                 pages->openTime = 0.0f;
                 settle(1);
@@ -932,15 +932,15 @@ namespace mm
         }
         case kBookCloses:
         {
-            const ps2f time = pages->openTime - ps2f(1.0f);
+            const ps2f time = pages->openTime - 1.0f;
             pages->openTime = time;
-            if (!(time < ps2f(10.0f)))
+            if (!(time < 10.0f))
             {
-                A3D_Animate(book(), 0, ps2f(4.0f) * (time - ps2f(10.0f)));
+                A3D_Animate(book(), 0, 4.0f * (time - 10.0f));
                 return;
             }
             slide(time);
-            if (!(pages->openTime <= ps2f(0.0f)))
+            if (!(pages->openTime <= 0.0f))
                 return;
             city->hudVisible[1] = 1;
             city->hudVisible[2] = 1;
@@ -983,29 +983,29 @@ namespace mm
             if (stepX == 0)
                 pages->cursorX = targetX;
             else
-                pages->cursorX = pages->cursorX + stepX;
+                pages->cursorX += stepX;
             if (stepY == 0)
                 pages->cursorY = place(pages->targetRow, 4);
             else
-                pages->cursorY = pages->cursorY + stepY;
+                pages->cursorY += stepY;
             return;
         }
         case kFlipsTo:
         {
             const ps2f time = pages->openTime;
-            if (time <= ps2f(10.0f))
+            if (time <= 10.0f)
             {
                 A3D_Animate(book(), 0, ps2f(120.0f) - ps2f(10.0f) * time);
-                pages->openTime = pages->openTime + ps2f(1.0f);
+                pages->openTime += 1.0f;
             }
-            else if (time == ps2f(11.0f))
-                pages->openTime = time + ps2f(1.0f);
-            else if (time <= ps2f(22.0f))
+            else if (time == 11.0f)
+                pages->openTime = time + 1.0f;
+            else if (time <= 22.0f)
             {
-                A3D_Animate(book(), 0, ps2f(10.0f) * (time - ps2f(10.0f)));
-                pages->openTime = pages->openTime + ps2f(1.0f);
+                A3D_Animate(book(), 0, 10.0f * (time - 10.0f));
+                pages->openTime += 1.0f;
             }
-            else if (time == ps2f(23.0f))
+            else if (time == 23.0f)
             {
                 pages->openTime = 0.0f;
                 pages->page = pages->targetPage;
@@ -1248,7 +1248,7 @@ namespace mm
         int changed = 0;
         if (repeated == pad::kUp)
         {
-            scene->effect = static_cast<uint8_t>(scene->effect + 1);
+            ++scene->effect;
             changed = 1;
             if (scene->effect > 71)
                 scene->effect = static_cast<uint8_t>(0);
@@ -1262,13 +1262,13 @@ namespace mm
         {
             changed = 1;
             if (scene->note < 127)
-                scene->note = static_cast<uint8_t>(scene->note + 1);
+                ++scene->note;
         }
         else if ((repeated & 0x800000u) != 0)
         {
             changed = 1;
             if (scene->note != 0)
-                scene->note = static_cast<uint8_t>(scene->note - 1);
+                --scene->note;
         }
         if ((pressed & 0x400u) != 0)
         {
@@ -1320,15 +1320,15 @@ namespace mm
         {
             changed = 1;
             if (scene->distance != 0)
-                scene->distance = static_cast<uint8_t>(scene->distance - 1);
+                --scene->distance;
         }
         else if ((repeated & 2u) != 0)
         {
             changed = 1;
             if (scene->distance < 16)
-                scene->distance = static_cast<uint8_t>(scene->distance + 1);
+                ++scene->distance;
         }
-        const ps2f panScale = fromInt(scene->pan) / ps2f(10.0f);
+        const ps2f panScale = fromInt(scene->pan) / 10.0f;
         const ps2f distance = fromInt(scene->distance);
         const uint8_t effect = scene->effect;
         const bool onPress = (globals::seSound(effect)->flags & 0x10u) != 0;
@@ -1379,7 +1379,7 @@ namespace mm
         };
         if (repeated == pad::kUp)
         {
-            scene->song = static_cast<uint8_t>(scene->song + 1);
+            ++scene->song;
             changed = 1;
             if (scene->song > 19)
                 scene->song = 0;

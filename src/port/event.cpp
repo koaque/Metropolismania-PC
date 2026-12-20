@@ -649,8 +649,8 @@ namespace mm
             }
             if (row->place != 0)
             {
-                const int tileX = sdk::fptosi(ps2f(64.0f) + ps2f(person->x));
-                const int tileZ = sdk::fptosi(ps2f(64.0f) - ps2f(person->z));
+                const int tileX = sdk::fptosi(64.0f + person->x);
+                const int tileZ = sdk::fptosi(64.0f - person->z);
                 const GuestPtr<MapObject> here = Map_FindPersonObjectOnTile(city->map, person->index, static_cast<uint32_t>(tileX + (tileZ << 7)) & 0xFFFFu);
                 if (!here)
                     return 0;
@@ -683,9 +683,9 @@ namespace mm
                     const ps2f size = fromInt(typeOf(home)->size);
                     const uint32_t tile = home->tile;
                     frame->self.x = person->x;
-                    frame->middle.x = worldX(xOf(tile)) + size / ps2f(2.0f);
+                    frame->middle.x = worldX(xOf(tile)) + size / 2.0f;
                     frame->self.z = person->z;
-                    frame->middle.z = worldZ(zOf(tile)) - size / ps2f(2.0f);
+                    frame->middle.z = worldZ(zOf(tile)) - size / 2.0f;
                     vf(4) = load(frame.at(&Locals::self));
                     vf(5) = load(frame.at(&Locals::middle));
                     set(vf(6), sub(vf(5), vf(4)), XYZW);
@@ -694,7 +694,7 @@ namespace mm
                     q() = sqrtQ(x(vf(8)));
                     set(vf(9), add(vf(0), _mm_set1_ps(q())), XYZW);
                     store(frame.at(&Locals::distance), vf(9));
-                    if (frame->distance.x < ps2f(8.0f))
+                    if (frame->distance.x < 8.0f)
                         return 0;
                     break;
                 }
@@ -819,7 +819,7 @@ namespace mm
             }
             // The entries waiting in bucket 4 count their wait down.
             for (GuestPtr<EventQueueEntry> entry = bucketBegin(queue, 4); entry != bucketBegin(queue, 5); ++entry)
-                entry->wait = static_cast<int8_t>(entry->wait - 1);
+                --entry->wait;
             for (int to = 0; to < 3; ++to)
             {
                 dueLevel->types = globals::eventTypes;
@@ -994,10 +994,10 @@ namespace mm
                 }
                 for (GuestPtr<EventSlot> slot = slots; slot->kind != 0 && slot < slotsEnd; ++slot)
                     if (static_cast<int32_t>(slot->kind) >= index)
-                        slot->kind = static_cast<uint8_t>(slot->kind + 1);
+                        ++slot->kind;
                 for (GuestPtr<EventQueueEntry> at = queueStart(), end = queueEnd(); at < end; ++at)
                     if (static_cast<int32_t>(at->type) >= index)
-                        at->type = static_cast<uint8_t>(at->type + 1);
+                        ++at->type;
                 ++record;
                 ++index;
                 changed = true;
@@ -1041,10 +1041,10 @@ namespace mm
             }
             for (GuestPtr<EventSlot> slot = slots; slot->kind != 0 && slot < slotsEnd; ++slot)
                 if (index < static_cast<int32_t>(slot->kind))
-                    slot->kind = static_cast<uint8_t>(slot->kind - 1);
+                    --slot->kind;
             for (GuestPtr<EventQueueEntry> at = queueStart(), end = queueEnd(); at < end; ++at)
                 if (index < static_cast<int32_t>(at->type))
-                    at->type = static_cast<uint8_t>(at->type - 1);
+                    --at->type;
             ++saved;
             changed = true;
         }
@@ -1114,7 +1114,7 @@ namespace mm
             const GuestPtr<EventType> stop = globals::eventTypes.get() + globals::eventTypeCount;
             for (GuestPtr<EventType> record = globals::eventTypes.get() + 1; record < stop; ++record)
             {
-                entry->type = static_cast<uint8_t>(entry->type + 1);
+                ++entry->type;
                 entry->wait = record->wait;
                 EventQueue_InsertByPriority(globals::eventQueue, entry, 6, 0);
             }
@@ -1262,7 +1262,7 @@ namespace mm
         const int32_t bytes = end - entry.address;
         sdk::memmove(entry, (entry + 1), (bytes / 2) * 2);
         for (int i = bucket + 1; i < 9; ++i)
-            queue->starts[i] = queue->starts[i] - 1;
+            --queue->starts[i];
     }
 
     namespace
@@ -1302,7 +1302,7 @@ namespace mm
                     ++moved;
                 }
                 for (int bucket = from + 1; bucket <= to; ++bucket)
-                    queue->starts[bucket] = queue->starts[bucket] - moved;
+                    queue->starts[bucket] -= moved;
                 return;
             }
             for (int32_t i = 0; i < count; ++i, ++source)
@@ -1320,7 +1320,7 @@ namespace mm
                 ++moved;
             }
             for (int bucket = to + 1; bucket <= from; ++bucket)
-                queue->starts[bucket] = queue->starts[bucket] + moved;
+                queue->starts[bucket] += moved;
         }
     }
 
@@ -1479,8 +1479,8 @@ namespace mm
         {
             const GuestPtr<CityMap> map = city->map;
             const GuestPtr<MapPerson> person = map->people + actor->person;
-            const int z = sdk::fptosi(ps2f(64.0f) - ps2f(person->z));
-            const int x = sdk::fptosi(ps2f(64.0f) + ps2f(person->x));
+            const int z = sdk::fptosi(64.0f - person->z);
+            const int x = sdk::fptosi(64.0f + person->x);
             const uint32_t tile = (static_cast<uint32_t>(x) + (static_cast<uint32_t>(z) << 7)) & 0xFFFFu;
             if (!Map_FindPersonObjectOnTile(map, person->index, tile))
                 return 0;
@@ -1506,8 +1506,8 @@ namespace mm
                 const GuestPtr<MapObject> at = Map_GetTileFirstObject(city->map, shop->entranceTile);
                 const int size = typeOf(at)->size;
                 const int x0 = xOf(at->tile), z0 = zOf(at->tile);
-                const int z = sdk::fptosi(ps2f(64.0f) - ps2f(person->z));
-                const int x = sdk::fptosi(ps2f(64.0f) + ps2f(person->x));
+                const int z = sdk::fptosi(64.0f - person->z);
+                const int x = sdk::fptosi(64.0f + person->x);
                 if (!(x >= x0 - 5 && x < x0 + size + 5 && z >= z0 - 5 && z < z0 + size + 5))
                     return 1;
             }
@@ -1520,8 +1520,8 @@ namespace mm
         // The person's tile from the position (z converted first, as the originals do).
         uint32_t tileOf(GuestPtr<MapPerson> person)
         {
-            const int z = sdk::fptosi(ps2f(64.0f) - ps2f(person->z));
-            const int x = sdk::fptosi(ps2f(64.0f) + ps2f(person->x));
+            const int z = sdk::fptosi(64.0f - person->z);
+            const int x = sdk::fptosi(64.0f + person->x);
             return (static_cast<uint32_t>(x) + (static_cast<uint32_t>(z) << 7)) & 0xFFFFu;
         }
 
@@ -1538,7 +1538,7 @@ namespace mm
                 return true;
             if (arrive == 0 && !(building->occupants < type->capacity))
                 return false;
-            building->occupants = static_cast<uint8_t>(building->occupants + 1);
+            ++building->occupants;
             return true;
         }
     }
@@ -1611,8 +1611,8 @@ namespace mm
                 const GuestPtr<MapObject> at = Map_GetTileFirstObject(city->map, shop->entranceTile);
                 const int size = typeOf(at)->size;
                 const int x0 = xOf(at->tile), z0 = zOf(at->tile);
-                const int z = sdk::fptosi(ps2f(64.0f) - ps2f(person->z));
-                const int x = sdk::fptosi(ps2f(64.0f) + ps2f(person->x));
+                const int z = sdk::fptosi(64.0f - person->z);
+                const int x = sdk::fptosi(64.0f + person->x);
                 if (x >= x0 - 5 && x < x0 + size + 5 && z >= z0 - 5 && z < z0 + size + 5)
                     continue;
                 person->inside = at->id;
@@ -1633,8 +1633,8 @@ namespace mm
         if (actor->person == kNoPerson)
             return CityScene_StartTalk(city, 1, actor->family, actor->member, 3);
         const GuestPtr<MapPerson> person = city->map->people + actor->person;
-        const int z = sdk::fptosi(ps2f(64.0f) - person->z);
-        const int x = sdk::fptosi(ps2f(64.0f) + person->x);
+        const int z = sdk::fptosi(64.0f - person->z);
+        const int x = sdk::fptosi(64.0f + person->x);
         const GuestPtr<MapObject> object = Map_FindPersonObjectOnTile(city->map, person->index, static_cast<uint32_t>(x + (z << 7)) & 0xFFFFu);
         if (!object)
             return 0;

@@ -203,7 +203,7 @@ namespace mm
             {
                 sdk::strcpy(GuestPtr<char>::of(scene->text), globals::kBriefingTextGoodLuck);
                 more = true;
-                scene->briefingIndex = scene->briefingIndex + 1;
+                ++scene->briefingIndex;
             }
             else if (scene->briefingIndex == 0)
             {
@@ -212,7 +212,7 @@ namespace mm
                 Stage_FormatGoalText(scene, goal);
                 sdk::strcat(GuestPtr<char>::of(scene->text), goal);
                 more = true;
-                scene->briefingIndex = scene->briefingIndex + 1;
+                ++scene->briefingIndex;
             }
             else
                 more = false;
@@ -250,13 +250,13 @@ namespace mm
             }
             if (found)
                 return 1;
-            scene->briefingPhase = scene->briefingPhase + 1;
+            ++scene->briefingPhase;
             scene->briefingIndex = 0;
         }
         const int32_t stage = scene->stage;
         sdk::sprintf(GuestPtr<char>::of(scene->text), globals::kBriefingTextMission, static_cast<uint32_t>(stage),
                      globals::briefingStageTexts[remainder(stage - 1, 0x19)]);
-        scene->briefingPhase = scene->briefingPhase + 1;
+        ++scene->briefingPhase;
         scene->briefingIndex = 0;
         scene->nextAnimation = 2;
         return 1;
@@ -346,7 +346,7 @@ namespace mm
             {
                 lifetime::destroy(scene->caption);
                 scene->phase = 0;
-                scene->step = static_cast<uint8_t>(scene->step + 1u);
+                ++scene->step;
             }
         }
         else if (current == 1)
@@ -450,7 +450,7 @@ namespace mm
             const int32_t position = scene->scroll;
             scene->scroll = position + (stage == 6 && remainder(position, 7) != 0 ? 1 : 2);
             if (scene->fade != 0)
-                scene->fade = scene->fade + 1;
+                ++scene->fade;
             else
             {
                 uint32_t buttons = Pad_Held(0);
@@ -468,7 +468,7 @@ namespace mm
                 lifetime::destroy(scene->caption);
                 lifetime::destroyVirtual(scene->picture);
                 scene->phase = 0;
-                scene->step = static_cast<uint8_t>(scene->step + 1u);
+                ++scene->step;
             }
             break;
         }
@@ -538,7 +538,7 @@ namespace mm
                 break;
             }
             case 1:
-                scene->fade = scene->fade - 4;
+                scene->fade -= 4;
                 if (!(scene->fade > 0))
                     nextStep();
                 break;
@@ -567,7 +567,7 @@ namespace mm
                 if (Pad_Pressed(0) == pad::kCross)
                 {
                     Sound_PlaySe(se::kDecide, 0, kOwnPitch, 0.0f, 0.0f);
-                    scene->phase = scene->phase - 2;
+                    scene->phase -= 2;
                 }
                 break;
             case 7:
@@ -580,14 +580,14 @@ namespace mm
                 break;
             case 9:
             {
-                scene->fade = scene->fade + 4;
+                scene->fade += 4;
                 if (scene->fade < 128)
                     break;
                 if (const GuestPtr<MsgWin> win = window())
                     port::callGuest<void>(win->base.vtable->dtor, win, 1);
                 scene->window = null;
                 scene->phase = 0;
-                scene->step = static_cast<uint8_t>(scene->step + 1);
+                ++scene->step;
                 draw = false;
                 break;
             }
@@ -615,11 +615,11 @@ namespace mm
         frame->matrix[3] = Vec4{0.0f, 0.4f, -3.65f, 1.0f}; // 0.4, -3.65
         for (uint32_t row = 0; row < 4u; ++row)
             actor->matrix[row] = frame->matrix[row];
-        A3D_AnimateIfRoom(actor, scene->animation, ps2f(static_cast<float>(scene->animTime)));
+        A3D_AnimateIfRoom(actor, scene->animation, scene->animTime);
         A3DObject_UpdateMatrices(actor);
         Instance_DrawModelEx(actor, frame.at(&Locals::colour), 0, 0, 0, 0, 0, 4);
-        const ps2f time = ps2f(static_cast<float>(scene->animTime)) + ps2f(2.0f);
-        scene->animTime = static_cast<float>(time);
+        const ps2f time = scene->animTime + 2.0f;
+        scene->animTime = time;
         if (!(time <= length))
         {
             scene->animTime = 0.0f;
@@ -707,7 +707,7 @@ namespace mm
                 const GuestPtr<TexSprite> sprite = lifetime::create(TexSprite_Load,
                                                                   globals::kPathEndRollTex, 0);
                 scene->picture = sprite;
-                TexSprite_SetPosScale(scene->picture, 0, 0, 0x1000, ps2f(1.0f), ps2f(1.0f));
+                TexSprite_SetPosScale(scene->picture, 0, 0, 0x1000, 1.0f, 1.0f);
                 TexSprite_Draw(scene->picture);
             }
             break;
@@ -745,7 +745,7 @@ namespace mm
             {
                 Sound_StopAllSequences();
                 SoundCmd_WaveCloseBankSet();
-                scene->fadeFrame = scene->fadeFrame + 1;
+                ++scene->fadeFrame;
             }
         }
         if (scene->fadeMode != kStarting)
@@ -763,7 +763,7 @@ namespace mm
         {
             Sound_ResetVoices(0);
             Sound_LoadPlaylandBanks();
-            scene->fadeFrame = scene->fadeFrame + 1;
+            ++scene->fadeFrame;
         }
         return 0;
     }
@@ -793,7 +793,7 @@ namespace mm
     {
         loading->background = lifetime::create(TexSprite_Load, globals::kPathLoadingTTex, 1);
         loading->sprite = lifetime::create(TexSprite_Load, file, 1);
-        TexSprite_SetPosScale(loading->background, 20, 20, 1, ps2f(1.0f), ps2f(1.0f));
+        TexSprite_SetPosScale(loading->background, 20, 20, 1, 1.0f, 1.0f);
         loading->text = lifetime::newTextBox(24, 4, -1);
         loading->frame = 0;
         loading->fade = 0x80;
@@ -829,7 +829,7 @@ namespace mm
     {
         port::GuestFrame<0xA0> frame;
         const uint32_t sp = frame.ptr().address;
-        loading->frame = loading->frame + 1;
+        ++loading->frame;
         if (loading->frame < 20)
             return 0;
         const int style = loading->style;
@@ -845,9 +845,9 @@ namespace mm
             const ps2f pi = 3.1415927f;
             const GuestPtr<Vec4> offset{sp + 0x50u}, turn{sp + 0x60u};
             *offset = *globals::kLoadingCircle;
-            sdk::sceVu0RotMatrixZ(turn, globals::kIdentityMatrix, fromInt(loading->frame % 188) / ps2f(30.0f) - pi);
+            sdk::sceVu0RotMatrixZ(turn, globals::kIdentityMatrix, fromInt(loading->frame % 188) / 30.0f - pi);
             Math_MulMatVecVu0(offset, turn, offset);
-            const int x = sdk::fptosi(ps2f(3.0f) * offset->x);
+            const int x = sdk::fptosi(3.0f * offset->x);
             const int placeX = loading->spriteX + x;
             const int y = sdk::fptosi(offset->y);
             TexSprite_SetPosScale(loading->sprite, placeX, loading->spriteY + y, loading->spriteZ, 1.0f, 1.0f);
@@ -860,7 +860,7 @@ namespace mm
             result = 0;
             if (loading->fade < 128)
             {
-                loading->fade = loading->fade + 4;
+                loading->fade += 4;
                 if (loading->fade < 129)
                     result = 2;
                 else
@@ -869,7 +869,7 @@ namespace mm
         }
         else if (loading->fade > 0)
         {
-            loading->fade = loading->fade - 4;
+            loading->fade -= 4;
             if (loading->fade >= 0)
                 result = 2;
             else
