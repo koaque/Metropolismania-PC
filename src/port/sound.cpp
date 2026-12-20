@@ -1208,12 +1208,7 @@ namespace mm
             set(vf(2), add(vf(2), lane(vf(2), 2)), X);
             q() = rsqrt(x(vf(2)));
             set(vf(2), mul(vf(1), _mm_set1_ps(q())), XYZ);
-            vf(4) = vf(2);
-            vf(5) = load(facing);
-            set(vf(4), mul(vf(4), vf(5)), XYZ);
-            set(vf(4), add(vf(4), lane(vf(4), 1)), X);
-            set(vf(4), add(vf(4), lane(vf(4), 2)), X);
-            const ps2f cosine = x(vf(4));
+            const ps2f cosine = dotProduct(vf(2), load(facing));
             vf(4) = load(from);
             vf(5) = position;
             set(vf(6), sub(vf(5), vf(4)), XYZW);

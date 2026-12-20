@@ -211,11 +211,7 @@ namespace mm
             if (result == 0)
                 break;
             DmaList_Rewind();
-            if (game->title)
-            {
-                TitleScene_dtor(game->title, 1);
-                game->title = null;
-            }
+            lifetime::destroy(game->title, TitleScene_dtor);
             game->state = result == 1 ? 3 : 7;
             break;
         }
@@ -248,11 +244,7 @@ namespace mm
             if (result != 1 && result != 2)
                 break;
             DmaList_Rewind();
-            if (game->city)
-            {
-                CityScene_dtor(game->city, 1);
-                game->city = null;
-            }
+            lifetime::destroy(game->city, CityScene_dtor);
             game->state = result == 2 ? 1 : 3;
             break;
         }

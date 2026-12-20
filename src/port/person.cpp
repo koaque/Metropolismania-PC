@@ -143,11 +143,7 @@ namespace mm
         *facing = *globals::kOriginPoint;
         facing->x = model->matrix[0].z;
         facing->z = -model->matrix[0].x;
-        vf(4) = load(direction);
-        vf(5) = load(facing);
-        set(vf(4), mul(vf(4), vf(5)), XYZ);
-        set(vf(4), add(vf(4), lane(vf(4), 1)), X);
-        set(vf(4), add(vf(4), lane(vf(4), 2)), X);
+        dotProduct(load(direction), load(facing));
         store(dot, vf(4));
         const auto root = [&] { return modelNode(model, 0); }; // read again for each use, as in the original
         if (dot->x < 0.0f)
@@ -405,14 +401,7 @@ namespace mm
             step *= 2.0f;
         const GuestPtr<Vec4> walkStep{globals::kWalkStep};
         walkStep->z = step;
-        for (int row = 0; row < 4; ++row)
-            vf(1 + row) = load(matrix + row);
-        vf(5) = load(walkStep);
-        set(acc(), mul(vf(1), lane(vf(5), 0)), XYZW);
-        set(acc(), add(acc(), mul(vf(2), lane(vf(5), 1))), XYZW);
-        set(acc(), add(acc(), mul(vf(3), lane(vf(5), 2))), XYZW);
-        set(vf(9), add(acc(), mul(vf(4), lane(vf(5), 3))), XYZW);
-        store(moved, vf(9));
+        applyMatrix(matrix, walkStep, moved);
         person->x += moved->x;
         person->z += moved->z;
         if ((person->flags & person_flag::kOffTile) == 0)
@@ -1403,10 +1392,7 @@ namespace mm
                 {
                     if (person->destination != kNoObject)
                         person->cooldown = typeOf(building)->cooldown;
-                    person->inside = kNoObject;
-                    person->destination = kNoObject;
-                    person->walkTile = kNoTile;
-                    person->previousTile = kNoTile;
+                    putOutside(person);
                     person->flags &= ~person_flag::kWalking;
                 }
             }

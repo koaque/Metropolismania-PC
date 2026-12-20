@@ -3,6 +3,7 @@
 #include "enhance.h"
 #include "game_functions.h"
 #include "game_globals.h"
+#include "interface.h"
 #include "lifetime.h"
 #include "render.h"
 #include "sdk.h"
@@ -53,6 +54,28 @@ namespace mm
             kYes = 0,
             kNo = 1,
         };
+
+        // The main list: resume, save, quit.
+        void showMainItems(GuestPtr<PauseMenu> pause)
+        {
+            ListMenu_ClearItem(pause->mainMenu, -1);
+            ListMenu_Place(pause->mainMenu, 260, 60, 0xFF0000);
+            ListMenu_SetItemText(pause->mainMenu, globals::kPauseTextResume, -1);
+            ListMenu_SetItemText(pause->mainMenu, globals::kPauseTextSave, -1);
+            ListMenu_SetItemText(pause->mainMenu, globals::kPauseTextQuit, -1);
+        }
+
+        // The save begins with the next frame, the message over an empty list.
+        void startSaving(GuestPtr<PauseMenu> pause)
+        {
+            McManager_ResetState(pause->mc);
+            pause->waitFrames = 0;
+            pause->blink = 0;
+            ListMenu_ClearItem(pause->mainMenu, -1);
+            TextBox_SetPos(pause->message, screen::x(160), screen::y(60), screen::kFront);
+            TextBox_SetCharSize(pause->message, 0, screen::size(13), 0, screen::size(14));
+            pause->state = kSaves;
+        }
     }
 
     // The pause menu starts cleared, with the default save name from 0x1B73D0 (Shift-JIS).
@@ -170,11 +193,7 @@ namespace mm
         if (!done)
             return;
         TextBox_SetText(pause->message, globals::kPauseEmptyText, 0);
-        ListMenu_ClearItem(pause->mainMenu, -1);
-        ListMenu_Place(pause->mainMenu, 260, 60, 0xFF0000);
-        ListMenu_SetItemText(pause->mainMenu, globals::kPauseTextResume, -1);
-        ListMenu_SetItemText(pause->mainMenu, globals::kPauseTextSave, -1);
-        ListMenu_SetItemText(pause->mainMenu, globals::kPauseTextQuit, -1);
+        showMainItems(pause);
         ListMenu_ScrollTo(pause->mainMenu, 1);
         McManager_ResetState(pause->mc);
         McManager_ClearSlots(pause->mc);
@@ -395,13 +414,7 @@ namespace mm
             }
             if (result == 1)
             {
-                McManager_ResetState(pause->mc);
-                pause->waitFrames = 0;
-                pause->blink = 0;
-                ListMenu_ClearItem(pause->mainMenu, -1);
-                TextBox_SetPos(pause->message, screen::x(160), screen::y(60), screen::kFront);
-                TextBox_SetCharSize(pause->message, 0, screen::size(13), 0, screen::size(14));
-                pause->state = kSaves;
+                startSaving(pause);
                 return;
             }
             if (result != 0)
@@ -483,11 +496,7 @@ namespace mm
         const int32_t choice = *cursorAt;
         if (choice == kCancelled)
         {
-            ListMenu_ClearItem(pause->mainMenu, -1);
-            ListMenu_Place(pause->mainMenu, 260, 60, 0xFF0000);
-            ListMenu_SetItemText(pause->mainMenu, globals::kPauseTextResume, -1);
-            ListMenu_SetItemText(pause->mainMenu, globals::kPauseTextSave, -1);
-            ListMenu_SetItemText(pause->mainMenu, globals::kPauseTextQuit, -1);
+            showMainItems(pause);
             pause->state = kMainList;
             return newest;
         }
@@ -516,13 +525,7 @@ namespace mm
             }
             else
             {
-                McManager_ResetState(pause->mc);
-                pause->waitFrames = 0;
-                pause->blink = 0;
-                ListMenu_ClearItem(pause->mainMenu, -1);
-                TextBox_SetPos(pause->message, screen::x(160), screen::y(60), screen::kFront);
-                TextBox_SetCharSize(pause->message, 0, screen::size(13), 0, screen::size(14));
-                pause->state = kSaves;
+                startSaving(pause);
             }
         }
         else
@@ -558,39 +561,14 @@ namespace mm
         };
         static_assert(offsetof(Locals, mainChoice) == 0x48 && offsetof(Locals, closeChoice) == 0x4C && sizeof(Locals) == 0x50);
         port::GuestFrameOf<Locals> frame;
-        const auto mainItems = [&]() {
-            ListMenu_ClearItem(pause->mainMenu, -1);
-            ListMenu_Place(pause->mainMenu, 260, 60, 0xFF0000);
-            ListMenu_SetItemText(pause->mainMenu, globals::kPauseTextResume, -1);
-            ListMenu_SetItemText(pause->mainMenu, globals::kPauseTextSave, -1);
-            ListMenu_SetItemText(pause->mainMenu, globals::kPauseTextQuit, -1);
-        };
         // Frees the four parts, shows the people and the cursor again and pops the city's mode (sliding out also puts the state back to the start;
         // quitting leaves it).
         const auto close = [&](bool resetState) {
-            if (pause->mainMenu)
-            {
-                ListMenu_dtor(pause->mainMenu, 1);
-                pause->mainMenu = null;
-            }
-            if (pause->slotMenu)
-            {
-                ListMenu_dtor(pause->slotMenu, 1);
-                pause->slotMenu = null;
-            }
-            if (pause->mc)
-            {
-                McManager_dtor(pause->mc, 1);
-                pause->mc = null;
-            }
-            if (pause->message)
-            {
-                TextBox_dtor(pause->message, 1);
-                pause->message = null;
-            }
-            city->shown[city_part::kPeople] = 1;
-            city->shown[city_part::kCursor] = 1;
-            city->applicants->enabled = 1;
+            lifetime::destroy(pause->mainMenu, ListMenu_dtor);
+            lifetime::destroy(pause->slotMenu, ListMenu_dtor);
+            lifetime::destroy(pause->mc, McManager_dtor);
+            lifetime::destroy(pause->message, TextBox_dtor);
+            showCity(city, true);
             if (resetState)
                 pause->state = kStarts;
             CityScene_PopMode(city);
@@ -608,13 +586,11 @@ namespace mm
             pause->mc = lifetime::create(McManager_ctor);
             McManager_ClearSlots(pause->mc);
             pause->message = lifetime::newTextBox(20, 5, -1);
-            city->shown[city_part::kPeople] = 0;
-            city->shown[city_part::kCursor] = 0;
-            city->applicants->enabled = 0;
+            showCity(city, false);
             McManager_BuildSaveTitle(pause->mc, city, ptrTo(pause->saveTitle));
             pause->state = kSlidesIn;
             pause->openTime = 0.0f;
-            Sound_PlaySe(se::kOpen, 0, kOwnPitch, 0.0f, 0.0f);
+            playSound(se::kOpen);
             return 0;
         }
         case kSlidesIn:
@@ -624,7 +600,7 @@ namespace mm
             pause->openTime = time;
             if (time < 120.0f)
                 return 0;
-            mainItems();
+            showMainItems(pause);
             city->applicants->enabled = 0;
             pause->state = kMainList;
             return 0;
@@ -654,7 +630,7 @@ namespace mm
                 ListMenu_ClearItem(pause->mainMenu, -1);
                 pause->state = kSlidesOut;
                 pause->openTime = 120.0f;
-                Sound_PlaySe(se::kClose, 0, kOwnPitch, 0.0f, 0.0f);
+                playSound(se::kClose);
             }
             return 0;
         }
@@ -700,7 +676,7 @@ namespace mm
                 {
                     ListMenu_ScrollTo(pause->mainMenu, 0);
                     TextBox_SetText(pause->message, globals::kPauseEmptyText, 0);
-                    mainItems();
+                    showMainItems(pause);
                     pause->state = kMainList;
                 }
             }

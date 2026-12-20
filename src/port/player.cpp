@@ -4,6 +4,7 @@
 #include "enhance.h"
 #include "game_functions.h"
 #include "game_globals.h"
+#include "interface.h"
 #include "render.h"
 #include "sdk.h"
 #include "vu0.h"
@@ -97,7 +98,7 @@ namespace mm
             player->animTime = player->animation < 4 ? ps2f(0.0f) : length / 5.0f;
         if (player->mode != player_mode::kChalk || (Pad_Held(0) & pad::kCross) == 0 || still())
             return;
-        Sound_PlaySe(se::kLayRoad, 0, kOwnPitch, 0.0f, 0.0f);
+        playSound(se::kLayRoad);
     }
 
     // The player's footsteps (mm_Se_PlayVariant), on frames 10 and 30 of animations 4-7 and frame 10 of
@@ -604,17 +605,17 @@ namespace mm
             if (canPlace == 1)
             {
                 Map_PlaceSmallGoods(city->map, x0, z0, city, value, frame->kind);
-                Sound_PlaySe(se::kPlace, 0, kOwnPitch, 0.0f, 0.0f);
+                playSound(se::kPlace);
                 BagMenu_FinishUse(city->bag, 1);
                 leave();
             }
             else
-                Sound_PlaySe(se::kCannotPlace, 0, kOwnPitch, 0.0f, 0.0f);
+                playSound(se::kCannotPlace);
             return;
         }
         if ((Pad_Pressed(0) & pad::kTriangle) != 0)
         {
-            Sound_PlaySe(se::kCancel, 0, kOwnPitch, 0.0f, 0.0f);
+            playSound(se::kCancel);
             BagMenu_FinishUse(city->bag, 0);
             leave();
         }
@@ -678,19 +679,19 @@ namespace mm
         {
             if (placeable == 0)
             {
-                Sound_PlaySe(se::kCannotPlace, 0, kOwnPitch, 0.0f, 0.0f);
+                playSound(se::kCannotPlace);
                 return;
             }
             Map_LevelArea(city->map, frame->footprint.x0, frame->footprint.z0, size, city);
             entry->state = applicant_state::kToBePlaced;
             entry->tile = tileOf(frame->footprint.x0, frame->footprint.z0);
             Applicants_StartPlacing(city->applicants, city);
-            Sound_PlaySe(se::kPlace, 0, kOwnPitch, 0.0f, 0.0f);
+            playSound(se::kPlace);
             return;
         }
         if ((Pad_Pressed(0) & pad::kTriangle) != 0)
         {
-            Sound_PlaySe(se::kCancel, 0, kOwnPitch, 0.0f, 0.0f);
+            playSound(se::kCancel);
             Applicants_StartPlacing(city->applicants, city);
         }
     }

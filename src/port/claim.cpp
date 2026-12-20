@@ -4,6 +4,7 @@
 #include "chance.h"
 #include "game_functions.h"
 #include "game_globals.h"
+#include "interface.h"
 #include "lifetime.h"
 #include "render.h"
 #include "sdk.h"
@@ -827,14 +828,7 @@ namespace mm
             return;
         }
         // The window model's matrix moved along the path between the two points at 0x1B08F0 and 0x1B0900 (the time over ten).
-        const auto slide = [&](ps2f time) {
-            const ps2f t = time / 10.0f;
-            const ps2f rest = 1.0f - t;
-            const GuestPtr<Vec4> to{globals::kWantsWinOpen}, from{globals::kWantsWinClosed};
-            wants->matrix[3].x = rest * from->x + t * to->x;
-            wants->matrix[3].y = rest * from->y + t * to->y;
-            wants->matrix[3].z = rest * from->z + t * to->z;
-        };
+        const auto slide = [&](ps2f time) { placeBetween(wants->matrix[3], GuestPtr<Vec4>{globals::kWantsWinClosed}, GuestPtr<Vec4>{globals::kWantsWinOpen}, time / 10.0f); };
         // The page's lines and numbers: the two wants lines in texts[0] and texts[1] (after emptying them) and the two page numbers.
         const auto fillPage = [&](GuestPtr<char> buffer) {
             TextBox_SetText(box(0), globals::kWantsEmptyText, 0);
@@ -861,10 +855,8 @@ namespace mm
             wants->animTime = 0.0f;
             wants->state = kOpening;
             wants->textsShown = 0;
-            city->shown[city_part::kPeople] = 0;
-            city->shown[city_part::kCursor] = 0;
-            city->applicants->enabled = 0;
-            Sound_PlaySe(se::kOpen, 0, kOwnPitch, 0.0f, 0.0f);
+            showCity(city, false);
+            playSound(se::kOpen);
             return;
         case kOpening:
         {
@@ -903,17 +895,9 @@ namespace mm
             {
                 wants->state = kClosing;
                 wants->animTime = 25.0f;
-                if (box(1))
-                {
-                    TextBox_dtor(box(1), 1);
-                    wants->texts[1] = null;
-                }
-                if (box(0))
-                {
-                    TextBox_dtor(box(0), 1);
-                    wants->texts[0] = null;
-                }
-                Sound_PlaySe(se::kClose, 0, kOwnPitch, 0.0f, 0.0f);
+                lifetime::destroy(wants->texts[1], TextBox_dtor);
+                lifetime::destroy(wants->texts[0], TextBox_dtor);
+                playSound(se::kClose);
             }
             else if ((Pad_Held(0) & pad::kLeft) != 0)
             {
@@ -945,7 +929,7 @@ namespace mm
             {
                 wants->page += back ? -1 : 1;
                 fillPage(back ? frame.at(&Locals::back) : frame.at(&Locals::forward));
-                Sound_PlaySe(se::kTurnPage, 0, kOwnPitch, 0.0f, 0.0f);
+                playSound(se::kTurnPage);
             }
             A3D_Animate(wants->model, 0, 120.0f + wants->animTime);
             if (back)
@@ -978,9 +962,7 @@ namespace mm
             if (wants->animTime <= 0.0f)
             {
                 wants->state = kShut;
-                city->shown[city_part::kPeople] = 1;
-                city->shown[city_part::kCursor] = 1;
-                city->applicants->enabled = 1;
+                showCity(city, true);
                 CityScene_PopMode(city);
             }
             wants->textsShown = 0;

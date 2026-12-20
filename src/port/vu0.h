@@ -120,6 +120,17 @@ namespace mm::vu0
         store(out, vf(4));
     }
 
+    // a . b (in vf4's x; its other lanes keep the products, w what vf4 held).
+    inline ps2f dotProduct(__m128 a, __m128 b)
+    {
+        vf(4) = a;
+        vf(5) = b;
+        set(vf(4), mul(vf(4), vf(5)), XYZ);
+        set(vf(4), add(vf(4), lane(vf(4), 1)), X);
+        set(vf(4), add(vf(4), lane(vf(4), 2)), X);
+        return x(vf(4));
+    }
+
     // out = v with length 1 (in vf2); its w is what vf2 held.
     inline void unitVector(GuestPtr<Vec4> out, __m128 v)
     {

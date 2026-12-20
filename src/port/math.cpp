@@ -152,14 +152,7 @@ namespace mm
     void Math_MulMatVecVu0(GuestPtr<Vec4> out, GuestPtr<Vec4> matrix, GuestPtr<Vec4> v)
     {
         using namespace vu0;
-        for (int row = 0; row < 4; ++row)
-            vf(1 + row) = load(matrix + row);
-        vf(5) = load(v);
-        set(acc(), mul(vf(1), lane(vf(5), 0)), XYZW);
-        set(acc(), add(acc(), mul(vf(2), lane(vf(5), 1))), XYZW);
-        set(acc(), add(acc(), mul(vf(3), lane(vf(5), 2))), XYZW);
-        set(vf(9), add(acc(), mul(vf(4), lane(vf(5), 3))), XYZW);
-        store(out, vf(9));
+        applyMatrix(matrix, v, out);
     }
 
     // out.xyz = the unit normal of triangle (a, b, c): (b - a) x (c - a), normalized. out.w is vf6.w squared,
@@ -263,28 +256,20 @@ namespace mm
             set(vf(3), sub(acc(), mul(yzx(vf(2)), zxy(vf(1)))), XYZ);
             return vf(3);
         };
-        const auto dot = [](__m128 u, __m128 v) {
-            vf(4) = u;
-            vf(5) = v;
-            set(vf(4), mul(vf(4), vf(5)), XYZ);
-            set(vf(4), add(vf(4), lane(vf(4), 1)), X);
-            set(vf(4), add(vf(4), lane(vf(4), 2)), X);
-            return ps2f(x(vf(4)));
-        };
         const __m128 edgeA = difference(a, p);
         const __m128 edgeC = difference(c, p);
         const __m128 n0 = cross(edgeA, edgeC);
         const __m128 edgeAB = difference(b, a);
         const __m128 edgeAC = difference(c, a);
         const __m128 n1 = cross(edgeAB, edgeAC);
-        if (dot(n0, n1) < 0.0f)
+        if (dotProduct(n0, n1) < 0.0f)
             return 0;
         const __m128 edgeBP = difference(p, b);
         const __m128 edgeBC = difference(c, b);
         const __m128 n2 = cross(edgeBP, edgeBC);
-        if (dot(n1, n2) < 0.0f)
+        if (dotProduct(n1, n2) < 0.0f)
             return 0;
-        return dot(n2, n0) < 0.0f ? 0 : 1;
+        return dotProduct(n2, n0) < 0.0f ? 0 : 1;
     }
 
     // Whether the line from `origin` along the triangle's normal meets triangle (a, b, c) closer than `range`: the
@@ -330,11 +315,7 @@ namespace mm
             return 0;
         subtractVectors(toStart, hit, start);
         subtractVectors(toEnd, hit, end);
-        vf(4) = load(toStart);
-        vf(5) = load(toEnd);
-        set(vf(4), mul(vf(4), vf(5)), XYZ);
-        set(vf(4), add(vf(4), lane(vf(4), 1)), X);
-        set(vf(4), add(vf(4), lane(vf(4), 2)), X);
+        dotProduct(load(toStart), load(toEnd));
         store(product, vf(4));
         if (!(product->x <= 0.0f))
             return 0;

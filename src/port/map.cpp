@@ -3,6 +3,7 @@
 #include "game_functions.h"
 #include "game_globals.h"
 #include "lifetime.h"
+#include "people.h"
 #include "render.h"
 #include "sdk.h"
 
@@ -39,10 +40,7 @@ namespace mm
             person->x = 0.5f + worldX(xOf(home->tile));
             person->y = 0.0f;
             person->z = worldZ(zOf(home->tile)) - 0.5f;
-            person->inside = kNoObject;
-            person->destination = kNoObject;
-            person->walkTile = kNoTile;
-            person->previousTile = kNoTile;
+            putOutside(person);
             person->cooldown = 0;
             person->flags &= ~(person_flag::kAwayByCar | person_flag::kFollows | person_flag::kUmbrella | person_flag::kRuns |
                                person_flag::kWalking | person_flag::kLeads);

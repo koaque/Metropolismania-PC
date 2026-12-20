@@ -2,6 +2,7 @@
 
 #include "game_functions.h"
 #include "game_globals.h"
+#include "interface.h"
 #include "lifetime.h"
 #include "sdk.h"
 #include "vu0.h"
@@ -177,7 +178,7 @@ namespace mm
             }
             if (Pad_Pressed(0) == pad::kCross) // cross
             {
-                Sound_PlaySe(se::kDecide, 0, kOwnPitch, 0.0f, 0.0f);
+                playSound(se::kDecide);
                 ++scene->pressStep;
                 scene->waitFrames = 0;
             }
@@ -806,7 +807,7 @@ namespace mm
             if (scene->logoTime < ps2f(globals::introSoundFrames[next]))
                 return;
             scene->logoSound = next + 1;
-            Sound_PlaySe(globals::introSounds[next], 0, kOwnPitch, 0.0f, 0.0f);
+            playSound(globals::introSounds[next]);
         };
         switch (scene->pressStep)
         {
@@ -849,7 +850,7 @@ namespace mm
                 return 0;
             ++scene->pressStep;
             scene->introFrame = 5;
-            Sound_PlaySe(se::kTitleLogo, 0, kOwnPitch, 0.0f, 0.0f);
+            playSound(se::kTitleLogo);
             return 0;
         }
         case 4:
@@ -972,7 +973,7 @@ namespace mm
                 if (codeButton(scene->codeStep) == 0)
                 {
                     scene->showHint = 1;
-                    Sound_PlaySe(se::kCodeEntered, 0, kOwnPitch, 0.0f, 0.0f);
+                    playSound(se::kCodeEntered);
                 }
             }
         }
@@ -986,7 +987,7 @@ namespace mm
                 if (scene->choice > 0)
                 {
                     --scene->choice;
-                    Sound_PlaySe(se::kMove, 0, kOwnPitch, 0.0f, 0.0f);
+                    playSound(se::kMove);
                 }
             }
             else if (pressed == pad::kDown) // down
@@ -994,7 +995,7 @@ namespace mm
                 if (scene->choice + 1 < count)
                 {
                     ++scene->choice;
-                    Sound_PlaySe(se::kMove, 0, kOwnPitch, 0.0f, 0.0f);
+                    playSound(se::kMove);
                 }
             }
         }
@@ -1005,7 +1006,7 @@ namespace mm
         Title_DrawChoicesIdle(scene);
         if (pressed == pad::kCross || pressed == pad::kStart) // cross, start
         {
-            Sound_PlaySe(se::kDecide, 0, kOwnPitch, 0.0f, 0.0f);
+            playSound(se::kDecide);
             scene->choicePulsing = 1;
             scene->pulseFrame = 0;
             result = -2;

@@ -4,6 +4,7 @@
 
 #include "game_functions.h"
 #include "game_globals.h"
+#include "interface.h"
 #include "virtuals.h"
 #include "lifetime.h"
 #include "render.h"
@@ -348,7 +349,7 @@ namespace mm
         case goods::kPaving:
             bag->state = kPutAway;
             bag->slide = 120.0f;
-            Sound_PlaySe(se::kTakeOut, 0, kOwnPitch, 0.0f, 0.0f);
+            playSound(se::kTakeOut);
             bag->setupSlot = bag->cursor;
             break;
         case goods::kClothes:
@@ -366,7 +367,7 @@ namespace mm
             Stamina_Eat(city->stamina, record);
             Bag_RemoveSlot(bag, slot);
             BagMenu_RefreshList(bag);
-            Sound_PlaySe(se::kEat, 0, kOwnPitch, 0.0f, 0.0f);
+            playSound(se::kEat);
             break;
         default:
             break;
@@ -379,13 +380,7 @@ namespace mm
         // as the FPU's accumulator does), and the model's animation is set to that time.
         void slideBag(GuestPtr<Bag> bag, ps2f time, GuestPtr<Vec4> start)
         {
-            const GuestPtr<Vec4> end = globals::kApplicantsEnd;
-            const ps2f t = time / 120.0f;
-            const ps2f rest = 1.0f - t;
-            Vec4 &place = bag->matrix[3];
-            place.x = (rest * start->x) + (t * end->x);
-            place.y = (rest * start->y) + (t * end->y);
-            place.z = (rest * start->z) + (t * end->z);
+            placeBetween(bag->matrix[3], start, globals::kApplicantsEnd, time / 120.0f);
         }
     }
 
@@ -406,19 +401,15 @@ namespace mm
         port::GuestFrameOf<Locals> frame;
         const auto selected = [&]() { return bag.field(&Bag::slots) + bag->cursor; };
         const auto hudBack = [&]() {
-            city->shown[city_part::kPeople] = 1;
-            city->shown[city_part::kCursor] = 1;
-            city->applicants->enabled = 1;
+            showCity(city, true);
         };
         switch (bag->state)
         {
         case kShut:
             bag->slide = 0.0f;
             bag->state = kSlidesIn;
-            city->shown[city_part::kPeople] = 0;
-            city->shown[city_part::kCursor] = 0;
-            city->applicants->enabled = 0;
-            Sound_PlaySe(se::kOpen, 0, kOwnPitch, 0.0f, 0.0f);
+            showCity(city, false);
+            playSound(se::kOpen);
             break;
         case kSlidesIn:
         {
@@ -482,7 +473,7 @@ namespace mm
                     lifetime::destroy(bag->frames[i]);
                 for (int i = 0; i < 3; ++i)
                     lifetime::destroy(bag->labels[i]);
-                Sound_PlaySe(se::kClose, 0, kOwnPitch, 0.0f, 0.0f);
+                playSound(se::kClose);
             }
             break;
         case kSlidesOut:
@@ -506,7 +497,7 @@ namespace mm
             lifetime::destroyVirtual(bag->question);
             if (answer == 0)
             {
-                Sound_PlaySe(se::kThrowAway, 0, kOwnPitch, 0.0f, 0.0f);
+                playSound(se::kThrowAway);
                 Bag_RemoveSlot(bag, selected());
                 BagMenu_RefreshList(bag);
             }

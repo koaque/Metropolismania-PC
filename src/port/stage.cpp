@@ -3,6 +3,7 @@
 
 #include "game_functions.h"
 #include "game_globals.h"
+#include "interface.h"
 #include "lifetime.h"
 #include "render.h"
 #include "sdk.h"
@@ -563,7 +564,7 @@ namespace mm
             case 6:
                 if (Pad_Pressed(0) == pad::kCross)
                 {
-                    Sound_PlaySe(se::kDecide, 0, kOwnPitch, 0.0f, 0.0f);
+                    playSound(se::kDecide);
                     scene->phase -= 2;
                 }
                 break;

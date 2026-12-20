@@ -1321,22 +1321,31 @@ namespace mm
         return result;
     }
 
+    namespace
+    {
+        // The building's colour, lit after dark within the opening hours of the object's own type (and noted in its flags).
+        void lightByHours(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj, GuestPtr<Vec4> colour)
+        {
+            const GuestPtr<BuildingType> type = typeOf(obj);
+            buildingColour(btype, city, obj, colour);
+            const int time = Clock_AddWrap(btype.address, city->clock, obj->id);
+            if (litAfterDark(time, type->openMinute * 60, type->closeMinute * 60))
+            {
+                setLit(colour);
+                obj->flags |= object_flag::kLit;
+            }
+            else
+                obj->flags &= ~object_flag::kLit;
+        }
+    }
+
     // Ports: like a business, lit after dark while open (hours of the object's own type), drawn 2.5 higher (at ground
     // level over their dug block); once built from the business model.
     void BldgPort_Draw(GuestPtr<BuildingType> btype, int facing, GuestPtr<CityScene> city, GuestPtr<MapObject> obj,
                        GuestPtr<uint32_t>, int mode, ps2f x, ps2f y, ps2f z)
     {
-        const GuestPtr<BuildingType> type = typeOf(obj);
         port::GuestLocal<Vec4> colour;
-        buildingColour(btype, city, obj, colour);
-        const int time = Clock_AddWrap(btype.address, city->clock, obj->id);
-        if (litAfterDark(time, type->openMinute * 60, type->closeMinute * 60))
-        {
-            setLit(colour);
-            obj->flags |= object_flag::kLit;
-        }
-        else
-            obj->flags &= ~object_flag::kLit;
+        lightByHours(btype, city, obj, colour);
         const GuestPtr<Vec4> matrix = placeFacing(facing, x, y - 2.5f, z);
         if ((obj->flags & object_flag::kBuilt) != 0)
             Instance_DrawMesh(globals::businessModel, matrix, colour, btype->builtMesh, mode);
@@ -1382,17 +1391,8 @@ namespace mm
     void BldgAmusementPark_Draw(GuestPtr<BuildingType> btype, int facing, GuestPtr<CityScene> city, GuestPtr<MapObject> obj,
                                 GuestPtr<uint32_t>, int mode, ps2f x, ps2f y, ps2f z)
     {
-        const GuestPtr<BuildingType> type = typeOf(obj);
         port::GuestLocal<Vec4> colour;
-        buildingColour(btype, city, obj, colour);
-        const int time = Clock_AddWrap(btype.address, city->clock, obj->id);
-        if (litAfterDark(time, type->openMinute * 60, type->closeMinute * 60))
-        {
-            setLit(colour);
-            obj->flags |= object_flag::kLit;
-        }
-        else
-            obj->flags &= ~object_flag::kLit;
+        lightByHours(btype, city, obj, colour);
         const GuestPtr<Vec4> matrix = placeFacing(facing, x, y, z);
         if ((obj->flags & object_flag::kBuilt) == 0)
         {
@@ -1503,17 +1503,8 @@ namespace mm
     void BldgPigFarm_Draw(GuestPtr<BuildingType> btype, int facing, GuestPtr<CityScene> city, GuestPtr<MapObject> obj,
                           GuestPtr<uint32_t>, int mode, ps2f x, ps2f y, ps2f z)
     {
-        const GuestPtr<BuildingType> type = typeOf(obj);
         port::GuestLocal<Vec4> colour;
-        buildingColour(btype, city, obj, colour);
-        const int time = Clock_AddWrap(btype.address, city->clock, obj->id);
-        if (litAfterDark(time, type->openMinute * 60, type->closeMinute * 60))
-        {
-            setLit(colour);
-            obj->flags |= object_flag::kLit;
-        }
-        else
-            obj->flags &= ~object_flag::kLit;
+        lightByHours(btype, city, obj, colour);
         const GuestPtr<Vec4> matrix = placeFacing(facing, x, y, z);
         if ((obj->flags & object_flag::kBuilt) == 0)
         {

@@ -4,6 +4,7 @@
 #include "game_functions.h"
 #include "game_globals.h"
 #include "lifetime.h"
+#include "people.h"
 #include "sdk.h"
 
 namespace mm
@@ -502,10 +503,7 @@ namespace mm
             person->nextHere = kNoPerson;
             person->index = index;
             person->home = object;
-            person->inside = kNoObject;
-            person->destination = kNoObject;
-            person->walkTile = kNoTile;
-            person->previousTile = kNoTile;
+            putOutside(person);
             person->animFrame = 0;
             person->cooldown = 0;
             person->target = kNoObject;

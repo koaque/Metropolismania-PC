@@ -80,6 +80,34 @@ namespace mm
         return globals::formatResult != 0 ? 2 : 1;
     }
 
+    namespace
+    {
+        // Getting a save folder ready (McManager.state).
+        namespace prepare_dir
+        {
+            enum : int32_t
+            {
+                kAsksType = 0, // the card's type
+                kTypeAsked = 1,
+                kChecksType = 2,
+                kEntersIt = 3, // the folder
+                kEntered = 4,
+                kAsksTypeAgain = 5, // it is missing: the type again, the card may have been changed
+                kTypeAskedAgain = 6,
+                kMakesIt = 7, // the folder is made and entered
+                kMade = 8,
+                kReadsIcon = 9, // the save's icon, from the disc
+                kIconRead = 10,
+                kOpensIcon = 11, // and into the folder
+                kIconOpened = 12,
+                kWritesIcon = 13,
+                kIconWritten = 14,
+                kClosesFile = 15,
+                kFileClosed = 16,
+            };
+        }
+    }
+
     // Gets the save directory of card `port` ready, a step per call (the state is mc->state): ask for the card's type (2 is a PS2
     // card), change into the directory `name`, and when it is missing and `allowCreate` is set make it, change into it and write
     // the save's icon file (DATA\STATIC.ICO, 0x13968 bytes) into it. Returns 1 when done, 0 while working and 2 when the card
@@ -94,103 +122,103 @@ namespace mm
         const auto isDone = [&] { return McQueue_IsDone(queue, mc->request) != 0; };
         switch (mc->state)
         {
-        case 0:
-        case 5:
+        case prepare_dir::kAsksType:
+        case prepare_dir::kAsksTypeAgain:
             mc->request = McQueue_GetInfo(queue, portNumber, globals::cardType + portNumber, globals::cardFree + portNumber,
                                           globals::cardFormatted + portNumber, null);
             advance();
             break;
-        case 1:
-        case 6:
+        case prepare_dir::kTypeAsked:
+        case prepare_dir::kTypeAskedAgain:
             if (isDone())
                 advance();
             break;
-        case 2:
+        case prepare_dir::kChecksType:
             if (globals::cardType[portNumber] != kPs2Card)
             {
-                mc->state = 0;
+                mc->state = prepare_dir::kAsksType;
                 return 2;
             }
             advance();
             break;
-        case 3:
+        case prepare_dir::kEntersIt:
             mc->request = McQueue_Chdir(queue, portNumber, name, null, result);
             advance();
             break;
-        case 4:
+        case prepare_dir::kEntered:
             if (isDone())
             {
                 if (*result == 0)
-                    mc->state = 0;
+                    mc->state = prepare_dir::kAsksType;
                 else
                 {
                     if (allowCreate == 0)
                     {
-                        mc->state = 0;
+                        mc->state = prepare_dir::kAsksType;
                         return 2;
                     }
                     advance();
                 }
             }
             break;
-        case 7:
+        case prepare_dir::kMakesIt:
             if (globals::cardType[0] != globals::cardTypeChecked[0])
                 globals::cardTypeChecked[0] = -1;
             if (globals::cardType[1] != globals::cardTypeChecked[1])
                 globals::cardTypeChecked[1] = -1;
             if (globals::cardType[portNumber] != kPs2Card)
             {
-                mc->state = 0;
+                mc->state = prepare_dir::kAsksType;
                 return 2;
             }
             mc->request = McQueue_Mkdir(queue, portNumber, name);
             mc->request = McQueue_Chdir(queue, portNumber, name, null, result);
             advance();
             break;
-        case 8:
+        case prepare_dir::kMade:
             if (isDone())
             {
                 if (*result != 0)
                 {
-                    mc->state = 0;
+                    mc->state = prepare_dir::kAsksType;
                     return 2;
                 }
                 advance();
             }
             break;
-        case 9:
+        case prepare_dir::kReadsIcon:
             mc->iconBuffer = sdk::malloc(kIconBytes);
             mc->request = File_Open(mc->file, globals::kPathStaticIco);
             mc->request = File_Read(mc->file, mc->iconBuffer, 1, kIconBytes, 0);
             advance();
             break;
-        case 10:
+        case prepare_dir::kIconRead:
             if (FileQueue_IsDone(mc->file, mc->request) != 0)
                 advance();
             break;
-        case 11:
+        case prepare_dir::kOpensIcon:
             mc->request = McQueue_Open(queue, portNumber, globals::kStaticIcoName, 0x202,
                                        ptrTo(mc->fd));
             advance();
             [[fallthrough]];
-        case 12:
+        case prepare_dir::kIconOpened:
             if (isDone())
                 advance();
             break;
-        case 13:
+        case prepare_dir::kWritesIcon:
             mc->request = McQueue_Write(queue, mc->fd, mc->iconBuffer, kIconBytes, null);
             mc->request = McQueue_Close(queue, mc->fd, null);
             advance();
             break;
-        case 14:
+        case prepare_dir::kIconWritten:
             if (isDone())
                 advance();
             break;
-        case 15:
+        case prepare_dir::kClosesFile:
             mc->request = File_Close(mc->file);
             advance();
             break;
-        case 16:
+        case prepare_dir::kFileClosed:
             if (FileQueue_IsDone(mc->file, mc->request) != 0)
             {
                 if (mc->iconBuffer)
@@ -198,13 +226,13 @@ namespace mm
                     sdk::free(mc->iconBuffer);
                     mc->iconBuffer = null;
                 }
-                mc->state = 0;
+                mc->state = prepare_dir::kAsksType;
             }
             break;
         default:
             break;
         }
-        return mc->state != 0 ? 0 : 1;
+        return mc->state != prepare_dir::kAsksType ? 0 : 1;
     }
 
     // Starts writing the icon and the save description file (mm_McSave_WriteIconSys on the manager's queue with the three arguments

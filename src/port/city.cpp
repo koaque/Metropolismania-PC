@@ -3,6 +3,7 @@
 #include "enhance.h"
 #include "game_functions.h"
 #include "game_globals.h"
+#include "interface.h"
 #include "lifetime.h"
 #include "render.h"
 #include "sdk.h"
@@ -1003,14 +1004,14 @@ namespace mm
             if (pad == pad::kCross)
             {
                 lifetime::destroy(*globals::loadGameRetryText.ptr());
-                Sound_PlaySe(se::kDecide, 0, kOwnPitch, 0.0f, 0.0f);
+                playSound(se::kDecide);
                 WaitText_Set(globals::kLoadTextChecking);
                 globals::loadGameState = kLooksForSave;
                 draw = true;
             }
             else if (pad == pad::kTriangle)
             {
-                Sound_PlaySe(se::kCancel, 0, kOwnPitch, 0.0f, 0.0f);
+                playSound(se::kCancel);
                 nextState();
             }
             else

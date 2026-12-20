@@ -3,6 +3,7 @@
 
 #include "game_functions.h"
 #include "game_globals.h"
+#include "interface.h"
 #include "lifetime.h"
 #include "people.h"
 #include "render.h"
@@ -971,14 +972,14 @@ namespace mm
             if (menu->canSelect == 0)
                 return 0;
             Pad_SwallowCross();
-            Sound_PlaySe(se::kDecide, 0, kOwnPitch, 0.0f, 0.0f);
+            playSound(se::kDecide);
             return 1;
         }
         if ((Pad_Pressed(0) & pad::kTriangle) != 0) // Triangle
         {
             if (menu->canCancel == 0)
                 return 0;
-            Sound_PlaySe(se::kCancel, 0, kOwnPitch, 0.0f, 0.0f);
+            playSound(se::kCancel);
             *choice = -1;
             return 1;
         }
@@ -987,7 +988,7 @@ namespace mm
             if (menu->cursorY > 0 || menu->scroll < 0)
             {
                 menu->scrollStep = menu->itemHeight;
-                Sound_PlaySe(se::kMove, 0, kOwnPitch, 0.0f, 0.0f);
+                playSound(se::kMove);
             }
             return 0;
         }
@@ -997,7 +998,7 @@ namespace mm
             if (menu->cursorY < (shown - 1) * menu->itemHeight || menu->itemHeight * (menu->visibleItems - menu->itemCount) < menu->scroll)
             {
                 menu->scrollStep = -menu->itemHeight;
-                Sound_PlaySe(se::kMove, 0, kOwnPitch, 0.0f, 0.0f);
+                playSound(se::kMove);
             }
         }
         return 0;
@@ -1471,7 +1472,7 @@ namespace mm
         bool moved = false, stayed = false;
         const uint32_t pressed = Pad_Pressed(0);
         const uint32_t repeat = Pad_GetRepeat();
-        const auto click = [&](int sound) { Sound_PlaySe(sound, 0, kOwnPitch, 0.0f, 0.0f); };
+        const auto click = [&](int sound) { playSound(sound); };
         const auto keys = [&] { return globals::nameEntryKeySets[entry->keySet]; };
         const auto arrows = [&] {
             entry->moreAbove = entry->firstRow != 0 ? 1 : 0;
@@ -2459,7 +2460,7 @@ namespace mm
         {
             if ((Pad_Pressed(0) & pad::kCross) != 0 && (Pad_Held(0) & pad::kCircle) == 0)
             {
-                Sound_PlaySe(se::kDecide, 0, kOwnPitch, 0.0f, 0.0f);
+                playSound(se::kDecide);
                 const int32_t wanted = cursor->frameStep / 6;
                 int32_t index = 0;
                 GuestPtr<uint16_t> at = cursor.field(&CityCursor::target);
@@ -2482,7 +2483,7 @@ namespace mm
             }
             if ((Pad_Pressed(0) & pad::kTriangle) != 0)
             {
-                Sound_PlaySe(se::kCancel, 0, kOwnPitch, 0.0f, 0.0f);
+                playSound(se::kCancel);
                 cursor->mode = kPointing;
                 CityScene_PopMode(city);
                 return;
@@ -2491,14 +2492,14 @@ namespace mm
             {
                 if (cursor->frameStep < (cursor->lineCount - 1) * 12)
                 {
-                    Sound_PlaySe(se::kMove, 0, kOwnPitch, 0.0f, 0.0f);
+                    playSound(se::kMove);
                     cursor->mode = kListScrollsUp;
                 }
                 return;
             }
             if ((Pad_Held(0) & pad::kDown) != 0 && cursor->frameStep > 0)
             {
-                Sound_PlaySe(se::kMove, 0, kOwnPitch, 0.0f, 0.0f);
+                playSound(se::kMove);
                 cursor->mode = kListScrollsDown;
             }
             return;
@@ -2527,7 +2528,7 @@ namespace mm
             const GuestPtr<MapObject> record = Map_GetRecord(city->map, picked);
             const GuestPtr<BuildingType> type = typeOf(record);
             if ((type->flags & type_flag::kField) == 0)
-                Sound_PlaySe(se::kTearDown, 0, kOwnPitch, 0.0f, 0.0f);
+                playSound(se::kTearDown);
             Minimap_Plot(city->minimap, record->tile, type->size, 4, 0);
             const uint32_t tile = record->tile;
             const int size = type->size;

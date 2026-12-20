@@ -3,6 +3,7 @@
 
 #include "game_functions.h"
 #include "game_globals.h"
+#include "interface.h"
 #include "lifetime.h"
 #include "render.h"
 #include "sdk.h"
@@ -566,7 +567,7 @@ namespace mm
                 applicants->mode = kSlidesIn;
                 applicants->step = 0.02f;
                 Applicants_SetMode(applicants, 1);
-                Sound_PlaySe(se::kOpen, 0, kOwnPitch, 0.0f, 0.0f);
+                playSound(se::kOpen);
             }
             return result;
         }
@@ -592,7 +593,7 @@ namespace mm
                 applicants->step = 0.02f;
                 city->shown[city_part::kCursor] = 1;
                 city->shown[city_part::kMinimap] = 1;
-                Sound_PlaySe(se::kClose, 0, kOwnPitch, 0.0f, 0.0f);
+                playSound(se::kClose);
             }
             else if ((Pad_Pressed(0) & pad::kCross) != 0)
             {
@@ -794,7 +795,7 @@ namespace mm
                 applicants->top = 0;
             applicants->cardShown = 1;
             Applicants_BuildInfo(applicants);
-            Sound_PlaySe(se::kTurnPage, 0, kOwnPitch, 0.0f, 0.0f);
+            playSound(se::kTurnPage);
         }
         const ps2f phase = applicants->rollPhase + 2.0f * applicants->rollDir;
         applicants->rollPhase = phase;

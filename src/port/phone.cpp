@@ -2,6 +2,7 @@
 
 #include "game_functions.h"
 #include "game_globals.h"
+#include "interface.h"
 #include "people.h"
 #include "render.h"
 #include "sdk.h"
@@ -243,7 +244,7 @@ namespace mm
         const int32_t frames = phone->ringFrames;
         if ((divide(frames, 0x54) & 1) == 0)
         {
-            Sound_PlaySe(se::kPhoneRings, 0, kOwnPitch, 0.0f, 0.0f);
+            playSound(se::kPhoneRings);
             colour->w = fromBits(((frames >> 1) & 1) != 0 ? 0xC : 0);
         }
         const int distance = sdk::abs(phone->iconSlide);

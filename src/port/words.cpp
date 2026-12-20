@@ -7,6 +7,7 @@
 #include "chance.h"
 #include "game_functions.h"
 #include "game_globals.h"
+#include "interface.h"
 #include "lifetime.h"
 #include "people.h"
 #include "sdk.h"
@@ -123,7 +124,7 @@ namespace mm
         return port::guestV0();
     }
 
-    int WordsFn_PlaySe(GuestPtr<WordsCtx> ctx) { return Sound_PlaySe(ctx->arg & 0xFF, 0, kOwnPitch, 0.0f, 0.0f); }
+    int WordsFn_PlaySe(GuestPtr<WordsCtx> ctx) { return playSound(ctx->arg & 0xFF); }
 
     // The functions handed on to below return nothing the port knows of, but the script uses what they leave in
     // v0, so they are called through the dispatcher and their v0 passed back.
@@ -492,13 +493,13 @@ namespace mm
     int WordsFn_MarkFamilyKnown(GuestPtr<WordsCtx> ctx)
     {
         Family_SetKnown(ctx->familyA);
-        return Sound_PlaySe(se::kNewFriend, 0, kOwnPitch, 0.0f, 0.0f);
+        return playSound(se::kNewFriend);
     }
 
     int WordsFn_AddWant(GuestPtr<WordsCtx> ctx)
     {
         Wants_AddForPerson(ctx->city->wants, ctx->city, ctx->personA, ctx->buildingA->claimSlot);
-        return Sound_PlaySe(se::kNewNote, 0, kOwnPitch, 0.0f, 0.0f);
+        return playSound(se::kNewNote);
     }
 
     int WordsFn_StartEvent(GuestPtr<WordsCtx> ctx)
@@ -2205,7 +2206,7 @@ namespace mm
         default:
             break;
         }
-        Sound_PlaySe(se::kBuy, 0, kOwnPitch, 0.0f, 0.0f);
+        playSound(se::kBuy);
     }
 
     PORT_FN(WordsFn_BuyGoods);
@@ -2275,7 +2276,7 @@ namespace mm
         if (Family_CanApply(ctx->familyA, ctx->city) != 0)
         {
             CityScene_AddApplicantFamily(ctx->city, ctx->familyA, 1);
-            Sound_PlaySe(se::kNewApplicant, 0, kOwnPitch, 0.0f, 0.0f);
+            playSound(se::kNewApplicant);
         }
     }
 
@@ -2288,7 +2289,7 @@ namespace mm
             CityScene_AddApplicantFamily(ctx->city, ctx->result, 1);
             Family_ClearMemberFlag(ctx->familyA, ctx->memberA);
             ctx->result = 0;
-            Sound_PlaySe(se::kNewApplicant, 0, kOwnPitch, 0.0f, 0.0f);
+            playSound(se::kNewApplicant);
         }
     }
 

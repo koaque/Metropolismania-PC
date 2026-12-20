@@ -22,6 +22,15 @@ namespace mm
         return port::callGuest<GuestPtr<MapPerson>>(addr::Map_FindPersonEntry, map, family, member);
     }
 
+    // The person is in no building and on the way to none.
+    inline void putOutside(GuestPtr<MapPerson> person)
+    {
+        person->inside = kNoObject;
+        person->destination = kNoObject;
+        person->walkTile = kNoTile;
+        person->previousTile = kNoTile;
+    }
+
     // The person leaves the building they are in: one that is neither their home nor their target and counts its people (type flag
     // 0x40) loses one, and their walk tiles are cleared. When they were inside, v0 becomes the building (the actor functions leave it
     // there).

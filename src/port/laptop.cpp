@@ -2,6 +2,7 @@
 
 #include "game_functions.h"
 #include "game_globals.h"
+#include "interface.h"
 #include "lifetime.h"
 #include "render.h"
 #include "sdk.h"
@@ -275,10 +276,8 @@ namespace mm
             laptop->turnTarget = angle;
             laptop->turn = angle;
             laptop->state = kOpening;
-            Sound_PlaySe(se::kLaptopOpens, 0, kOwnPitch, 0.0f, 0.0f);
-            city->shown[city_part::kPeople] = 0;
-            city->shown[city_part::kCursor] = 0;
-            city->applicants->enabled = 0;
+            playSound(se::kLaptopOpens);
+            showCity(city, false);
             break;
         }
         case kOpening:
@@ -298,7 +297,7 @@ namespace mm
             {
                 TextBox_SetText(laptop->text, globals::kLaptopEmptyText, 0);
                 laptop->state = kLaptopCloses;
-                Sound_PlaySe(se::kLaptopShuts, 0, kOwnPitch, 0.0f, 0.0f);
+                playSound(se::kLaptopShuts);
                 laptop->cancelled = 1;
             }
             else if ((Pad_Pressed(0) & pad::kCross) != 0)
@@ -315,7 +314,7 @@ namespace mm
                     laptop->selected = globals::laptopEntryCount - 1;
                 laptop->turnTarget = angleOf(laptop->selected);
                 laptop->turnDir = 0;
-                Sound_PlaySe(se::kLaptopTurns, 0, kOwnPitch, 0.0f, 0.0f);
+                playSound(se::kLaptopTurns);
                 laptop->state = kTurning;
             }
             else if ((Pad_GetRepeat() & pad::kRight) != 0)
@@ -326,7 +325,7 @@ namespace mm
                     laptop->selected = 0;
                 laptop->turnTarget = angleOf(laptop->selected);
                 laptop->turnDir = 1;
-                Sound_PlaySe(se::kLaptopTurns, 0, kOwnPitch, 0.0f, 0.0f);
+                playSound(se::kLaptopTurns);
                 laptop->state = kTurning;
             }
             break;
@@ -366,15 +365,9 @@ namespace mm
             laptop->scale = ps2f(0.1f);
             laptop->state = kShut;
             laptop->radius.z = 0.0f;
-            if (laptop->text)
-            {
-                TextBox_dtor(laptop->text, 1);
-                laptop->text = null;
-            }
+            lifetime::destroy(laptop->text, TextBox_dtor);
             result = 1;
-            city->shown[city_part::kPeople] = 1;
-            city->shown[city_part::kCursor] = 1;
-            city->applicants->enabled = 1;
+            showCity(city, true);
             if (laptop->cancelled == 0)
                 result = Laptop_RunEntry(laptop, city);
             break;
@@ -702,19 +695,13 @@ namespace mm
                 sdk::operator_delete(pages->index);
                 pages->index = null;
             }
-            Sound_PlaySe(se::kClose, 0, kOwnPitch, 0.0f, 0.0f);
+            playSound(se::kClose);
         }
 
         // Moves the book along the way between the table's two points, in ten frames.
         void slideBook(GuestPtr<TownPages> pages, ps2f time)
         {
-            const ps2f t = time / 10.0f;
-            const ps2f rest = 1.0f - t;
-            const auto lerp = [&](ps2f to, ps2f from) { return rest * from + t * to; };
-            const GuestPtr<Vec4> open = globals::kTownPagesOpen, closed = globals::kTownPagesClosed;
-            pages->bookMatrix[3].x = lerp(open->x, closed->x);
-            pages->bookMatrix[3].y = lerp(open->y, closed->y);
-            pages->bookMatrix[3].z = lerp(open->z, closed->z);
+            placeBetween(pages->bookMatrix[3], globals::kTownPagesClosed, globals::kTownPagesOpen, time / 10.0f);
         }
 
         // Goes back to the page and row the book came from (a flip).
@@ -784,7 +771,7 @@ namespace mm
             {
                 if (contents)
                     return;
-                Sound_PlaySe(se::kCancel, 0, kOwnPitch, 0.0f, 0.0f);
+                playSound(se::kCancel);
                 goBack(pages);
                 return;
             }
@@ -806,10 +793,10 @@ namespace mm
                     pages->mode = kFlipsTo;
                     pages->openTime = 0.0f;
                     clearBoxes(pages);
-                    Sound_PlaySe(se::kDecide, 0, kOwnPitch, 0.0f, 0.0f);
+                    playSound(se::kDecide);
                     return;
                 }
-                Sound_PlaySe(se::kDecide, 0, kOwnPitch, 0.0f, 0.0f);
+                playSound(se::kDecide);
                 if (row == 10)
                 {
                     goBack(pages);
@@ -821,7 +808,7 @@ namespace mm
             }
             const auto cursorSound = [](bool moved) {
                 if (moved)
-                    Sound_PlaySe(se::kMove, 0, kOwnPitch, 0.0f, 0.0f);
+                    playSound(se::kMove);
             };
             if ((Pad_Held(0) & pad::kLeft) != 0)
             {
@@ -839,7 +826,7 @@ namespace mm
                 pages->mode = kTurnsPage;
                 pages->turnBack = 1;
                 pages->openTime = 120.0f;
-                Sound_PlaySe(se::kTurnPage, 0, kOwnPitch, 0.0f, 0.0f);
+                playSound(se::kTurnPage);
                 return;
             }
             if ((Pad_Held(0) & pad::kRight) != 0)
@@ -852,10 +839,10 @@ namespace mm
                     pages->mode = kTurnsPage;
                     pages->turnBack = 0;
                     pages->openTime = 0.0f;
-                    Sound_PlaySe(se::kTurnPage, 0, kOwnPitch, 0.0f, 0.0f);
+                    playSound(se::kTurnPage);
                     return;
                 }
-                Sound_PlaySe(se::kMove, 0, kOwnPitch, 0.0f, 0.0f);
+                playSound(se::kMove);
                 pages->targetRow = TownPages_ClampCursor(pages, row + 5, 1);
                 pages->mode = kCursorSlides;
                 return;
@@ -923,9 +910,7 @@ namespace mm
             slideBook(pages, time);
             if (!(pages->openTime <= 0.0f))
                 return;
-            city->shown[city_part::kPeople] = 1;
-            city->shown[city_part::kCursor] = 1;
-            city->applicants->enabled = 1;
+            showCity(city, true);
             pages->mode = kBookStarts;
             const uint32_t family = pages->chosenFamily;
             if (family == 0)
@@ -1010,10 +995,8 @@ namespace mm
         case kBookStarts:
             pages->openTime = 0.0f;
             pages->mode = kBookOpens;
-            city->shown[city_part::kPeople] = 0;
-            city->shown[city_part::kCursor] = 0;
-            city->applicants->enabled = 0;
-            Sound_PlaySe(se::kOpen, 0, kOwnPitch, 0.0f, 0.0f);
+            showCity(city, false);
+            playSound(se::kOpen);
             return;
         case kBookOpens: openBook(pages); return;
         case kBookOpen: readBook(pages); return;

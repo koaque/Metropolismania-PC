@@ -11,6 +11,7 @@
 #include "event_data.h"
 #include "game_functions.h"
 #include "game_globals.h"
+#include "interface.h"
 #include "lifetime.h"
 #include "people.h"
 #include "render.h"
@@ -26,6 +27,15 @@ namespace mm
     // in the records. Who they are is on the disc: the lines in WORDSEVE.BIN (tools/words_dump.py), the names in FAMILY.BIN.
     namespace
     {
+        // The boss speaks: the first member of the Boss' Home family, with no person or building.
+        void setToBoss(ActorRef &actor)
+        {
+            actor.person = kNoPerson;
+            actor.object = kNoObject;
+            actor.family = globals::firstFamily(types::kBossHome);
+            actor.member = 0;
+        }
+
         namespace alien_cast // a chili pepper theft
         {
             constexpr int kChild = 0;       // hides the alien and feeds it chili peppers
@@ -112,10 +122,7 @@ namespace mm
         static_assert(offsetof(Locals, specialists) == 0x50 && sizeof(Locals) == 0x70);
         port::GuestFrameOf<Locals> frame;
         const GuestPtr<EvAdoptionData> adoption = data.as<EvAdoptionData>();
-        data->actor.person = kNoPerson;
-        data->actor.object = kNoObject;
-        data->actor.family = globals::firstFamily(types::kBossHome);
-        data->actor.member = 0;
+        setToBoss(data->actor);
         GuestPtr<int32_t> out = ptrTo(adoption->applicants); // runs on past the ten words like the original
         for (uint32_t family = 0; family < kFamilies; ++family)
         {
@@ -832,7 +839,7 @@ namespace mm
         switch (data->var)
         {
         case 1: // a crash in the night
-            Sound_PlaySe(se::kAlien, 0, kOwnPitch, 0.0f, 0.0f);
+            playSound(se::kAlien);
             advance();
             ev->month = city->monthCount + 1;
             break;
@@ -1253,7 +1260,7 @@ namespace mm
         const GuestPtr<EvCaveManData> ev = data.as<EvCaveManData>();
         const auto addFamily = [&](uint32_t family) {
             CityScene_AddApplicantFamily(city, family, 1);
-            Sound_PlaySe(se::kNewApplicant, 0, kOwnPitch, 0.0f, 0.0f);
+            playSound(se::kNewApplicant);
         };
         switch (mode)
         {
@@ -1947,10 +1954,7 @@ namespace mm
     {
         const GuestPtr<EvPartyData> party = data.as<EvPartyData>();
         PhoneCall_Next(city->phoneCalls, city);
-        data->actor.person = kNoPerson;
-        data->actor.object = kNoObject;
-        data->actor.family = globals::firstFamily(types::kBossHome);
-        data->actor.member = 0;
+        setToBoss(data->actor);
         GuestPtr<MapPerson> best = null;
         const GuestPtr<MapPerson> people = city->map->people;
         for (GuestPtr<MapPerson> person = people; person != people + kPersonSlots; ++person)
@@ -2443,10 +2447,7 @@ namespace mm
     int64_t EvMsg_Start(GuestPtr<EventData> data, GuestPtr<CityScene>)
     {
         const int64_t found = port::guestV0Wide();
-        data->actor.person = kNoPerson;
-        data->actor.object = kNoObject;
-        data->actor.family = globals::firstFamily(types::kBossHome);
-        data->actor.member = 0;
+        setToBoss(data->actor);
         return found;
     }
 
@@ -2517,12 +2518,12 @@ namespace mm
         case 0:
         {
             const bool good = payDay(city, 2500);
-            Sound_PlaySe(good ? se::kGoodPayday : se::kPoorPayday, 0, kOwnPitch, 0.0f, 0.0f);
+            playSound(good ? se::kGoodPayday : se::kPoorPayday);
             return good ? 1 : 0;
         }
         case 1:
             Laptop_AddEntry(city->laptop, laptop_entry::kExpulsionOrder);
-            Sound_PlaySe(se::kNewNote, 0, kOwnPitch, 0.0f, 0.0f);
+            playSound(se::kNewNote);
             return 0;
         case 2:
             Laptop_AddEntry(city->laptop, laptop_entry::kResignationLetter);
@@ -3911,7 +3912,7 @@ namespace mm
             stay(thief);
             if (Person_IsAtBuilding(city, officer, thief) == 0)
                 break;
-            Sound_PlaySe(se::kThiefCaught, 0, kOwnPitch, 0.0f, 0.0f);
+            playSound(se::kThiefCaught);
             const GuestPtr<MapPerson> arrested = city->map->people + thief->person;
             arrested->schedState = schedule::kAsleep;
             arrested->activity = activity::kAsleep;
