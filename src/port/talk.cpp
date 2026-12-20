@@ -1123,7 +1123,7 @@ namespace mm
     }
 
     // The camera for a talk at building `object`: the target at the middle of its footprint, half a unit above the
-    // object's height (2.5 higher for type flag 0x10, a port: heights grow downwards); the eye at the target plus 0.4
+    // object's height (2.5 higher for type flag kPort, a port: heights grow downwards); the eye at the target plus 0.4
     // back along the view's direction (its open target minus eye, flattened and normalized). The original's frame is
     // reserved whole and its vectors and matrix kept at their offsets.
     void TalkView_PersonCamera(GuestPtr<TalkView> view, int object, GuestPtr<Vec4> target, GuestPtr<Vec4> eye)
@@ -1161,8 +1161,8 @@ namespace mm
 
     // The camera for a talk at building `object`, eye first. The target is the middle of the footprint at the
     // object's height, the eye an offset turned by the tile's facing (the matrix of its facing,
-    // translation row reset): the shared one (2.5 higher for type flag 0x10) for an object still being built
-    // (no flag 0x20), the type's own for a built one of a type with flag 0x4000. The target then takes the
+    // translation row reset): the shared one (2.5 higher for type flag kPort) for an object still being built
+    // (no flag kBuilt), the type's own for a built one of a type with flag kTalkEye. The target then takes the
     // eye's height. Other built ones use the person camera, which takes the target first.
     void TalkView_BuildingCamera(GuestPtr<TalkView> view, int object, GuestPtr<Vec4> eye, GuestPtr<Vec4> target)
     {
@@ -1352,7 +1352,7 @@ namespace mm
 
     // The person at record `person` is drawn in front of the camera at (0, 0.4, -3.65): the character class's draw slot
     // (drawAt slot) with an identity matrix moved there, the default colour and the view's animation slots. A class with
-    // flag 2 also gets the view's person model placed there first (and the person is then 0.15 higher).
+    // flag kSmallChild also gets the view's person model placed there first (and the person is then 0.15 higher).
     void TalkView_DrawPerson(GuestPtr<TalkView> view, int person)
     {
         port::GuestFrame<0xD0> frame;
@@ -1478,7 +1478,7 @@ namespace mm
     }
 
     // Draws a family member in the phone view: the draw packet of the view is appended, the local matrix is the standard one with
-    // its translation at (0, 0.4, -3.6); for a character class with flag 2 the view's person model gets the same place and is drawn
+    // its translation at (0, 0.4, -3.6); for a character class with flag kSmallChild the view's person model gets the same place and is drawn
     // with the default colour, and the local matrix rises by 0.15 (y less 0.15); the class's own drawAt slot then
     // draws the member with the matrix, the animation state (anim) and times (animTime) of the view; a first animation time of 0
     // puts the first slot to the idle animation 7.
@@ -1508,10 +1508,10 @@ namespace mm
             view->anim[0] = 7;
     }
 
-    // The building shown in a talk view. `byFamily` 0: `target` is a building (nothing is drawn when its record lacks flag 0x20),
+    // The building shown in a talk view. `byFamily` 0: `target` is a building (nothing is drawn when its record lacks flag kBuilt),
     // 1: a family, whose home type is used. The type's draw check (its isOpen slot: the type, the city and the
     // record, 0 for a family) says whether to draw; with no yes and the view not forced lit (forceLit) the type's node 0x150 is
-    // shown dimmed and nobody-at-home aware. Otherwise: type flag 0x8000 draws the type's built mesh (business model) with its
+    // shown dimmed and nobody-at-home aware. Otherwise: type flag kTalkShowsIt draws the type's built mesh (business model) with its
     // own rotation and position between the two light packets; 0x4000 (by family only) shows node 0x150 and else node 0x14F, each
     // dimmed (kTalkAsleepColour) when nobody is home and untinted (kDefaultColour) otherwise, its matrix reset to the camera spot (0, -0.16, -3.84).
     // The screen's Z is then cleared (mm_DmaList_QueueClearZ).
@@ -1591,7 +1591,7 @@ namespace mm
     // second model (awayModel) swaying with a phase of its own (dimmed when nobody is home); anyone else is drawn by
     // the character class's drawAt slot turned about y by the position, in the default colour for the highlighted slot
     // (the chosen one, else the cursor's) and a grey for the rest, with the view's person model first for a class with
-    // flag 2 (and the person then 0.15 higher). Up to four of them (and none left of -1) are counted for the name boxes
+    // flag kSmallChild (and the person then 0.15 higher). Up to four of them (and none left of -1) are counted for the name boxes
     // (nameBoxes) and frames (frames); unless the view is choosing, each gets its name (the member's given name, a
     // separator, then the surname) on a row that alternates, and a friendship frame of the member's band + 9 when
     // it has one. The original's frame is reserved whole.

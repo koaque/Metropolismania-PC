@@ -1519,7 +1519,7 @@ namespace mm
         ps2f footprintZ(uint32_t tile, ps2f half) { return worldZ(zOf(tile)) - half; }
     }
 
-    // Every object in view that is not drawn yet this frame (flag 4 marks it) has its type's drawPeople slot
+    // Every object in view that is not drawn yet this frame (flag kVisited marks it) has its type's drawPeople slot
     // called with the footprint's middle and the ground height, the facing, the city, the object, a part word
     // (0) and the draw mode (2, fog, when the camera distance + 1 is past the fog start, else 0).
     void CityRender_UpdatePeople(GuestPtr<CityMap> map, GuestPtr<CityScene> city)
@@ -1561,13 +1561,13 @@ namespace mm
             CharType_TickSlots();
     }
 
-    // The same walk for drawing the buildings: objects not marked yet and without flag 0x80 go through every object of
+    // The same walk for drawing the buildings: objects not marked yet and without flag kHidden go through every object of
     // their stack (bottom up, 0.8 higher for each above the first; heights grow downwards) with the type's draw slot, the
     // part word as in the collision walks (1 for the first, then 2; 3 or 4 for the top one, 0 alone), and the draw mode
     // that each instance passes to the model program (kVu1BuildingProgram reads it from the instance matrix's last word): 2 (fog per
     // vertex) when the camera is more than 10 above the ground (y below -10) or the object is past the fog start, 1 (clip
     // the triangles that cross the view volume instead of dropping them) when the camera is within the footprint's reach,
-    // else 0. A built object whose claim was met (flags 0x20 and 8) with a counting variant byte (up to 0x2D) also asks
+    // else 0. A built object whose claim was met (flags kBuilt and kClaimMet) with a counting variant byte (up to 0x2D) also asks
     // ClaimMetLayer for an instance at the highest object that counts.
     void CityRender_CollectObjects(GuestPtr<CityMap> map, GuestPtr<CityScene> city)
     {

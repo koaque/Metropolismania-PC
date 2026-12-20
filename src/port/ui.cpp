@@ -1938,7 +1938,7 @@ namespace mm
     // kStatusPanelGlyphs (two floats a digit, 10 blank): the month (the city's monthCount mod 12, plus 1), the year (the count over 12,
     // plus 1, with the frame words beside it moved 0xC0 outward or inward by the digits), the four digit population (the map's population),
     // and the signed three digit approval (the colour word by its size, 50 and 100 the limits, and a minus sign when negative). The alert
-    // (alert) is the city flag 4; the detail view (detail) is on in the city mode 2. With the detail view on, the timer (infoFrames, 960
+    // (alert) is the city flag kPopular; the detail view (detail) is on in the city mode 2. With the detail view on, the timer (infoFrames, 960
     // long) shows the stage target text for 480 frames and then the goal's remainder and the mission progress text, and the two money lines
     // go into the other text boxes. The marks shown (markCount) are the count of the city's stamina object times 20 over two million.
     void StatusPanel_Update(GuestPtr<StatusPanel> panel, GuestPtr<CityScene> city)
@@ -2265,7 +2265,7 @@ namespace mm
         }
     }
 
-    // Picking a building: one marked by an event (flag 0x200) queues event 0x106; otherwise the building menu opens
+    // Picking a building: one marked by an event (flag kInEvent) queues event 0x106; otherwise the building menu opens
     // (mode 0xA) for it, the cursor in mode 4 with its open timer at 30, and this frame's view gets its opening box
     // (openPickBox).
     void CityCursor_SelectTile(GuestPtr<CityCursor> cursor, int object, GuestPtr<CityScene> city)

@@ -133,11 +133,11 @@ namespace mm
         }
     }
 
-    // A building's claim, once per evaluation. While the claim is met (flag 8) or its meter maxed out (0x40) the
+    // A building's claim, once per evaluation. While the claim is met (flag kClaimMet) or its meter maxed out (kMeterMaxed) the
     // claim timer runs down; when it runs out a met claim just ends, a maxed one is settled (BldgClaims_Spread: returns 1 and
     // lowers the city's pending approval). Otherwise section C is re-checked while the map asks for it, and with
     // `rise` set the meter climbs: by the step, or by a tenth of the timer once that is ten steps or more. Past the
-    // low threshold BldgClaims_WeighNeighbours runs; at 255 the meter maxes out (flag 0x40, the timer set to the hold time). Moving up a
+    // low threshold BldgClaims_WeighNeighbours runs; at 255 the meter maxes out (flag kMeterMaxed, the timer set to the hold time). Moving up a
     // band lowers the pending approval (from band 0 only while approval is positive). Slot 0x18 means no claim:
     // BldgClaims_Pick then.
     int BldgClaims_Evaluate(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj, int rise)
@@ -235,7 +235,7 @@ namespace mm
     // Picks the building's claim: each claim of its type's list weighs its value among the nearby buildings
     // (mm_BldgClaims_CountNearby over the footprint widened by the claim's reach), or for id 0x32 its value while
     // the building has no entrance (0x4000). One is drawn by weight: it becomes the claim slot, its weight the
-    // claim timer, and a need not at its starting value marks the building (flag 2).
+    // claim timer, and a need not at its starting value marks the building (flag kNeedPartlyMet).
     void BldgClaims_Pick(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj)
     {
         port::GuestFrame<0x40> frame;
@@ -274,9 +274,9 @@ namespace mm
     }
 
     // The building's claim spreads to its neighbours: over a 13 x 13 grid of every other tile around its middle
-    // (weights at kClaimWeights), each building (type flag 8) met first there, and every object stacked on its tile,
+    // (weights at kClaimWeights), each building (type flag kFamilyMovesIn) met first there, and every object stacked on its tile,
     // whose own claim is the same (flag byte and id), above the low threshold, not in slot 0x18 and not maxed,
-    // has its meter raised by weight x spread step; at 0xFF it is maxed (flag 0x40, hold time). A claim rising a
+    // has its meter raised by weight x spread step; at 0xFF it is maxed (flag kMeterMaxed, hold time). A claim rising a
     // band costs a point of pending approval. Stops at the map's far rows.
     void BldgClaims_Spread(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj)
     {
@@ -381,9 +381,9 @@ namespace mm
     }
 
     // Re-checks the building's claim: below its timer value, a claim above the low threshold is met when nothing is
-    // missing any more, or (a claim of need not yet marked) is marked as met with flag 2; otherwise the timer takes
+    // missing any more, or (a claim of need not yet marked) is marked as met with flag kNeedPartlyMet; otherwise the timer takes
     // the value. Below the threshold the claim is dropped (slot 0x18). Above the timer value the timer follows,
-    // and a marked claim back at its start value loses flag 2.
+    // and a marked claim back at its start value loses flag kNeedPartlyMet.
     void BldgClaims_CheckMet(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj)
     {
         struct Locals

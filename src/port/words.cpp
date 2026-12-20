@@ -105,7 +105,7 @@ namespace mm
         return port::guestV0();
     }
 
-    // Person A stops following (flag 0x20).
+    // Person A stops following (flag kFollows).
     int WordsFn_StopFollowing(GuestPtr<WordsCtx> ctx)
     {
         ctx->personA->flags &= ~person_flag::kFollows;
@@ -215,7 +215,7 @@ namespace mm
     int WordsFn_BuildingNew(GuestPtr<WordsCtx> ctx) { return (buildingByArg(ctx)->flags & object_flag::kNewlyBuilt) != 0 ? 1 : 0; }
     int WordsFn_BuildingNeedPartlyMet(GuestPtr<WordsCtx> ctx) { return (buildingByArg(ctx)->flags & object_flag::kNeedPartlyMet) != 0 ? 1 : 0; }
 
-    // Whether person A (B with an argument) is ill today (flag 0x10, rolled each new day, mm_Person_Update).
+    // Whether person A (B with an argument) is ill today (flag kIllToday, rolled each new day, mm_Person_Update).
     int WordsFn_PersonIll(GuestPtr<WordsCtx> ctx)
     {
         const GuestPtr<MapPerson> person = ctx->arg != 0 ? ctx->personB : ctx->personA;
@@ -617,8 +617,8 @@ namespace mm
     int WordsFn_TalkEventAnswer(GuestPtr<WordsCtx> ctx) { return eventCallAnswer(ctx, 0); }
     int WordsFn_SystemEventAnswer(GuestPtr<WordsCtx> ctx) { return eventCallAnswer(ctx, 1); }
 
-    // Person A becomes actor `arg` of the talk's first event and building A takes part (flag 0x200). Not for a
-    // building with flag 0x40, and not over an actor at object 0 when object 0 has flag 0x200.
+    // Person A becomes actor `arg` of the talk's first event and building A takes part (flag kInEvent). Not for a
+    // building with flag kMeterMaxed, and not over an actor at object 0 when object 0 has flag kInEvent.
     int WordsFn_EventSetActor(GuestPtr<WordsCtx> ctx)
     {
         if (ctx->buildingA && (ctx->buildingA->flags & object_flag::kMeterMaxed) != 0)
@@ -712,7 +712,7 @@ namespace mm
     // has no entrance).
     int WordsFn_ClaimIsRoad(GuestPtr<WordsCtx> ctx) { return claimOf(buildingByArg(ctx)) == kRoadClaim ? 1 : 0; }
 
-    // Whether family A may apply: always while the city is popular (flag 4), and with stage flag 2 when
+    // Whether family A may apply: always while the city is popular (flag kPopular), and with stage flag kEveryoneFriend when
     // mm_Family_CanApply agrees.
     int WordsFn_CanApply(GuestPtr<WordsCtx> ctx)
     {
@@ -835,8 +835,8 @@ namespace mm
         return (who.family + who.member) % 12 == ctx->city->monthCount % 12 ? 1 : 0;
     }
 
-    // The building's state (B with an argument, else A): 0 without one, 3 with its claim met (flag 8), 4 with its
-    // meter maxed (flag 0x40), else its claim meter level.
+    // The building's state (B with an argument, else A): 0 without one, 3 with its claim met (flag kClaimMet), 4 with its
+    // meter maxed (flag kMeterMaxed), else its claim meter level.
     int WordsFn_BuildingState(GuestPtr<WordsCtx> ctx)
     {
         const GuestPtr<MapObject> building = buildingByArg(ctx);
@@ -859,7 +859,7 @@ namespace mm
     }
 
     // The target of person A (or B): 0 none, 1 a building other than their home, else whether the type of
-    // building A (or B) has flag 0x20 (an entrance).
+    // building A (or B) has flag kEntrance (an entrance).
     int WordsFn_WorksAtHome(GuestPtr<WordsCtx> ctx)
     {
         const GuestPtr<MapPerson> person = personByArg(ctx);
@@ -871,7 +871,7 @@ namespace mm
     }
 
     // Where person A (or B) heads: 0 without a person, 3 nowhere, 0 home, 1 to their target, else 2 or 3 by the
-    // destination type's flag 0x40.
+    // destination type's flag kPeopleInside.
     int WordsFn_PersonHeading(GuestPtr<WordsCtx> ctx)
     {
         const GuestPtr<MapPerson> person = personByArg(ctx);
@@ -888,7 +888,7 @@ namespace mm
     }
 
     // Where person A (or B) is: 1 without a person, 3 outside, 0 in their target, 1 at home, else 2 or 3 by the
-    // type flag 0x40 of the building they are in.
+    // type flag kPeopleInside of the building they are in.
     int WordsFn_PersonWhere(GuestPtr<WordsCtx> ctx)
     {
         const GuestPtr<MapPerson> person = personByArg(ctx);
@@ -1041,8 +1041,8 @@ namespace mm
     }
 
     // Where person A (or B) stands: 1 without a person, 0 off any building of theirs or inside another one, at
-    // their home 1 (or 2 when it is their target, its type has flag 0x20 and building B is open), 2 at their
-    // target, 3 at a building whose type has flag 0x40, else 0. Without an argument building B and type B become
+    // their home 1 (or 2 when it is their target, its type has flag kEntrance and building B is open), 2 at their
+    // target, 3 at a building whose type has flag kPeopleInside, else 0. Without an argument building B and type B become
     // the building stood at.
     int WordsFn_PersonAtBuilding(GuestPtr<WordsCtx> ctx)
     {

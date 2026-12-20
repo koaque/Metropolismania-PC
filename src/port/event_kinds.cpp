@@ -395,7 +395,7 @@ namespace mm
 
     // ---- advertise
 
-    // The person's home is their own shop, of category 7 or 9 (not type 0x100), and unless it is newly built (flag 0x100:
+    // The person's home is their own shop, of category 7 or 9 (not type 0x100), and unless it is newly built (flag kNewlyBuilt:
     // then any month), (family + member) % 12 is this month.
     int EvAdvertise_Check(GuestPtr<EventData>, GuestPtr<CityScene> city, GuestPtr<MapPerson> person)
     {
@@ -2400,7 +2400,7 @@ namespace mm
         }
     }
 
-    // The parent stops following unless they lead the child home (flag 0x200), the child stops following the player (it goes on after the
+    // The parent stops following unless they lead the child home (flag kLeads), the child stops following the player (it goes on after the
     // parent); their home is released.
     void EvMissingChildren_End(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
@@ -3993,7 +3993,7 @@ namespace mm
         }
     }
 
-    // The four buildings are released; the thief's flat and the police station are left with their claim meter maxed (flag 0x40, claim
+    // The four buildings are released; the thief's flat and the police station are left with their claim meter maxed (flag kMeterMaxed, claim
     // timer 1): both families are gone.
     void EvThief_End(GuestPtr<EventData> data, GuestPtr<CityScene> city)
     {
@@ -4046,7 +4046,7 @@ namespace mm
 
     // ---- three unsatisfied
 
-    // Three different kinds of claim unmet at once on buildings of type flag 8 (claim slot 0x18 =
+    // Three different kinds of claim unmet at once on buildings of type flag kFamilyMovesIn (claim slot 0x18 =
     // none), counting the claim kinds in the claim section entries.
     int EvThreeUnsatisfied_Check(GuestPtr<EventData>, GuestPtr<CityScene> city)
     {

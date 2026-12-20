@@ -292,7 +292,7 @@ namespace mm
         return globals::soundCmdSent != globals::soundCmdIndex;
     }
 
-    // City music, every frame while music plays: the mood follows the city (flag 4: 1; approval below 0: 2;
+    // City music, every frame while music plays: the mood follows the city (flag kPopular: 1; approval below 0: 2;
     // else 0), and a change of mood fades the music out. When the driver reports the sequence over, the next
     // one starts: in the mood-7 city mode with mood 0 the current track again; otherwise mood 0 moves on to
     // the next enabled track, moods 1 to 3 have their own banks (3, 4, 5, played once).
@@ -1068,7 +1068,7 @@ namespace mm
         globals::ambienceEnabled = 1;
     }
 
-    // The vehicles on a tile (people whose class has flag 1 and whose target is set), unless the tile's object
+    // The vehicles on a tile (people whose class has flag kVehicle and whose target is set), unless the tile's object
     // already has a request this frame (owner: object id, group 1): each sounds its engine (0x18) at a pitch of
     // 200 per 40 of speed, and while `horn` is still set, a one-in-four chance of the horn (0x1A) uses it up.
     // Returns what is left of `horn`.
@@ -1104,7 +1104,7 @@ namespace mm
 
     // A building object's ambient sound this frame, as a state word: the low byte is the sound (0xFF none), 0x100
     // marks the part of its window after the lead, 0x200 a built object, 0x400 the type's own sound. Only
-    // types with flag 0x40 have one, and each object counts once per frame (object flag 4; again gives 0x4FF).
+    // types with flag kPeopleInside have one, and each object counts once per frame (object flag kVisited; again gives 0x4FF).
     // Built objects play the type's sound; one being built plays sound 6 in its third stage of
     // work (variant 16 to 23); the sound's schedule decides
     // whether it plays now (see SeSound::schedule). "Occupied" is open (the type's isOpen slot) with people in.
@@ -1311,7 +1311,7 @@ namespace mm
     //  - the building object's ambient sound (mm_Se_BuildingSoundState) from its footprint's middle, group 2;
     //  - the terrain sound (mm_Se_PickTerrainAmbience) for what stands there: 1 outside the map, else the kind
     //    table by the object's byte look[4] (wasteland's weed row; the low byte of entranceTile on buildings, read all the
-    //    same), then 2 for types 2-4, 3 for type flag 0x80, 5 for flag 0x40; group 3;
+    //    same), then 2 for types 2-4, 3 for type flag kField, 5 for flag kPeopleInside; group 3;
     //  - within 8 tiles, with the listener on the ground, the vehicles on its four tiles. The horn is allowed once,
     //    when the clock is at the month's five-minute slot of the hour or half an hour after it.
     // Then the objects' once-per-frame marks are cleared, and at 17:00 a city of 100 people or more with five
@@ -1806,7 +1806,7 @@ namespace mm
 
     // The sound for a character typed in a message: the code picks a voice (0x3F for 0x14, 0xA, 8, 6 and 1 to 4, else
     // 0x13) and its pitch (+300 for 0x14, -300 for 0xA and 9, -100 for 8 and 7, +100 for 1 to 4, else 0). A voice owned
-    // by its caller (table flag 0x10) takes the next owner id (counted up, back to 0 at 0xFF); otherwise it has none.
+    // by its caller (table flag kOwned) takes the next owner id (counted up, back to 0 at 0xFF); otherwise it has none.
     void Se_PlayMessageSound(char code)
     {
         uint8_t sound = 0x13;

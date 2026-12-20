@@ -205,7 +205,7 @@ namespace mm
         return kNoTile;
     }
 
-    // Whether a building of type flag 8 stands on the blocks beyond `side` of a footprint, up to two blocks
+    // Whether a building of type flag kFamilyMovesIn stands on the blocks beyond `side` of a footprint, up to two blocks
     // out; a walkable tile in between ends the search.
     int BldgType_BuildingBeyondSide(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, int x, int z, int side)
     {
@@ -241,7 +241,7 @@ namespace mm
     }
 
     // The colour of `person` (or of the player, whose position passes for one): the light (mm_BldgType_LightAt, called
-    // directly) of the first lit object (flag 0x10: street lamps, open businesses after dark) on the person's tile or
+    // directly) of the first lit object (flag kLit: street lamps, open businesses after dark) on the person's tile or
     // on the four tiles beside the block (north, east, south, west); otherwise untinted with w 0. (The original also
     // fetches a fifth tile, from past the end of its offset table, and never looks at it.)
     void BldgType_PersonLight(GuestPtr<BuildingType> btype, GuestPtr<Vec4> colour, GuestPtr<MapPerson> person, GuestPtr<CityScene> city)
@@ -269,7 +269,7 @@ namespace mm
     }
 
     // The base drawPeople slot: the people at a building, each one's colour (mm_BldgType_PersonLight), then its
-    // character class's draw slot at its position and heading, in pose 6 (flag 0x40), 1 (running, 0x80) or 0.
+    // character class's draw slot at its position and heading, in pose 6 (flag kUmbrella), 1 (flag kRuns) or 0.
     void BldgType_DrawPeople(GuestPtr<BuildingType> btype, int, GuestPtr<CityScene> city, GuestPtr<MapObject> obj,
                                  GuestPtr<uint32_t>, int mode, GuestPtr<MapPerson> people)
     {
@@ -314,8 +314,8 @@ namespace mm
     void BldgType_Animate(GuestPtr<BuildingType>) {}
 
     // Whether a building type is open now: between its opening and closing minute, the clock shifted by the
-    // object's id (so neighbours do not all open at once); never on a holiday (city flag 2) for types with
-    // flag 0x2000.
+    // object's id (so neighbours do not all open at once); never on a holiday (city flag kHolidayMonth) for types with
+    // flag kHolidays.
     int BldgType_IsOpenAt(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj)
     {
         int open = 1;
@@ -396,7 +396,7 @@ namespace mm
     }
 
     // One person at a building, drawn by its character class's draw slot in the light of mm_BldgType_PersonLight, at
-    // its own position and heading, in pose 6 (flag 0x40), 1 (flag 0x80) or 0.
+    // its own position and heading, in pose 6 (flag kUmbrella), 1 (flag kRuns) or 0.
     void BldgType_DrawPerson(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject>, GuestPtr<MapPerson> person, int mode)
     {
         port::GuestFrame<0x80> frame;
@@ -493,11 +493,11 @@ namespace mm
     }
 
     // A building part each tick (the type's tick slot). The main part (its tile's first object) finds its entrance tile
-    // (entranceTile) and side; unless the type has flag 0x20 and the second entrance test fails, the side is then set
+    // (entranceTile) and side; unless the type has flag kEntrance and the second entrance test fails, the side is then set
     // from where the footprint sits in the 4-tile grid of road blocks, and kept as the tile's facing. The ground under
     // the footprint is levelled: lowered ground (above 0) to 0.1, raised ground onto a multiple of 0.5 (with fmodf),
     // and the geometry around it rebuilt when that changed it. Other parts take the main part's entrance tile. A built
-    // part (flag 0x20) clears occupants from 23:00:01, between 6:00 and 7:00 drops flag 0x100 (newly built; minimap
+    // part (flag kBuilt) clears occupants from 23:00:01, between 6:00 and 7:00 drops flag kNewlyBuilt (newly built; minimap
     // colour 5), and returns mm_BldgClaims_Evaluate's result; a part being built counts its work (variant) up from 7:00
     // to 18:59, and at 24 it is built and new (flags 0x120) and the count starts again. Last, the minimap colour by the
     // claim meter's level (2: 10, 1: 9, else 5). The original's frame is reserved whole: the side and the rectangle are
@@ -632,7 +632,7 @@ namespace mm
 
     int Bldg_RayHit(GuestPtr<BuildingType>) { return 1; }
 
-    // Built buildings (flag 0x20) of type flag 0x800: the people standing in it (or outside, on it) are sorted into
+    // Built buildings (flag kBuilt) of type flag kPeopleSpots: the people standing in it (or outside, on it) are sorted into
     // four groups, by vehicles and by whether this is their home: 0 residents living here, 1 other
     // residents, 2 vehicles of this building, 3 other vehicles. Each group has room for `groupSpots[group]` people (up
     // to four) that are placed at the type's people spots for its facing (x, y, z, a heading added to the facing's),
@@ -1231,7 +1231,7 @@ namespace mm
     }
 
     // Small goods: their props mesh, on lowered ground at the drawn bottom's height (Map_BottomHeight) unless the type
-    // has flag 1. At night (before 4:00 or from 17:00) the colour's last word becomes the integer 12.
+    // has flag kLeveled. At night (before 4:00 or from 17:00) the colour's last word becomes the integer 12.
     void BldgSmallGoods_Draw(GuestPtr<BuildingType> btype, int facing, GuestPtr<CityScene> city, GuestPtr<MapObject> obj,
                              GuestPtr<uint32_t>, int mode, ps2f x, ps2f y, ps2f z)
     {
@@ -1266,7 +1266,7 @@ namespace mm
         }
     }
 
-    // Small goods: the facing from the entrance search, and for a type with flag 1 the ground under it settles
+    // Small goods: the facing from the entrance search, and for a type with flag kLeveled the ground under it settles
     // (lowered ground to 0.1) and the area around it is rebuilt; then the minimap shows it (colour 1).
     int BldgSmallGoods_Tick(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj)
     {
@@ -1458,7 +1458,7 @@ namespace mm
         drawRide(btype, time, globals::ranchModelB, globals::ranchTime);
     }
 
-    // The ranch: while being built its plain part from the city parts model, once built (flag 0x20) the ranch models (the first always, then one
+    // The ranch: while being built its plain part from the city parts model, once built (flag kBuilt) the ranch models (the first always, then one
     // of two by the type's isOpen answer), each at the building's place.
     void BldgRanch_Draw(GuestPtr<BuildingType> btype, int facing, GuestPtr<CityScene> city, GuestPtr<MapObject> obj,
                         GuestPtr<uint32_t>, int mode, ps2f x, ps2f y, ps2f z)
@@ -1765,7 +1765,7 @@ namespace mm
     }
 
     // A road piece: its mesh under the facing 0 matrix (a half turn). Street lamps (four meshes from the type's
-    // lampMesh) are drawn lit (colour w word 12, object flag 0x10) after dark, each block a little later than the last;
+    // lampMesh) are drawn lit (colour w word 12, object flag kLit) after dark, each block a little later than the last;
     // traffic lights (five meshes from lightMesh) are drawn lit as two signal meshes chosen by the light phase (the
     // city's trafficPhase, 0..3) from the table at kRoadSignalMeshes, the second under the facing 3 matrix.
     void BldgRoad_Draw(GuestPtr<BuildingType> btype, int, GuestPtr<CityScene> city, GuestPtr<MapObject> obj,
@@ -1913,7 +1913,7 @@ namespace mm
     }
 
     // A road: with the city flag 8 off its people are drawn as in a building (BldgType_DrawPeople); with it on, the
-    // residents that are neither class flag 1 nor person flag 0x100 are gathered by person index (up to four are drawn)
+    // residents that are neither class flag kVehicle nor person flag kWalking are gathered by person index (up to four are drawn)
     // and placed on the road by its shape (the corner table at kRoadShapeCorners, 4 slots a shape) in pose 8, each at its ground
     // height facing the table's way; the others are drawn as occupants.
     void BldgRoad_DrawPeople(GuestPtr<BuildingType> btype, int facing, GuestPtr<CityScene> city, GuestPtr<MapObject> obj,
@@ -1994,7 +1994,7 @@ namespace mm
         return btype;
     }
 
-    // Leveled ground: the type's mesh, when the object's flag 1 is set.
+    // Leveled ground: the type's mesh, when the object's flag kHighlight is set.
     void BldgLeveled_Draw(GuestPtr<BuildingType> btype, int facing, GuestPtr<CityScene>, GuestPtr<MapObject> obj,
                           GuestPtr<uint32_t>, int mode, ps2f x, ps2f y, ps2f z)
     {
@@ -2009,10 +2009,10 @@ namespace mm
     }
 
     // Whether leveled ground can go on an area of `size` at (x, z): the ring around it is counted per side, how
-    // many of the `size` tiles along each side carry an object of a type with flag 2, with flag 0x40, and
+    // many of the `size` tiles along each side carry an object of a type with flag kWalkable, with flag kPeopleInside, and
     // that are not roads (type 3). Sides that are full count; which sides are needed depends on how long applicants
-    // have waited (CityMap.applicantWait): below 2 two sides of flag 2 or 0x40 (and with `needsFlag2`, one of flag 2), 2 the same
-    // or one of flag 2 with another not road, above that any two sides of the three kinds with one of flag 2 or 0x40.
+    // have waited (CityMap.applicantWait): below 2 two sides of flag kWalkable or kPeopleInside (and with `needsFlag2`, one of flag kWalkable), 2 the same
+    // or one of flag kWalkable with another not road, above that any two sides of the three kinds with one of flag kWalkable or kPeopleInside.
     int BldgLeveled_CheckArea(GuestPtr<BuildingType>, GuestPtr<CityScene> city, int x, int z, int size, int needsFlag2)
     {
         int stop[4] = {}, flag2[4] = {}, notRoad[4] = {};
@@ -2056,7 +2056,7 @@ namespace mm
 
     // Leveled ground: openSize (the side of the open square of leveled land from here) takes the smallest of the
     // neighbours' (x + 1, z), (x + 1, z + 1) and (x, z + 1) that are leveled ground at the same height (else 0), plus
-    // one while the object has no flag 1. The ground settles (lowered ground to 0.05), and every waiting applicant
+    // one while the object has no flag kHighlight. The ground settles (lowered ground to 0.05), and every waiting applicant
     // (state 2) whose home would fit (its size within that word, CheckArea and Map_CanPlace) gets the area
     // highlighted and its state 3 with this tile. The minimap shows it (colour 4).
     int BldgLeveled_Tick(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj)

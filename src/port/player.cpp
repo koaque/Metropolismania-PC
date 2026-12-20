@@ -104,7 +104,7 @@ namespace mm
 
     // The player's footsteps (mm_Se_PlayVariant), on frames 10 and 30 of animations 4-7 and frame 10 of
     // animations 8-11 (3), and only on the ground (jump speed 0..0.01). For 4-7, in the water (at or under the water
-    // level) gives 4; on dry ground the object on the tile decides: a road (type 4) or a type with flag 0x40 gives 0,
+    // level) gives 4; on dry ground the object on the tile decides: a road (type 4) or a type with flag kPeopleInside gives 0,
     // type 2 (wasteland) with weeds (look[4], read as entranceTile's low byte) at 1..9 gives 2, anything else 1. In
     // snow (weather 3) from 3:00 to 23:00, 0 becomes 1.
     void Player_PlayFootstep(GuestPtr<Player> player, GuestPtr<CityScene> city)
@@ -176,10 +176,10 @@ namespace mm
     }
 
     // What the player points at. A kept target is dropped when it is gone (an empty record, a person not
-    // found on its tile or inside a building with flag 0x40) or after 30 frames more than pi/8 off the
+    // found on its tile or inside a building with flag kPeopleInside) or after 30 frames more than pi/8 off the
     // player's heading. Then a ray steps from the player along the heading (kPickStep turned by it) towards a
     // point 8 ahead, tile by tile, until it leaves the map or reaches that point's tile: an object of a
-    // type with flag 0x40 it hits (mm_MapObj_RayHit) becomes the target; on other tiles, while walking (mode
+    // type with flag kPeopleInside it hits (mm_MapObj_RayHit) becomes the target; on other tiles, while walking (mode
     // 0), the nearest resident whose distance to the ray is at most 0.3 and who is less than 10 away. The
     // city cursor is then set to the target.
     void Player_PickTarget(GuestPtr<Player> player, GuestPtr<CityScene> city)

@@ -248,7 +248,7 @@ namespace mm
         return count;
     }
 
-    // The home of a family: an object of a type that has people inside (type flag 0x40) whose family is
+    // The home of a family: an object of a type that has people inside (type flag kPeopleInside) whose family is
     // `family`. Record 0 is not searched.
     GuestPtr<MapObject> Map_FindFamilyHome(GuestPtr<CityMap> map, uint16_t family)
     {
@@ -283,8 +283,8 @@ namespace mm
 
     // Whether `type` can stand at (x, z): 1 yes, 2 when its type rule forbids the tile, 0 when its footprint leaves the
     // map, the map holds 0x3F80 objects, the neighbours forbid it (mm_Placement_CheckNeighbours, which also widens
-    // `rect`), or a footprint tile's object is of the same type, locked (flag 1), of a type without flag 4, on ground
-    // that is not lowered (at or below 0) for a type with flag 0x10 (a port stands in the water), or refused by the
+    // `rect`), or a footprint tile's object is of the same type, locked (flag kHighlight), of a type without flag kBuildOver, on ground
+    // that is not lowered (at or below 0) for a type with flag kPort (a port stands in the water), or refused by the
     // type (acceptsOn slot). Other than wasteland (2) and leveled land (3), a type placed under the water (deeper than
     // 0.5; heights grow downwards) also needs dry ground beside it (mm_Placement_LandBeside).
     int Map_CheckPlacement(GuestPtr<CityMap> map, uint32_t type, int x, int z, GuestPtr<TileRect> rect)
@@ -419,9 +419,9 @@ namespace mm
     }
 
     // A tile's four corner heights (verts 0..3: the corners towards (x-1, z-1), (x+1, z-1), (x+1, z+1) and
-    // (x-1, z+1)), from the 3 x 3 block of heights around it (edges clamped). A tile with flag 8 is flat at its
-    // own height. Otherwise each corner is the mean of the four tiles sharing it, or, for a tile with flag 0x10,
-    // the mean of those that also have flag 0x10, summed in the vertex itself one tile at a time.
+    // (x-1, z+1)), from the 3 x 3 block of heights around it (edges clamped). A tile with flag kLeveled is flat at its
+    // own height. Otherwise each corner is the mean of the four tiles sharing it, or, for a tile with flag kWalkable,
+    // the mean of those that also have flag kWalkable, summed in the vertex itself one tile at a time.
     void Map_UpdateTileGeometry(GuestPtr<CityMap> map, int x, int z)
     {
         x = clampToMap(x);
@@ -472,9 +472,9 @@ namespace mm
 
     // Places a new `type` object for `owner` at (x, z): the next free object record (the search wraps from 0x3F80
     // to 1 and gives record 0 after 0x3F81 tries) is filled (MapObj_Init) and covers the size x size block. Each
-    // tile's old object is deleted, the tile points at the new one, keeps only flag 0x20 and gains 8 (type flag 1)
-    // or 0x10 (type flag 2). The block is levelled to the mean over its tiles of each one's average neighbour
-    // height (the eight around it that are on the map), and the corner tile gets flag 1. Returns the record.
+    // tile's old object is deleted, the tile points at the new one, keeps only flag kSea and gains kLeveled or
+    // kWalkable from a type with the flag of that name. The block is levelled to the mean over its tiles of each one's average neighbour
+    // height (the eight around it that are on the map), and the corner tile gets flag kCorner. Returns the record.
     int Map_CreateObject(GuestPtr<CityMap> map, int owner, int type, int x, int z)
     {
         const int corner = tileOf(x, z);
@@ -689,7 +689,7 @@ namespace mm
 
     // Clears an object off the map: its people (its own list and everyone tied to it), then, unless it is wasteland
     // (type 2), its tile link and footprint, whose tiles take the first object left on its tile; the record is
-    // deleted, and a footprint left empty is filled with wasteland. A type with flag 8 marks the objects
+    // deleted, and a footprint left empty is filled with wasteland. A type with flag kFamilyMovesIn marks the objects
     // changed.
     void CityMap_ClearObject(GuestPtr<CityMap> map, int object)
     {
@@ -821,7 +821,7 @@ namespace mm
 
     // Every object that stands in the scan's current column of 128 (tickSlice, stepping through 128 stripes; the scan is
     // 0x3F80 records) asks its building type (tick slot, with the "any flag-8 object" word) whether it falls down; if
-    // so, a sound is requested (unless the type is flag 0x80), the minimap plots the lot, the object is removed (the map's
+    // so, a sound is requested (unless the type is flag kField), the minimap plots the lot, the object is removed (the map's
     // clearObject slot) and rubble is laid where it stood. After the scan has covered all 128 columns the flag-8 count and the
     // approval it gave drop by one, the applicants' counter is reset when nobody waits or the clock is outside
     // 7:36..18:12 (or counts to 4 then wraps), and the claim re-check counter counts down.
@@ -947,7 +947,7 @@ namespace mm
     }
 
     // Fills object record `object` for a new `type` object owned by `owner` (a family) on `tile` and runs the
-    // type's initRecord slot, then counts it the way MapObj_Delete uncounts it: a type with flag 8 adds to
+    // type's initRecord slot, then counts it the way MapObj_Delete uncounts it: a type with flag kFamilyMovesIn adds to
     // the flag-8 objects and this period's history entry (up to 255) and marks the objects changed, one with flag
     // 2 starts the refresh delay (129 ticks); the object goes into its claim section's tile lists, the object
     // count and its category count.
@@ -1146,7 +1146,7 @@ namespace mm
 
     // A building goes. Its people (home = object) are taken off the tile they stand on and freed (charType 0);
     // for residents (not vehicles) the building they were heading for loses one from headingHere,
-    // the one they were in (a type with flag 0x40) one from occupants, and the population drops. Everyone else in it
+    // the one they were in (a type with flag kPeopleInside) one from occupants, and the population drops. Everyone else in it
     // is put outside, and targets and destinations naming it are cleared. If one of its own went, the building's
     // family moves away.
     void MapPeople_RemoveForObject(GuestPtr<CityMap> map, uint32_t object)
@@ -1280,7 +1280,7 @@ namespace mm
         return person;
     }
 
-    // Marks every person in the list removed (flag 0x800) and empties the list.
+    // Marks every person in the list removed (flag kOffTile) and empties the list.
     void People_RemoveChain(GuestPtr<CityMap> map, GuestPtr<uint16_t> head)
     {
         while (*head != kNoPerson)
@@ -1475,7 +1475,7 @@ namespace mm
     }
 
     // Unpacks the save buffer into the tiles, rebuilds every tile's corner heights, frees the buffer, and recounts the buildings
-    // per category from the objects (category 4 only without type flag 0x80; category 5 of size 3 and up also counted apart).
+    // per category from the objects (category 4 only without type flag kField; category 5 of size 3 and up also counted apart).
     void MapSave_UnpackTiles(GuestPtr<CityMap> map)
     {
         for (int i = 0; i < kMapTiles; ++i)

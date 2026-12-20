@@ -187,7 +187,7 @@ namespace mm
     }
 
     // After an event's claims are removed (mm_Event_RemoveClaims): the buildings in the 80 tile lists whose chosen claim
-    // now has id 0 (the removed one) drop it: meter 0, claim slot 0x18 (none), flags 8 and 0x40 cleared. Those already
+    // now has id 0 (the removed one) drop it: meter 0, claim slot 0x18 (none), flags kClaimMet and kMeterMaxed cleared. Those already
     // at slot 0x18 are left.
     void Event_DropRemovedClaims(GuestPtr<CityScene> city)
     {
@@ -1391,7 +1391,7 @@ namespace mm
         }
     }
 
-    // The actor leaves any building and follows the player from now on (person flag 0x20 with nobody in follow). The result is v0 as
+    // The actor leaves any building and follows the player from now on (person flag kFollows with nobody in follow). The result is v0 as
     // the original leaves it: the building record when they were inside one, else v0 as it came in.
     int EvActor_FollowPlayer(GuestPtr<CityScene> city, GuestPtr<ActorRef> actor)
     {
@@ -1424,7 +1424,7 @@ namespace mm
         return v0;
     }
 
-    // The actor leaves any building and stands still (flags 0x80, runs, and 0x100, walks, cleared).
+    // The actor leaves any building and stands still (flags kRuns and kWalking cleared).
     void EvActor_Stand(GuestPtr<CityScene> city, GuestPtr<ActorRef> actor)
     {
         const GuestPtr<MapPerson> person = city->map->people + actor->person;
@@ -1449,7 +1449,7 @@ namespace mm
         return PhoneCall_Post(city->phoneCalls, actor->person, actor->family, actor->member, 0);
     }
 
-    // Whether there is a shop (type flag 0x40) with a walkable entrance, other than the person's home, that the
+    // Whether there is a shop (type flag kPeopleInside) with a walkable entrance, other than the person's home, that the
     // person is not within 5 tiles of (the shop at the entrance tile, its footprint widened by 5).
     int EvActor_FindShop(GuestPtr<CityScene> city, GuestPtr<MapPerson> person)
     {
@@ -1496,7 +1496,7 @@ namespace mm
         }
     }
 
-    // Moves the actor (or, for a person with flag 4, the vehicle heading for them) into the target building. From
+    // Moves the actor (or, for a person with flag kAwayByCar, the vehicle heading for them) into the target building. From
     // another building it leaves that one first; from outside it must stand on a building, which becomes its
     // destination. Returns 1 when it is in (or was already), 0 when it cannot go in yet.
     int EvActor_MoveTo(GuestPtr<CityScene> city, GuestPtr<ActorRef> actor, GuestPtr<ActorRef> target, int arrive)
@@ -1538,7 +1538,7 @@ namespace mm
     }
 
     // The actor walks about town, from shop to shop. In the first minute of the day the person takes the weather flag. Outside or at
-    // home, the person goes into a shop away from them: tile lists from a random one on (64 tries), the first shop (type flag 0x40)
+    // home, the person goes into a shop away from them: tile lists from a random one on (64 tries), the first shop (type flag kPeopleInside)
     // with a walkable entrance, not their home, that they are not within 5 tiles of; none found leaves them outside.
     void EvActor_Wander(GuestPtr<CityScene> city, GuestPtr<ActorRef> actor)
     {

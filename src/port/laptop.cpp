@@ -1224,7 +1224,7 @@ namespace mm
     // The effect page's input (pads repeated, pressed, held): up and down pick the effect (0 to 0x47, wrapping),
     // the note moves within 0..0x7F (reset to 0x3C), the pitch by 10 within +-0x4000 (reset to 0), the pan within
     // -10..10 and the distance within 0..16 (both reset with their two keys held). Pressing 0x40 plays the effect
-    // (with the key held instead for effects whose flag 0x10 is clear at kSoundTable), 0x10 stops it. Returns 1 when
+    // (with the key held instead for effects whose flag kOwned is clear at kSoundTable), 0x10 stops it. Returns 1 when
     // the page changed.
     int SoundTest_SePage(GuestPtr<TitleScene> scene, uint32_t repeated, uint32_t pressed, uint32_t held)
     {

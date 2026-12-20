@@ -258,7 +258,7 @@ namespace mm
         return person->target;
     }
 
-    // A farmer's field, kept in its target field. The current one stands while it is a field (type flag 0x80) of
+    // A farmer's field, kept in its target field. The current one stands while it is a field (type flag kField) of
     // the person's family with its claim meter below 120. Otherwise, around home (the farm; 24 offsets, fieldBlockStepX and
     // fieldBlockStepZ): a field of the family with the meter below 60 is taken, or, where the four tiles of the block (fieldTileStepX
     // and fieldTileStepZ) are ground, wasteland or type 10 lying flat (corners within 0.05), a new field of the farm type's
@@ -321,7 +321,7 @@ namespace mm
     }
 
     // A resident's tick. The talk status ticks (status), the cooldown runs down, and while the city has
-    // flag 4 the introduction calls go on: when the tick count reaches the next call's, the family this resident
+    // flag kPopular the introduction calls go on: when the tick count reaches the next call's, the family this resident
     // introduces phones about moving in, provided it can apply, the applicants have room (under 32) and its type
     // phones (callFlags bit 7); each call lowers the city's pending approval, and after four they stop. The wait
     // grows by one tick after every try.
@@ -360,8 +360,8 @@ namespace mm
 
     // On every 8th frame (by the person's index), turns the person towards the middle of the building on
     // the tile it walks to and moves it one step along its facing (VU0, the matrix times the step vector): the
-    // class's walking speed plus (index & 3) / 2000, times 8, doubled while running (flag 0x80). A person that
-    // left `tile` is unlinked from it, unless flag 0x800 holds it there. The heading follows the facing.
+    // class's walking speed plus (index & 3) / 2000, times 8, doubled while running (flag kRuns). A person that
+    // left `tile` is unlinked from it, unless flag kOffTile holds it there. The heading follows the facing.
     void Person_UpdatePose(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> person, int, int tile)
     {
         using namespace vu0;
@@ -672,8 +672,8 @@ namespace mm
     }
 
     // Takes a child to daycare: a daycare-age child of the family at home (a resident in schedule state 2) heads for
-    // their target (or their school, mm_Person_TargetSchool) and follows the person (flag 0x20), who leads them
-    // (flag 0x200). Returns the target, 0x3F80 when nobody fits.
+    // their target (or their school, mm_Person_TargetSchool) and follows the person (flag kFollows), who leads them
+    // (flag kLeads). Returns the target, 0x3F80 when nobody fits.
     int16_t Person_TakeToDaycare(GuestPtr<CityScene> city, GuestPtr<MapPerson> person)
     {
         port::GuestLocal<uint16_t> cursor;
@@ -728,8 +728,8 @@ namespace mm
         return on->id == target->object ? 1 : 0;
     }
 
-    // Whether the actor stands on a building of theirs that does not keep its people inside (type flag 0x40),
-    // never while flag 4 is set.
+    // Whether the actor stands on a building of theirs that does not keep its people inside (type flag kPeopleInside),
+    // never while flag kAwayByCar is set.
     int Person_IsOnOpenTile(GuestPtr<CityScene> city, GuestPtr<ActorRef> actor)
     {
         const GuestPtr<CityMap> map = city->map;
@@ -751,7 +751,7 @@ namespace mm
         return sdk::sqrtf(dx * dx + dz * dz);
     }
 
-    // The person leaves the building they are in: a building that keeps its people inside (type flag 0x40) has
+    // The person leaves the building they are in: a building that keeps its people inside (type flag kPeopleInside) has
     // one occupant fewer, unless it is their home or their target. The walk restarts (tiles 0x4000).
     void Person_ExitBuilding(GuestPtr<CityScene> city, GuestPtr<MapPerson> person)
     {
@@ -783,7 +783,7 @@ namespace mm
         return on->id != obj->id ? 1 : 0;
     }
 
-    // A shop for someone at (x, z): tile lists from a random one on (64 tries), a shop (type flag 0x40) with a
+    // A shop for someone at (x, z): tile lists from a random one on (64 tries), a shop (type flag kPeopleInside) with a
     // walkable entrance 5 to 9 tiles away (along x plus along z), taken with a one-in-three chance. 0x3F80 for none.
     uint16_t Person_PickShopNearby(GuestPtr<CityScene> city, GuestPtr<MapPerson>, int x, int z)
     {
@@ -832,7 +832,7 @@ namespace mm
     }
 
     // Picks a child up from daycare: at the building on tile (x, z), unless it is home, a daycare-age child of the
-    // family (schedule state 2) follows the person, who leads (flag 0x200), and home is the target. Otherwise the first
+    // family (schedule state 2) follows the person, who leads (flag kLeads), and home is the target. Otherwise the first
     // daycare with such a child there; 0x3F80 for none.
     uint16_t Person_PickUpFromDaycare(GuestPtr<CityScene> city, GuestPtr<MapPerson> person, int x, int z)
     {
@@ -1047,7 +1047,7 @@ namespace mm
     // Draws a person with a pose of the class's model. The model's matrix is turned by the heading in the position block (t1:
     // its x, y and z place the model, the heading is its w, and y is also checked to be 0.5 or less before drawing) while the
     // person's own height eases to the ground under it (0.1 a call, or at once from over 0.2 away). The animation (t2) is 7 for
-    // the two first ones while the person is not in flag 0x100; the person's frame (animFrame) steps on by the animation's table
+    // the two first ones while the person is not in flag kWalking; the person's frame (animFrame) steps on by the animation's table
     // (animFrameSteps) and restarts at its table's value (animRestarts: -1 a fifth of the length, -2 the class's start for the person's
     // flags, else the value). People whose friendship reaches 48 turn to the player (but not in animation 5).
     void Person_Draw(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> person, GuestPtr<Vec4> colour, int mode, GuestPtr<int32_t> position, int animation)
@@ -1282,19 +1282,19 @@ namespace mm
     // (mm_Person_TickCounters), every hour the check against the building's schedule, then a new day and a new year of the talk status. A
     // new day clears the talks of the day from the talk status and, for a person from school age up (schedule state 3 and above) whose
     // home type has flag 0x200, re-rolls flag 0x10, ill today (a byte of the timer's mix above 230, or above 200 in a month with a cold
-    // going round, city flag 0x20). A person with flag 4 (gone off in its car) is done. The person's tile comes from its position; then:
+    // going round, city flag kFollows). A person with flag kAwayByCar (gone off in its car) is done. The person's tile comes from its position; then:
     //  - Inside a building: on the building's tile the person leaves it (outside, the cool-down set from the type, no walk target),
     //    unless it follows someone on that tile and is half a unit or more away, in which case it walks. Away from the building's
     //    tile it takes the building's tile as its walk target once its cool-down is over and walks (the waypoint when it has no
-    //    target or the target is on its own tile), running (flag 0x80) while a followed person is further than 1.5.
+    //    target or the target is on its own tile), running (flag kRuns) while a followed person is further than 1.5.
     //  - Outside: following someone, it enters the building at the followed position; else once every 64 frames, by its index, with
     //    no cool-down, it picks a destination. For one on another tile the cool-down is 12, the occupant counts of the buildings
-    //    with people inside (type flag 0x40) move over, in rain and snow it opens an umbrella and otherwise one in eight
-    //    runs (0x80); with a car (flag 8) and a building tile that is its home or target (at least 9 apart, or a type with people
+    //    with people inside (type flag kPeopleInside) move over, in rain and snow it opens an umbrella and otherwise one in eight
+    //    runs (kRuns); with a car (flag kHasCar) and a building tile that is its home or target (at least 9 apart, or a type with people
     //    inside) or neither, the family's car on the tile without a driver (target 6000) takes the person's building and index
-    //    and the person is dropped from the tile (flag 4).
-    // Flag 0x800 keeps the person within 63 of the middle and files it under the building or tile object it is in. Walking uses
-    // Person_Walk with flag 0x1000, else Person_UpdatePose (flag 0x100 is set after either). Flag 0x1000 is cleared at the end.
+    //    and the person is dropped from the tile (flag kAwayByCar).
+    // Flag kOffTile keeps the person within 63 of the middle and files it under the building or tile object it is in. Walking uses
+    // Person_Walk with flag kDrawn, else Person_UpdatePose (flag kWalking is set after either). Flag kDrawn is cleared at the end.
     void Person_Update(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> person, uint32_t marks)
     {
         using namespace vu0;
@@ -1463,7 +1463,7 @@ namespace mm
     // A person inside a building (not 0x3F80) is checked against the schedule: nothing happens for a person who follows someone or is
     // away by car, or who leads someone before 14:00, or whose activity is the building's one. Otherwise a
     // person who leads someone walks on from the building's tile, and any other leaves the building (outside, walking to nowhere,
-    // flag 0x100 and the cool-down cleared).
+    // flag kWalking and the cool-down cleared).
     void Person_CheckBuilding(GuestPtr<CharClass>, GuestPtr<CityScene> city, GuestPtr<MapPerson> person)
     {
         if (person->inside == kNoObject)
@@ -1651,7 +1651,7 @@ namespace mm
     // The next waypoint for `person` at `tile`, towards the building it is bound for (inside). Each person
     // gets one every eighth frame (index % 8 = frame counter % 8); other frames return 0x4000 and change nothing.
     // The waypoint becomes its walkTile and the old one its previousTile, except that on a bend previousTile stays.
-    //  - On a road, to a building with people inside (type flag 0x40) and a road entrance: the building itself
+    //  - On a road, to a building with people inside (type flag kPeopleInside) and a road entrance: the building itself
     //    from the entrance block; the entrance block when it links to this one; else this block's link that the
     //    entrance block links to as well (the entrance block when the two line up in x or z); else
     //    mm_Path_PickRoadLink's link, or the entrance block when it finds none.

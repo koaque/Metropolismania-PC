@@ -301,10 +301,10 @@ namespace mm
     }
 
     // One tick of the city clock: 30 seconds before 6:00, then 3. Every 110 ticks the popular flag (4) is checked: a
-    // popular city loses a point of approval and the flag below 100 (or with flag 8); otherwise, without flag 8, it
+    // popular city loses a point of approval and the flag below 100 (or with flag kFarewellParty); otherwise, without flag kFarewellParty, it
     // becomes popular at 118 and event 0x206 is queued from 100. At midnight the month advances: holiday months (0,
-    // 3, 7, 10) get flag 2, the weather moves on a day (tomorrow rain on every fifth month from the second, snow in
-    // months 11, 0 and 1), the placement history moves, and in months 9 to 2 flag 0x20 is set with a one-in-two
+    // 3, 7, 10) get flag kHolidayMonth, the weather moves on a day (tomorrow rain on every fifth month from the second, snow in
+    // months 11, 0 and 1), the placement history moves, and in months 9 to 2 flag kColdGoingRound is set with a one-in-two
     // chance. The traffic lights then step (trafficTimer counts to 1000; phases from 0, 400, 500 and 900).
     void CityScene_TickClock(GuestPtr<CityScene> city)
     {
@@ -402,7 +402,7 @@ namespace mm
     }
 
     // Adds the family to the applicants (with the month count) and shows it when `select` is not 0; then every resident of a
-    // class that counts (flag 1 clear) whose introduction is this family gets a new one.
+    // class that counts (flag kVehicle clear) whose introduction is this family gets a new one.
     void CityScene_AddApplicantFamily(GuestPtr<CityScene> city, uint32_t family, int select)
     {
         Applicants_AddAndShow(city->applicants, family, city->monthCount, select);

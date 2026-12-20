@@ -471,8 +471,8 @@ namespace mm
     // Puts the members of `family` on the map at the tile of building `object`: a person record for each, at the middle of the
     // tile (x from the low 7 bits of the tile, z from the high bits counted from the far edge), walking nowhere, with the
     // family and member numbers, a schedule state, the person's flags (the member's look byte, 8 added for members with
-    // member flag 4), activity 0x13 and an introduction; each counts in the placement score of its character class. When some
-    // member drives (member flag 4) and the building's schedule is not 9 or 0xB, the family's car (character type 0x34, a
+    // member flag kDrives), activity 0x13 and an introduction; each counts in the placement score of its character class. When some
+    // member drives (member flag kDrives) and the building's schedule is not 9 or 0xB, the family's car (character type 0x34, a
     // vehicle) is made at the same spot. The family is then flagged (mm_Family_MoveIn).
     void Family_AssignHome(GuestPtr<CityMap> map, GuestPtr<CityScene> city, int family, int object)
     {

@@ -158,7 +158,7 @@ namespace mm
     // the fourth power of that fraction cut to 0..1 after scaling by 4, and from then on, for every later tile too, the
     // mode is 0. When the pull is larger in size than the tile's height (soft doubles), mode 0 averages the two, 1
     // takes the smaller, 2 the larger, other modes leave the tile; every tile is then held to 3.2 at most (the
-    // deepest), and with flag 0x20 a tile lowered below ground level (above 0) gets tile flag 0x20 (the sea). (The
+    // deepest), and with flag kSea a tile lowered below ground level (above 0) gets tile flag kSea (the sea). (The
     // original leaves a float in f0, which its callers do not read.)
     void TerrainGen_ApplyBump(GuestPtr<CityMap> map, int x, int z, int mode, uint32_t flags, ps2f height, ps2f radius)
     {
@@ -235,7 +235,7 @@ namespace mm
     // bumps dig. A bump of depth 5 and reach 9 at its middle, then a ring of radius 7 walked as a midpoint circle (x
     // from 7 down, y from 0 up) with a size-and-position-jittered bump (mode 2, the deeper) on each of the eight mirror
     // points of every step. The jitter is up to 2 tiles either way and the size wobbles by up to 5 (the first bump of a
-    // step) or 3 (the rest); `sea` sets tile flag 0x20 on the tiles the bumps lower below ground level. The original
+    // step) or 3 (the rest); `sea` sets tile flag kSea on the tiles the bumps lower below ground level. The original
     // returns whatever its last bump left in v0, which its one caller (Generate) never reads.
     void TerrainGen_Basin(GuestPtr<CityMap> map, int cx, int cz, int sea)
     {
@@ -619,9 +619,9 @@ namespace mm
     // (outside the map) the nearest tile's are used, flattened along the edge it lies beyond. The draw flags (t3 of
     // mm_Terrain_AddQuad) start at 8: +1 when the object's type gives a texture (groundTexture slot, with the object;
     // passed on as the texture), 2 when a corner lies under the water (above `level`: heights grow downwards), 0x20 or
-    // 0x40 (the sea, tile flag 0x20, or a lake) when a corner lies below ground level (above 0) on a type without flag
+    // 0x40 (the sea, tile flag kSea, or a lake) when a corner lies below ground level (above 0) on a type without flag
     // 1 (the water bottom's sand or rock), 4 inside the placement layer's tile rectangle, 0x10 when the tile is
-    // walkable and its first object lit (both flags 0x10: a road with its street lamps on, the lit roads' pass). A tile
+    // walkable and its first object lit (tile flag kWalkable and object flag kLit: a road with its street lamps on, the lit roads' pass). A tile
     // with an object also gets its cliff sides.
     void Terrain_DrawPatch(GuestPtr<CityMap> map, int x, int z, int object, ps2f centreX, ps2f centreZ, ps2f level)
     {
@@ -706,7 +706,7 @@ namespace mm
     // view direction moved to the camera's tile gives the window of tiles (reach tiles around it), and for every tile in the
     // window the distance to the camera (VU0, with the clip flags of the tile's centre against both projections) decides
     // whether the patch is drawn: it is linked into the distance bucket (a quarter-tile each, 150 buckets) and handed to
-    // mm_Terrain_DrawPatch, until 600 tiles or the quad buffer are full. Tiles with an object that has flag 0x80 are skipped,
+    // mm_Terrain_DrawPatch, until 600 tiles or the quad buffer are full. Tiles with an object that has flag kHidden are skipped,
     // tiles with an object are centred on its footprint. The unused rest of both buffers gets its draw flag cleared.
     // The original's frame holds the matrices and vectors; vf1 to vf9 keep the two matrices and the camera through the
     // loop (the callees leave them alone), `extra` is passed on to the patch in a register it ignores.
