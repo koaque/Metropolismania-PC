@@ -5,10 +5,10 @@
 #include "game_functions.h"
 #include "game_globals.h"
 #include "interface.h"
-#include "virtuals.h"
 #include "lifetime.h"
 #include "render.h"
 #include "sdk.h"
+#include "virtuals.h"
 
 #include <cstddef>
 
@@ -165,8 +165,8 @@ namespace mm
         bool isToPlace(uint32_t kind) { return kind == goods::kPaving || kind - goods::kOrnament < 2 || kind == goods::kBigPyramid; }
     }
 
-    // The goods record of the slot being set up (setupSlot, -1 none): returns its value and writes how it is used for
-    // categories 0x17 (0), 0x1A (1), 0x1B (2) and 0x1C (3).
+    // The goods record of the slot being set up (setupSlot, -1 none): returns its value and writes which of the small
+    // goods it becomes in the city: paving 0, an ornament 1, a plant 2, the big pyramid 3.
     uint32_t BagMenu_GetSetupKind(GuestPtr<Bag> bag, GuestPtr<uint32_t> kind)
     {
         const int32_t setup = bag->setupSlot;
@@ -293,7 +293,7 @@ namespace mm
     }
 
     // Rebuilds the list menu (list) from the bag slots, up to the first empty one and within the slots its size gives: the goods'
-    // name (the offset in the record, into the text at goodsTexts), and for the goods of kinds 0x17, 0x1A, 0x1B and 0x1C that
+    // name (the offset in the record, into the text at goodsTexts), and for the goods of kinds kPaving, kOrnament, kPlant and kBigPyramid that
     // stack, a count appended when there are two or more. The list is then updated against the selection (cursor) and
     // its result returned.
     int BagMenu_RefreshList(GuestPtr<Bag> bag)

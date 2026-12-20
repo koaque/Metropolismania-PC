@@ -1068,7 +1068,7 @@ namespace mm
         return result;
     }
 
-    // Offices: `part` is the block part being drawn (bits 0-2: 0..4; bit 3, set here for kind 0xC3, adds mesh
+    // Offices: `part` is the block part being drawn (bits 0-2: 0..4; bit 3, set here for type kAahn, adds mesh
     // 0x67 on the parts with a second mesh). Parts choose up to two meshes from the built mesh on, varied by
     // the block's position along the street ((tile / size) % 3); the type's extra mesh goes with the first.
     // Part 0 of an object being built draws its construction stage, untinted.

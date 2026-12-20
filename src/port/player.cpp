@@ -1127,7 +1127,7 @@ namespace mm
 
     int Stamina_Zero(GuestPtr<Stamina>) { return 0; }
 
-    // Food (goods kinds 0x11 to 0x14) adds 1000 per point of the goods' value, up to 2000000; any goods clear the notice
+    // Food (goods kinds kFood to kBarDrink) adds 1000 per point of the goods' value, up to 2000000; any goods clear the notice
     // ticks.
     void Stamina_Eat(GuestPtr<Stamina> stamina, GuestPtr<GoodsRecord> goods)
     {

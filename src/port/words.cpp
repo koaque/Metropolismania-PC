@@ -770,7 +770,7 @@ namespace mm
     }
 
     // Whether the goods are owned already: laptop goods by the active laptop entries (bit `category`, and
-    // categories 6 and 7 by entries 7 and 8), category 0x16 when its track is among the music tracks bought, category
+    // categories 6 and 7 by entries 7 and 8), category kMusic when its track is among the music tracks bought, category
     // 0x19 when mm_Family_CanApply refuses its value (the family).
     int WordsFn_GoodsOwned(GuestPtr<WordsCtx> ctx)
     {
@@ -1217,7 +1217,7 @@ namespace mm
         return Goods_GetRecordOffset(ctx->buildingTypeB, ctx->familyB, quarter, offset);
     }
 
-    // Points the context's bag slot at the index-th item of goods category 0x10, 0x11 or 0x13 in the bag, looking
+    // Points the context's bag slot at the index-th item of goods category kPresent, kFood or kDrink in the bag, looking
     // up to the first empty slot.
     void Words_SelectBagItem(GuestPtr<Words> words, int index)
     {
@@ -1353,8 +1353,8 @@ namespace mm
 
     // The number of choices of a choice code: from bank choice ranges for codes below -2005; for -2005 the entries of
     // bank 1's first range still offered (the bits of globals::wordsHiddenChoices clear); for -2004 the running events
-    // plus one; for -2003 the wants that still hold; for -2002 one more than the bag's food (goods categories 0x10,
-    // 0x11 and 0x13); otherwise 5.
+    // plus one; for -2003 the wants that still hold; for -2002 one more than the bag's food (goods categories kPresent,
+    // kFood and kDrink); otherwise 5.
     int Words_CountChoices(int, GuestPtr<CityScene> city, int code)
     {
         if (code < talk_code::kQuestions)
@@ -2126,7 +2126,7 @@ namespace mm
     // the price comes off the money (saturating: a purchase that overflows leaves INT_MAX, any other shortfall 0) and
     // the seller's family gains friendship by price band (2 up to 100, 3 up to 1000, 4 up to 5000, 5 up to 10000, 20 up to
     // 50000, 30 above). What happens next depends on the goods' kind: kinds 4, 5, 10 and 11 add a laptop entry; 6 to 8 add one and
-    // make the bag at least the size in byte 5; the goods kinds 0x10 to 0x1C that go into the bag are added to it (the laptop
+    // make the bag at least the size in byte 5; the goods kinds kPresent to kBigPyramid that go into the bag are added to it (the laptop
     // entry 6 when the bag is new); 0x12 and 0x14 are eaten; 0x16 adds a music track; 0x19 adds an applicant family. Sound 0x12
     // plays at the end.
     void WordsFn_BuyGoods(GuestPtr<WordsCtx> ctx)
@@ -2388,7 +2388,7 @@ namespace mm
 
     // The same for a person in the city: the script block is the one of the character type (charType), the event words
     // are for the event the person starts (mm_Event_TryStart, when `origin` is 0: the player walked up) or the city's
-    // current one. The choice menus are marked as above, but with an item of category 0x10, 0x11 or 0x13 among the
+    // current one. The choice menus are marked as above, but with an item of category kPresent, kFood or kDrink among the
     // bag's slots (its size picks how many are looked at) no entry is unavailable, and with none the age and friendship
     // rule applies to the person's family member.
     int Words_LoadForPerson(GuestPtr<MapPerson> person, int origin, GuestPtr<CityScene> city)
@@ -2479,7 +2479,7 @@ namespace mm
     // choice range gives (bank 2's menus through the building type's remap). The special codes: -2005 the index-th
     // entry still offered (globals::wordsHiddenChoices); -2004 the default choice text for index 0, otherwise the text
     // of the city's event slot index - 1; -2003 the claim line of the index-th open want of the wants window; -2002 the
-    // name of the index-th bag item of category 0x10, 0x11 or 0x13 (or the default when there are fewer); any other
+    // name of the index-th bag item of category kPresent, kFood or kDrink (or the default when there are fewer); any other
     // code gives goods number index (under 4) with its price right-aligned to 28 characters in
     // globals::wordsGoodsText, or a fixed text from 4 on.
     GuestPtr<char> Words_GetChoiceText(int script, GuestPtr<CityScene> city, int code, int index)
