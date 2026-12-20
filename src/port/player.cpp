@@ -120,13 +120,13 @@ namespace mm
                 const int x = sdk::fptosi(64.0f + player->position.x);
                 const GuestPtr<MapObject> obj = Map_GetTileObject(city->map, x, z);
                 const uint16_t type = obj->type;
-                const uint8_t kind = static_cast<uint8_t>(obj->entranceTile);
+                const uint8_t kind = obj->entranceTile;
                 if (type == 4 || (globals::buildingType(type)->flags & type_flag::kPeopleInside) != 0)
                     variant = 0;
                 else
                     variant = type == 2 && kind != 0 && kind < 10 ? 2 : 1;
             }
-            if (city->weatherToday == 3 && variant == 0 && city->clock >= clockTime(3) && city->clock <= clockTime(23))
+            if (city->weatherToday == weather::kSnow && variant == 0 && city->clock >= clockTime(3) && city->clock <= clockTime(23))
                 variant = 1;
         }
         else if (anim >= 8 && anim < 12 && player->animTime == 10.0f)
@@ -189,7 +189,7 @@ namespace mm
                 const GuestPtr<MapPerson> person = city->map->people + player->target;
                 const int tx = sdk::fptosi(64.0f + person->x);
                 const int tz = sdk::fptosi(64.0f - person->z);
-                const GuestPtr<MapObject> obj = Map_FindPersonObjectOnTile(city->map, person->index, static_cast<uint32_t>(tileOf(tx, tz)) & 0xFFFFu);
+                const GuestPtr<MapObject> obj = Map_FindPersonObjectOnTile(city->map, person->index, tileOf(tx, tz) & 0xFFFF);
                 if (!obj || (typeOf(obj)->flags & type_flag::kPeopleInside) != 0)
                     dropTarget();
                 else
@@ -248,8 +248,8 @@ namespace mm
         GuestPtr<MapObject> last = null;
         for (;;)
         {
-            walk->x = walk->x + step->x;
-            walk->z = walk->z + step->z;
+            walk->x += step->x;
+            walk->z += step->z;
             const int tx = sdk::fptosi(64.0f + walk->x);
             const int tz = sdk::fptosi(64.0f - walk->z);
             if (tx < 0 || tx >= kMapSize || tz < 0 || tz >= kMapSize || (tx == endX && tz == endZ))
@@ -311,7 +311,7 @@ namespace mm
             player->targetIsPerson = 1;
             break;
         }
-        CityCursor_SetTarget(city->cursor, static_cast<uint16_t>(player->target), player->targetIsPerson, to);
+        CityCursor_SetTarget(city->cursor, player->target, player->targetIsPerson, to);
     }
 
     // The player's grid steps. With no step under way and pad 0x20 not held, the pad starts one, each test
@@ -418,19 +418,19 @@ namespace mm
             break;
         case 3:
         {
-            const ps2f h = player->heading + turn;
-            player->heading = h;
-            if (!(h < pi))
-                player->heading = h - twoPi;
+            const ps2f heading = player->heading + turn;
+            player->heading = heading;
+            if (!(heading < pi))
+                player->heading = heading - twoPi;
             countDown();
             break;
         }
         case 4:
         {
-            const ps2f h = player->heading - turn;
-            player->heading = h;
-            if (h < -pi)
-                player->heading = h + twoPi;
+            const ps2f heading = player->heading - turn;
+            player->heading = heading;
+            if (heading < -pi)
+                player->heading = heading + twoPi;
             countDown();
             break;
         }
@@ -607,7 +607,7 @@ namespace mm
             leave();
             return;
         }
-        const uint32_t typeIndex = frame->kind + 0x115u;
+        const uint32_t typeIndex = frame->kind + 0x115;
         const int32_t size = globals::buildingType(typeIndex)->size;
         const ps2f half = fromInt(size & 1) / 2.0f;
         const int x = sdk::fptosi(64.0f + (player->position.x + half - 0.5f));
@@ -622,7 +622,7 @@ namespace mm
         {
             if (canPlace == 1)
             {
-                Map_PlaceSmallGoods(city->map, x0, z0, city, static_cast<uint8_t>(value), frame->kind);
+                Map_PlaceSmallGoods(city->map, x0, z0, city, value, frame->kind);
                 Sound_PlaySe(se::kPlace, 0, kOwnPitch, 0.0f, 0.0f);
                 BagMenu_FinishUse(city->bag, 1);
                 leave();
@@ -662,7 +662,7 @@ namespace mm
     void Player_PlaceForApplicant(GuestPtr<Player> player, GuestPtr<CityScene> city)
     {
         port::GuestFrameOf<PlaceHomeFrame> frame;
-        const GuestPtr<ApplicantEntry> entry{Applicants_GetSelected(city->applicants).address};
+        const GuestPtr<ApplicantEntry> entry = Applicants_GetSelected(city->applicants);
         const uint32_t family = entry->family;
         const int typeIndex = Family_GetTypeIndex(family);
         const int32_t size = globals::buildingType(typeIndex)->size;
@@ -702,8 +702,8 @@ namespace mm
             }
             Map_LevelArea(city->map, frame->footprint.x0, frame->footprint.z0, size, city);
             entry->state = applicant_state::kToBePlaced;
-            entry->tile = static_cast<uint16_t>(static_cast<int16_t>(frame->footprint.x0) +
-                                                (static_cast<int16_t>(frame->footprint.z0) << 7));
+            entry->tile = frame->footprint.x0 +
+                                                (frame->footprint.z0 << 7);
             Applicants_StartPlacing(city->applicants, city);
             Sound_PlaySe(se::kPlace, 0, kOwnPitch, 0.0f, 0.0f);
             return;
@@ -784,7 +784,7 @@ namespace mm
             break;
         case player_mode::kChalk:
             Player_Move(player, move);
-            if ((Pad_Held(0) & pad::kCross) != 0u)
+            if ((Pad_Held(0) & pad::kCross) != 0)
                 Map_PlaceRoad(map(), tileX, tileZ, city);
             showHighlight();
             break;
@@ -820,7 +820,7 @@ namespace mm
             set(vf(4), add(vf(4), vf(5)), XYZW);
             store(GuestPtr<Vec4>::of(player->position), vf(4));
         }
-        if ((Pad_Pressed(0) & pad::kTriangle) != 0u || (Pad_Pressed(0) & pad::kL3) != 0u || (Pad_Pressed(0) & pad::kR3) != 0u)
+        if ((Pad_Pressed(0) & pad::kTriangle) != 0 || (Pad_Pressed(0) & pad::kL3) != 0 || (Pad_Pressed(0) & pad::kR3) != 0)
         {
             const ps2f speed = player->jumpSpeed;
             if (!(speed < -0.3f) && speed <= 0.07f && player->jumps < 2)
@@ -937,8 +937,8 @@ namespace mm
         const int32_t mode = player->mode;
         city->cursor->visible = (mode == player_mode::kPhone || mode == player_mode::kExpulsionOrder) ? 1 : 0;
         Minimap_SetView(city->minimap, GuestPtr<ps2f>::of(player->position.x), player->heading);
-        if ((Pad_Held(3) & pad::kCross) == 0u)
-            Pad_ReleaseFocus(3);
+        if ((Pad_Held(pad_focus::kPlayer) & pad::kCross) == 0)
+            Pad_ReleaseFocus(pad_focus::kPlayer);
     }
 
     namespace
@@ -1097,7 +1097,7 @@ namespace mm
     // The stamina record: 0, its value 399999 at the start, no hunger notice counted.
     void Stamina_CreateGlobal()
     {
-        const GuestPtr<Stamina> stamina = sdk::operator_new(16u).as<Stamina>();
+        const GuestPtr<Stamina> stamina = sdk::operator_new(16).as<Stamina>();
         if (stamina)
         {
             stamina->unk_00 = 0;
@@ -1118,7 +1118,7 @@ namespace mm
         ++stamina->noticeTicks;
         if (stamina->value < before - before % 100000 && stamina->noticeTicks > 8000)
         {
-            Notice_Show(city->notice, 0);
+            Notice_Show(city->notice, notice_text::kHungry);
             stamina->noticeTicks = 0;
         }
     }
@@ -1141,7 +1141,7 @@ namespace mm
         const uint8_t category = goods->kind;
         if (category >= 17 && category <= 20)
         {
-            stamina->value = static_cast<int32_t>(static_cast<uint32_t>(stamina->value) + 1000u * goods->value);
+            stamina->value = static_cast<uint32_t>(stamina->value) + 1000 * goods->value;
             if (stamina->value > 2000000)
                 stamina->value = 2000000;
         }

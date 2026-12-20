@@ -87,6 +87,8 @@ namespace mm
             return GuestPtr{address + static_cast<uint32_t>(i) * static_cast<uint32_t>(sizeof(T))};
         }
         GuestPtr operator-(int32_t i) const { return *this + -i; }
+        // How many elements this one is after another of the same array.
+        int32_t operator-(const GuestPtr &first) const { return static_cast<int32_t>(address - first.address) / static_cast<int32_t>(sizeof(T)); }
         GuestPtr &operator+=(int32_t i) { return *this = *this + i; }
         GuestPtr &operator-=(int32_t i) { return *this = *this - i; }
         GuestPtr &operator++() { return *this += 1; }

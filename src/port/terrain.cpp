@@ -81,7 +81,7 @@ namespace mm
                     const int chance = sdk::fptosi(ps2f(10.0f) * (1.0f - d / radius));
                     const int roll = static_cast<int32_t>(Random_Next()) % 10;
                     if (chance >= roll)
-                        *mark = static_cast<uint8_t>(kind);
+                        *mark = kind;
                 }
             }
         }
@@ -247,7 +247,7 @@ namespace mm
                     tile.height = (pull + tile.height) / 2.0f;
                 if (!(tile.height <= cap))
                     tile.height = cap;
-                if ((flags & 0x20u) != 0 && !(tile.height <= 0.0f))
+                if ((flags & 0x20) != 0 && !(tile.height <= 0.0f))
                     tile.flags |= tile_flag::kSea;
             }
         }
@@ -263,7 +263,7 @@ namespace mm
     {
         port::GuestFrame<0x110> frame;
         const int centreX = (cx << 4) + 8, centreZ = (cz << 4) + 8;
-        const uint32_t flags = sea != 0 ? 0x20u : 0u;
+        const uint32_t flags = sea != 0 ? 0x20 : 0;
         const ps2f wobbleUnit(0.0001f), shrink(0.3f), base(5.0f);
         const auto draw = [] { return static_cast<int32_t>(Random_Next()); };
         const auto jitter = [&] { return draw() % 4 - 2; };
@@ -415,7 +415,7 @@ namespace mm
         for (int row = 8; row >= -1; --row)
             for (int column = 8; column >= -1; --column)
             {
-                const unsigned type = cell(8 - row, 8 - column) & 7u;
+                const unsigned type = cell(8 - row, 8 - column) & 7;
                 if (type == 7)
                     TerrainGen_Basin(map, column, row, 1);
                 else if (type == 6)
@@ -424,14 +424,14 @@ namespace mm
         for (int i = 0; i < 2; ++i)
         {
             const unsigned b0 = params[2 * i], b1 = params[2 * i + 1];
-            if ((b0 & 3u) != 0)
+            if ((b0 & 3) != 0)
                 TerrainGen_River(map, (b0 >> 2) & 3, b0 & 3, (b0 >> 4) & 3, (b0 >> 6) & 3, b1 & 3, (b1 >> 2) & 3,
                                  (b1 >> 4) & 3, b1 >> 6);
         }
         for (int row = 0; row < 10; ++row)
             for (int column = 0; column < 10; ++column)
             {
-                const unsigned type = cell(row, column) & 7u;
+                const unsigned type = cell(row, column) & 7;
                 if (type == 0 || type >= 5)
                     continue;
                 TerrainGen_Hill(map, 0x88 - 16 * column, 0x88 - 16 * row,
@@ -444,9 +444,9 @@ namespace mm
             for (int column = 0; column < 10; ++column)
             {
                 const unsigned data = cell(row, column);
-                if ((data & 7u) >= 5)
+                if ((data & 7) >= 5)
                     continue;
-                const unsigned style = (data >> 4) & 7u;
+                const unsigned style = (data >> 4) & 7;
                 for (int i = 0; i < 4; ++i)
                     for (int j = 0; j < 4; ++j)
                     {
@@ -482,9 +482,9 @@ namespace mm
     void Terrain_InitParams(GuestPtr<CityMap> map)
     {
         putFloats(map->sideColour, 128.0f, 128.0f, 128.0f, 128.0f);
-        putWords(map->sideTex0, {0x99308000u, 0x4004B085u, 0, 0});
-        putWords(map->sideOutputOffset, {0x6Cu, 0, 0, 0});
-        putWords(map->sideGifTag, {0x8024u, 0xA05DC000u, 0x24124126u, 0x41u}); // 36 loops of 10
+        putTex0(map->sideTex0, {.tbw = 2, .psm = kPsmT8, .tw = 6, .th = 6, .tcc = 1, .cbp = 0x2584, .cld = 2});
+        putWords(map->sideOutputOffset, {0x6C, 0, 0, 0});
+        putWords(map->sideGifTag, {0x8024, 0xA05DC000u, 0x24124126u, 0x41}); // 36 loops of 10
         putFloats(map->sideScale, 0.25f, 0.25f, 0, 0);
         static constexpr float kS[12] = {0, 0.5f, 0, 0.5f, 0.5f, 0, 0.5f, 1, 0.5f, 1, 1, 0.5f};
         for (int i = 0; i < 12; ++i)
@@ -516,7 +516,7 @@ namespace mm
         uint32_t at = packet.address;
         map->sidePackets[0] = packet;
         header(at);
-        at += 0x60u;
+        at += 0x60;
         for (int section = 0; section < 2; ++section)
         {
             uint32_t source = map->sideBuffers[section].address;
@@ -524,22 +524,22 @@ namespace mm
             for (; chunks < 12; chunks += 8)
             {
                 for (uint32_t k = 0; k < 8; ++k)
-                    chunk(at + 0x20u * k, source + 0x6C0u * k);
-                at += 0x100u;
-                source += 0x3600u;
+                    chunk(at + 0x20 * k, source + 0x6C0 * k);
+                at += 0x100;
+                source += 0x3600;
             }
             for (; chunks < 20; ++chunks)
             {
                 chunk(at, source);
-                at += 0x20u;
-                source += 0x6C0u;
+                at += 0x20;
+                source += 0x6C0;
             }
             putWords(at, {kRet, 0, 0, 0});
             if (section == 1)
-                return GuestPtr<uint32_t>{at + 0x10u};
+                return GuestPtr<uint32_t>{at + 0x10};
             map->sidePackets[1] = packet; // the game's: the first section's start again
-            header(at + 0x10u);
-            at += 0x70u;
+            header(at + 0x10);
+            at += 0x70;
         }
         return GuestPtr<uint32_t>{at};
     }
@@ -565,7 +565,7 @@ namespace mm
             cnt(), 0, vif::kStart, vif::kFlush,
             kRet, 0, 0, 0,
         });
-        at += 0x60u;
+        at += 0x60;
         map->chunkPackets[0] = GuestPtr<uint32_t>{at};
         for (int section = 0; section < 2; ++section)
         {
@@ -573,14 +573,14 @@ namespace mm
             for (uint32_t chunks = 0; chunks < 24; chunks += 8)
             {
                 for (uint32_t k = 0; k < 8; ++k)
-                    chunk(at + 0x20u * k, source + 0x680u * k);
-                at += 0x100u;
-                source += 0x3400u;
+                    chunk(at + 0x20 * k, source + 0x680 * k);
+                at += 0x100;
+                source += 0x3400;
             }
             putWords(at, {kRet, 0, 0, 0});
             if (section == 1)
-                return GuestPtr<uint32_t>{at + 0x10u};
-            at += 0x10u;
+                return GuestPtr<uint32_t>{at + 0x10};
+            at += 0x10;
             map->chunkPackets[1] = GuestPtr<uint32_t>{at};
         }
         return GuestPtr<uint32_t>{at};
@@ -600,10 +600,10 @@ namespace mm
             *dst = *src;
             if (w)
                 dst->w = fromBits(*w);
-            map->terrainWrite.address += 16u;
+            map->terrainWrite.address += 16;
         };
-        const uint32_t w0 = globals::kTerrainQuadWord | static_cast<uint32_t>((texture - 1) * 64 / 4 + 0x2588);
-        const uint32_t w1 = globals::terrainCoordSets[coordSet] + 0x21u;
+        const uint32_t w0 = globals::kTerrainQuadWord | ((texture - 1) * 64 / 4 + 0x2588);
+        const uint32_t w1 = globals::terrainCoordSets[coordSet] + 0x21;
         const uint32_t w2 = flags;
         put(a, &w0);
         put(b, &w1);
@@ -631,14 +631,14 @@ namespace mm
             const auto triangle = [&](const Vec4 &v0, const Vec4 &v1, uint32_t w1, const Vec4 &v2) {
                 if (map->sideVertices >= 2158)
                     return;
-                const uint32_t w[3] = {globals::kTerrainQuadWord | 0x2698u, w1, 1u};
+                const uint32_t w[3] = {globals::kTerrainQuadWord | 0x2698, w1, 1};
                 const Vec4 *v[3] = {&v0, &v1, &v2};
                 for (int i = 0; i < 3; ++i)
                 {
                     const GuestPtr<Vec4> dst = map->sideWrite.as<Vec4>();
                     *dst = *v[i];
                     dst->w = fromBits(w[i]);
-                    map->sideWrite.address += 16u;
+                    map->sideWrite.address += 16;
                 }
                 map->sideVertices += 3;
             };
@@ -677,7 +677,7 @@ namespace mm
                             GuestPtr<Vec4> corner2, GuestPtr<Vec4> corner3)
     {
         const auto tile = [&](int tx, int tz) -> const MapTile & { return map->tiles[tileOf(tx, tz)]; };
-        const uint32_t oddX = static_cast<uint32_t>(x) & 1u, oddZ = static_cast<uint32_t>(z) & 1u;
+        const uint32_t oddX = x & 1, oddZ = z & 1;
         const MapTile &back = tile(x, z < 1 ? 0 : z - 1);
         terrainSide(map, corner0, back.verts[3], corner1, back.verts[2], oddX, false);
         const MapTile &front = tile(x, z > 126 ? 0x7F : z + 1);
@@ -749,25 +749,25 @@ namespace mm
 
         const GuestPtr<BuildingType> btype = globals::buildingType(map->objects[object].type);
         const int64_t texture = port::callGuest<int64_t>(btype->vtable->groundTexture, btype, map->objects + object);
-        uint32_t flags = texture != 0 ? 9u : 8u;
+        uint32_t flags = texture != 0 ? 9 : 8;
         const ps2f heights[4] = {a->y, b->y, c->y, d->y};
         for (const ps2f h : heights)
             if (level < h)
             {
-                flags |= 2u;
+                flags |= 2;
                 break;
             }
         if ((btype->flags & type_flag::kLeveled) == 0)
             for (const ps2f h : heights)
                 if (0.0f < h)
                 {
-                    flags |= (map->tiles[tile].flags & tile_flag::kSea) != 0 ? 0x20u : 0x40u;
+                    flags |= (map->tiles[tile].flags & tile_flag::kSea) != 0 ? 0x20 : 0x40;
                     break;
                 }
         if (PlacementLayer_InTileRect(map->placement, x, z) != 0)
-            flags |= 4u;
+            flags |= 4;
         if ((map->tiles[tile].flags & tile_flag::kWalkable) != 0 && (map->objects[map->tiles[tile].firstObject].flags & object_flag::kLit) != 0)
-            flags |= 0x10u;
+            flags |= 0x10;
         Terrain_AddQuad(map, a, b, c, d, texture, (z & 1) + (x & 1) * 2, flags);
         if (object != 0)
             Terrain_BuildStrip(map, x, z, a, b, c, d);
@@ -833,7 +833,7 @@ namespace mm
             port::enhance::clearPs2Tiles();
         Math_ProjectionMatrix(projection.as<ps2f>(), screen.as<ps2f>(), 768.0f, 0.1f, farDistance);
         sdk::sceVu0MulMatrix(projection, projection, view);
-        screen->x = screen->x + 200.0f;
+        screen->x += 200.0f;
         Math_ProjectionMatrix(projectionWide.as<ps2f>(), screen.as<ps2f>(), 768.0f, 0.1f, farDistance);
         sdk::sceVu0MulMatrix(projectionWide, projectionWide, view);
         // The view's rotation, inverted, turns the offset to where the camera looks from.
@@ -841,8 +841,8 @@ namespace mm
         store(inverse + 3, vf(0));
         sdk::sceVu0InversMatrix(inverse, inverse);
         applyMatrix(inverse, offset, offset);
-        offset->x = offset->x + camera->x;
-        offset->z = offset->z + camera->z;
+        offset->x += camera->x;
+        offset->z += camera->z;
         const ps2f mapHalf = ps2f(64.0f), half = ps2f(0.5f), one = ps2f(1.0f);
         const int tileX = sdk::fptosi(mapHalf + offset->x);
         const int tileZ = sdk::fptosi(mapHalf - offset->z);
@@ -853,13 +853,13 @@ namespace mm
         {
             TerrainNode &node = map->buckets[i];
             const uint32_t at = GuestPtr<TerrainNode>::of(node).address;
-            node.next = i == 149 ? 0u : at + sizeof(TerrainNode);
-            node.prev = i == 0 ? 0u : at - sizeof(TerrainNode);
+            node.next = i == 149 ? 0 : at + sizeof(TerrainNode);
+            node.prev = i == 0 ? 0 : at - sizeof(TerrainNode);
             node.object = 0;
         }
         map->sortedCount = 0;
         map->terrainQuads = 0;
-        const uint32_t parity = globals::frameParity & 1u;
+        const uint32_t parity = globals::frameParity & 1;
         map->terrainWrite = map->terrainBuffers[parity];
         map->sideVertices = 0;
         map->sideWrite = map->sideBuffers[parity];
@@ -877,11 +877,11 @@ namespace mm
         bool full = false;
         for (int row = top; row < bottom && !full; ++row)
         {
-            here->z = here->z - one;
+            here->z -= one;
             here->x = startX;
             for (int col = left; col < right; ++col)
             {
-                here->x = here->x + one;
+                here->x += one;
                 const ps2f height = Map_GetHeightAt(map, col, row);
                 here->y = height;
                 uint32_t object = 0;
@@ -927,12 +927,12 @@ namespace mm
                 if (!(camera->y <= -10.0f))
                 {
                     if (dist < 9.0f)
-                        draw = (clip & 0x3Bu) == 0 || dist <= 2.0f;
+                        draw = (clip & 0x3B) == 0 || dist <= 2.0f;
                     else
-                        draw = dist <= farDistance && (clip & 0xFC0u) == 0;
+                        draw = dist <= farDistance && (clip & 0xFC0) == 0;
                 }
                 else
-                    draw = (clip & 0xFC0u) == 0;
+                    draw = (clip & 0xFC0) == 0;
                 if (!draw)
                     continue;
                 const int entry = map->sortedCount;
@@ -962,13 +962,13 @@ namespace mm
         // (vertex 2's w) are cleared.
         for (int quads = map->terrainQuads; quads < 2496; quads += 4)
         {
-            map->terrainWrite.as<Vec4>()[2].w = fromBits(0u);
-            map->terrainWrite.address += 4u * sizeof(Vec4);
+            map->terrainWrite.as<Vec4>()[2].w = fromBits(0);
+            map->terrainWrite.address += 4 * sizeof(Vec4);
         }
         for (int sides = map->sideVertices; sides < 2160; sides += 3)
         {
-            map->sideWrite.as<Vec4>()[2].w = fromBits(0u);
-            map->sideWrite.address += 3u * sizeof(Vec4);
+            map->sideWrite.as<Vec4>()[2].w = fromBits(0);
+            map->sideWrite.address += 3 * sizeof(Vec4);
         }
     }
 

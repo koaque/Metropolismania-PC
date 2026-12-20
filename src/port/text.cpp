@@ -55,8 +55,8 @@ namespace mm
     // Digit values for digit sprites: 0-9, 10 for a leading blank, then the ones digit and 0xFF.
     void Text_SplitDigits(GuestPtr<uint8_t> out, int value, int count)
     {
-        value = splitDigits(value, count, [&](int digit, bool blank) { *out = static_cast<uint8_t>(blank ? 10 : digit); ++out; });
-        out[0] = static_cast<uint8_t>(value);
+        value = splitDigits(value, count, [&](int digit, bool blank) { *out = blank ? 10 : digit; ++out; });
+        out[0] = value;
         out[1] = 0xFF;
     }
 

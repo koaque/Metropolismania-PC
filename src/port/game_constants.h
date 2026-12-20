@@ -48,9 +48,33 @@ namespace mm
         inline constexpr uint32_t kL2 = 1u, kR2 = 2u, kL1 = 4u, kR1 = 8u;
         inline constexpr uint32_t kTriangle = 0x10u, kCircle = 0x20u, kCross = 0x40u, kSquare = 0x80u;
         inline constexpr uint32_t kSelect = 0x100u, kL3 = 0x200u, kR3 = 0x400u, kStart = 0x800u;
+        inline constexpr uint32_t kActions = kTriangle | kCircle | kCross | kSquare | kSelect;
         inline constexpr uint32_t kUp = 0x1000u, kRight = 0x2000u, kDown = 0x4000u, kLeft = 0x8000u;
         inline constexpr uint32_t kRightStickUp = 0x100000u, kRightStickRight = 0x200000u;
         inline constexpr uint32_t kRightStickDown = 0x400000u, kRightStickLeft = 0x800000u;
+    }
+
+    // Who has the pad to themselves (mm_Pad_TakeFocus): the buttons taken are hidden from everyone else until the owner gives them back.
+    namespace pad_focus
+    {
+        inline constexpr int kAnyone = -1; // mm_Pad_ReleaseFocus: whoever has it
+        inline constexpr int kNobody = 0;
+        inline constexpr int kPanel = 1;        // the applicants' card, the card messages, a ringing phone
+        inline constexpr int kFirstMorning = 2; // the new city until 6:14
+        inline constexpr int kPlayer = 3;       // a press of Cross until it is let go
+        inline constexpr int kAfterTalk = 4;    // the talk before the farewell party, and the party's popup
+    }
+
+    // What the city scene draws (CityScene.shown).
+    namespace city_part
+    {
+        inline constexpr int kBuildings = 0, kPeople = 1, kCursor = 2, kMinimap = 3; // the player is one of the people
+    }
+
+    // The notices by number (mm_Notice_Show).
+    namespace notice_text
+    {
+        inline constexpr int kHungry = 0, kLastDay = 1, kPickPlace = 2, kChangePlace = 3, kMoveTogether = 4, kStackUnits = 5, kOnTheCoast = 6;
     }
 
     // MapTile.flags

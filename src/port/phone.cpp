@@ -47,7 +47,7 @@ namespace mm
             if (call.family != 0)
                 continue;
             call.person = person;
-            call.family = static_cast<uint16_t>(family);
+            call.family = family;
             call.member = member;
             call.familyOnly = familyOnly;
             return 1;
@@ -70,7 +70,7 @@ namespace mm
         void endShownCall(GuestPtr<PhoneCalls> phone, GuestPtr<CityScene> city)
         {
             shiftCalls(phone);
-            Pad_ReleaseFocus(1);
+            Pad_ReleaseFocus(pad_focus::kPanel);
             phone->frames = 0;
             phone->state = kNoCall;
             phone->iconSlide = -phone->iconSlide;
@@ -99,7 +99,7 @@ namespace mm
                 endShownCall(phone, city);
                 return;
             }
-            const int32_t left = static_cast<int32_t>(end.address - call.address) / 12;
+            const int32_t left = end - call;
             if (left < 2)
                 sdk::memset(call, 0, 12);
             else
@@ -125,7 +125,7 @@ namespace mm
             for (; index < 3; ++index)
                 *entryOf(index) = *entryOf(index + 1);
             entryOf(index)->family = 0;
-            Pad_ReleaseFocus(1);
+            Pad_ReleaseFocus(pad_focus::kPanel);
             phone->frames = 0;
             phone->state = kNoCall;
             phone->iconSlide = -phone->iconSlide;
@@ -137,7 +137,7 @@ namespace mm
             const GuestPtr<MapPerson> who = city->map->people + person;
             const int x = sdk::fptosi(64.0f + who->x);
             const int z = sdk::fptosi(64.0f - who->z);
-            return Map_FindPersonObjectOnTile(city->map, person & 0xFFFFu, static_cast<uint32_t>(x + (z << 7)) & 0xFFFFu);
+            return Map_FindPersonObjectOnTile(city->map, person & 0xFFFF, (x + (z << 7)) & 0xFFFF);
         };
         const GuestPtr<char> caller = GuestPtr<char>::of(phone->caller);
         const int32_t state = phone->state;
@@ -151,7 +151,7 @@ namespace mm
                 phone->caller[0] = 0;
                 phone->shown = i;
                 phone->frames = 0;
-                Pad_TakeFocus(1, 0x1F0);
+                Pad_TakeFocus(pad_focus::kPanel, pad::kActions);
                 phone->iconSlide = 1;
                 phone->ringFrames = 0;
                 break;
@@ -176,7 +176,7 @@ namespace mm
             }
             if (phone->caller[0] != 0)
                 Notice_ShowCentered(city->notice, caller, globals::kPhoneTextButtons);
-            if ((Pad_Pressed(1) & pad::kCircle) != 0)
+            if ((Pad_Pressed(pad_focus::kPanel) & pad::kCircle) != 0)
             {
                 phone->frames = 0;
                 phone->state = kAnswered;
@@ -186,7 +186,7 @@ namespace mm
             {
                 const int32_t counter = phone->frames + 1;
                 phone->frames = counter;
-                if (counter >= 600 || (Pad_Pressed(1) & pad::kSquare) != 0)
+                if (counter >= 600 || (Pad_Pressed(pad_focus::kPanel) & pad::kSquare) != 0)
                     endCall(true);
                 else
                 {
@@ -197,7 +197,7 @@ namespace mm
                         if (Family_InCity(family) != 0 || (shown->familyOnly != 0 && (city->flags & city_flag::kPopular) == 0))
                             endCall(true);
                     }
-                    else if (Family_InCity(family) == 0 || !objectOf(static_cast<uint32_t>(shown->person)))
+                    else if (Family_InCity(family) == 0 || !objectOf(shown->person))
                         endCall(true);
                 }
             }
@@ -217,7 +217,7 @@ namespace mm
                 }
                 else if (Family_InCity(family) != 0)
                 {
-                    const GuestPtr<MapObject> object = objectOf(static_cast<uint32_t>(shown->person));
+                    const GuestPtr<MapObject> object = objectOf(shown->person);
                     if (object)
                         CityScene_StartTalk(city, 0, object->id, shown->person, talk_origin::kPhoneCall);
                 }

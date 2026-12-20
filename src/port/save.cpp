@@ -86,7 +86,7 @@ namespace mm
         globals::saveFileName = name;
         const GuestPtr<void> queue = mc->queue;
         const GuestPtr<int32_t> result = GuestPtr<int32_t>::of(mc->result);
-        const auto advance = [&] { mc->state = mc->state + 1; };
+        const auto advance = [&] { ++mc->state; };
         const auto isDone = [&] { return McQueue_IsDone(queue, mc->request) != 0; };
         switch (mc->state)
         {
@@ -218,7 +218,7 @@ namespace mm
     // state and the card type, free space and formatted flag of both ports.
     GuestPtr<McManager> McManager_ctor(GuestPtr<McManager> mc)
     {
-        const GuestPtr<void> queue = sdk::operator_new(1u);
+        const GuestPtr<void> queue = sdk::operator_new(1);
         mc->queue = queue ? McQueue_ctor(queue) : queue;
         mc->file = lifetime::create(File_ctor, 0);
         McManager_InitSlots();
@@ -285,7 +285,7 @@ namespace mm
         }
         const auto putShort = [](uint8_t (&bytes)[2], int32_t value) {
             bytes[0] = static_cast<uint8_t>(value);
-            bytes[1] = static_cast<uint8_t>(value / 256);
+            bytes[1] = value / 256;
         };
         title->end = 0;
         putShort(title->months, city->monthCount);
@@ -297,7 +297,7 @@ namespace mm
     // The directory entry of the save named `name` on a card (slots 0-7 for card 0, 8-15 for card 1), or 0.
     GuestPtr<CardDirEntry> McManager_FindSave(GuestPtr<McManager>, GuestPtr<char> name, int card)
     {
-        const uint32_t first = card != 0 ? 8u : 0u, end = card != 0 ? 16u : 8u;
+        const uint32_t first = card != 0 ? 8 : 0, end = card != 0 ? 16 : 8;
         for (uint32_t slot = first; slot < end; ++slot)
         {
             const GuestPtr<CardDirEntry> entry = globals::saveSlotEntry(slot);
@@ -399,12 +399,12 @@ namespace mm
         // The title's numbers as the original reads them back: the high byte signed, and for the stage the low byte too.
         int32_t titleStage(GuestPtr<SaveTitle> title)
         {
-            return static_cast<int32_t>(static_cast<int8_t>(title->stage[0])) + (static_cast<int32_t>(static_cast<int8_t>(title->stage[1])) << 8);
+            return (static_cast<int8_t>(title->stage[0])) + ((static_cast<int8_t>(title->stage[1])) << 8);
         }
 
         int32_t titlePopulation(GuestPtr<SaveTitle> title)
         {
-            return static_cast<int32_t>(title->population[0]) + (static_cast<int32_t>(static_cast<int8_t>(title->population[1])) << 8);
+            return static_cast<int32_t>(title->population[0]) + ((static_cast<int8_t>(title->population[1])) << 8);
         }
     }
 
@@ -484,17 +484,17 @@ namespace mm
         {
             const auto decimal = [&](int at) {
                 const uint32_t bcd = clock[at];
-                return (bcd & 0xFu) + (bcd >> 4) * 10u;
+                return (bcd & 0xF) + (bcd >> 4) * 10;
             };
-            value = decimal(6) * 0x28DE80u + decimal(5) * 0x15180u + decimal(3) * 0xE10u + decimal(2) * 0x3Cu + decimal(1);
+            value = decimal(6) * 0x28DE80u + decimal(5) * 0x15180u + decimal(3) * 0xE10 + decimal(2) * 0x3C + decimal(1);
         }
-        const GuestPtr<char> name = globals::saveSlotFolder(card & 0xFFu), prefix = globals::saveFolderPrefix;
+        const GuestPtr<char> name = globals::saveSlotFolder(card & 0xFF), prefix = globals::saveFolderPrefix;
         sdk::strcpy(name, prefix);
         const GuestPtr<char> digits = name + sdk::strlen(prefix);
         for (int digit = 7; digit >= 0; --digit)
         {
-            digits[digit] = static_cast<char>('0' + value % 10u);
-            value /= 10u;
+            digits[digit] = static_cast<char>('0' + value % 10);
+            value /= 10;
         }
         digits[8] = 0;
     }
@@ -503,7 +503,7 @@ namespace mm
     {
         int32_t titleMonths(GuestPtr<SaveTitle> title)
         {
-            return static_cast<int32_t>(title->months[0]) + (static_cast<int32_t>(static_cast<int8_t>(title->months[1])) << 8);
+            return static_cast<int32_t>(title->months[0]) + ((static_cast<int8_t>(title->months[1])) << 8);
         }
     }
 
@@ -670,15 +670,15 @@ namespace mm
         }
         const CardTime &saved = globals::saveSlotEntry(slot)->modified;
         frame->clock = *GuestPtr<BcdClock>{globals::kSaveClock};
-        const auto toBcd = [](uint32_t value) { return static_cast<uint8_t>((value / 10u) * 16u + value % 10u); };
-        const auto fromBcd = [](uint8_t value) { return static_cast<int32_t>(value & 0xFu) + static_cast<int32_t>(value >> 4) * 10; };
+        const auto toBcd = [](uint32_t value) { return static_cast<uint8_t>((value / 10) * 16 + value % 10); };
+        const auto fromBcd = [](uint8_t value) { return (value & 0xF) + static_cast<int32_t>(value >> 4) * 10; };
         BcdClock &clock = frame->clock;
         clock.second = toBcd(saved.second);
         clock.minute = toBcd(saved.minute);
         clock.hour = toBcd(saved.hour);
         clock.day = toBcd(saved.day);
         clock.month = toBcd(saved.month);
-        clock.year = toBcd(saved.year % 100u);
+        clock.year = toBcd(saved.year % 100);
         sdk::sceScfGetLocalTimefromRTC(frame.at(&Locals::clock).as<uint8_t>());
         const int32_t year = 2000 + fromBcd(clock.year);
         const int32_t day = fromBcd(clock.day);
@@ -692,10 +692,10 @@ namespace mm
         switch (day % 10)
         {
         case 1:
-            suffix = day == 11 ? 0u : 1u;
+            suffix = day == 11 ? 0 : 1;
             break;
         case 2:
-            suffix = day == 12 ? 0u : 2u;
+            suffix = day == 12 ? 0 : 2;
             break;
         case 3:
             suffix = 3;
@@ -707,7 +707,7 @@ namespace mm
         sdk::sprintf(text, globals::kSlotTextFormat, *cursor < 8 ? 1 : 2,
                      globals::monthNames[month], dayText,
                      globals::numberSuffixes[suffix], yearText, hourText, minuteText);
-        *isNewest = *cursor == newest ? 1u : 0u;
+        *isNewest = *cursor == newest ? 1 : 0;
         McManager_FormatSlotLine(mc, *cursor, text, *cursor == newest ? 1 : 0);
         ++*cursor;
         if (*cursor >= 16)
@@ -760,21 +760,21 @@ namespace mm
         const GuestPtr<char> entryName = GuestPtr<char>::of(globals::scanDirEntry()->name[0]);
         int32_t &state = mc->scanState;
         const auto cardInfo = [&] {
-            for (uint32_t p = 0; p < 2; ++p)
-                mc->request = McQueue_GetInfo(queue, p, globals::cardType + p,
-                                              globals::cardFree + p, globals::cardFormatted + p,
-                                              result + static_cast<int32_t>(p));
+            for (uint32_t port = 0; port < 2; ++port)
+                mc->request = McQueue_GetInfo(queue, port, globals::cardType + port,
+                                              globals::cardFree + port, globals::cardFormatted + port,
+                                              result + static_cast<int32_t>(port));
         };
         const auto done = [&] { return McQueue_IsDone(queue, mc->request) != 0; };
         const auto lastResult = [&] { return McQueue_GetResult(queue, mc->request); };
         const auto cardPort = [&] { return mc->scanSlot / 8; };
         const auto isNewCard = [](int32_t r) { return r == -1 || r == -2; };
-        const auto forgetSlots = [&](uint32_t p) {
-            for (uint32_t slot = 8u * p; slot < 8u * p + 8u; ++slot)
+        const auto forgetSlots = [&](uint32_t port) {
+            for (uint32_t slot = 8 * port; slot < 8 * port + 8; ++slot)
                 globals::saveSlotTitle(slot)->text[0] = '\0';
-            for (uint32_t slot = 8u * p; slot < 8u * p + 8u; ++slot)
+            for (uint32_t slot = 8 * port; slot < 8 * port + 8; ++slot)
                 *globals::saveSlotFound(slot) = -4;
-            checked[p] = -1;
+            checked[port] = -1;
         };
         const auto nextPort = [&] {
             if (mc->scanSlot < 8)

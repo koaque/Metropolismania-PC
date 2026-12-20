@@ -147,7 +147,7 @@ namespace mm
         case building_class::kKeepOut:
             return BldgKeepOut_ctor(btype, record, id);
         default:
-            return BldgType_BaseCtor(btype, record, static_cast<uint16_t>(id));
+            return BldgType_BaseCtor(btype, record, id);
         }
     }
 
@@ -177,20 +177,20 @@ namespace mm
     uint16_t BldgType_FindEntrance(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, int x, int z, GuestPtr<int32_t> side)
     {
         for (int ring = 0; ring < 3; ++ring)
-            for (int s = 0; s < 4; ++s)
+            for (int direction = 0; direction < 4; ++direction)
             {
-                int tx = x + ring * blockStepX(s), tz = z + ring * blockStepZ(s);
-                if (s == 0)
+                int tx = x + ring * blockStepX(direction), tz = z + ring * blockStepZ(direction);
+                if (direction == 0)
                     tz -= 1;
-                else if (s == 1)
+                else if (direction == 1)
                     tx += btype->size;
-                else if (s == 2)
+                else if (direction == 2)
                     tz += btype->size;
                 else
                     tx -= 1;
                 if (Map_TileWalkable(city->map, tx, tz) != 0)
                 {
-                    *side = s;
+                    *side = direction;
                     return Map_GetTileObject(city->map, tx, tz)->tile;
                 }
             }
@@ -319,9 +319,9 @@ namespace mm
             if (time >= 86400)
                 time -= 86400;
         }
-        if (time < static_cast<int32_t>(btype->openMinute * 60u))
+        if (time < static_cast<int32_t>(btype->openMinute * 60))
             open = 0;
-        else if (time > static_cast<int32_t>(btype->closeMinute * 60u))
+        else if (time > static_cast<int32_t>(btype->closeMinute * 60))
             open = 0;
         if ((city->flags & city_flag::kHolidayMonth) != 0 && (btype->flags & type_flag::kHolidays) != 0)
             open = 0;
@@ -336,8 +336,8 @@ namespace mm
     GuestPtr<char> BldgType_GetPostName(GuestPtr<BuildingType> btype, int post)
     {
         const GuestPtr<uint16_t> groups = globals::buildingTypeShared;
-        const GuestPtr<uint16_t> group{groups.address + groups[btype->postGroup]};
-        return GuestPtr<char>{groups.address + group[post]};
+        const GuestPtr<uint16_t> group = (groups.as<uint8_t>() + groups[btype->postGroup]).as<uint16_t>();
+        return groups.as<char>() + group[post];
     }
 
     int BldgType_RayHit(GuestPtr<BuildingType>) { return 0; }
@@ -382,7 +382,7 @@ namespace mm
 
         // The character class's draw method for `person`: drawn at `position` (x, y, z, heading)
         // with `colour` in the given pose.
-        void drawPerson(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> person, uint32_t colour, int mode, uint32_t position, int pose)
+        void drawPerson(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> person, GuestPtr<Vec4> colour, int mode, GuestPtr<Vec4> position, int pose)
         {
             port::callGuest<void>(cls->vtable->draw, cls, city, person, colour, mode, position, pose);
         }
@@ -392,9 +392,8 @@ namespace mm
     // its own position and heading, in pose 6 (flag 0x40), 1 (flag 0x80) or 0.
     void BldgType_DrawPerson(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject>, GuestPtr<MapPerson> person, int mode)
     {
-        port::GuestFrame<0x80> frame; // the colour at +0x60 and the position at +0x70
-        const uint32_t base = frame.ptr().address;
-        const GuestPtr<Vec4> colour{base + 0x60u}, position{base + 0x70u};
+        port::GuestFrame<0x80> frame;
+        const GuestPtr<Vec4> colour = frame.local<Vec4>(0x60), position = frame.local<Vec4>(0x70);
         *colour = *globals::kDefaultColour;
         const GuestPtr<CharClass> cls = classOf(person);
         position->x = person->x;
@@ -407,7 +406,7 @@ namespace mm
         else if ((person->flags & person_flag::kRuns) != 0)
             pose = 1;
         BldgType_PersonLight(btype, colour, person, city);
-        drawPerson(cls, city, person, colour.address, mode, position.address, pose);
+        drawPerson(cls, city, person, colour, mode, position, pose);
     }
 
     // Loads the building data file (0x1B8150) and makes a type object for each of its 156-byte records into a new table (the
@@ -471,7 +470,7 @@ namespace mm
         GuestPtr<BuildingType> constructBuildingType(GuestPtr<BuildingType> btype, GuestPtr<BuildingRecord> record, int id, int base, uint32_t table)
         {
             if (base == kBaseCtor)
-                BldgType_BaseCtor(btype, record, static_cast<uint16_t>(id));
+                BldgType_BaseCtor(btype, record, id);
             else if (base == kBldg)
                 Bldg_ctor(btype, record, id);
             else
@@ -558,7 +557,7 @@ namespace mm
             const uint16_t flags = obj->flags;
             if ((flags & object_flag::kNewlyBuilt) != 0 && city->clock < clockTime(7) && city->clock >= clockTime(6))
             {
-                obj->flags = static_cast<uint16_t>(flags & ~object_flag::kNewlyBuilt);
+                obj->flags = flags & ~object_flag::kNewlyBuilt;
                 Minimap_Plot(city->minimap, obj->tile, btype->size, 5, 0);
             }
             result = BldgClaims_Evaluate(btype, city, obj, timeFlags);
@@ -638,14 +637,13 @@ namespace mm
                          GuestPtr<uint32_t>, int mode, GuestPtr<MapPerson> people, ps2f x, ps2f y, ps2f z)
     {
         port::GuestFrame<0x250> frame;
-        const uint32_t base = frame.ptr().address;
         // The groups' counts and lists (0x20 people each), the slots of the group being placed, the position and colour
         // handed to the draw.
         const GuestPtr<int32_t> counts = frame.local<int32_t>(0x110);
-        const GuestPtr<uint16_t> lists{base + 0x120u}, slots{base + 0x248u};
-        const GuestPtr<Vec4> position{base + 0x220u}, colour{base + 0x230u};
-        const auto list = [&](uint32_t group) { return lists + (32u * group); };
-        const GuestPtr<float> headings{globals::facingHeadings.address}; // by facing
+        const GuestPtr<uint16_t> lists = frame.local<uint16_t>(0x120), slots = frame.local<uint16_t>(0x248);
+        const GuestPtr<Vec4> position = frame.local<Vec4>(0x220), colour = frame.local<Vec4>(0x230);
+        const auto list = [&](uint32_t group) { return lists + (32 * group); };
+        const GuestPtr<ps2f> headings = globals::facingHeadings.as<ps2f>(); // by facing
         if ((btype->flags & type_flag::kPeopleSpots) == 0 || (obj->flags & object_flag::kBuilt) == 0)
             return;
         const int32_t open = port::callGuest<int64_t>(btype->vtable->isOpen, btype, city, obj);
@@ -658,7 +656,7 @@ namespace mm
             if (person->inside != obj->id && person->inside != kNoObject)
                 continue;
             const bool flagged = (classOf(person)->flags & class_flag::kVehicle) != 0;
-            const uint32_t group = (flagged ? 2u : 0u) + (person->home == obj->id ? 0u : 1u);
+            const uint32_t group = (flagged ? 2 : 0) + (person->home == obj->id ? 0 : 1);
             const int32_t n = counts[group];
             list(group)[n] = person->index;
             counts[group] = n + 1;
@@ -672,13 +670,13 @@ namespace mm
             if (limit == 0 || counts[group] == 0)
                 continue;
             for (uint32_t i = 0; i < limit; ++i)
-                slots[static_cast<int32_t>(i)] = kNoPerson;
+                slots[i] = kNoPerson;
             for (int32_t c = 0; c < counts[group]; ++c)
             {
                 const uint32_t candidate = list(group)[c];
                 for (uint32_t pos = 0; pos < limit; ++pos)
                 {
-                    const uint32_t held = slots[static_cast<int32_t>(pos)];
+                    const uint32_t held = slots[pos];
                     if (held != kNoPerson)
                     {
                         const bool before = group == 0 ? (people[candidate].member < people[held].member)
@@ -687,19 +685,19 @@ namespace mm
                             continue;
                     }
                     for (uint32_t k = limit - 1; pos < k; --k)
-                        slots[static_cast<int32_t>(k)] = slots[static_cast<int32_t>(k - 1)];
-                    slots[0] = static_cast<uint16_t>(candidate);
+                        slots[k] = slots[k - 1];
+                    slots[0] = candidate;
                     break;
                 }
             }
-            for (uint32_t i = 0; i < limit; ++i, running += 4u)
+            for (uint32_t i = 0; i < limit; ++i, running += 4)
             {
-                const uint32_t held = slots[static_cast<int32_t>(i)];
+                const uint32_t held = slots[i];
                 if (held == kNoPerson)
                     continue;
                 const GuestPtr<MapPerson> person = people + held;
                 // Spot `running` of the type; past the sixteen it reads on into the type's later fields, as the game does.
-                const GuestPtr<Vec4> spot = GuestPtr<Vec4>::of(btype->peopleSpots[0]) + static_cast<int32_t>(running);
+                const GuestPtr<Vec4> spot = GuestPtr<Vec4>::of(btype->peopleSpots[0]) + running;
                 position->x = x + spot->x;
                 position->y = y + spot->y;
                 position->z = z + spot->z;
@@ -713,11 +711,11 @@ namespace mm
                 else
                 {
                     position->w = heading;
-                    position->w = position->w - 6.2831855f;
+                    position->w -= 6.2831855f;
                 }
                 *colour = *globals::kDefaultColour;
                 BldgType_PersonLight(btype, colour, person, city);
-                drawPerson(classOf(person), city, person, colour.address, mode, position.address, 4);
+                drawPerson(classOf(person), city, person, colour, mode, position, 4);
             }
         }
     }
@@ -872,7 +870,7 @@ namespace mm
     {
         const int shape = obj->unitShape;
         const int base = btype->builtMesh + obj->style * 26;
-        const auto partMesh = [&](int index) { return base + globals::housingPartMesh[4u * shape + index]; };
+        const auto partMesh = [&](int index) { return base + globals::housingPartMesh[4 * shape + index]; };
         int first = -1, second = -1;
         switch (*part & stack_part::kMask)
         {
@@ -955,10 +953,10 @@ namespace mm
         }
         const uint8_t shapeA = BldgHousing_UnitAt(btype, facing, xA, zA, count, own->rule, city, isUnitA, height);
         const uint8_t shapeB = BldgHousing_UnitAt(btype, facing, xB, zB, count, own->rule, city, isUnitB, height);
-        setShape(obj, globals::housingShapeByPair[7u * shapeB + shapeA]);
+        setShape(obj, globals::housingShapeByPair[7 * shapeB + shapeA]);
         const GuestPtr<MapObject> first = Map_GetTileObject(city->map, x, z);
         if (shapeOf(first) != shapeOf(obj))
-            setShape(obj, globals::housingShapeByFirst[6u * shapeOf(obj) + shapeOf(first)]);
+            setShape(obj, globals::housingShapeByFirst[6 * shapeOf(obj) + shapeOf(first)]);
         if (shapeOf(obj) != oldShape)
         {
             if (*isUnitA != 0)
@@ -992,7 +990,7 @@ namespace mm
     void BldgHousing_InitRecord(GuestPtr<BuildingType> btype, GuestPtr<MapObject> obj)
     {
         Bldg_InitRecord(btype, obj);
-        obj->style = static_cast<uint8_t>((obj->tile / 2) % 3);
+        obj->style = (obj->tile / 2) % 3;
     }
 
     namespace
@@ -1013,7 +1011,7 @@ namespace mm
             if (which == stack_part::kAlone)
             {
                 if ((obj->flags & object_flag::kBuilt) == 0)
-                    return variantMesh(btype, obj) * 2u;
+                    return variantMesh(btype, obj) * 2;
                 return (btype->builtCollision + shape[0]) * 2;
             }
             return (btype->builtCollision + shape[which == stack_part::kBottom ? 0 : 1]) * 2;
@@ -1117,22 +1115,22 @@ namespace mm
             const int size = btype->size;
             const int column = remainder(divide(obj->tile, size), 3);
             const uint32_t set = GuestPtr<uint32_t>{table}[3 * size + column];
-            uint32_t mesh = btype->builtCollision + 3u * set;
+            uint32_t mesh = btype->builtCollision + 3 * set;
             switch (part & stack_part::kMask)
             {
             case stack_part::kAlone:
-                mesh = (obj->flags & object_flag::kBuilt) != 0 ? mesh + 1u : variantMesh(btype, obj);
+                mesh = (obj->flags & object_flag::kBuilt) != 0 ? mesh + 1 : variantMesh(btype, obj);
                 break;
             case stack_part::kTopOfFull:
-                mesh += 2u;
+                mesh += 2;
                 break;
             case stack_part::kTop:
-                mesh += 1u;
+                mesh += 1;
                 break;
             default:
                 break;
             }
-            return mesh * 2u;
+            return mesh * 2;
         }
     }
 
@@ -1343,16 +1341,16 @@ namespace mm
     int BldgPort_FloorBelow(GuestPtr<BuildingType> btype, GuestPtr<MapObject> obj, GuestPtr<Vec4> point, GuestPtr<Vec4> matrix,
                           GuestPtr<Vec4> hit, ps2f lift)
     {
-        const int mesh = (obj->flags & object_flag::kBuilt) != 0 ? btype->builtCollision * 2 : static_cast<int>(variantMesh(btype, obj) * 2u);
-        matrix[3].y = matrix[3].y - 2.5f;
+        const int mesh = (obj->flags & object_flag::kBuilt) != 0 ? btype->builtCollision * 2 : (variantMesh(btype, obj) * 2u);
+        matrix[3].y -= 2.5f;
         return Collide_MeshFloorBelow(btype, mesh, point, matrix, hit, lift);
     }
 
     int BldgPort_NearestHit(GuestPtr<BuildingType> btype, GuestPtr<MapObject> obj, GuestPtr<Vec4> point, GuestPtr<Vec4> matrix,
                           GuestPtr<Vec4> hit, GuestPtr<ps2f> distance, ps2f range)
     {
-        const int mesh = (obj->flags & object_flag::kBuilt) != 0 ? btype->builtCollision * 2 : static_cast<int>(variantMesh(btype, obj) * 2u);
-        matrix[3].y = matrix[3].y - 2.5f;
+        const int mesh = (obj->flags & object_flag::kBuilt) != 0 ? btype->builtCollision * 2 : (variantMesh(btype, obj) * 2u);
+        matrix[3].y -= 2.5f;
         return Collide_MeshNearestHit(btype, mesh, point, matrix, hit, distance, range);
     }
 
@@ -1536,7 +1534,7 @@ namespace mm
         constructBuildingType(btype, record, id, kBaseCtor, globals::kBldgFieldVtable);
         const GuestPtr<FieldType> field = btype.as<FieldType>();
         const ps2f pi(3.1415927f);
-        const auto meshOf = [](ps2f v) { return static_cast<uint8_t>(sdk::fptoui(v)); };
+        const auto meshOf = [](ps2f v) { return sdk::fptoui(v); };
         field->cropLift = record->peopleSpots[0].x;
         field->peopleLift = record->peopleSpots[0].y;
         field->growingHeight[0] = record->peopleSpots[0].z;
@@ -1566,7 +1564,7 @@ namespace mm
     {
         if ((city->flags & city_flag::kHolidayMonth) != 0)
             return 0;
-        if (city->weatherToday != 0 && city->weatherToday != 1)
+        if (city->weatherToday != weather::kClear && city->weatherToday != 1)
             return 0;
         const int hour = city->clock / kSecondsPerHour;
         if (hour < 7 || hour >= 16)
@@ -1600,7 +1598,7 @@ namespace mm
     {
         if (obj->claimSlot != 0)
             return btype->groundTexture;
-        const int16_t meter = static_cast<int16_t>(obj->claimMeter);
+        const int16_t meter = obj->claimMeter;
         if (meter < 2)
             return 0x11;
         if (meter < 30)
@@ -1616,13 +1614,13 @@ namespace mm
                               GuestPtr<uint32_t>, int mode, GuestPtr<MapPerson> people, ps2f x, ps2f y, ps2f z)
     {
         port::GuestFrame<0xA0> frame;
-        const GuestPtr<Vec4> colour{frame.ptr().address + 0x80u}, position{frame.ptr().address + 0x90u};
+        const GuestPtr<Vec4> colour = frame.local<Vec4>(0x80), position = frame.local<Vec4>(0x90);
         const GuestPtr<Vec4> spots{globals::kFieldPeopleSpots}; // the first two members' spots, the rest share the second
         for (GuestPtr<uint16_t> link = GuestPtr<uint16_t>::of(obj->firstPerson); *link != kNoPerson;)
         {
             const GuestPtr<MapPerson> person = people + *link;
             const GuestPtr<CharClass> cls = classOf(person);
-            const bool onField = (cls->flags & class_flag::kVehicle) == 0 && person->activity == 0 && (person->inside == kNoObject || person->inside == obj->id);
+            const bool onField = (cls->flags & class_flag::kVehicle) == 0 && person->activity == activity::kField && (person->inside == kNoObject || person->inside == obj->id);
             if (!onField)
             {
                 BldgType_DrawPerson(btype, city, obj, person, mode);
@@ -1630,7 +1628,7 @@ namespace mm
                 continue;
             }
             *colour = *globals::kDefaultColour;
-            const GuestPtr<Vec4> spot = spots + (person->member < 2 ? static_cast<int32_t>(person->member) : 1);
+            const GuestPtr<Vec4> spot = spots + (person->member < 2 ? person->member : 1);
             const ps2f px = x + spot->x;
             person->x = px;
             position->x = px;
@@ -1645,9 +1643,9 @@ namespace mm
             if (obj->claimSlot != 0)
             {
                 pose = 9;
-                position->y = position->y + btype.as<FieldType>()->peopleLift;
+                position->y += btype.as<FieldType>()->peopleLift;
             }
-            drawPerson(cls, city, person, colour.address, mode, position.address, pose);
+            drawPerson(cls, city, person, colour, mode, position, pose);
             link = GuestPtr<uint16_t>::of(person->nextHere);
         }
     }
@@ -1678,7 +1676,7 @@ namespace mm
             Instance_DrawMesh(globals::fieldModel, matrix, globals::kDefaultColour, mesh, mode);
         if (field->growingMesh[stage] == 0)
             return;
-        const ps2f progress = fromInt(static_cast<int32_t>(static_cast<uint32_t>((step & 1) + 1) * static_cast<uint32_t>(city->clock))) / 172800.0f;
+        const ps2f progress = fromInt(static_cast<uint32_t>((step & 1) + 1) * static_cast<uint32_t>(city->clock)) / 172800.0f;
         const GuestPtr<Vec4> scale = frame.local<Vec4>(0x90);
         Mat4_Copy(scale, globals::kIdentityMatrix);
         const int next = stage + 1 < 6 ? stage + 1 : 0;
@@ -1828,7 +1826,7 @@ namespace mm
         for (int dir = 0; dir < 4; ++dir)
             if (Map_TileWalkable(city->map, x + blockStepX(dir), z + blockStepZ(dir)) != 0)
                 shape += globals::blockDirBit[dir];
-        obj->roadShape = static_cast<uint16_t>(shape);
+        obj->roadShape = shape;
         BldgRoad_FindNeighbours(btype, city, obj, x, z);
         const ps2f level = 0.0f;
         if (!(Map_GetHeightAt(city->map, x, z) <= level && Map_GetHeightAt(city->map, x + 1, z) <= level &&
@@ -1854,19 +1852,19 @@ namespace mm
         switch (obj->roadShape)
         {
         case 0xF:
-            obj->roadMesh = static_cast<uint16_t>(lights);
+            obj->roadMesh = lights;
             break;
         case 0xE:
-            obj->roadMesh = static_cast<uint16_t>(lights + 1);
+            obj->roadMesh = lights + 1;
             break;
         case 0xD:
-            obj->roadMesh = static_cast<uint16_t>(lights + 2);
+            obj->roadMesh = lights + 2;
             break;
         case 0xB:
-            obj->roadMesh = static_cast<uint16_t>(lights + 3);
+            obj->roadMesh = lights + 3;
             break;
         case 0x7:
-            obj->roadMesh = static_cast<uint16_t>(lights + 4);
+            obj->roadMesh = lights + 4;
             break;
         case 0x5: // along z
         {
@@ -1874,11 +1872,11 @@ namespace mm
             const ps2f before = Map_GetHeightAt(city->map, x - 1, z);
             const ps2f after = Map_GetHeightAt(city->map, x + btype->size, z);
             if (!(before - road <= rise) || !(after - road <= rise))
-                obj->roadMesh = static_cast<uint16_t>(slope);
+                obj->roadMesh = slope;
             else if (z % 8 == 0)
-                obj->roadMesh = static_cast<uint16_t>(lamps);
+                obj->roadMesh = lamps;
             else if (z % 8 == 2)
-                obj->roadMesh = static_cast<uint16_t>(lamps + 1);
+                obj->roadMesh = lamps + 1;
             break;
         }
         case 0xA: // along x
@@ -1887,11 +1885,11 @@ namespace mm
             const ps2f before = Map_GetHeightAt(city->map, x, z - 1);
             const ps2f after = Map_GetHeightAt(city->map, x, z + btype->size);
             if (!(before - road <= rise) || !(after - road <= rise))
-                obj->roadMesh = static_cast<uint16_t>(slope + 1);
+                obj->roadMesh = slope + 1;
             else if (x % 8 == 0)
-                obj->roadMesh = static_cast<uint16_t>(lamps + 2);
+                obj->roadMesh = lamps + 2;
             else if (x % 8 == 2)
-                obj->roadMesh = static_cast<uint16_t>(lamps + 3);
+                obj->roadMesh = lamps + 3;
             break;
         }
         default:
@@ -1921,9 +1919,8 @@ namespace mm
                              GuestPtr<uint32_t> part, int mode, GuestPtr<MapPerson> people, ps2f x, ps2f y, ps2f z)
     {
         port::GuestFrame<0x120> frame;
-        const uint32_t base = frame.ptr().address;
         const GuestPtr<uint16_t> list = frame.local<uint16_t>(0xC0); // the people gathered, by person index
-        const GuestPtr<Vec4> position{base + 0x100u}, colour{base + 0x110u};
+        const GuestPtr<Vec4> position = frame.local<Vec4>(0x100), colour = frame.local<Vec4>(0x110);
         if (CityScene_InFarewellParty(city) == 0)
         {
             BldgType_DrawPeople(btype, facing, city, obj, part, mode, people);
@@ -1959,26 +1956,26 @@ namespace mm
         // Each road shape has four corner numbers; by corner, its x and z offsets and its heading number (the headings
         // are the table the building people use by facing).
         const GuestPtr<uint32_t> shapeCorners{globals::kRoadShapeCorners}, cornerHeading{globals::kRoadCornerHeadings};
-        const GuestPtr<float> cornerX{globals::kRoadCornerX}, cornerZ{globals::kRoadCornerZ}, headings{globals::facingHeadings.address};
+        const GuestPtr<ps2f> cornerX = globals::kRoadCornerX.as<ps2f>(), cornerZ = globals::kRoadCornerZ.as<ps2f>(), headings = globals::facingHeadings.as<ps2f>();
         for (int i = 0; i < count && i < 4; ++i)
         {
             const GuestPtr<MapPerson> person = people + list[i];
-            const uint32_t corner = shapeCorners[4 * static_cast<int32_t>(obj->roadShape) + i];
+            const uint32_t corner = shapeCorners[4 * obj->roadShape + i];
             const ps2f px = x + cornerX[corner];
             person->x = px;
             position->x = px;
-            const ps2f pz = z + ps2f(cornerZ[static_cast<int32_t>(corner)]);
+            const ps2f pz = z + ps2f(cornerZ[corner]);
             person->z = pz;
             position->z = pz;
             const ps2f py = Map_SampleHeight(city->map, person->x, person->z);
             person->y = py;
             position->y = py;
-            const float heading = headings[static_cast<int32_t>(cornerHeading[static_cast<int32_t>(corner)])];
+            const ps2f heading = headings[static_cast<int32_t>(cornerHeading[static_cast<int32_t>(corner)])];
             person->heading = heading;
             position->w = heading;
             *colour = *globals::kDefaultColour;
             BldgType_PersonLight(btype, colour, person, city);
-            drawPerson(classOf(person), city, person, colour.address, mode, position.address, 8);
+            drawPerson(classOf(person), city, person, colour, mode, position, 8);
         }
     }
 
@@ -2095,7 +2092,7 @@ namespace mm
             if (Map_CanPlace(city->map, family, applicant->type, x, z) == 0)
                 continue;
             Map_HighlightArea(city->map, x, z, home->size);
-            applicant->state = 3;
+            applicant->state = applicant_state::kToBePlaced;
             applicant->tile = obj->tile;
         }
         Minimap_Plot(city->minimap, obj->tile, btype->size, 4, 0);
@@ -2118,13 +2115,13 @@ namespace mm
     void BldgWasteland_InitRecord(GuestPtr<BuildingType>, GuestPtr<MapObject> obj)
     {
         const auto random = [] { return static_cast<int32_t>(Random_Next()); };
-        obj->look[0] = static_cast<uint8_t>(random());
-        obj->look[1] = static_cast<uint8_t>(random());
-        obj->look[2] = static_cast<uint8_t>(random() % 4);
+        obj->look[0] = random();
+        obj->look[1] = random();
+        obj->look[2] = random() % 4;
         obj->look[3] = 0;
         obj->look[4] = 0;
-        obj->look[5] = static_cast<uint8_t>(random() % 3);
-        obj->look[6] = static_cast<uint8_t>(random() % 10);
+        obj->look[5] = random() % 3;
+        obj->look[6] = random() % 10;
     }
 
     // Wasteland: one of the weed and rock meshes (row look[4] - 1, column look[5]) under one of the four facings'
@@ -2147,7 +2144,7 @@ namespace mm
     // given up. Returns 1 with the direction in `spot`.
     int BldgWasteland_FindSpot(GuestPtr<BuildingType>, GuestPtr<CityScene> city, int, uint32_t x, uint32_t z, GuestPtr<uint32_t> spot)
     {
-        const int bx = x & 0xFFFEu, bz = z & 0xFFFEu;
+        const int bx = x & 0xFFFE, bz = z & 0xFFFE;
         uint32_t open = 0xF;
         for (int ring = 0; ring < 4; ++ring)
             for (int dir = 0; dir < 4; ++dir)
@@ -2160,7 +2157,7 @@ namespace mm
                     continue;
                 if (isStraightRoad(Map_GetTileObject(city->map, tx, tz)->roadShape))
                 {
-                    *spot = static_cast<uint32_t>(dir);
+                    *spot = dir;
                     return 1;
                 }
                 open &= ~bit;
@@ -2236,7 +2233,7 @@ namespace mm
             colour = 8;
             if (wet == 0)
             {
-                const int roll = static_cast<int32_t>(Random_Next()) & 0x1F;
+                const int roll = Random_Next() & 0x1F;
                 if (roll >= 6 && roll < 11 && BldgWasteland_FindSpot(btype, city, obj.address, x,
                                                                      z, spot) != 0)
                 {
@@ -2271,7 +2268,7 @@ namespace mm
                           GuestPtr<uint32_t>, int mode, ps2f x, ps2f y, ps2f z)
     {
         const int tileX = xOf(obj->tile), tileZ = zOf(obj->tile);
-        const uint32_t facing = tileX == 2 ? 1u : tileZ == 2 ? 2u : tileX == 125 ? 3u : 0u;
+        const uint32_t facing = tileX == 2 ? 1 : tileZ == 2 ? 2 : tileX == 125 ? 3 : 0;
         const GuestPtr<Vec4> matrix = facingMatrix(facing);
         matrix[3].x = x;
         matrix[3].y = y;

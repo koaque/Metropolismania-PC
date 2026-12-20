@@ -90,7 +90,7 @@ namespace mm
             }
             screen->x = ps2f(screen->x) * ps2f(wide);
             farDistance = farDistance * ps2f(distance);
-            reach = std::min(static_cast<int>(std::ceil(static_cast<float>(reach) * distance)), kMapSize + 32);
+            reach = std::min(static_cast<int>(std::ceil(reach * distance)), kMapSize + 32);
             Math_ProjectionMatrix(projection.as<ps2f>(), screen.as<ps2f>(), ps2f(768.0f), ps2f(0.1f),
                                   farDistance);
             sdk::sceVu0MulMatrix(projection, projection, view);
@@ -137,7 +137,7 @@ namespace mm
                         if ((placed->flags & object_flag::kHidden) != 0)
                             continue;
                         const ps2f size = fromInt(type->size);
-                        centre->x = ((fromInt(xOf(placed->tile)) - mapHalf) + size / ps2f(2.0f));
+                        centre->x = (fromInt(xOf(placed->tile)) - mapHalf) + size / ps2f(2.0f);
                         centre->y = height;
                         centre->z = (fromInt(0x80 - zOf(placed->tile)) - mapHalf) - size / ps2f(2.0f);
                     }
@@ -171,12 +171,12 @@ namespace mm
                     if (!(ps2f(camera->y) <= ps2f(-10.0f)))
                     {
                         if (dist < ps2f(9.0f))
-                            draw = (clip & 0x3Bu) == 0 || dist <= ps2f(2.0f);
+                            draw = (clip & 0x3B) == 0 || dist <= ps2f(2.0f);
                         else
-                            draw = dist <= farDistance && (clip & 0xFC0u) == 0;
+                            draw = dist <= farDistance && (clip & 0xFC0) == 0;
                     }
                     else
-                        draw = (clip & 0xFC0u) == 0;
+                        draw = (clip & 0xFC0) == 0;
                     if (draw)
                         out.push_back(ExtraTile{col, row, object, static_cast<float>(dist), static_cast<float>(ps2f(here->x)),
                                                 static_cast<float>(ps2f(here->z))});
@@ -192,7 +192,7 @@ namespace mm
         // repeat the game's own in every batch.
         uint32_t sideBufferDrawn(GuestPtr<CityMap> map)
         {
-            const uint32_t parity = globals::frameParity & 1u;
+            const uint32_t parity = globals::frameParity & 1;
             const uint32_t source = map->sidePackets[parity][0x64 / 4];
             for (uint32_t b = 0; b < 2; ++b)
                 if (source == (map->sideBuffers[b].address & 0x7FFFFFFFu))
@@ -211,13 +211,13 @@ namespace mm
             {
                 TerrainNode &node = map->buckets[i];
                 const uint32_t at = GuestPtr<TerrainNode>::of(node).address;
-                node.next = i == 149 ? 0u : at + sizeof(TerrainNode);
-                node.prev = i == 0 ? 0u : at - sizeof(TerrainNode);
+                node.next = i == 149 ? 0 : at + sizeof(TerrainNode);
+                node.prev = i == 0 ? 0 : at - sizeof(TerrainNode);
                 node.object = 0;
             }
             map->sortedCount = 0;
             map->terrainQuads = 0;
-            const uint32_t parity = globals::frameParity & 1u;
+            const uint32_t parity = globals::frameParity & 1;
             map->terrainWrite = map->terrainBuffers[parity];
             map->sideVertices = 0;
             map->sideWrite = map->sideBuffers[sideBufferDrawn(map)];
@@ -229,7 +229,7 @@ namespace mm
         {
             const int entry = map->sortedCount;
             TerrainEntry &node = map->sorted[entry];
-            node.object = drawObject ? t.object : 0u;
+            node.object = drawObject ? t.object : 0;
             node.distance = t.distance;
             int bucket = sdk::fptosi(ps2f(4.0f) * ps2f(t.distance));
             bucket = bucket < 0 ? 0 : bucket >= 150 ? 149 : bucket;
@@ -261,7 +261,7 @@ namespace mm
         {
             static const uint32_t lists = [] {
                 const char *v = std::getenv("MMPC_EXTRAS_TRIM");
-                return v == nullptr ? 0x1Fu : static_cast<uint32_t>(std::strtoul(v, nullptr, 0));
+                return v == nullptr ? 0x1F : std::strtoul(v, nullptr, 0);
             }();
             return lists;
         }
@@ -272,8 +272,8 @@ namespace mm
         {
             if (used >= chunks)
                 return;
-            const uint32_t at = first + 0x20u * used;
-            if (port::load<uint32_t>(at) != tag || port::load<uint32_t>(at + 4u) != ((source + chunkBytes * used) & 0x7FFFFFFFu))
+            const uint32_t at = first + 0x20 * used;
+            if (port::load<uint32_t>(at) != tag || port::load<uint32_t>(at + 4) != ((source + chunkBytes * used) & 0x7FFFFFFFu))
             {
                 static bool s_warned = false;
                 if (!s_warned)
@@ -286,34 +286,34 @@ namespace mm
             }
             CutChunk cut{at, {}};
             for (uint32_t i = 0; i < 4; ++i)
-                cut.words[i] = port::load<uint32_t>(at + 4u * i);
+                cut.words[i] = port::load<uint32_t>(at + 4 * i);
             s_cuts.push_back(cut);
             port::store<uint32_t>(at, 0x60000000u); // RET, no data, no VIF codes
-            port::store<uint32_t>(at + 4u, 0u);
-            port::store<uint32_t>(at + 8u, 0u);
-            port::store<uint32_t>(at + 12u, 0u);
+            port::store<uint32_t>(at + 4, 0);
+            port::store<uint32_t>(at + 8, 0);
+            port::store<uint32_t>(at + 12, 0);
         }
 
         void cutBatchLists(GuestPtr<CityMap> map)
         {
-            const uint32_t parity = globals::frameParity & 1u;
-            const uint32_t quads = static_cast<uint32_t>(map->terrainQuads) / 4u;
+            const uint32_t parity = globals::frameParity & 1;
+            const uint32_t quads = map->terrainQuads / 4u;
             const uint32_t buffer = map->terrainBuffers[parity].address;
-            const auto chunksFor = [&](uint32_t per) { return (quads + per - 1u) / per; };
+            const auto chunksFor = [&](uint32_t per) { return (quads + per - 1) / per; };
             const uint32_t lists = trimChunks();
-            if (lists & 1u)
-                cutChunks(map->chunkPackets[parity].address, 24, 0x30000068u, buffer, 0x680u, chunksFor(26));
-            if ((lists & 2u) && map->water.address != 0)
-                cutChunks(map->water->packets[parity].address + 0xA0u, 39, 0x30000040u, buffer, 0x400u, chunksFor(16));
-            if ((lists & 4u) && map->rain.address != 0)
-                cutChunks(map->rain->startPackets[parity].address + 0x50u, 78, 0x30000020u, buffer, 0x200u, chunksFor(8));
-            if ((lists & 8u) && map->snow.address != 0)
-                cutChunks(map->snow->startPackets[parity].address + 0x90u, 78, 0x30000020u, buffer, 0x200u, chunksFor(8));
-            if (lists & 16u) // the cliff sides: 36 triangles a chunk, in the buffer the side packet draws
+            if (lists & 1)
+                cutChunks(map->chunkPackets[parity].address, 24, 0x30000068u, buffer, 0x680, chunksFor(26));
+            if ((lists & 2) && map->water.address != 0)
+                cutChunks(map->water->packets[parity].address + 0xA0, 39, 0x30000040u, buffer, 0x400, chunksFor(16));
+            if ((lists & 4) && map->rain.address != 0)
+                cutChunks(map->rain->startPackets[parity].address + 0x50, 78, 0x30000020u, buffer, 0x200, chunksFor(8));
+            if ((lists & 8) && map->snow.address != 0)
+                cutChunks(map->snow->startPackets[parity].address + 0x90, 78, 0x30000020u, buffer, 0x200, chunksFor(8));
+            if (lists & 16) // the cliff sides: 36 triangles a chunk, in the buffer the side packet draws
             {
-                const uint32_t triangles = static_cast<uint32_t>(map->sideVertices) / 3u;
-                cutChunks(map->sidePackets[parity].address + 0x60u, 20, 0x3000006Cu, map->sideBuffers[sideBufferDrawn(map)].address, 0x6C0u,
-                          (triangles + 35u) / 36u);
+                const uint32_t triangles = map->sideVertices / 3u;
+                cutChunks(map->sidePackets[parity].address + 0x60, 20, 0x3000006Cu, map->sideBuffers[sideBufferDrawn(map)].address, 0x6C0,
+                          (triangles + 35) / 36);
             }
         }
 
@@ -321,7 +321,7 @@ namespace mm
         {
             for (auto cut = s_cuts.rbegin(); cut != s_cuts.rend(); ++cut)
                 for (uint32_t i = 0; i < 4; ++i)
-                    port::store<uint32_t>(cut->at + 4u * i, cut->words[i]);
+                    port::store<uint32_t>(cut->at + 4 * i, cut->words[i]);
             s_cuts.clear();
         }
 
@@ -331,13 +331,13 @@ namespace mm
         {
             for (int quads = map->terrainQuads; quads < 0x9C0; quads += 4)
             {
-                port::store<uint32_t>(packet::addressOf(map->terrainWrite.as<Vec4>()[2].w), 0u);
-                map->terrainWrite = GuestPtr<void>{map->terrainWrite.address + 0x40u};
+                port::store<uint32_t>(packet::addressOf(map->terrainWrite.as<Vec4>()[2].w), 0);
+                map->terrainWrite = GuestPtr<void>{map->terrainWrite.address + 0x40};
             }
             for (int sides = map->sideVertices; sides < 0x870; sides += 3)
             {
-                port::store<uint32_t>(packet::addressOf(map->sideWrite.as<Vec4>()[2].w), 0u);
-                map->sideWrite = GuestPtr<void>{map->sideWrite.address + 0x30u};
+                port::store<uint32_t>(packet::addressOf(map->sideWrite.as<Vec4>()[2].w), 0);
+                map->sideWrite = GuestPtr<void>{map->sideWrite.address + 0x30};
             }
             if (trimChunks() != 0)
                 cutBatchLists(map);
@@ -345,13 +345,13 @@ namespace mm
             Packet_Draw(GuestPtr<GuestPtr<uint32_t>>::of(city->cityCamera->base.packet));
             CityRender_DrawTerrain(map, city);
             DmaList_QueueGsDefaults();
-            if (city->hudVisible[0] != 0)
+            if (city->shown[city_part::kBuildings] != 0)
             {
                 LightSet_SelectProgram(city->lights, 1);
                 CityRender_CollectObjects(map, city);
             }
             LightSet_SelectProgram(city->lights, 0);
-            if (city->hudVisible[1] != 0)
+            if (city->shown[city_part::kPeople] != 0)
                 CityRender_UpdatePeople(map, city);
             CityRender_DrawWater(map, city);
             const int32_t weather = city->weatherToday;
@@ -397,7 +397,7 @@ namespace mm
         static std::vector<uint8_t> drawn;
         drawn.assign(0x10000, 0);
         for (int i = 0; i < map->sortedCount; ++i)
-            drawn[map->sorted[i].object & 0xFFFFu] = 1;
+            drawn[map->sorted[i].object & 0xFFFF] = 1;
         // The other DMA list, made the current one as the game's next frame makes it (DmaList_Flip): the appends measure the
         // room left from the current list's start (appendDmaCall), so with the index left as it is every append into the list
         // above the current one counted as overflow and was dropped (every other frame lost its extras). Put back with the rest.
@@ -414,15 +414,15 @@ namespace mm
             while (next < tiles.size() && count < kBatchTiles && map->terrainQuads < kQuadsRoom && map->sideVertices < kSidesRoom)
             {
                 const ExtraTile &t = tiles[next++];
-                const bool fresh = t.object != 0 && drawn[t.object & 0xFFFFu] == 0;
+                const bool fresh = t.object != 0 && drawn[t.object & 0xFFFF] == 0;
                 if (fresh)
-                    drawn[t.object & 0xFFFFu] = 1;
+                    drawn[t.object & 0xFFFF] = 1;
                 addTile(map, t, fresh, level);
                 ++count;
             }
-            sides += static_cast<uint32_t>(map->sideVertices) / 3u;
+            sides += map->sideVertices / 3u;
             drawBatch(map, city);
-            if (!s_warned && (globals::instanceCount >= 0x708 - 64 || globals::dmaListPtr - list > 0xF000u))
+            if (!s_warned && (globals::instanceCount >= 0x708 - 64 || globals::dmaListPtr - list > 0xF000))
             {
                 s_warned = true;
                 std::cerr << "[extras] a batch came close to the instance slots or the DMA list's end (" << globals::instanceCount.get()
@@ -448,7 +448,7 @@ namespace mm
             static Stats stats;
             const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
             ++stats.passes;
-            stats.tiles += static_cast<uint32_t>(tiles.size());
+            stats.tiles += tiles.size();
             stats.batches += batches;
             stats.sides += sides;
             stats.pages += static_cast<uint32_t>(pages);

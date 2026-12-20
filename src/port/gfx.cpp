@@ -37,7 +37,7 @@ namespace mm
         // The GIF tag over the draw environment: its 8 registers as address and data, the packet's end.
         globals::gsDrawEnvTag[0] = 0x1000000000008008ull;
         globals::gsDrawEnvTag[1] = 0xE;
-        const int16_t wide = static_cast<int16_t>(width);
+        const int16_t wide = width;
         const int half = height / 2;
         const int pages = ((half + 0x1F) / 32 + (height + 0x1F) / 32) << 6;
         sdk::sceGsSetDefDrawEnv(globals::gsDrawEnv, 0, wide, static_cast<int16_t>(pages), 0, 0);
@@ -80,7 +80,7 @@ namespace mm
             if ((used >> 2) >= 0x4000)
                 return;
             putCallThenEnd(ptr, target);
-            globals::dmaListPtr = ptr + 16u;
+            globals::dmaListPtr = ptr + 16;
         }
     }
 
@@ -93,18 +93,18 @@ namespace mm
         constexpr uint32_t kQwc = 0x10009020u, kTadr = 0x10009030u, kChcr = 0x10009000u, kStat = 0x1000E010u;
         putCallThenEnd(globals::kDmaKickChain, dmaAddress(address));
         sdk::sceGsSyncPath(0, 0);
-        port::writeHardware32(kQwc, 0u);
+        port::writeHardware32(kQwc, 0);
         port::writeHardware32(kTadr, dmaAddress(globals::kDmaKickChain));
-        port::writeHardware32(kStat, 2u);
+        port::writeHardware32(kStat, 2);
         sdk::FlushCache(0);
-        port::writeHardware32(kChcr, 0x145u);
+        port::writeHardware32(kChcr, 0x145);
         return sdk::sceGsSyncPath(0, 0);
     }
 
     // A DMA chain reader starts at `chain`. The ID is set to END so that the first DmaChain_Next stays on the first tag.
     int DmaChain_Begin(GuestPtr<DmaChainReader> reader, int chain)
     {
-        reader->tag = static_cast<uint32_t>(chain);
+        reader->tag = chain;
         reader->id = kEnd;
         return reader.address;
     }
@@ -117,21 +117,21 @@ namespace mm
         if (id != kEnd)
         {
             if (id == kCnt)
-                r->tag += (r->qwc + 1u) * 16u; // past its data
+                r->tag += (r->qwc + 1) * 16; // past its data
             else if (id == kRet)
                 return 0;
             else
-                r->tag += 16u;
+                r->tag += 16;
         }
         const GuestPtr<uint32_t> tag{r->tag};
         r->id = tag[0] & 0x70000000u;
-        r->qwc = tag[0] & 0xFFFFu;
+        r->qwc = tag[0] & 0xFFFF;
         r->address = tag[1];
         r->vifCode0 = tag[2];
         r->vifCode1 = tag[3];
         r->vifCommand0 = tag[2] & 0x7F000000u;
         r->vifCommand1 = tag[3] & 0x7F000000u;
-        r->data = tag.address + 16u;
+        r->data = tag.address + 16;
         return 1;
     }
 
@@ -186,13 +186,13 @@ namespace mm
             for (uint32_t row = 0; row < 7; ++row)
                 for (uint32_t column = 0; column < 5; ++column)
                 {
-                    const uint32_t block = picture * 2240u + (row * 5 + column) * 64u;
-                    const uint32_t top = 0x78FCu + row * 0x200u, left = 0x6BF8u + column * 0x800u;
+                    const uint32_t block = picture * 2240 + (row * 5 + column) * 64;
+                    const uint32_t top = 0x78FC + row * 0x200, left = 0x6BF8 + column * 0x800;
                     p = emitWords(p, {block + 0x5C008000u, 5, kGsTex0_1, 0,
                                       0, 0, kGsSt, 0,
                                       (top << 16) | left, 0, kGsXyzf2, 0,
                                       bitsOf(1.0f), bitsOf(1.0f), kGsSt, 0,
-                                      ((top + 0x200u) << 16) | (left + 0x800u), 0, kGsXyzf2, 0});
+                                      ((top + 0x200) << 16) | (left + 0x800), 0, kGsXyzf2, 0});
                 }
             p = emitWords(p, {0x60, 0, kGsTex1_1, 0,
                               0x5000F, 0, kGsTest1, 0,
@@ -204,7 +204,7 @@ namespace mm
     // Switches to the other of the two DMA lists.
     void DmaList_Flip()
     {
-        const uint32_t index = globals::dmaListIndex ^ 1u;
+        const uint32_t index = globals::dmaListIndex ^ 1;
         globals::dmaListIndex = index;
         globals::dmaListPtr = globals::dmaLists[index];
     }
@@ -220,14 +220,14 @@ namespace mm
         if (static_cast<int32_t>(cursor - start) / 4 < 0x4000)
         {
             putCallThenEnd(cursor, dmaAddress(globals::kGsDefaultsPacket));
-            cursor += 0x10u;
+            cursor += 0x10;
             globals::dmaListPtr = cursor;
         }
         sdk::FlushCache(0);
         Extras_Run(); // enhancement (extras.h): a wider or longer view drawn on the side and undone; nothing when off
-        port::writeHardware32(kQwc, 0u);
+        port::writeHardware32(kQwc, 0);
         port::writeHardware32(kTadr, dmaAddress(start));
-        port::writeHardware32(kStat, 2u);
+        port::writeHardware32(kStat, 2);
         // MMPC_FRAME_STATS=1: every 2 seconds, frames drawn, the time the kick took (the runtime runs the whole VIF1 chain, VU1 and
         // GS submission inside this store), and how many frames came 33 ms, 50 ms or later after the one before.
         static const bool statsOn = [] {
@@ -236,7 +236,7 @@ namespace mm
         }();
         if (!statsOn)
         {
-            port::writeHardware32(kChcr, 0x145u);
+            port::writeHardware32(kChcr, 0x145);
             return;
         }
         struct FrameStats
@@ -253,7 +253,7 @@ namespace mm
             (interval <= 0.0345 ? stats.within34 : interval <= 0.0512 ? stats.within51 : stats.later)++;
         }
         stats.lastKick = begin;
-        port::writeHardware32(kChcr, 0x145u);
+        port::writeHardware32(kChcr, 0x145);
         const auto end = std::chrono::steady_clock::now();
         const double kick = std::chrono::duration<double>(end - begin).count();
         ++stats.frames;
@@ -273,7 +273,7 @@ namespace mm
 
     // The other field buffer's picture packet (the one not drawn into this frame): the city queues it while a talk
     // overlay is up, so the previous field shows through at FIX 0x50 (62.5%).
-    void DmaList_QueueOtherOverlay() { appendDmaCall(globals::framePictures.address + 0xBA0u * (globals::dmaListIndex ^ 1u)); }
+    void DmaList_QueueOtherOverlay() { appendDmaCall(globals::framePictures.address + 0xBA0 * (globals::dmaListIndex ^ 1)); }
 
     // Waits for the GS and starts the current list again from its beginning.
     void DmaList_Rewind()
@@ -287,10 +287,10 @@ namespace mm
     {
         for (const GuestPtr<uint32_t> block : {globals::dmaLists, globals::dmaLists + 1, globals::packetBufBase.ptr().as<uint32_t>()})
         {
-            if (*block != 0u)
+            if (*block != 0)
             {
                 sdk::free(GuestPtr<void>{*block});
-                *block = 0u;
+                *block = 0;
             }
         }
     }
@@ -299,14 +299,14 @@ namespace mm
     // beginning.
     void DmaList_Init()
     {
-        if (globals::dmaLists[0] == 0u)
+        if (globals::dmaLists[0] == 0)
             for (int list = 0; list < 2; ++list)
             {
                 const GuestPtr<void> block = sdk::malloc(0x10010u);
                 globals::dmaLists[list] = block.address;
             }
         if (!globals::packetBufBase)
-            globals::packetBufBase = sdk::malloc(0x8000u).as<uint32_t>();
+            globals::packetBufBase = sdk::malloc(0x8000).as<uint32_t>();
         globals::packetBufPos = globals::packetBufBase.get();
         globals::dmaListPtr = globals::dmaLists[0];
         DmaList_InitPackets();
@@ -342,7 +342,7 @@ namespace mm
     {
         const GuestPtr<TexImageFile> file = image->file;
         const uint32_t palette = file.address + static_cast<uint32_t>(sizeof(TexImageFile)); // after the header
-        uint32_t texels = palette + 4u * static_cast<uint32_t>(file->paletteEntries);
+        uint32_t texels = palette + 4 * static_cast<uint32_t>(file->paletteEntries);
         GuestPtr<uint32_t> p = image.as<uint32_t>();
         if (file->paletteEntries != 0)
         {
@@ -375,9 +375,9 @@ namespace mm
                                   2, gif::kOneRegister, gif::kAd, 0,
                                   0, (psm << 24) | textureBlock | ((side >> 6) << 16), kGsBitbltbuf, 0,
                                   0, 0, kGsTrxdir, 0,
-                                  qwc | 0x8000u, 0x08000000, 0, 0,
+                                  qwc | 0x8000, 0x08000000, 0, 0,
                                   ref(qwc), dmaAddress(texels), 0, vif::direct(qwc)});
-                texels += words * 4u;
+                texels += words * 4;
                 textureBlock += words >> 6;
             }
             p = emitWords(p, {cnt(2), 0, 0, vif::direct(2),
@@ -463,7 +463,7 @@ namespace mm
         for (uint32_t i = 0; i < count; ++i, colour = colour + 4)
             if (colour[0] == colour[2] && colour[0] != colour[1] && colour[3] != 0)
             {
-                colour[3] = static_cast<uint8_t>(0x80 - (colour[1] >> 1));
+                colour[3] = 0x80 - (colour[1] >> 1);
                 colour[1] = colour[0];
             }
     }
@@ -497,21 +497,21 @@ namespace mm
         uint32_t psm = 0;
         if (image->paletteSize != 0)
         {
-            const uint32_t entries = image->paletteSize, quarter = entries / 4u;
+            const uint32_t entries = image->paletteSize, quarter = entries / 4;
             const bool small = entries == 16;
             p = emitWords(p, {
                 cnt(6), 0, vif::kFlush, vif::direct(6),
                 4, gif::kOneRegister, gif::kAd, 0,
                 0, 0, kGsTrxpos, 0,
-                small ? 8u : 16u, small ? 2u : 16u, kGsTrxreg, 0, // the palette's size
+                small ? 8u : 16, small ? 2u : 16, kGsTrxreg, 0, // the palette's size
                 0, 0x00011E00u, kGsBitbltbuf, 0, // block 0x1E00, width 1, 32-bit
                 0, 0, kGsTrxdir, 0, // host to local
                 gif::last(quarter), gif::kImage, 0, 0,
                 ref(entries >> 2), dmaAddress(palette), 0, vif::direct(quarter), // the entries
             });
-            sprite->upload += 4u * entries;
+            sprite->upload += 4 * entries;
             texelBase += quarter;
-            psm = small ? 0x14u : 0x13u;
+            psm = small ? 0x14 : 0x13;
             tileQwords >>= small ? 3 : 2;
         }
         p = emitWords(p, {
@@ -519,18 +519,18 @@ namespace mm
             gif::last(3), gif::kOneRegister, gif::kAd, 0,
             image->tileWidth, image->tileHeight, kGsTrxreg, 0, // one tile
             5, 0, kGsClamp1, 0, // clamp
-            sprite->blend != 0 ? 0x56u : 0x16u, 0, kGsPrim, 0, // textured sprite (blended)
+            sprite->blend != 0 ? 0x56u : 0x16, 0, kGsPrim, 0, // textured sprite (blended)
         });
-        sprite->upload += image->tilesAcross * (image->tileWords * sprite->frameY) * 4u;
+        sprite->upload += image->tilesAcross * (image->tileWords * sprite->frameY) * 4;
 
         const uint32_t bitblt = texelBase + (psm << 24) + (static_cast<uint32_t>(bufferWidth) << 16);
-        const uint64_t tex0 = (texelBase & 0x3FFFu) | (static_cast<uint64_t>(bufferWidth & 0x3F) << 14) | (static_cast<uint64_t>(psm & 0x3Fu) << 20) |
+        const uint64_t tex0 = (texelBase & 0x3FFF) | (static_cast<uint64_t>(bufferWidth & 0x3F) << 14) | (static_cast<uint64_t>(psm & 0x3F) << 20) |
                               (static_cast<uint64_t>(log2Width & 0xF) << 26) | (static_cast<uint64_t>(log2Height & 0xF) << 30) |
                               (1ull << 34) | (0x1E00ull << 37) | (2ull << 61); // TCC 1, CBP 0x1E00, CLD 2
         for (uint32_t row = sprite->frameY; row < sprite->clipHeight; ++row)
         {
             const uint32_t top = row * drawHeight;
-            sprite->upload += image->tileWords * sprite->frameX * 4u;
+            sprite->upload += image->tileWords * sprite->frameX * 4;
             for (uint32_t column = sprite->frameX; column < sprite->clipWidth; ++column)
             {
                 const uint32_t left = static_cast<uint32_t>(sprite->x) + column * drawWidth;
@@ -550,15 +550,15 @@ namespace mm
                     gif::last(7), gif::kOneRegister, gif::kAd, 0,
                     0, 0, kGsTexflush, 0,
                     0x80808080u, bitsOf(1.0f), kGsRgbaq, 0, // grey, Q 1
-                    static_cast<uint32_t>(tex0), static_cast<uint32_t>(tex0 >> 32), kGsTex0_1, 0,
+                    static_cast<uint32_t>(tex0), tex0 >> 32, kGsTex0_1, 0,
                     0, 0, kGsSt, 0,
-                    ((y0 + 0x7900u) << 16) | (x0 + 0x6C00u), static_cast<uint32_t>(sprite->z), kGsXyz2, 0,
+                    ((y0 + 0x7900) << 16) | (x0 + 0x6C00), static_cast<uint32_t>(sprite->z), kGsXyz2, 0,
                     bitsOf(1.0f), bitsOf(1.0f), kGsSt, 0,
-                    ((y1 + 0x7900u) << 16) | (x1 + 0x6C00u), static_cast<uint32_t>(sprite->z), kGsXyz2, 0,
+                    ((y1 + 0x7900) << 16) | (x1 + 0x6C00), static_cast<uint32_t>(sprite->z), kGsXyz2, 0,
                 });
-                sprite->upload += image->tileWords * 4u;
+                sprite->upload += image->tileWords * 4;
             }
-            sprite->upload += image->tileWords * (image->tilesAcross - sprite->clipWidth) * 4u;
+            sprite->upload += image->tileWords * (image->tilesAcross - sprite->clipWidth) * 4;
         }
         emitWords(p, {
             cnt(2), 0, vif::kFlush, vif::direct(2),
@@ -574,12 +574,12 @@ namespace mm
     int TexSprite_SetFrame(GuestPtr<TexSprite> sprite, int frameX, int frameY)
     {
         const GuestPtr<TexFileHeader> image = sprite->image;
-        sprite->frameX = static_cast<uint32_t>(frameX);
-        sprite->frameY = static_cast<uint32_t>(frameY);
+        sprite->frameX = frameX;
+        sprite->frameY = frameY;
         if (sprite->frameX >= image->tilesAcross)
-            sprite->frameX = image->tilesAcross - 1u;
+            sprite->frameX = image->tilesAcross - 1;
         if (sprite->frameY >= image->tilesDown)
-            sprite->frameY = image->tilesDown - 1u;
+            sprite->frameY = image->tilesDown - 1;
         if (image->tilesAcross < sprite->frameX + sprite->clipWidth)
             sprite->clipWidth = image->tilesAcross - sprite->frameX;
         if (image->tilesDown < sprite->frameY + sprite->clipHeight)
@@ -610,8 +610,8 @@ namespace mm
         File_ctor(local, 0);
         sprite->image = File_LoadWhole(local, file, null).as<TexFileHeader>();
         const GuestPtr<TexFileHeader> header = sprite->image;
-        const uint32_t tileCount = static_cast<uint32_t>(header->tilesDown) * static_cast<uint32_t>(header->tilesAcross) * 18u;
-        const uint32_t quadwords = header->paletteSize != 0 ? tileCount + 0x11u : tileCount + 9u;
+        const uint32_t tileCount = static_cast<uint32_t>(header->tilesDown) * static_cast<uint32_t>(header->tilesAcross) * 18;
+        const uint32_t quadwords = header->paletteSize != 0 ? tileCount + 0x11 : tileCount + 9;
         sprite->packet = sdk::malloc(quadwords << 4).as<uint32_t>();
         sprite->x = 0;
         sprite->y = 0;
@@ -752,7 +752,7 @@ namespace mm
                 if (id == kRef || id == kCall)
                 {
                     const GuestPtr<uint32_t> tag{reader->tag};
-                    tag[1] = base + 4u * tag[1];
+                    tag[1] = base + 4 * tag[1];
                 }
             } while (more != 0);
         }
@@ -769,7 +769,7 @@ namespace mm
         port::GuestFrame<0xE0> frame;
         // The model's data and a word offset in it, both read again for every use, as in the original.
         const auto data = [&]() { return model->model; };
-        const auto address = [&](uint32_t words) { return data().address + 4u * words; };
+        const auto address = [&](uint32_t words) { return data().address + 4 * words; };
         data()->nodes = GuestPtr<A3DNode>{address(data()->nodes.address)};
         data()->meshes = GuestPtr<uint32_t>{address(data()->meshes.address)};
         data()->animations = GuestPtr<void>{address(data()->animations.address)};
@@ -804,7 +804,7 @@ namespace mm
             const GuestPtr<A3DMesh> mesh{block};
             mesh->data = address(mesh->data);
             relocateChain(frame.local<DmaChainReader>(0x50), addressOf(mesh->chain), data().address);
-            block += 4u * mesh->sizeWords;
+            block += 4 * mesh->sizeWords;
         }
         if (data()->animationCount == 0)
             model->trackCount = 0;
@@ -813,7 +813,7 @@ namespace mm
             // A 0x10-byte header with the track count, then each animation's tracks, then their keys (0x20 bytes each).
             uint32_t cursor = data()->animations.address;
             model->trackCount = *data()->animations.as<int32_t>();
-            cursor += 0x10u;
+            cursor += 0x10;
             data()->animations = GuestPtr<void>{cursor};
             for (int animation = 0; animation < data()->animationCount; ++animation)
             {
@@ -826,7 +826,7 @@ namespace mm
                     track->node = GuestPtr<A3DNode>{address(track->node.address)};
                     keys += count;
                     track->keys = GuestPtr<A3DKey>{address(track->keys.address)};
-                    cursor += 0x10u;
+                    cursor += 0x10;
                 }
                 cursor += keys << 5;
             }
@@ -836,7 +836,7 @@ namespace mm
         {
             const GuestPtr<A3DChainBlock> chain{block};
             relocateChain(frame.local<DmaChainReader>(0x80), addressOf(chain->chain), data().address);
-            block += 4u * chain->sizeWords;
+            block += 4 * chain->sizeWords;
         }
         uint32_t remaining = data()->textureWords;
         if (remaining != 0)
@@ -849,7 +849,7 @@ namespace mm
                 Dma_KickVif1Now(addressOf(textures->chain));
                 const uint32_t size = textures->sizeWords;
                 remaining -= size;
-                at += 4u * size;
+                at += 4 * size;
             } while (remaining != 0);
         }
     }
@@ -969,7 +969,7 @@ namespace mm
         const int64_t entryV0 = port::guestV0Wide();
         const GuestPtr<A3DModel> data = model->model;
         const GuestPtr<A3DNode> nodes = data->nodes;
-        if (index >= static_cast<int>(data->nodeCount))
+        if (index >= data->nodeCount)
             return port::callGuest<int64_t>(sdk::addr::printf, globals::kChangeLuminosityError);
         const GuestPtr<A3DNode> node = nodes + index;
         if (node->mesh)
@@ -1009,8 +1009,8 @@ namespace mm
         case 2:
             model->model = sdk::malloc(header->sizeWords << 2).as<A3DModel>();
             sdk::memcpy(model->model, header, 16);
-            globals::modelLoadRequest = File_Read(file, GuestPtr<void>{model->model.address + 0x10u},
-                                                    static_cast<int32_t>(header->sizeWords) - 4, 4, 0);
+            globals::modelLoadRequest = File_Read(file, GuestPtr<void>{model->model.address + 0x10},
+                                                    header->sizeWords - 4, 4, 0);
             ++globals::modelLoadState;
             return 0;
         case 3:
@@ -1419,10 +1419,10 @@ namespace mm
     {
         MapPeople_ctor(map);
         map->vtable = globals::kCityRenderVtable;
-        map->sideBuffers[0] = GuestPtr<void>{sdk::malloc(0x8700u)};
-        map->sideBuffers[1] = GuestPtr<void>{sdk::malloc(0x8700u)};
-        map->terrainBuffers[0] = GuestPtr<void>{sdk::malloc(0x9C00u)};
-        map->terrainBuffers[1] = GuestPtr<void>{sdk::malloc(0x9C00u)};
+        map->sideBuffers[0] = GuestPtr<void>{sdk::malloc(0x8700)};
+        map->sideBuffers[1] = GuestPtr<void>{sdk::malloc(0x8700)};
+        map->terrainBuffers[0] = GuestPtr<void>{sdk::malloc(0x9C00)};
+        map->terrainBuffers[1] = GuestPtr<void>{sdk::malloc(0x9C00)};
         CityRender_InitParams(map);
         Terrain_InitParams(map);
         PacketBuf_Seek(Terrain_BuildGroundPackets(map, PacketBuf_Tell()));
@@ -1443,12 +1443,12 @@ namespace mm
 
     void CityRender_DrawWater(GuestPtr<CityMap> map, GuestPtr<CityScene> city)
     {
-        WaterLayer_Draw(map->water, globals::frameParity & 1u, city->waterLevel);
+        WaterLayer_Draw(map->water, globals::frameParity & 1, city->waterLevel);
     }
 
     void CityRender_DrawPlacement(GuestPtr<CityMap> map, int pass)
     {
-        const uint32_t parity = globals::frameParity & 1u;
+        const uint32_t parity = globals::frameParity & 1;
         PlacementLayer_Draw(map->placement, map->chunkPackets[parity], map, pass);
     }
 
@@ -1456,7 +1456,7 @@ namespace mm
     // (layer B) and the lit roads (layer F) over the same chunk packet.
     void CityRender_DrawTerrain(GuestPtr<CityMap> map, GuestPtr<CityScene>)
     {
-        const uint32_t parity = globals::frameParity & 1u;
+        const uint32_t parity = globals::frameParity & 1;
         const GuestPtr<uint32_t> packet = map->chunkPackets[parity];
         Dma_AppendCall(map->groundPacket);
         Dma_AppendCall(packet);
@@ -1469,7 +1469,7 @@ namespace mm
     // 0x1BDCD0). The city calls it only in rain (2) or snow (3).
     void CityRender_DrawWeather(GuestPtr<CityMap> map, GuestPtr<CityScene> city, int pass, GuestPtr<Vec4> view)
     {
-        const uint32_t parity = globals::frameParity & 1u;
+        const uint32_t parity = globals::frameParity & 1;
         const GuestPtr<uint32_t> packet = map->chunkPackets[parity];
         if (pass != 0)
             SnowLayer_Draw(map->snow, parity, packet, city->clock, view);
@@ -1480,8 +1480,9 @@ namespace mm
     // The base ground pass's parameters: mask 1.
     void CityRender_InitParams(GuestPtr<CityMap> map)
     {
-        putPassParams(map->groundParams, {128.0f, 128.0f, 128.0f, 128.0f}, 0x99308000u, 0x4004B085u, 0x3Cu);
-        putWords(map->groundParams.mask, {0, 0, 0, 1u});
+        putPassParams(map->groundParams, {128.0f, 128.0f, 128.0f, 128.0f}, 
+                      {.tbw = 2, .psm = kPsmT8, .tw = 6, .th = 6, .tcc = 1, .cbp = 0x2584, .cld = 2}, 0x3C);
+        putWords(map->groundParams.mask, {0, 0, 0, 1});
     }
 
     namespace
@@ -1561,7 +1562,7 @@ namespace mm
         const GuestPtr<uint32_t> part = frame.local<uint32_t>(0xDC);
         const GuestPtr<CityCamera> camera = city->cityCamera;
         const ps2f fogNear = camera->base.fogNear;
-        ClaimMetLayer_BeginFrame(map->claimMet, globals::frameParity & 1u);
+        ClaimMetLayer_BeginFrame(map->claimMet, globals::frameParity & 1);
         GuestPtr<BuildingType> lastType;
         ps2f bestHeight = 0.0f;
         GuestPtr<TerrainEntry> node = GuestPtr<TerrainEntry>{addressOf(map->buckets[149])}; // the far end, walked back

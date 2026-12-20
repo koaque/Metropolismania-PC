@@ -15,29 +15,29 @@ namespace mm
     // the sound code expects; all arithmetic is on 16-bit seconds, as in the original.
     int Se_InTimeWindow(GuestPtr<MapObject> obj, uint32_t start, int length)
     {
-        const uint32_t stagger = obj ? static_cast<uint32_t>(static_cast<int16_t>(obj->id % 6) * 600) : 0u;
-        const uint32_t from = (stagger + (start & 0xFFFFu)) & 0xFFFFu;
+        const uint32_t stagger = obj ? (static_cast<int16_t>(obj->id % 6) * 600) : 0;
+        const uint32_t from = (stagger + (start & 0xFFFF)) & 0xFFFF;
         const uint32_t to = static_cast<uint32_t>(length) + stagger;
-        const uint32_t now = static_cast<uint32_t>(globals::soundClock % 3600) & 0xFFFFu;
+        const uint32_t now = (globals::soundClock % 3600) & 0xFFFF;
         if (from < 3600)
         {
             if (from < now || now < stagger)
                 return 0xFF;
-            if ((to & 0xFFFFu) <= now)
+            if ((to & 0xFFFF) <= now)
                 return 0x100;
         }
         else
         {
-            if (((from - 3600) & 0xFFFFu) < now && now < stagger)
+            if (((from - 3600) & 0xFFFF) < now && now < stagger)
                 return 0xFF;
-            if ((to & 0xFFFFu) < 3600)
+            if ((to & 0xFFFF) < 3600)
             {
-                if ((to & 0xFFFFu) <= now)
+                if ((to & 0xFFFF) <= now)
                     return 0x100;
             }
             else
             {
-                if (now < (((to & 0xFFFFu) - 3600) & 0xFFFFu))
+                if (now < (((to & 0xFFFF) - 3600) & 0xFFFF))
                     return 0;
                 if (now < stagger)
                     return 0x100;
@@ -171,8 +171,8 @@ namespace mm
                         ++pos;
                         continue;
                     }
-                    cell.sound = static_cast<uint8_t>(sound + 1);
-                    cell.variant = static_cast<uint8_t>(variant);
+                    cell.sound = sound + 1;
+                    cell.variant = variant;
                     --left;
                     pos += step;
                 }
@@ -185,7 +185,7 @@ namespace mm
         for (uint32_t slot = 0; slot < 4; ++slot)
         {
             const GuestPtr<char> names = globals::kPlaylandBankSq + static_cast<int32_t>(48 * slot);
-            SoundCmd_MidiOpen(slot & 0xFFu, names, names + 0x10, names + 0x20, 0);
+            SoundCmd_MidiOpen(slot & 0xFF, names, names + 0x10, names + 0x20, 0);
         }
     }
 
@@ -196,9 +196,9 @@ namespace mm
         const GuestPtr<char> names = GuestPtr<char>{0x1B2970u} + bankSet * 32;
         SoundCmd_WaveOpen(0, 0, names, names + 0x10, 0);
         for (uint32_t voice = 0; voice < 16; ++voice)
-            SoundCmd_WaveSetTrackVolume(static_cast<uint8_t>(voice), 0xFFF, 0);
+            SoundCmd_WaveSetTrackVolume(voice, 0xFFF, 0);
         for (uint32_t voice = 0; voice < 15; ++voice)
-            SoundCmd_MidiSetTrackVolume(static_cast<uint8_t>(voice), 0x100, 0);
+            SoundCmd_MidiSetTrackVolume(voice, 0x100, 0);
         SoundCmd_MidiSetTrackVolume(music::kVoice, 0xC0, 0);
         for (uint32_t voice = 0; voice < 31; ++voice)
             globals::seVoice(voice)->sound = 0xFF;
@@ -209,17 +209,17 @@ namespace mm
     // kept within 1..0x3FFF) and pitch (flag 2).
     void Se_ApplyVoiceParams(uint32_t voice)
     {
-        const GuestPtr<SeVoice> v = globals::seVoice(voice);
-        if ((v->flags & 1u) != 0)
+        const GuestPtr<SeVoice> slot = globals::seVoice(voice);
+        if ((slot->flags & 1) != 0)
         {
-            const int16_t offset = v->volumeOffset;
+            const int16_t offset = slot->volumeOffset;
             const auto clamp = [](int volume) { return volume < 1 ? 1 : (volume > 0x3FFF ? 0x3FFF : volume); };
-            const int left = clamp(v->volumeLeft + offset);
-            const int right = clamp(v->volumeRight + offset);
-            SoundCmd_WaveSetVolume(static_cast<uint8_t>(voice), left, right, 0);
+            const int left = clamp(slot->volumeLeft + offset);
+            const int right = clamp(slot->volumeRight + offset);
+            SoundCmd_WaveSetVolume(voice, left, right, 0);
         }
-        if ((v->flags & 2u) != 0)
-            SoundCmd_WaveSetPitch(static_cast<uint8_t>(voice), static_cast<uint16_t>(v->pitch), 0);
+        if ((slot->flags & 2) != 0)
+            SoundCmd_WaveSetPitch(voice, slot->pitch, 0);
     }
 
     // Music table entries 3..12 at 0x1F8120: (track id, enabled), id 0xFF = free. Sets or adds track slot + 6
@@ -228,7 +228,7 @@ namespace mm
     void Bgm_SetTrackSlot(char slot, int play, int enable)
     {
         const GuestPtr<BgmTrack> tracks = globals::bgmTracks;
-        const uint8_t id = static_cast<uint8_t>(slot + 6);
+        const uint8_t id = slot + 6;
         const uint8_t enabled = enable != 0 ? 1 : 0;
         int found = -1;
         for (int i = 3; i < 13 && found == -1; ++i)
@@ -248,11 +248,11 @@ namespace mm
             return;
         if (globals::bgmState == music::kNormal)
         {
-            globals::bgmTrack = static_cast<uint8_t>(found - 1);
+            globals::bgmTrack = found - 1;
             SoundCmd_MidiFade(music::kVoice, 0, 200, 0);
         }
-        else if ((globals::bgmTrack & 0x80u) == 0)
-            globals::bgmTrack = static_cast<uint8_t>(found + 0x7F);
+        else if ((globals::bgmTrack & 0x80) == 0)
+            globals::bgmTrack = found + 0x7F;
     }
 
     // The driver's status block as the game reads it: a copy with the sequence slots, wave voices and speech tracks
@@ -305,7 +305,7 @@ namespace mm
             SoundCmd_MidiFade(music::kVoice, 0, 200, 0);
             globals::bgmState = mood;
         }
-        const bool sequenceOver = (status->midiPlaying & 0x8000u) != 0;
+        const bool sequenceOver = (status->midiPlaying & 0x8000) != 0;
         if (globals::bgmStarted != 0)
         {
             if (sequenceOver)
@@ -402,13 +402,13 @@ namespace mm
     int Se_Request(uint16_t owner, uint32_t group, uint8_t sound, uint8_t updateOnly, uint8_t cooldown, uint16_t pitch,
                    uint8_t note, uint8_t hold, ps2f angle, ps2f distance)
     {
-        if (!(distance <= 16.0f) || sound == 0xFF || (group & 0xFFu) >= 4)
+        if (!(distance <= 16.0f) || sound == 0xFF || (group & 0xFF) >= 4)
             return port::guestV0();
         const GuestPtr<SeSound> entry = globals::seSound(sound);
         const GuestPtr<SeRequest> requests{globals::seRequests};
         const int pan = sdk::fptosi(4.0f * angle);
         int result = pan;
-        uint32_t channel = (group << 4) & 0xFFu;
+        uint32_t channel = (group << 4) & 0xFF;
         for (uint32_t k = 0; k < 4; ++k, ++channel)
         {
             const uint8_t voice = entry->voices[2 * k];
@@ -418,27 +418,27 @@ namespace mm
             SeRequest &request = requests[globals::seRequestCount];
             request.sound = sound;
             request.voice = voice;
-            request.owner = ((flags & 0x20u) != 0 ? 0xFFFFu : owner) + ((channel & 0xFFu) << 16);
-            request.voiceParam = static_cast<uint16_t>(entry->voices[2 * k + 1] + ((flags & 0xF0u) << 4));
+            request.owner = ((flags & 0x20) != 0 ? 0xFFFF : owner) + ((channel & 0xFF) << 16);
+            request.voiceParam = entry->voices[2 * k + 1] + ((flags & 0xF0) << 4);
             const uint32_t half = sdk::fptoui(distance / 2.0f);
             result = half;
-            request.priority = static_cast<uint16_t>(((flags & 0xFu) << 8) + half);
+            request.priority = ((flags & 0xF) << 8) + half;
             request.updateOnly = updateOnly;
-            request.pitch = static_cast<int16_t>(pitch);
+            request.pitch = pitch;
             request.note = note;
             request.cooldown = cooldown;
             request.hold = hold;
 
-            const uint32_t low = request.priority & 0xFFu;
+            const uint32_t low = request.priority & 0xFF;
             const uint8_t tableVolume = globals::seSound(request.sound)->volume;
             const int32_t percent = tableVolume != 0 ? tableVolume : 100;
-            const uint32_t panShare = static_cast<uint32_t>(pan) * low * 416u;
+            const uint32_t panShare = static_cast<uint32_t>(pan) * low * 416;
             uint32_t left = 0x3FFF, right = 0x3FFF;
             if (pan < 0)
-                right = 0x3FFFu + panShare;
+                right = 0x3FFF + panShare;
             if (pan > 0)
-                left = 0x3FFFu - panShare;
-            const uint32_t attenuation = (low * 1984u) & 0xFFFFu;
+                left = 0x3FFF - panShare;
+            const uint32_t attenuation = (low * 1984) & 0xFFFF;
             request.volumeLeft = requestVolume(left, attenuation, percent);
             request.volumeRight = requestVolume(right, attenuation, percent);
 
@@ -478,15 +478,15 @@ namespace mm
     int Sound_PlaySe(int sound, int pitch, int note, ps2f angle, ps2f distance)
     {
         const uint8_t flags = globals::seSound(sound & 0xFF)->flags;
-        if ((flags & 0x10u) == 0)
+        if ((flags & 0x10) == 0)
         {
             port::setGuestV0(0);
-            return Se_Request(0, 0, static_cast<uint8_t>(sound), 0, 0, static_cast<uint16_t>(pitch), static_cast<uint8_t>(note), 0, angle, distance);
+            return Se_Request(0, 0, sound, 0, 0, pitch, note, 0, angle, distance);
         }
         const uint16_t owner = globals::soundNextOwner;
-        globals::soundNextOwner = static_cast<uint16_t>(owner + 1);
+        globals::soundNextOwner = owner + 1;
         port::setGuestV0(owner + 1);
-        const int result = Se_Request(owner, 0, static_cast<uint8_t>(sound), 0, 0, static_cast<uint16_t>(pitch), static_cast<uint8_t>(note), 0, angle, distance);
+        const int result = Se_Request(owner, 0, sound, 0, 0, pitch, note, 0, angle, distance);
         if (globals::soundNextOwner == 0xFF)
             globals::soundNextOwner = 0;
         return result;
@@ -631,17 +631,17 @@ namespace mm
         const GuestPtr<SeVoice> voices = voiceSlots();
         const GuestPtr<SeSound> sounds{globals::kSoundTable};
         const GuestPtr<SeRequest> requests{globals::seRequests};
-        for (int v = 0; v < kGroupA + kGroupB; ++v)
-            voices[v].flags = 0;
-        for (int s = 0; s < 83; ++s)
+        for (int index = 0; index < kGroupA + kGroupB; ++index)
+            voices[index].flags = 0;
+        for (int id = 0; id < 83; ++id)
         {
-            sounds[s].playing = 0;
-            if (sounds[s].cooldown != 0)
-                --sounds[s].cooldown;
+            sounds[id].playing = 0;
+            if (sounds[id].cooldown != 0)
+                --sounds[id].cooldown;
         }
-        for (int v = 0; v < kGroupA + kGroupB; ++v)
-            if (voices[v].sound != 0xFF && (voices[v].voiceParam & 0x100u) != 0)
-                ++sounds[voices[v].sound].playing;
+        for (int index = 0; index < kGroupA + kGroupB; ++index)
+            if (voices[index].sound != 0xFF && (voices[index].voiceParam & 0x100) != 0)
+                ++sounds[voices[index].sound].playing;
 
         for (int i = 0; i < globals::seRequestCount; ++i)
         {
@@ -664,9 +664,9 @@ namespace mm
                 ++sound.playing;
         }
 
-        for (int v = 0; v < kGroupA; ++v)
+        for (int index = 0; index < kGroupA; ++index)
         {
-            SeVoice &voice = voices[v];
+            SeVoice &voice = voices[index];
             if (voice.sound == 0xFF)
             {
                 if (voice.rest != 0)
@@ -680,14 +680,14 @@ namespace mm
                 --voice.hold;
                 continue;
             }
-            if ((voice.voiceParam & 0x100u) != 0)
+            if ((voice.voiceParam & 0x100) != 0)
                 continue;
-            SoundCmd_WaveFade(static_cast<uint8_t>(v), 0, 0, 0x800, 0x800, 0);
+            SoundCmd_WaveFade(static_cast<uint8_t>(index), 0, 0, 0x800, 0x800, 0);
             voice.sound = 0xFF;
         }
-        for (int v = 0; v < kGroupB; ++v)
+        for (int index = 0; index < kGroupB; ++index)
         {
-            SeVoice &voice = voices[kGroupA + v];
+            SeVoice &voice = voices[kGroupA + index];
             if (voice.sound == 0xFF || voice.flags != 0)
                 continue;
             if (voice.hold != 0)
@@ -695,19 +695,19 @@ namespace mm
                 --voice.hold;
                 continue;
             }
-            if ((voice.voiceParam & 0x100u) != 0)
+            if ((voice.voiceParam & 0x100) != 0)
                 continue;
-            SoundCmd_MidiStop(v, 0);
+            SoundCmd_MidiStop(index, 0);
             voice.sound = 0xFF;
         }
 
         if (globals::ambiencePhase == 3)
-            for (int v = 0; v < kGroupA + kGroupB; ++v)
+            for (int index = 0; index < kGroupA + kGroupB; ++index)
             {
-                SeVoice &voice = voices[v];
+                SeVoice &voice = voices[index];
                 if (voice.sound == 0xFF || voice.hold == 0)
                     continue;
-                const bool groupA = v < kGroupA;
+                const bool groupA = index < kGroupA;
                 if (voice.volumeLeft != voice.heldLeft || voice.volumeRight != voice.heldRight)
                     voice.flags = 1;
                 if (groupA && voice.pitch != voice.heldPitch)
@@ -751,7 +751,7 @@ namespace mm
 
         ScriptStep scriptStep(const SeVoice &voice)
         {
-            const GuestPtr<uint8_t> script{globals::kSeScripts + 0x18u * (voice.voiceParam & 0xFFu)};
+            const GuestPtr<uint8_t> script{globals::kSeScripts + 0x18 * (voice.voiceParam & 0xFF)};
             return {script[voice.scriptStep], (script + 8).as<uint16_t>()[voice.scriptStep]};
         }
 
@@ -762,18 +762,18 @@ namespace mm
             uint32_t note = arg & 0xFFu;
             const uint32_t spread = arg >> 8;
             if (spread != 0)
-                note += static_cast<uint32_t>(Random_TimerMix()) % (spread + 1);
-            return static_cast<uint8_t>(note);
+                note += Random_TimerMix() % (spread + 1);
+            return note;
         }
 
         // A random branch step: on to the next step when a random byte beats the argument's low byte, else back to
         // the step in its high byte.
         void scriptBranch(SeVoice &voice, uint16_t arg)
         {
-            if ((arg & 0xFFu) < (static_cast<uint32_t>(Random_TimerMix()) & 0xFFu))
+            if ((arg & 0xFFu) < (Random_TimerMix() & 0xFFu))
                 ++voice.scriptStep;
             else
-                voice.scriptStep = static_cast<uint8_t>(arg >> 8);
+                voice.scriptStep = arg >> 8;
         }
 
         // A wait step: loads the timer with the argument, then counts it down to the next step.
@@ -789,7 +789,7 @@ namespace mm
         // next owner id, as Sound_PlaySe does.
         void requestPlain(uint8_t sound, uint16_t pitch)
         {
-            if ((globals::seSound(sound)->flags & 0x10u) == 0)
+            if ((globals::seSound(sound)->flags & 0x10) == 0)
             {
                 Se_Request(0, 0, sound, 0, 0, pitch, kOwnPitch, 0, 0.0f, 0.0f);
                 return;
@@ -813,11 +813,11 @@ namespace mm
         void stepVoiceA(uint32_t index, SeVoice &voice, bool sounding)
         {
             const ScriptStep step = scriptStep(voice);
-            const uint8_t id = static_cast<uint8_t>(index);
+            const uint8_t id = index;
             switch (step.op)
             {
             case script_op::kEnd:
-                if ((voice.voiceParam & 0x100u) != 0)
+                if ((voice.voiceParam & 0x100) != 0)
                 {
                     SoundCmd_WaveFade(id, 0, 0, 0x800, 0x800, 0);
                     voice.sound = 0xFF;
@@ -826,13 +826,13 @@ namespace mm
             case script_op::kStart:
                 voice.flags = 3;
                 Se_ApplyVoiceParams(index);
-                SoundCmd_WavePlay(index, 0, 0, voice.voice, voice.note, playCount(step.arg), (voice.voiceParam & 0x100u) != 0 ? 1 : 0, 0);
+                SoundCmd_WavePlay(index, 0, 0, voice.voice, voice.note, playCount(step.arg), (voice.voiceParam & 0x100) != 0 ? 1 : 0, 0);
                 ++voice.scriptStep;
                 return;
             case script_op::kWaitForEnd:
                 if (sounding)
                     Se_ApplyVoiceParams(index);
-                else if ((voice.voiceParam & 0x800u) == 0)
+                else if ((voice.voiceParam & 0x800) == 0)
                     ++voice.scriptStep;
                 return;
             case script_op::kStop:
@@ -850,14 +850,14 @@ namespace mm
                 // The timer's low byte counts the slide's frames, the high byte the frames done; each frame bends
                 // the pitch by frames done times the argument's high byte.
                 if (voice.scriptTimer == 0)
-                    voice.scriptTimer = step.arg & 0xFFu;
+                    voice.scriptTimer = step.arg & 0xFF;
                 else
                 {
                     voice.scriptTimer += 0x100;
                     const uint32_t bend = static_cast<uint32_t>(voice.scriptTimer >> 8) * static_cast<uint32_t>(step.arg >> 8);
-                    SoundCmd_WaveSetPitch(id, static_cast<uint16_t>(step.op == script_op::kSlideDown ? 0u - bend : bend), 0);
+                    SoundCmd_WaveSetPitch(id, step.op == script_op::kSlideDown ? 0 - bend : bend, 0);
                     --voice.scriptTimer;
-                    if ((voice.scriptTimer & 0xFFu) == 0)
+                    if ((voice.scriptTimer & 0xFF) == 0)
                     {
                         voice.scriptTimer = 0;
                         ++voice.scriptStep;
@@ -870,7 +870,7 @@ namespace mm
                 return;
             case script_op::kLouder:
             case script_op::kSofter:
-                voice.volumeOffset = static_cast<int16_t>(step.op == script_op::kLouder ? step.arg : 0u - step.arg);
+                voice.volumeOffset = step.op == script_op::kLouder ? step.arg : 0u - step.arg;
                 [[fallthrough]];
             default:
                 if (sounding)
@@ -888,13 +888,13 @@ namespace mm
         {
             const ScriptStep step = scriptStep(voice);
             const auto sendVolume = [&] {
-                if (sounding && (voice.flags & 1u) != 0)
+                if (sounding && (voice.flags & 1) != 0)
                     sendVolumeB(index, voice);
             };
             switch (step.op)
             {
             case script_op::kEnd:
-                if ((voice.voiceParam & 0x100u) != 0)
+                if ((voice.voiceParam & 0x100) != 0)
                 {
                     SoundCmd_MidiStop(index, 0);
                     voice.sound = 0xFF;
@@ -903,8 +903,8 @@ namespace mm
             case script_op::kStart:
                 voice.flags = 1;
                 sendVolumeB(index, voice);
-                SoundCmd_MidiPlay(index, static_cast<uint8_t>(voice.voice + 0x38u), playCount(step.arg),
-                                      (voice.voiceParam & 0x100u) != 0 ? 1 : 0, 0);
+                SoundCmd_MidiPlay(index, voice.voice + 0x38, playCount(step.arg),
+                                      (voice.voiceParam & 0x100) != 0 ? 1 : 0, 0);
                 ++voice.scriptStep;
                 return;
             case script_op::kWaitForEnd:
@@ -931,7 +931,7 @@ namespace mm
                 return;
             case script_op::kLouder:
             case script_op::kSofter:
-                voice.volumeOffset = static_cast<int16_t>(step.op == script_op::kLouder ? step.arg : 0u - step.arg);
+                voice.volumeOffset = step.op == script_op::kLouder ? step.arg : 0u - step.arg;
                 [[fallthrough]];
             default:
                 sendVolume();
@@ -950,18 +950,18 @@ namespace mm
         for (uint32_t priorityClass = 0; priorityClass < 15; ++priorityClass)
         {
             int32_t sounding = status->wavePlaying;
-            for (uint32_t v = 0; v < kGroupA; ++v, sounding >>= 1)
+            for (uint32_t index = 0; index < kGroupA; ++index, sounding >>= 1)
             {
-                SeVoice &voice = voices[v];
-                if (voice.sound != 0xFF && ((voice.priority >> 8) & 0xFu) == priorityClass)
-                    stepVoiceA(v, voice, (sounding & 1) != 0);
+                SeVoice &voice = voices[index];
+                if (voice.sound != 0xFF && ((voice.priority >> 8) & 0xF) == priorityClass)
+                    stepVoiceA(index, voice, (sounding & 1) != 0);
             }
             sounding = status->midiPlaying;
-            for (uint32_t v = 0; v < kGroupB; ++v, sounding >>= 1)
+            for (uint32_t index = 0; index < kGroupB; ++index, sounding >>= 1)
             {
-                SeVoice &voice = voices[kGroupA + v];
+                SeVoice &voice = voices[kGroupA + index];
                 if (voice.sound != 0xFF && ((voice.priority >> 8) & 0xFu) == priorityClass)
-                    stepVoiceB(v, voice, (sounding & 1) != 0);
+                    stepVoiceB(index, voice, (sounding & 1) != 0);
             }
         }
     }
@@ -981,7 +981,7 @@ namespace mm
         if (variant >= 7)
             return;
         const Variant &v = kVariants[variant];
-        requestPlain(v.sound, v.randomPitch ? static_cast<uint16_t>(static_cast<int16_t>(pitch)) : 0);
+        requestPlain(v.sound, v.randomPitch ? static_cast<uint16_t>(pitch) : 0);
     }
 
     // Turns effects on or off (off stops every voice of both groups) and clears the effects fade; with
@@ -1000,9 +1000,9 @@ namespace mm
         if (resetVolumes == 0)
             return;
         for (uint32_t voice = 0; voice < 16; ++voice)
-            SoundCmd_WaveSetTrackVolume(static_cast<uint8_t>(voice), 0xFFF, 0);
+            SoundCmd_WaveSetTrackVolume(voice, 0xFFF, 0);
         for (uint32_t voice = 0; voice < 15; ++voice)
-            SoundCmd_MidiSetTrackVolume(static_cast<uint8_t>(voice), 0x100, 0);
+            SoundCmd_MidiSetTrackVolume(voice, 0x100, 0);
     }
 
     // Entering a city: city sounds start after 5 frames, music voice 15 at 0xC0, the ambience map and listener
@@ -1045,15 +1045,15 @@ namespace mm
             globals::bgmState = music::kNormal;
             for (uint32_t track = 0; track < 13; ++track)
             {
-                globals::bgmTracks[track].bank = static_cast<uint8_t>(track < 3 ? track : 0xFFu);
+                globals::bgmTracks[track].bank = track < 3 ? track : 0xFF;
                 globals::bgmTracks[track].enabled = 1;
             }
             const GuestPtr<Bag> bag = city->bag;
             for (int i = 0; i < 10; ++i)
             {
                 const BagMusicTrack &music = bag->musicTracks[i];
-                if (static_cast<uint16_t>(music.track) != 0xFFFFu)
-                    Bgm_SetTrackSlot(static_cast<char>(music.track & 0xFF), 0, static_cast<uint16_t>(music.enabled));
+                if (static_cast<uint16_t>(music.track) != 0xFFFF)
+                    Bgm_SetTrackSlot(static_cast<char>(music.track), 0, music.enabled);
             }
             if (CityScene_InFarewellParty(city) != 0)
                 globals::bgmState = music::kFarewellParty;
@@ -1090,7 +1090,7 @@ namespace mm
             const GuestPtr<CharClass> cls = globals::charClass(person->charType);
             if ((cls->flags & class_flag::kVehicle) == 0 || person->target == kNoPerson)
                 continue;
-            const uint16_t pitch = static_cast<uint16_t>(static_cast<int16_t>(person->speed / 40) * 200);
+            const uint16_t pitch = (person->speed / 40) * 200;
             Se_Request(obj->id, 1, 0x18, 0, 0, pitch, kOwnPitch, 5, angle, distance);
             if (horn != 0 && (Random_TimerMix() & 3) == 0)
             {
@@ -1113,19 +1113,19 @@ namespace mm
             return 0xFF;
         if ((obj->flags & object_flag::kVisited) != 0)
             return 0x4FF;
-        obj->flags |= 4u;
+        obj->flags |= 4;
         uint32_t state = btype->ambientSound;
         if (state != 0xFF)
-            state = (state + 0x400) & 0xFFFFu;
+            state = (state + 0x400) & 0xFFFF;
         uint32_t built = 0;
         if ((obj->flags & object_flag::kBuilt) != 0)
         {
-            state = (state + 0x200) & 0xFFFFu;
+            state = (state + 0x200) & 0xFFFF;
             built = 0x200;
         }
         else
-            state = (obj->variant & 0xFFu) >> 3 == 2 ? 6 : 0xFF;
-        const uint32_t sound = state & 0xFFu;
+            state = (obj->variant & 0xFF) >> 3 == 2 ? 6 : 0xFF;
+        const uint32_t sound = state & 0xFF;
         if (sound == 0xFF)
             return state;
 
@@ -1135,10 +1135,10 @@ namespace mm
             const uint32_t isOpen = btype->vtable->isOpen;
             return port::callGuest<int64_t>(isOpen, btype, city, obj) != 0 && obj->firstPerson != kNoPerson;
         };
-        const uint32_t late = (state + 0x100) & 0xFFFFu;
+        const uint32_t late = (state + 0x100) & 0xFFFF;
         const auto onTheHour = [&] { return clock % kSecondsPerHour < 601 ? state : late; };
         const auto inWindow = [&](GuestPtr<MapObject> staggerBy) {
-            return (state | static_cast<uint32_t>(Se_InTimeWindow(staggerBy, 0x708, 300))) & 0xFFFFu;
+            return (state | Se_InTimeWindow(staggerBy, 0x708, 300)) & 0xFFFF;
         };
         switch (globals::kSoundTable[sound].schedule)
         {
@@ -1161,7 +1161,7 @@ namespace mm
         case 5:
         {
             const int hour = clock / kSecondsPerHour;
-            if ((hour == 7 || hour == 12 || hour == 15) && (city->weatherToday == 0 || city->weatherToday == 1))
+            if ((hour == 7 || hour == 12 || hour == 15) && (city->weatherToday == weather::kClear || city->weatherToday == 1))
                 return onTheHour();
             break;
         }
@@ -1182,7 +1182,7 @@ namespace mm
                 return state;
             break;
         }
-        return (static_cast<uint32_t>(static_cast<int16_t>(built)) + 0xFFu) & 0xFFFFu;
+        return (static_cast<uint32_t>(built) + 0xFF) & 0xFFFF;
     }
 
     namespace
@@ -1248,11 +1248,11 @@ namespace mm
         const GuestPtr<Vec4> listener{globals::listener};
         const GuestPtr<SeRequest> requests{globals::seRequests};
         group &= 0xFF;
-        const uint32_t key = (object & 0xFFFFu) + group * 0x100000u;
-        const uint16_t owner = static_cast<uint16_t>(object);
+        const uint32_t key = (object & 0xFFFF) + group * 0x100000u;
+        const uint16_t owner = object;
         const auto alreadyRequested = [&] {
             const uint32_t count = globals::seRequestCount;
-            for (uint32_t i = 0; i < count; i = (i + 1) & 0xFFFFu)
+            for (uint32_t i = 0; i < count; i = (i + 1) & 0xFFFF)
                 if (key == (requests[i].owner & 0xF0FFFFu))
                     return true;
             return false;
@@ -1262,17 +1262,17 @@ namespace mm
             ps2f distance = b.distance;
             if (!(distance < 16.0f) && clampFar != 0)
                 distance = ps2f(15.5f);
-            Se_Request(owner, placedGroup, static_cast<uint8_t>(placedSound), 0, static_cast<uint8_t>(cooldown),
-                       static_cast<uint16_t>(pitch), kOwnPitch, 0, b.cosine, distance);
+            Se_Request(owner, placedGroup, placedSound, 0, cooldown,
+                       pitch, kOwnPitch, 0, b.cosine, distance);
         };
         const ps2f centre = 64.0f;
         if (group == 10)
         {
-            if ((sound & 0xFFu) != 0xFF)
+            if ((sound & 0xFF) != 0xFF)
             {
                 const uint16_t next = globals::soundNextOwner;
-                globals::soundNextOwner = static_cast<uint16_t>(next + 1);
-                Se_Request(next, 0, static_cast<uint8_t>(sound), 0, static_cast<uint8_t>(cooldown), static_cast<uint16_t>(pitch),
+                globals::soundNextOwner = next + 1;
+                Se_Request(next, 0, sound, 0, cooldown, pitch,
                            kOwnPitch, 0, 0.0f, 0.0f);
                 if (globals::soundNextOwner == 0xFF)
                     globals::soundNextOwner = 0;
@@ -1282,7 +1282,7 @@ namespace mm
         {
             if (alreadyRequested())
                 return;
-            const uint32_t tile = object & 0xFFFFu;
+            const uint32_t tile = object & 0xFFFF;
             const ps2f x = 0.5f + worldX(xOf(tile));
             const ps2f z = worldZ(zOf(tile)) - 0.5f;
             const ps2f y = Map_GetTileHeightWord(city->map, tile);
@@ -1290,11 +1290,11 @@ namespace mm
         }
         else if (group == 2)
         {
-            const GuestPtr<MapObject> obj = Map_GetRecord(city->map, object & 0xFFFFu);
+            const GuestPtr<MapObject> obj = Map_GetRecord(city->map, object & 0xFFFF);
             const GuestPtr<BuildingType> btype = typeOf(obj);
-            if ((sound & 0xFFu) == 0xFF)
+            if ((sound & 0xFF) == 0xFF)
                 sound = btype->ambientSound;
-            if ((sound & 0xFFu) == 0xFF || alreadyRequested())
+            if ((sound & 0xFF) == 0xFF || alreadyRequested())
                 return;
             const ps2f size = fromInt(btype->size);
             const ps2f x = worldX(xOf(obj->tile)) + size / 2.0f;
@@ -1306,11 +1306,11 @@ namespace mm
         {
             if (alreadyRequested())
                 return;
-            const GuestPtr<MapPerson> person = city->map->people + (object & 0xFFFFu);
+            const GuestPtr<MapPerson> person = city->map->people + (object & 0xFFFF);
             place(1, sound, soundPosition(person->x, person->y, person->z));
         }
-        else if ((sound & 0xFFu) != 0xFF)
-            Se_Request(owner, 0, static_cast<uint8_t>(sound), 0, static_cast<uint8_t>(cooldown), static_cast<uint16_t>(pitch),
+        else if ((sound & 0xFF) != 0xFF)
+            Se_Request(owner, 0, sound, 0, cooldown, pitch,
                        kOwnPitch, 0, 0.0f, 0.0f);
     }
 
@@ -1361,8 +1361,8 @@ namespace mm
         default: // never; the original then reads leftover words of its frame
         {
             const uint32_t sp = frame.ptr().address;
-            x0 = port::load<int32_t>(sp + 0xC0u), x1 = port::load<int32_t>(sp + 0xD0u);
-            z0 = port::load<int32_t>(sp + 0xE0u), z1 = port::load<int32_t>(sp + 0xF0u);
+            x0 = port::load<int32_t>(sp + 0xC0), x1 = port::load<int32_t>(sp + 0xD0);
+            z0 = port::load<int32_t>(sp + 0xE0), z1 = port::load<int32_t>(sp + 0xF0);
             break;
         }
         }
@@ -1393,17 +1393,17 @@ namespace mm
                 const GuestPtr<MapObject> obj = Map_GetTileObject(city->map, blockX, blockZ);
                 const GuestPtr<BuildingType> btype = typeOf(obj);
 
-                const uint32_t state = Se_BuildingSoundState(obj, btype) & 0xFFFFu;
-                if ((state & 0x200u) != 0)
+                const uint32_t state = Se_BuildingSoundState(obj, btype) & 0xFFFF;
+                if ((state & 0x200) != 0)
                     ++built;
-                if ((state & 0xFFu) != 0xFF)
+                if ((state & 0xFF) != 0xFF)
                 {
                     const ps2f size = fromInt(btype->size);
                     const ps2f x = worldX(xOf(obj->tile)) + size / 2.0f;
                     const ps2f z = worldZ(zOf(obj->tile)) - size / 2.0f;
                     const ps2f y = Map_GetTileHeightWord(city->map, obj->tile);
                     const Bearing b = bearing(soundPosition(x, y, z), listener + 1, listener + 3);
-                    Se_Request(obj->id, 2, static_cast<uint8_t>(state), (state & 0x100u) != 0 ? 1 : 0, 0, 0, kOwnPitch, 5,
+                    Se_Request(obj->id, 2, state, (state & 0x100) != 0 ? 1 : 0, 0, 0, kOwnPitch, 5,
                                b.cosine, b.distance - size / 2.0f);
                 }
 
@@ -1412,7 +1412,7 @@ namespace mm
                     kind = 1;
                 else
                 {
-                    const uint8_t shape = static_cast<uint8_t>(obj->entranceTile);
+                    const uint8_t shape = obj->entranceTile;
                     if (shape < 10)
                         kind = globals::ambienceKinds[shape];
                     if (kind == 0)
@@ -1428,7 +1428,7 @@ namespace mm
                 if (kind != 0)
                 {
                     const int cx = std::clamp(blockX, 0, 127), cz = std::clamp(blockZ, 0, 127);
-                    const uint32_t terrain = Se_PickTerrainAmbience(cx, cz, kind) & 0xFFFFu;
+                    const uint32_t terrain = Se_PickTerrainAmbience(cx, cz, kind) & 0xFFFF;
                     if (terrain != 0xFF)
                     {
                         const ps2f x = half + worldX(cx);
@@ -1437,7 +1437,7 @@ namespace mm
                         const __m128 position = soundPosition(x, y, z);
                         const Bearing b = terrain == 0x1C || terrain == 0x1D ? bearing(position, listener, listener + 2)
                                                                              : bearing(position, listener + 1, listener + 3);
-                        Se_Request(static_cast<uint16_t>(cx / 2 + (cz / 2 << 6)), 3, static_cast<uint8_t>(terrain), 0, 0, 0,
+                        Se_Request(cx / 2 + (cz / 2 << 6), 3, terrain, 0, 0, 0,
                                    kOwnPitch, 5, b.cosine, b.distance);
                     }
                 }
@@ -1461,7 +1461,7 @@ namespace mm
                 const int blockX = (globals::listenerTileX + dx) / 2 * 2;
                 const int blockZ = (globals::listenerTileZ + dz) / 2 * 2;
                 const GuestPtr<MapObject> obj = Map_GetTileObject(city->map, blockX, blockZ);
-                obj->flags &= 0xFFFBu;
+                obj->flags &= 0xFFFB;
             }
 
         if (built >= 5 && city->map->population >= 100 && globals::soundClock == 61200)
@@ -1473,7 +1473,7 @@ namespace mm
     // sound 0x37 at 13:00 and 15:00, shifted by the month count's minutes.
     void Se_UpdateTimeOfDay()
     {
-        if (globals::soundCity->weatherToday != 2)
+        if (globals::soundCity->weatherToday != weather::kRain)
             return;
         const int clock = globals::soundClock;
         ps2f distance = 100.0f;
@@ -1510,24 +1510,24 @@ namespace mm
         const ps2f height = Map_GetHeightAt(globals::soundCity->map, x, z);
         if (globals::soundCity->waterLevel < height)
             return Map_TileIsSea(globals::soundCity->map, x, z) != 0 ? 0x1C : 0x1D;
-        const uint32_t wanted = variant != 0 ? static_cast<uint32_t>(variant - 1) & 0xFFu : 0u;
+        const uint32_t wanted = variant != 0 ? (variant - 1) & 0xFF : 0;
         const int cell = x / 2 + (z / 2) * 64;
         const AmbienceCell &gridCell = globals::ambienceGrid[cell];
         const uint8_t sound = gridCell.sound;
         if (sound == 0 || wanted != gridCell.variant)
             return 0xFF;
         const int weather = globals::soundCity->weatherToday;
-        const uint32_t weatherIndex = weather == 1 || weather == 2 || weather == 3 ? static_cast<uint32_t>(weather) : 0u;
-        const GuestPtr<AmbienceSound> entry = globals::kAmbienceCounts + ((sound - 1u) & 0xFFu);
+        const uint32_t weatherIndex = weather == 1 || weather == 2 || weather == 3 ? weather : 0;
+        const GuestPtr<AmbienceSound> entry = globals::kAmbienceCounts + ((sound - 1) & 0xFF);
         const uint8_t hourFrom = entry->hours[weatherIndex][0];
         if (hourFrom == 0xFF)
             return 0xFF;
         const int match = Se_MatchSchedule(entry->monthFrom, entry->monthTo, hourFrom, entry->hours[weatherIndex][1], entry->length,
-                                           static_cast<uint32_t>(cell % 6) & 0xFFu, entry->lead);
+                                           (cell % 6) & 0xFF, entry->lead);
         if (match == 0)
             return 0xFF;
         const uint32_t id = entry->sound;
-        return match == 2 ? (id + 0x100u) & 0xFFFFu : id;
+        return match == 2 ? (id + 0x100): id;
     }
 
     // Whether a scheduled sound plays now: within the months monthFrom..monthTo (0 = any), the hours
@@ -1539,7 +1539,7 @@ namespace mm
     int Se_MatchSchedule(uint32_t monthFrom, uint32_t monthTo, uint32_t hourFrom, uint32_t hourTo, uint32_t length,
                          uint32_t start10, int lead)
     {
-        const int month = (static_cast<int8_t>(globals::soundCity->monthCount % 12) + 1) & 0xFF;
+        const int month = ((globals::soundCity->monthCount % 12) + 1) & 0xFF;
         if (monthFrom != 0)
         {
             const int from = monthFrom & 0xFF, to = monthTo & 0xFF;
@@ -1560,9 +1560,9 @@ namespace mm
         {
             if (hTo < hour && hour < hFrom)
                 return 0;
-            if (static_cast<int>(monthFrom & 0xFF) == month && hour < hFrom)
+            if ((monthFrom & 0xFF) == month && hour < hFrom)
                 return 0;
-            if (static_cast<int>(monthTo & 0xFF) == month && hTo < hour)
+            if ((monthTo & 0xFF) == month && hTo < hour)
                 return 0;
         }
         else if (hTo < hour || hour < hFrom)
@@ -1748,7 +1748,7 @@ namespace mm
     // 16..30 stopped, and its pending requests dropped (0xFF frees them).
     void Se_StopOwner(char owner)
     {
-        const uint8_t id = static_cast<uint8_t>(owner);
+        const uint8_t id = owner;
         if (id == 0xFF)
             return;
         for (uint32_t voice = 0; voice < 16; ++voice)
@@ -1756,7 +1756,7 @@ namespace mm
             const GuestPtr<SeVoice> slot = globals::seVoice(voice);
             if (slot->sound != id)
                 continue;
-            SoundCmd_WaveFade(static_cast<uint8_t>(voice), 0, 0, 0x800, 0x800, 0);
+            SoundCmd_WaveFade(voice, 0, 0, 0x800, 0x800, 0);
             slot->sound = 0xFF;
         }
         for (uint32_t voice = 0; voice < 15; ++voice)
@@ -1764,7 +1764,7 @@ namespace mm
             const GuestPtr<SeVoice> slot = globals::seVoice(16 + voice);
             if (slot->sound != id)
                 continue;
-            SoundCmd_MidiStop(voice & 0xFFu, 0);
+            SoundCmd_MidiStop(voice & 0xFF, 0);
             slot->sound = 0xFF;
         }
         const int count = globals::seRequestCount;
@@ -1791,13 +1791,13 @@ namespace mm
     // Stops everything playing: the sequence slots, then the wave voices.
     void Sound_StopAllPlaying()
     {
-        const GuestPtr<SoundStatus> status{Sound_GetStatus().address};
+        const GuestPtr<SoundStatus> status = Sound_GetStatus();
         for (uint32_t voice = 0; voice < 16; ++voice)
             if ((status->midiPlaying & (1u << voice)) != 0)
-                SoundCmd_MidiStop(voice & 0xFFu, 0);
+                SoundCmd_MidiStop(voice & 0xFF, 0);
         for (uint32_t voice = 0; voice < 16; ++voice)
             if ((status->wavePlaying & (1u << voice)) != 0)
-                SoundCmd_WaveStop(voice & 0xFFu, 0);
+                SoundCmd_WaveStop(voice & 0xFF, 0);
     }
 
     // Stops sequence slots 7 down to 0; the result is the last command's.
@@ -1859,7 +1859,7 @@ namespace mm
         default:
             break;
         }
-        if ((globals::seSound(sound)->flags & 0x10u) == 0)
+        if ((globals::seSound(sound)->flags & 0x10) == 0)
         {
             Se_Request(0, 0, sound, 0, 0, pitch, kOwnPitch, 0, 0.0f, 0.0f);
             return;
@@ -1877,7 +1877,7 @@ namespace mm
     void Sound_Shutdown()
     {
         sdk::FlushCache(0);
-        sdk::sceSifCallRpc(globals::soundRpcClient, 0, 0, globals::soundRpcSend, 0x100, globals::soundRpcReply, 64, 0u, 0u);
+        sdk::sceSifCallRpc(globals::soundRpcClient, 0, 0, globals::soundRpcSend, 0x100, globals::soundRpcReply, 64, 0, 0);
     }
 
     PORT_FN(Sound_Shutdown);
@@ -1910,11 +1910,11 @@ namespace mm
                 for (volatile int spin = 0;;)
                     ++spin;
             }
-            port::accountCycles(10001u * 32u); // the original's 10000 empty turns: the IOP runs meanwhile and registers the server
-        } while (port::load<uint32_t>(globals::soundRpcClient.address + 0x24u) == 0u);
+            port::accountCycles(10001 * 32); // the original's 10000 empty turns: the IOP runs meanwhile and registers the server
+        } while (port::load<uint32_t>(globals::soundRpcClient.address + 0x24) == 0);
         *globals::soundRpcSend.as<uint32_t>() = globals::soundStatus.address;
         sdk::FlushCache(0);
-        sdk::sceSifCallRpc(globals::soundRpcClient, 1, 0, globals::soundRpcSend, 0x100, globals::soundRpcReply, 64, 0u, 0u);
+        sdk::sceSifCallRpc(globals::soundRpcClient, 1, 0, globals::soundRpcSend, 0x100, globals::soundRpcReply, 64, 0, 0);
         globals::soundCmdIndex = 0;
         globals::soundCmdSent = 0;
         globals::soundVoicesQueued = 0;

@@ -183,14 +183,14 @@ namespace mm
     // back, as the original does.
     void Frame_GetRect(GuestPtr<Frame> frame, GuestPtr<uint32_t> x0, GuestPtr<uint32_t> y0, GuestPtr<uint32_t> x1, GuestPtr<uint32_t> y1)
     {
-        *x0 = frame->sprite.xyzA.xy & 0xFFFFu;
-        *y0 = static_cast<uint32_t>(static_cast<int32_t>(frame->sprite.xyzA.xy) >> 16) & 0xFFFFu;
-        *x1 = frame->sprite.xyzB.xy & 0xFFFFu;
-        *y1 = static_cast<uint32_t>(static_cast<int32_t>(frame->sprite.xyzB.xy) >> 16) & 0xFFFFu;
-        *y0 -= 0x8000u;
-        *y1 -= 0x8000u;
-        *y0 += 0x8000u;
-        *y1 += 0x8000u;
+        *x0 = frame->sprite.xyzA.xy & 0xFFFF;
+        *y0 = (static_cast<int32_t>(frame->sprite.xyzA.xy) >> 16) & 0xFFFF;
+        *x1 = frame->sprite.xyzB.xy & 0xFFFF;
+        *y1 = static_cast<uint32_t>(static_cast<int32_t>(frame->sprite.xyzB.xy) >> 16) & 0xFFFF;
+        *y0 -= 0x8000;
+        *y1 -= 0x8000;
+        *y0 += 0x8000;
+        *y1 += 0x8000;
     }
 
     // A frame is drawn by queueing its sprite packet, which starts the frame (a jump to the one above).
@@ -223,7 +223,7 @@ namespace mm
     {
         // The cells of the packet (0x60 bytes each) from the glyph's register on: the second word is the glyph.
         constexpr int32_t kCellWords = 0x60 / 4;
-        const auto cellAt = [&](int index) { return GuestPtr<uint32_t>{textbox->cells + 0x50u} + kCellWords * index; };
+        const auto cellAt = [&](int index) { return GuestPtr<uint32_t>{textbox->cells + 0x50} + kCellWords * index; };
         const auto capacity = [&] { return textbox->columns * textbox->rows; };
         const auto blankFrom = [&](int from, int to) {
             GuestPtr<uint32_t> cell = cellAt(from);
@@ -232,29 +232,29 @@ namespace mm
         };
         GuestPtr<uint32_t> cell = cellAt(textbox->cursor);
         const auto put = [&](char c) {
-            cell[1] = static_cast<uint32_t>(Font_GetGlyph(static_cast<uint8_t>(c)));
+            cell[1] = Font_GetGlyph(static_cast<uint8_t>(c));
             cell += kCellWords;
             ++textbox->cursor;
         };
-        GuestPtr<char> p = text;
+        GuestPtr<char> read = text;
         if (raw != 0)
         {
-            while (*p != 0 && textbox->cursor < capacity())
+            while (*read != 0 && textbox->cursor < capacity())
             {
-                const char c = *p;
-                ++p;
+                const char c = *read;
+                ++read;
                 put(c);
             }
         }
         else
         {
             bool skipNext = false;
-            GuestPtr<char> wordEnd = p;
-            for (; *p != 0 && textbox->cursor < capacity(); ++p)
+            GuestPtr<char> wordEnd = read;
+            for (; *read != 0 && textbox->cursor < capacity(); ++read)
             {
-                if (p != wordEnd)
+                if (read != wordEnd)
                 {
-                    put(*p);
+                    put(*read);
                     continue;
                 }
                 if (skipNext)
@@ -263,21 +263,21 @@ namespace mm
                     ++wordEnd;
                     continue;
                 }
-                const char c = *p;
+                const char c = *read;
                 bool lineBreak = true;
                 if (c == '\n' || c == '\r')
                     ++wordEnd;
                 else
                 {
-                    wordEnd += sdk::strcspn((p + 1), globals::kWordDelimiters) + 1;
-                    const int reach = static_cast<int32_t>(wordEnd.address - p.address) + remainder(textbox->cursor, textbox->columns);
+                    wordEnd += sdk::strcspn(read + 1, globals::kWordDelimiters) + 1;
+                    const int reach = wordEnd - read + remainder(textbox->cursor, textbox->columns);
                     lineBreak = textbox->columns < reach;
                     if (!lineBreak && reach == textbox->columns)
                         skipNext = true;
                 }
                 if (!lineBreak)
                 {
-                    put(*p);
+                    put(*read);
                     continue;
                 }
                 const int start = textbox->cursor;
@@ -326,7 +326,7 @@ namespace mm
                               0, 0x11E00, kGsBitbltbuf, 0,
                               0, 0, kGsTrxdir, 0,
                               gif::last(4), gif::kImage, 0, 0,
-                              ref(4), dmaAddress(static_cast<uint32_t>(clut)), 0, vif::direct(4)});
+                              ref(4), dmaAddress(clut), 0, vif::direct(4)});
         p = emitWords(p, {cnt(2), 0, vif::kFlush, vif::direct(2),
                           gif::last(1), gif::kOneRegister, gif::kAd, 0,
                           0xC, 0x16, kGsTrxreg, 0});
@@ -335,7 +335,7 @@ namespace mm
         {
             emitWords(p, {cnt(4), 0, vif::kFlush, vif::direct(4),
                           2, gif::kOneRegister, gif::kAd, 0,
-                          0, 0x14011E01u + 2u * static_cast<uint32_t>(i), kGsBitbltbuf, 0,
+                          0, 0x14011E01u + 2 * static_cast<uint32_t>(i), kGsBitbltbuf, 0,
                           0, 0, kGsTrxdir, 0,
                           gif::last(9), gif::kImage, 0, 0,
                           ref(9)}); // the glyph's address is put in with the text
@@ -363,10 +363,10 @@ namespace mm
             for (int column = 0; column < textbox->columns; ++column, x += textbox->pitchX)
             {
                 x = keepOnAxis(x, textbox->charWidth);
-                const uint32_t block = static_cast<uint32_t>((column + row * textbox->columns) * 2 + 0x1E01) & 0x3FFFu;
+                const uint32_t block = ((column + row * textbox->columns) * 2 + 0x1E01) & 0x3FFF;
                 const uint64_t tex0 = kTex0 | block;
                 const uint32_t z = textbox->z;
-                p = emitWords(p, {static_cast<uint32_t>(tex0), static_cast<uint32_t>(tex0 >> 32), kGsTex0_1, 0,
+                p = emitWords(p, {static_cast<uint32_t>(tex0), tex0 >> 32, kGsTex0_1, 0,
                                   0, 0, kGsPrim, 0,
                                   static_cast<uint32_t>(x), static_cast<uint32_t>(y), z, 0xFF,
                                   0x3EC00000, 0x3F300000, 0, 0,
@@ -442,7 +442,7 @@ namespace mm
         TextBox_Build(textbox, textbox->clut);
         textbox->cursor = 0;
         const int32_t count = textbox->columns * textbox->rows;
-        GuestPtr<uint32_t> cell{textbox->cells + 0x50u};
+        GuestPtr<uint32_t> cell{textbox->cells + 0x50};
         for (int32_t i = 0; i < count; ++i, cell = cell + 0x60 / 4)
             cell[1] = globals::fontData.get().address;
         return textbox;
@@ -490,7 +490,7 @@ namespace mm
     {
         if (globals::waitTextMade == 0)
             return;
-        if ((static_cast<uint32_t>(globals::waitTextFrames) & 0x30u) != 0)
+        if ((static_cast<uint32_t>(globals::waitTextFrames) & 0x30) != 0)
             TextBox_Draw(globals::waitTextBox);
         ++globals::waitTextFrames;
     }
@@ -581,7 +581,7 @@ namespace mm
         msgwin->readAt = GuestPtr<char>::of(msgwin->source);
         const int length = sdk::strcspn(msgwin->readAt, globals::kMsgWinWordBreaks);
         msgwin->wordEnd = msgwin->readAt + length;
-        if (static_cast<int32_t>(msgwin->writeAt.address - port::guest(msgwin->lines)) / 36 >= 4)
+        if ((msgwin->writeAt - GuestPtr<char>::of(msgwin->lines)) / 36 >= 4)
         {
             sdk::memmove(GuestPtr<char>::of(msgwin->lines), GuestPtr<char>::of(msgwin->lines) + 0x24, 109);
             TextBox_SetText(msgwin->text, GuestPtr<char>::of(msgwin->lines), 1);
@@ -630,7 +630,7 @@ namespace mm
             else if (*cursor == first(globals::kMsgWinCloseAngle) || *cursor == first(globals::kMsgWinCloseParen))
                 msgwin->bracketed = 0;
             if (msgwin->bracketed == 0)
-                Se_PlayMessageSound(static_cast<char>(static_cast<int8_t>(msgwin->sound)));
+                Se_PlayMessageSound(static_cast<char>(msgwin->sound));
         }
         if (globals::msgWinTypeStarted == 0)
         {
@@ -656,7 +656,7 @@ namespace mm
         {
             msgwin->bracketed = 0;
             msgwin->base.state = widget_state::kActive;
-            const int32_t column = static_cast<int32_t>(msgwin->writeAt.address - lines.address) % 36;
+            const int32_t column = (msgwin->writeAt - lines) % 36;
             if (column != 0)
             {
                 const int32_t pad = 0x24 - column;
@@ -667,13 +667,13 @@ namespace mm
         }
         else
         {
-            int word = sdk::strcspn((cursor + 1), globals::kMsgWinWordBreaks) + 1;
+            int word = sdk::strcspn(cursor + 1, globals::kMsgWinWordBreaks) + 1;
             if (word > 35)
                 word = 0x23;
             if (msgwin->exactFit == 0)
             {
                 const char c = *msgwin->readAt;
-                const int32_t room = 0x24 - static_cast<int32_t>(msgwin->writeAt.address - lines.address) % 36;
+                const int32_t room = 0x24 - (msgwin->writeAt - lines) % 36;
                 if (c == '\n' || c == '\r' || room - word < 0)
                 {
                     sdk::memset(msgwin->writeAt, 0x20, room);
@@ -696,7 +696,7 @@ namespace mm
         }
         ++msgwin->readAt;
         *msgwin->writeAt = 0;
-        if (newLine && static_cast<int32_t>(msgwin->writeAt.address - lines.address) / 36 > 3 && *msgwin->readAt != 0)
+        if (newLine && (msgwin->writeAt - lines) / 36 > 3 && *msgwin->readAt != 0)
         {
             sdk::memmove(lines, GuestPtr<char>::of(msgwin->lines) + 0x24, 109);
             TextBox_SetText(msgwin->text, lines, 1);
@@ -754,17 +754,17 @@ namespace mm
         menu->scrollStep = 0;
         const GuestPtr<Frame> frame = lifetime::create(Frame_ctor, 30, 0, 0, 24, 12, 0x10000000u);
         menu->cursorFrame = frame;
-        for (uint32_t offset = 0xE4u; offset < 228u + 32u * 12u; offset += 4u)
-            port::store<uint32_t>(m + offset, 0u);
+        for (uint32_t offset = 0xE4; offset < 228 + 32 * 12; offset += 4)
+            port::store<uint32_t>(m + offset, 0);
         ListMenuMask &mask = menu->mask;
         putWords(mask.dmaTag, {cnt(12), 0});
         putWords(mask.vifCodes, {vif::kFlush, vif::direct(12)});
         putWords(mask.gifTag, {gif::last(11), gif::kOneRegister, gif::kAd, 0});
-        putAd(mask.maskTest, 0x32001u, 0u, kGsTest1);
-        putAd(mask.prim, 6u, 0u, kGsPrim);
+        putAd(mask.maskTest, 0x32001u, 0, kGsTest1);
+        putAd(mask.prim, 6, 0, kGsPrim);
         for (GsAdWrite &corner : mask.corners)
-            putAd(corner, 0u, 0xFFFFFFFFu, kGsXyzf2);          // Z 0xFFFFFF, the greatest
-        putAd(mask.drawTest, 0x5000Fu, 0u, kGsTest1);
+            putAd(corner, 0, 0xFFFFFFFFu, kGsXyzf2);          // Z 0xFFFFFF, the greatest
+        putAd(mask.drawTest, 0x5000Fu, 0, kGsTest1);
         putWords(mask.ret, {kRet, 0, 0, 0});
         ListMenu_Place(menu, x, y, depth);
         return menu;
@@ -1056,7 +1056,7 @@ namespace mm
     {
         if (menu)
         {
-            for (uint32_t i = 0; i < 32u; ++i)
+            for (uint32_t i = 0; i < 32; ++i)
                 lifetime::destroy((GuestPtr<ListMenuItem>::of(menu->items[0]) + static_cast<int32_t>(i))->text);
             lifetime::destroy(menu->cursorFrame);
             if (0 < deleteFlag)
@@ -1101,7 +1101,7 @@ namespace mm
     // Steps the window's closing by 0.1 (its Step slot); once it is done, the list is deleted and the state goes to 0.
     void MenuWin_Closing(GuestPtr<MenuWin> menuwin)
     {
-        if (port::callGuest<int64_t>(menuwin->base.vtable->step, menuwin, 0.1f) != 0)
+        if (callVirtual(menuwin, &WidgetVtable::step, 0.1f) != 0)
         {
             lifetime::destroy(menuwin->list, ListMenu_dtor);
             menuwin->base.state = widget_state::kIdle;
@@ -1150,7 +1150,7 @@ namespace mm
     void MenuWin_Update(GuestPtr<MenuWin> menuwin)
     {
         if (ListMenu_HandleInput(menuwin->list, GuestPtr<int32_t>::of(menuwin->choice)) != 0)
-            port::callGuest<void>(menuwin->base.vtable->close, menuwin);
+            callVirtual(menuwin, &WidgetVtable::close);
     }
 
     // The list menu (list), then the widget below.
@@ -1348,10 +1348,10 @@ namespace mm
         };
         if (entry->state == kEntryOpen)
         {
-            if ((static_cast<uint32_t>(entry->blink) & 0xFu) == 0)
+            if ((entry->blink & 0xF) == 0)
             {
                 sdk::strcpy(name, GuestPtr<char>::of(entry->name));
-                for (int length = sdk::strlen(GuestPtr<char>::of(entry->name)); length < static_cast<int>(entry->maxLength); ++length)
+                for (int length = sdk::strlen(GuestPtr<char>::of(entry->name)); length < entry->maxLength; ++length)
                     sdk::strcat(name, globals::kNameEntryMark);
                 if (entry->blink == 0x10)
                 {
@@ -1404,7 +1404,7 @@ namespace mm
     void NameEntry_Setup(GuestPtr<NameEntry> entry, uint32_t mode, uint8_t maxLength, int noSlide, GuestPtr<char> hint, GuestPtr<char> text)
     {
         const auto empty = [] { return globals::kNameEntryEmptyText; };
-        entry->keySet = mode & 0xFFu;
+        entry->keySet = mode & 0xFF;
         entry->blink = 0;
         if (maxLength > 24)
             maxLength = 0x18;
@@ -1517,7 +1517,7 @@ namespace mm
             entry->blink = 0;
             click(0);
         };
-        if ((repeat & 0x1000u) != 0)
+        if ((repeat & 0x1000) != 0)
         {
             if (entry->row != 0)
             {
@@ -1534,7 +1534,7 @@ namespace mm
                 click(0);
             }
         }
-        else if ((repeat & 0x4000u) != 0)
+        else if ((repeat & 0x4000) != 0)
         {
             if (entry->row + 1 < entry->rows)
             {
@@ -1556,7 +1556,7 @@ namespace mm
                 click(0);
             }
         }
-        else if ((repeat & 0x8000u) != 0)
+        else if ((repeat & 0x8000) != 0)
         {
             entry->blink = 0;
             --entry->column;
@@ -1569,7 +1569,7 @@ namespace mm
             click(0);
             moved = true;
         }
-        else if ((repeat & 0x2000u) != 0)
+        else if ((repeat & 0x2000) != 0)
         {
             entry->blink = 0;
             ++entry->column;
@@ -1580,9 +1580,9 @@ namespace mm
             click(0);
             moved = true;
         }
-        else if ((repeat & 8u) != 0 || (repeat & 2u) != 0)
+        else if ((repeat & 8) != 0 || (repeat & 2) != 0)
             space();
-        else if ((repeat & 4u) != 0 || (repeat & 1u) != 0)
+        else if ((repeat & 4) != 0 || (repeat & 1) != 0)
             erase();
         else if ((pressed & pad::kCross) != 0)
         {
@@ -1697,13 +1697,13 @@ namespace mm
                 const int x = xOf(tile) + col;
                 if ((x & 1) == 0)
                 {
-                    if ((x & 0x1Fu) == 0 || (z & 0x1Fu) == 0)
-                        cell = static_cast<uint8_t>((cell & 0x0F) | 0x70);
+                    if ((x & 0x1F) == 0 || (z & 0x1F) == 0)
+                        cell = (cell & 0x0F) | 0x70;
                     else if (keepHigher == 0 || (cell & 0xF0) < colour << 4)
-                        cell = static_cast<uint8_t>((cell & 0x0F) | static_cast<uint8_t>(colour << 4));
+                        cell = (cell & 0x0F) | (colour << 4);
                 }
                 else if (keepHigher == 0 || (cell & 0x0F) < colour)
-                    cell = static_cast<uint8_t>((cell & 0xF0) | static_cast<uint8_t>(colour));
+                    cell = (cell & 0xF0) | static_cast<uint8_t>(colour);
             }
         }
     }
@@ -1761,10 +1761,10 @@ namespace mm
     void Minimap_Draw(GuestPtr<Minimap> minimap)
     {
         const uint32_t blink = ++minimap->blink;
-        if ((blink & 0x1Fu) == 0)
-            globals::minimapBlinkA = (blink & 0x20u) != 0 ? 0x6000C0C0u : 0x60545AA3u;
-        if ((blink & 7u) == 0)
-            globals::minimapBlinkB = (blink & 8u) != 0 ? 0x6000F0F0u : 0x60545AA3u;
+        if ((blink & 0x1F) == 0)
+            globals::minimapBlinkA = (blink & 0x20) != 0 ? 0x6000C0C0u : 0x60545AA3u;
+        if ((blink & 7) == 0)
+            globals::minimapBlinkB = (blink & 8) != 0 ? 0x6000F0F0u : 0x60545AA3u;
         A3DObject_Draw(minimap->frameModel);
         Dma_AppendCall(GuestPtr<uint8_t>::of(minimap->packet[0]));
         A3DObject_Draw(minimap->model);
@@ -1802,7 +1802,7 @@ namespace mm
         const uint32_t words[] = {cnt(6), 0, vif::kFlush, vif::direct(6),
                                   4, gif::kOneRegister, gif::kAd, 0,
                                   0, 0, kGsTrxpos, 0,
-                                  8u, 2u, kGsTrxreg, 0,
+                                  8, 2, kGsTrxreg, 0,
                                   0, 0x13F7Bu, kGsBitbltbuf, 0,
                                   0, 0, kGsTrxdir, 0,
                                   gif::last(4), gif::kImage, 0, 0,
@@ -1884,14 +1884,14 @@ namespace mm
     GuestPtr<uint32_t> StatusPanel_BuildPacket(GuestPtr<StatusPanel> panel, GuestPtr<uint32_t> packet)
     {
         panel->panelPacket = packet;
-        const uint64_t tex0 = 0x3F7Cu | (4ull << 14) | (0x13ull << 20) | (static_cast<uint64_t>(Math_Log2(256) & 0xF) << 26) |
+        const uint64_t tex0 = 0x3F7C | (4ull << 14) | (0x13ull << 20) | (static_cast<uint64_t>(Math_Log2(256) & 0xF) << 26) |
                               (static_cast<uint64_t>(Math_Log2(128) & 0xF) << 30) | (1ull << 34) | (0x3FFCull << 37) | (1ull << 61);
         const uint32_t header[20] = {
             cnt(83), 0, vif::kFlush, vif::direct(83),
             gif::last(82), gif::kOneRegister, gif::kAd, 0,
             0x80808080u, bitsOf(1.0f), kGsRgbaq, 0, // grey, Q 1
             static_cast<uint32_t>(tex0), static_cast<uint32_t>(tex0 >> 32), kGsTex0_1, 0,
-            0x16u, 0, kGsPrim, 0, // textured sprite
+            0x16, 0, kGsPrim, 0, // textured sprite
         };
         GuestPtr<uint32_t> p = packet;
         for (int32_t i = 0; i < 20; ++i)
@@ -1941,8 +1941,8 @@ namespace mm
         port::GuestFrameOf<Locals> frame;
         const GuestPtr<uint8_t> digits = frame.at(&Locals::digits);
         const uint32_t p = panel.address, c = city.address;
-        panel->detail = CityScene_GetMode(city) == 2 ? 1 : 0;
-        panel->alert = (city->flags & city_flag::kPopular) != 0u ? 1 : 0;
+        panel->detail = CityScene_GetMode(city) == city_mode::kLaptop ? 1 : 0;
+        panel->alert = (city->flags & city_flag::kPopular) != 0 ? 1 : 0;
         const int32_t seconds = city->clock;
         int32_t hour = (seconds / 3600) % 12;
         int32_t minuteSeconds = seconds % 3600;
@@ -1958,7 +1958,7 @@ namespace mm
                               (pi * fromInt(minuteSeconds)) / 1800.0f);
         hourHand->local[3].z = -0.01f; // -0.01, over the minute hand
         // A word of the panel's packet, by its offset.
-        const auto quad = [&](uint32_t at) -> uint32_t & { return panel->panelPacket[static_cast<int32_t>(at / 4)]; };
+        const auto quad = [&](uint32_t at) -> uint32_t & { return panel->panelPacket[at / 4]; };
         // The two glyph floats of `digit` go to the quad words at `at` and at + 0x20.
         const auto glyph = [&](uint32_t at, int digit) {
             quad(at) = globals::kStatusPanelGlyphs[digit];
@@ -1978,31 +1978,31 @@ namespace mm
         Text_SplitDigits(digits, month, 2);
         if (month >= 10)
         {
-            glyph(0xD0u, digitAt(0));
-            glyph(0x110u, digitAt(1));
+            glyph(0xD0, digitAt(0));
+            glyph(0x110, digitAt(1));
         }
         else
         {
-            glyph(0xD0u, digitAt(1));
-            blank(0x110u);
+            glyph(0xD0, digitAt(1));
+            blank(0x110);
         }
         const int32_t year = city->monthCount / 12 + 1;
         Text_SplitDigits(digits, year, 2);
         if (year >= 10)
         {
-            glyph(0x1D0u, digitAt(0));
-            glyph(0x210u, digitAt(1));
-            place(0x260u, 68, 0xC0u);
-            place(0x280u, 70, 0xC0u);
+            glyph(0x1D0, digitAt(0));
+            glyph(0x210, digitAt(1));
+            place(0x260, 68, 0xC0);
+            place(0x280, 70, 0xC0);
         }
         else
         {
-            glyph(0x1D0u, digitAt(1));
-            blank(0x210u);
-            place(0x260u, 68, 0u - 0xC0u);
-            place(0x280u, 70, 0u - 0xC0u);
+            glyph(0x1D0, digitAt(1));
+            blank(0x210);
+            place(0x260, 68, 0 - 0xC0);
+            place(0x280, 70, 0 - 0xC0);
         }
-        if ((city->flags & city_flag::kHolidayMonth) == 0u)
+        if ((city->flags & city_flag::kHolidayMonth) == 0)
         {
             quad(0x250) = bitsOf(0.5625f);
             quad(0x270) = bitsOf(0.65625f);
@@ -2013,19 +2013,19 @@ namespace mm
             quad(0x270) = bitsOf(0.75f);
         }
         Text_SplitDigits(digits, city->map->population, 4);
-        glyph(0x2D0u, digitAt(0));
-        glyph(0x310u, digitAt(1));
-        glyph(0x350u, digitAt(2));
-        glyph(0x390u, digitAt(3));
+        glyph(0x2D0, digitAt(0));
+        glyph(0x310, digitAt(1));
+        glyph(0x350, digitAt(2));
+        glyph(0x390, digitAt(3));
         if (digitAt(0) == 10)
         {
-            place(0x2A0u, 84, 0u);
-            place(0x2C0u, 86, 0u);
+            place(0x2A0, 84, 0);
+            place(0x2C0, 86, 0);
         }
         else
         {
-            place(0x2A0u, 76, 0u);
-            place(0x2C0u, 78, 0u);
+            place(0x2A0, 76, 0);
+            place(0x2C0, 78, 0);
         }
         const int32_t balance = city->approval;
         Text_SplitDigits(digits, std::abs(balance), 3);
@@ -2039,17 +2039,17 @@ namespace mm
         else
         {
             quad(0x410) = balance < 50 ? 0x80808058u : (balance < 100 ? 0x80808080u : 0x808080C0u);
-            glyph(0x420u, digitAt(0));
+            glyph(0x420, digitAt(0));
         }
-        glyph(0x460u, digitAt(1));
-        glyph(0x4A0u, digitAt(2));
+        glyph(0x460, digitAt(1));
+        glyph(0x4A0, digitAt(2));
         if (panel->detail != 0)
         {
             ++panel->infoFrames;
-            if (static_cast<uint32_t>(panel->infoFrames) >= 960u)
+            if (panel->infoFrames >= 960u)
                 panel->infoFrames = 0;
             const GuestPtr<char> text = frame.at(&Locals::text), money = frame.at(&Locals::money);
-            if (static_cast<uint32_t>(panel->infoFrames) < 480u)
+            if (static_cast<uint32_t>(panel->infoFrames) < 480)
                 Stage_FormatTargetText(GuestPtr<void>{c}, text);
             else
             {
@@ -2078,7 +2078,7 @@ namespace mm
             TextBox_SetText(panel->text[1], text, 0);
         }
         const int32_t marks = city->stamina->value;
-        const int32_t scaled = static_cast<uint32_t>(marks) * 20u;
+        const int32_t scaled = static_cast<uint32_t>(marks) * 20;
         panel->markCount = scaled / 2000000;
     }
 
@@ -2145,10 +2145,10 @@ namespace mm
             putAd(sprite.rgbaq, 0x80808080u, bitsOf(1.0f), kGsRgbaq);
             const uint32_t width = Math_Log2(128), height = Math_Log2(64);
             putAd(sprite.tex0,
-                          packTex0({.tbp0 = 0x3E8Au, .tbw = 2u, .psm = kPsmT8, .tw = width, .th = height, .tcc = 1u,
-                                            .tfx = 0u, .cbp = 0x3EAAu, .cpsm = kPsmCt32, .csm = 0u, .csa = 0u, .cld = 1u}),
+                          packTex0({.tbp0 = 0x3E8A, .tbw = 2, .psm = kPsmT8, .tw = width, .th = height, .tcc = 1,
+                                            .tfx = 0, .cbp = 0x3EAA, .cpsm = kPsmCt32, .csm = 0, .csa = 0, .cld = 1}),
                           kGsTex0_1);
-            putAd(sprite.prim, 0x16u, 0u, kGsPrim);
+            putAd(sprite.prim, 0x16, 0, kGsPrim);
             putSt(sprite.stA, 0.0f, 0.0f);
             putXyz(sprite.xyzA, 0x79006C00u, 0x0FFF0000u, kGsXyzf2);
             putSt(sprite.stB, 1.0f, 1.0f);
@@ -2164,7 +2164,7 @@ namespace mm
     {
         if (cursor->visible == 0)
             return;
-        const uint32_t parity = globals::frameParity & 1u;
+        const uint32_t parity = globals::frameParity & 1;
         const GuestPtr<CityCursorView> view = GuestPtr<CityCursorView>::of(cursor->views[parity]);
         Dma_AppendCall(view->frame);
         // lineCount is not checked against 5, so the lines are read as guest addresses like the original.
@@ -2202,7 +2202,7 @@ namespace mm
         int x = sx;
         x = x < 0x7080 ? 0x7080 : x > 0x9140 ? 0x9140 : x;
         sx = x;
-        const int column = (x & 0xFFF0);
+        const int column = x & 0xFFF0;
         cursor->frameX = column - 0x6C0;
         const int pixelY = sy / 16;
         cursor->frameY = (pixelY - 24) * 16;
@@ -2225,7 +2225,7 @@ namespace mm
             lineY = 0x864 - lines * 12;
             cursor->frameY = lineY * 16;
         }
-        const uint32_t parity = globals::frameParity & 1u;
+        const uint32_t parity = globals::frameParity & 1;
         const GuestPtr<CityCursorView> view = GuestPtr<CityCursorView>::of(cursor->views[parity]);
         // As in CityCursor_Draw, lineCount is not checked against 5.
         const GuestPtr<GuestPtr<TextBox>> lineText = view.field(&CityCursorView::lines);
@@ -2308,7 +2308,7 @@ namespace mm
         };
         static_assert(offsetof(Locals, box) == 0x4C && sizeof(Locals) == 0x60);
         port::GuestFrameOf<Locals> frame;
-        const GuestPtr<CityCursorView> view = cursor.field(&CityCursor::views) + static_cast<int32_t>(globals::frameParity & 1u);
+        const GuestPtr<CityCursorView> view = cursor.field(&CityCursor::views) + static_cast<int32_t>(globals::frameParity & 1);
         openPickBox(cursor, view, frame.at(&Locals::box));
     }
 
@@ -2319,9 +2319,9 @@ namespace mm
     // person record).
     void CityCursor_Move(GuestPtr<CityCursor> cursor, GuestPtr<CityScene> city, int enabled)
     {
-        if (cursor->target == 0xFFFFu || enabled == 0)
+        if (cursor->target == 0xFFFF || enabled == 0)
             return;
-        if (CityScene_GetMode(city) != 1)
+        if (CityScene_GetMode(city) != city_mode::kWalk)
             return;
         if ((Pad_Pressed(0) & pad::kCross) == 0)
             return;
@@ -2369,11 +2369,11 @@ namespace mm
         port::GuestFrame<0xF0> frame;
         const GuestPtr<Vec4> place = frame.local<Vec4>(0xC0);
         const GuestPtr<char> text = frame.local<char>(0xD0);
-        const uint32_t matrix = city->cityCamera.field(&CityCamera::base).field(&Camera::worldScreenA).address;
+        const GuestPtr<Vec4> matrix = GuestPtr<Vec4>::of(city->cityCamera->base.worldScreenA);
         *place = cursor->targetPos;
         ps2f lift(0.0f);
         // The view of this frame's parity; its lines are indexed by guest address, any count, as the original does.
-        const GuestPtr<CityCursorView> view = GuestPtr<CityCursorView>::of(cursor->views[globals::frameParity & 1u]);
+        const GuestPtr<CityCursorView> view = GuestPtr<CityCursorView>::of(cursor->views[globals::frameParity & 1]);
         const auto lineBox = [&](int32_t index) { return (GuestPtr<GuestPtr<TextBox>>::of(view->lines[0]) + index)[0]; };
         const auto lineFrame = [&](int32_t index) { return (GuestPtr<GuestPtr<Frame>>::of(view->lineFrames[0]) + index)[0]; };
         const auto count = [&]() { return cursor->lineCount; };
@@ -2381,7 +2381,7 @@ namespace mm
             Frame_SetStyle(lineFrame(i), 0);
         cursor->lineCount = 0;
         const uint32_t target = cursor->target;
-        if (target != 0xFFFFu)
+        if (target != 0xFFFF)
         {
             if (cursor->targetIsPerson == 0)
             {
@@ -2441,13 +2441,13 @@ namespace mm
         const GuestPtr<Frame> windowFrame = view->frame;
         if (count() == 0)
             Frame_SetStyle(windowFrame, 50);
-        else if (Player_GetMode(city->player) == 3)
+        else if (Player_GetMode(city->player) == player_mode::kExpulsionOrder)
             Frame_SetStyle(windowFrame, 53);
         else
             Frame_SetStyle(windowFrame, 52);
         place->y = Map_SampleHeight(city->map, place->x, place->z) - lift;
         place->w = 1.0f;
-        CityCursor_LayoutInfo(cursor, place, GuestPtr<Vec4>{matrix});
+        CityCursor_LayoutInfo(cursor, place, matrix);
     }
 
     // The city cursor's info window for one frame (nothing while visible is clear). The info text is refreshed
@@ -2473,7 +2473,7 @@ namespace mm
         port::GuestFrameOf<Locals> frame;
         if (cursor->visible == 0)
             return;
-        const uint32_t parity = globals::frameParity & 1u;
+        const uint32_t parity = globals::frameParity & 1;
         CityCursor_UpdateInfo(cursor, city);
         const auto map = [city]() { return city->map; };
         switch (cursor->mode)
@@ -2483,7 +2483,7 @@ namespace mm
             return;
         case kListing:
         {
-            if ((Pad_Pressed(0) & pad::kCross) != 0u && (Pad_Held(0) & pad::kCircle) == 0u)
+            if ((Pad_Pressed(0) & pad::kCross) != 0 && (Pad_Held(0) & pad::kCircle) == 0)
             {
                 Sound_PlaySe(se::kDecide, 0, kOwnPitch, 0.0f, 0.0f);
                 const int32_t wanted = cursor->frameStep / 6;
@@ -2506,14 +2506,14 @@ namespace mm
                     ++index;
                 }
             }
-            if ((Pad_Pressed(0) & pad::kTriangle) != 0u)
+            if ((Pad_Pressed(0) & pad::kTriangle) != 0)
             {
                 Sound_PlaySe(se::kCancel, 0, kOwnPitch, 0.0f, 0.0f);
                 cursor->mode = kPointing;
                 CityScene_PopMode(city);
                 return;
             }
-            if ((Pad_Held(0) & pad::kUp) != 0u)
+            if ((Pad_Held(0) & pad::kUp) != 0)
             {
                 if (cursor->frameStep < (cursor->lineCount - 1) * 12)
                 {
@@ -2522,7 +2522,7 @@ namespace mm
                 }
                 return;
             }
-            if ((Pad_Held(0) & pad::kDown) != 0u && cursor->frameStep > 0)
+            if ((Pad_Held(0) & pad::kDown) != 0 && cursor->frameStep > 0)
             {
                 Sound_PlaySe(se::kMove, 0, kOwnPitch, 0.0f, 0.0f);
                 cursor->mode = kListScrollsDown;
@@ -2552,7 +2552,7 @@ namespace mm
             const int32_t picked = cursor->picked;
             const GuestPtr<MapObject> record = Map_GetRecord(map(), picked);
             const GuestPtr<BuildingType> type = typeOf(record);
-            if ((type->flags & type_flag::kField) == 0u)
+            if ((type->flags & type_flag::kField) == 0)
                 Sound_PlaySe(se::kTearDown, 0, kOwnPitch, 0.0f, 0.0f);
             Minimap_Plot(city->minimap, record->tile, type->size, 4, 0);
             const uint32_t tile = record->tile;

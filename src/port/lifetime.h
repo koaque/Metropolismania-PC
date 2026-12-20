@@ -4,6 +4,7 @@
 #pragma once
 
 #include "game_functions.h"
+#include "virtuals.h"
 #include "sdk.h"
 
 namespace mm::lifetime
@@ -41,36 +42,14 @@ namespace mm::lifetime
     inline void destroy(GuestPtr<TextBox> &field) { destroy(field, TextBox_dtor); }
     inline void destroy(GuestPtr<Frame> &field) { destroy(field, Frame_DeletingDtor); }
 
-    // The vtable's address, wherever the class keeps it (a widget's is its base's).
-    template <typename T>
-    inline uint32_t vtableOf(GuestPtr<T> object)
-    {
-        const auto address = [](const auto &vtable) {
-            if constexpr (std::is_same_v<std::remove_cvref_t<decltype(vtable)>, uint32_t>)
-                return vtable;
-            else
-                return vtable.address;
-        };
-        if constexpr (requires { object->vtable; })
-            return address(object->vtable);
-        else if constexpr (requires { object->base.vtable; })
-            return address(object->base.vtable);
-        else
-            return address(object->base.base.vtable);
-    }
-
-    // The function in a slot of the object's vtable, by the slot's offset.
-    template <typename T>
-    inline uint32_t virtualSlot(GuestPtr<T> object, uint32_t offset) { return port::load<uint32_t>(vtableOf(object) + offset); }
-
-    // The same as destroy for an object whose destructor is virtual: the deleting destructor is the vtable's slot 2.
+    // The same as destroy for an object whose destructor is virtual.
     template <typename T>
     inline void destroyVirtual(GuestPtr<T> &field)
     {
         const GuestPtr<T> object = field;
         if (object)
         {
-            port::callGuest<void>(virtualSlot(object, 8), object, 1);
+            port::callGuest<void>(deletingDtorOf(object), object, 1);
             field = null;
         }
     }

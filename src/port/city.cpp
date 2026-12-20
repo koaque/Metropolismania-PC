@@ -21,7 +21,7 @@ namespace mm
 
     namespace
     {
-        // The city scene: the stage object base, the starting state (6:00, the third month, approval 50, the four hudVisible flags and
+        // The city scene: the stage object base, the starting state (6:00, the third month, approval 50, the four shown flags and
         // the city flag bit 1 set, the fade at 128), the building types loaded, and each part made in turn and kept in its field: the talk,
         // status panel, camera (placed with the eye and target vectors at 0x1B2480 and 0x1B2490), pause menu, minimap, city cursor, phone
         // calls, event manager, wants window, town's pages, laptop, city camera, lights, player, applicants, markers, notice and the map,
@@ -46,10 +46,10 @@ namespace mm
         city->clock = clockTime(6);
         city->monthCount = 3;
         city->approval = 50;
-        city->weatherToday = 0;
-        city->weatherTomorrow = 0;
-        city->weatherYesterday = 0;
-        city->flags = 0u;
+        city->weatherToday = weather::kClear;
+        city->weatherTomorrow = weather::kClear;
+        city->weatherYesterday = weather::kClear;
+        city->flags = 0;
         city->flags |= city_flag::kTintByClaim;
         city->pendingApproval = 0;
         city->trafficPhase = 0;
@@ -61,10 +61,10 @@ namespace mm
         city->conduct = 0xFA;
         city->conductCount = 0;
         city->paydayScore = 0;
-        city->hudVisible[0] = 1;
-        city->hudVisible[1] = 1;
-        city->hudVisible[2] = 1;
-        city->hudVisible[3] = 1;
+        city->shown[city_part::kBuildings] = 1;
+        city->shown[city_part::kPeople] = 1;
+        city->shown[city_part::kCursor] = 1;
+        city->shown[city_part::kMinimap] = 1;
         city->talkOverlay = 0;
         city->fadeLevel = 0x80;
         city->fade = 0;
@@ -98,10 +98,10 @@ namespace mm
         TerrainGen_Generate(city->map, GuestPtr<uint8_t>::of(globals::stageState->terrain[0]));
         city->modeStack[0] = city_mode::kLoadGame;
         city->modeDepth = 1;
-        for (uint32_t i = 0; i < 32u; ++i)
+        for (uint32_t i = 0; i < 32; ++i)
         {
             const uint32_t family = globals::stageState->introduced[i];
-            if (family == 0u)
+            if (family == 0)
                 continue;
             Applicants_AddAndShow(city->applicants, family, city->monthCount, 0);
             // Residents (not vehicles) who could introduce this family introduce another one.
@@ -109,17 +109,17 @@ namespace mm
             for (GuestPtr<MapPerson> person = people; person != people + kPersonSlots; ++person)
             {
                 const uint32_t type = person->charType;
-                if (type == 0u)
+                if (type == 0)
                     continue;
                 const GuestPtr<CharClass> cls = globals::charClass(type);
-                if ((cls->flags & class_flag::kVehicle) != 0u)
+                if ((cls->flags & class_flag::kVehicle) != 0)
                     continue;
                 if (person->introduces != family)
                     continue;
-                person->introduces = static_cast<uint16_t>(Family_PickIntroduction(person->family, person->member, city));
+                person->introduces = Family_PickIntroduction(person->family, person->member, city);
             }
         }
-        Pad_ReleaseFocus(-1);
+        Pad_ReleaseFocus(pad_focus::kAnyone);
         return city;
     }
 
@@ -244,7 +244,7 @@ namespace mm
         const int32_t families = globals::familiesInCity;
         if (families == 0)
             return 0;
-        int32_t percent = divide(static_cast<int32_t>(static_cast<uint32_t>(value) * 100u), families);
+        int32_t percent = divide(static_cast<uint32_t>(value) * 100, families);
         if (percent >= 101)
             percent = 100;
         return percent < 0 ? 0 : percent;
@@ -338,7 +338,7 @@ namespace mm
                 city->weatherTomorrow = m == 11 || m == 0 || m == 1 ? 3 : 2;
             }
             else
-                city->weatherTomorrow = 0;
+                city->weatherTomorrow = weather::kClear;
             CityMap_PushNewBuildings(city->map);
             city->flags &= ~city_flag::kColdGoingRound;
             if ((month < 3 || month >= 9) && (Random_TimerMix() & 0x100) < 64)
@@ -408,7 +408,7 @@ namespace mm
             const GuestPtr<CharClass> cls = globals::charClass(type);
             if ((cls->flags & class_flag::kVehicle) != 0 || person->introduces != family)
                 continue;
-            person->introduces = static_cast<uint16_t>(Family_PickIntroduction(person->family, person->member, city));
+            person->introduces = Family_PickIntroduction(person->family, person->member, city);
         }
     }
 
@@ -477,7 +477,6 @@ namespace mm
     uint32_t CityScene_Update(GuestPtr<CityScene> city)
     {
         port::GuestFrame<0x50> frame;
-        const auto drawTalk = [&](int pass) { port::callGuest<int64_t>(city->talk->base.vtable->draw, city->talk, pass); };
         const auto updateMap = [&]() { port::callGuest<int64_t>(city->map->vtable->tick, city->map, city); };
         BldgType_CallAll(city->clock);
         const int32_t mode = city->modeStack[0];
@@ -488,9 +487,9 @@ namespace mm
             return CityScene_LoadGame(city);
         case city_mode::kWalk:
         {
-            if ((Pad_Pressed(0) & pad::kSquare) != 0u && (Pad_Held(0) & pad::kCircle) == 0u)
+            if ((Pad_Pressed(0) & pad::kSquare) != 0 && (Pad_Held(0) & pad::kCircle) == 0)
                 CityScene_PushMode(city, city_mode::kLaptop);
-            else if ((Pad_Pressed(0) & pad::kSelect) != 0u && (Pad_Held(0) & pad::kCircle) == 0u)
+            else if ((Pad_Pressed(0) & pad::kSelect) != 0 && (Pad_Held(0) & pad::kCircle) == 0)
                 CityScene_PushMode(city, city_mode::kPause);
             else
             {
@@ -505,31 +504,31 @@ namespace mm
                 Event_Update(city->events, city);
                 CityCursor_Update(city->cursor, city, pad);
                 Markers_CheckCircle(city->markers, city, pad);
-                if (city->modeStack[0] == city_mode::kWalk && pad != 0 && (Pad_Held(0) & pad::kCircle) != 0u)
+                if (city->modeStack[0] == city_mode::kWalk && pad != 0 && (Pad_Held(0) & pad::kCircle) != 0)
                 {
-                    if ((Pad_Pressed(0) & pad::kUp) != 0u)
+                    if ((Pad_Pressed(0) & pad::kUp) != 0)
                         Player_SetMode(city->player, player_mode::kPhone);
-                    else if ((Pad_Pressed(0) & pad::kDown) != 0u)
+                    else if ((Pad_Pressed(0) & pad::kDown) != 0)
                         CityScene_PushMode(city, city_mode::kApplicants);
-                    else if ((Pad_Pressed(0) & pad::kLeft) != 0u)
+                    else if ((Pad_Pressed(0) & pad::kLeft) != 0)
                         Player_SetMode(city->player, player_mode::kChalk);
-                    else if ((Pad_Pressed(0) & pad::kRight) != 0u && (Laptop_CountActive() & (1u << laptop_entry::kTownPages)) != 0u)
+                    else if ((Pad_Pressed(0) & pad::kRight) != 0 && (Laptop_CountActive() & (1u << laptop_entry::kTownPages)) != 0)
                         CityScene_PushMode(city, city_mode::kTownPages);
                 }
             }
-            if ((globals::stageState->flags & stage_flag::kEveryoneFriend) != 0u)
+            if ((globals::stageState->flags & stage_flag::kEveryoneFriend) != 0)
             {
                 if ((Pad_Held(0) & (pad::kSelect | pad::kStart)) == (pad::kSelect | pad::kStart))
                 {
-                    if ((Pad_Held(0) & pad::kL2) != 0u)
+                    if ((Pad_Held(0) & pad::kL2) != 0)
                         --globals::stageState->stage;
                     city->flags |= city_flag::kSceneEnds;
                 }
-                if ((Pad_Held(0) & pad::kStart) != 0u)
+                if ((Pad_Held(0) & pad::kStart) != 0)
                 {
-                    if ((Pad_Pressed(0) & pad::kUp) != 0u)
+                    if ((Pad_Pressed(0) & pad::kUp) != 0)
                         city->pendingApproval += 10;
-                    if ((Pad_Pressed(0) & pad::kDown) != 0u)
+                    if ((Pad_Pressed(0) & pad::kDown) != 0)
                         city->pendingApproval -= 10;
                 }
             }
@@ -556,7 +555,7 @@ namespace mm
             break;
         case city_mode::kTalk:
             CityCamera_UpdateTimeOfDay(city->cityCamera, city);
-            port::callGuest<int64_t>(city->talk->base.vtable->update, city->talk);
+            callVirtual(city->talk, &WidgetVtable::update);
             StatusPanel_Update(city->statusPanel, city);
             break;
         case city_mode::kPause:
@@ -588,7 +587,7 @@ namespace mm
             if (city->clock >= clockTime(6, 14))
             {
                 city->modeStack[0] = city_mode::kWalk;
-                Pad_ReleaseFocus(2);
+                Pad_ReleaseFocus(pad_focus::kFirstMorning);
             }
             StatusPanel_Update(city->statusPanel, city);
             Player_Update(city->player, city);
@@ -603,7 +602,7 @@ namespace mm
         }
         CityScene_UpdateApproval(city);
         if (city->overlay)
-            port::callGuest<void>(city->overlay->vtable->update, city->overlay, city);
+            callVirtual(city->overlay, &PartyPopupVtable::update, city);
         Notice_Tick(city->notice);
         if (port::enhance::widescreen() != 1.0f) // enhancement: this frame is drawn with the wider view (enhance.h)
             port::enhance::wideFrames().fetch_add(1, std::memory_order_relaxed);
@@ -619,22 +618,22 @@ namespace mm
                      city->waterLevel);
         CityRender_DrawTerrain(city->map, city);
         DmaList_QueueGsDefaults();
-        if (city->hudVisible[0] != 0)
+        if (city->shown[city_part::kBuildings] != 0)
         {
             LightSet_SelectProgram(city->lights, 1);
             CityRender_CollectObjects(city->map, city);
         }
         if (city->modeStack[0] == city_mode::kTalk)
-            drawTalk(0);
+            callVirtual(city->talk, &WidgetVtable::draw, 0);
         LightSet_SelectProgram(city->lights, 0);
         Perf_AdaptDrawRange();
-        if (city->hudVisible[1] != 0)
+        if (city->shown[city_part::kPeople] != 0)
         {
             CityRender_UpdatePeople(city->map, city);
             Player_Draw(city->player, city);
         }
         if (city->modeStack[0] == city_mode::kTalk)
-            drawTalk(1);
+            callVirtual(city->talk, &WidgetVtable::draw, 1);
         CityRender_DrawWater(city->map, city);
         const int32_t today = city->weatherToday;
         if (today == weather::kRain)
@@ -651,7 +650,7 @@ namespace mm
             port::enhance::noteCityWorld(city.address);
         Packet_Draw(GuestPtr<GuestPtr<uint32_t>>::of(city->camera->packet));
         DmaList_QueueClearZ();
-        if (city->hudVisible[3] != 0 && (globals::stageState->flags & stage_flag::kMinimap) != 0u)
+        if (city->shown[city_part::kMinimap] != 0 && (globals::stageState->flags & stage_flag::kMinimap) != 0)
             Minimap_Draw(city->minimap);
         PhoneCall_Draw(city->phoneCalls);
         Markers_Draw(city->markers);
@@ -661,7 +660,7 @@ namespace mm
             Laptop_Draw(city->laptop);
             break;
         case city_mode::kTalk:
-            drawTalk(2);
+            callVirtual(city->talk, &WidgetVtable::draw, 2);
             break;
         case city_mode::kTownPages:
             TownPages_Draw(city->townPages);
@@ -680,11 +679,11 @@ namespace mm
             break;
         }
         Applicants_Draw(city->applicants);
-        if (city->hudVisible[2] != 0)
+        if (city->shown[city_part::kCursor] != 0)
             CityCursor_Draw(city->cursor);
         StatusPanel_Draw(city->statusPanel);
         if (city->overlay)
-            port::callGuest<void>(city->overlay->vtable->draw, city->overlay, 2);
+            callVirtual(city->overlay, &PartyPopupVtable::draw, 2);
         Notice_Draw(city->notice);
         if (city->talkOverlay != 0)
         {
@@ -711,7 +710,7 @@ namespace mm
                 city->fadeLevel = city->fade + 0x80;
             }
         }
-        if ((city->flags & city_flag::kSceneEnds) == 0u)
+        if ((city->flags & city_flag::kSceneEnds) == 0)
             return 0;
         Sound_SetCity(null);
         MemberMeters_Reset(globals::friendshipCounts);
@@ -760,7 +759,7 @@ namespace mm
             if (globals::loadGameFromTitle == 0)
             {
                 city->modeStack[0] = city_mode::kFirstMorning;
-                Pad_TakeFocus(2, -1);
+                Pad_TakeFocus(pad_focus::kFirstMorning, -1);
                 CityScene_StartFade(city, 2);
                 Sound_SetCity(city);
             }
@@ -1118,13 +1117,13 @@ namespace mm
     int Markers_CheckCircle(GuestPtr<Markers> markers, GuestPtr<CityScene> city, int allowed)
     {
         const uint32_t held = Pad_Held(0);
-        if (held == pad::kCircle && CityScene_GetMode(city) == 1 && allowed != 0)
+        if (held == pad::kCircle && CityScene_GetMode(city) == city_mode::kWalk && allowed != 0)
         {
             if (markers->circleHeld == 0)
             {
-                city->hudVisible[2] = 0;
+                city->shown[city_part::kCursor] = 0;
                 markers->visible = 1;
-                if ((Laptop_CountActive() & 0x10u) != 0)
+                if ((Laptop_CountActive() & 0x10) != 0)
                     markers->nodes[3] = 4;
             }
         }
@@ -1133,7 +1132,7 @@ namespace mm
             markers->circleHeld = (held & pad::kCircle) != 0 ? 1 : 0;
             if (markers->visible != 0)
             {
-                city->hudVisible[2] = 1;
+                city->shown[city_part::kCursor] = 1;
                 markers->visible = 0;
             }
         }

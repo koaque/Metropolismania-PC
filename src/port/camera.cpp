@@ -217,7 +217,7 @@ namespace mm
     }
 
     // Word 8 of the camera's packet (mm_Camera_BuildPacket): the data of the GS register 0x3D (FOGCOL), the fog colour.
-    void Camera_SetFogColour(GuestPtr<Camera> camera, int colour) { camera->packet[8] = static_cast<uint32_t>(colour); }
+    void Camera_SetFogColour(GuestPtr<Camera> camera, int colour) { camera->packet[8] = colour; }
 
     GuestPtr<Camera> Camera_DeletingDtor(GuestPtr<Camera> camera, int16_t deleteFlag)
     {
@@ -246,7 +246,7 @@ namespace mm
     {
         port::GuestFrame<0x20> frame;
         CityCamera_BaseCtor(camera);
-        putWords(addressOf(camera->base.eye), {0u, 0xC1E80000u, 0x3FCCCCCDu, 0x3F800000u}); // (0, -29, 1.6, 1)
+        camera->base.eye = Vec4{0.0f, -29.0f, 1.6f, 1.0f};
         camera->zoomLevel = 1;
         return camera;
     }
@@ -296,14 +296,14 @@ namespace mm
         int next = slot + 1;
         if (next >= 12)
             next -= 12;
-        if (city->weatherToday != 0)
+        if (city->weatherToday != weather::kClear)
         {
             slot += 12;
             next += 12;
         }
         const auto blend = [&](uint32_t table, uint32_t lane) {
-            const ps2f now = port::load<float>(table + 12u * static_cast<uint32_t>(slot) + 4u * lane);
-            const ps2f later = port::load<float>(table + 12u * static_cast<uint32_t>(next) + 4u * lane);
+            const ps2f now = port::load<float>(table + 12 * static_cast<uint32_t>(slot) + 4 * lane);
+            const ps2f later = port::load<float>(table + 12 * static_cast<uint32_t>(next) + 4 * lane);
             return ((slotLength - t) * now + t * later) / slotLength;
         };
         const auto setColour = [&](Vec4 &out, uint32_t table) {
@@ -356,7 +356,7 @@ namespace mm
         set(vf(4), sub(vf(4), vf(5)), XYZW);
         store(view, vf(4));
         Vec3_Normalize(view, view);
-        int horizon = 0u - static_cast<uint32_t>(sdk::fptosi(2048.0f * view->y));
+        int horizon = 0 - static_cast<uint32_t>(sdk::fptosi(2048.0f * view->y));
         if (horizon < -0x400)
             horizon = -0x400;
         else if (horizon >= 513)
@@ -389,7 +389,7 @@ namespace mm
         int shimmer = globals::timeOfDayFrames % 30;
         if (shimmer >= 15)
             shimmer = 30 - shimmer;
-        const uint32_t grey = 0xEAu - (topB + static_cast<uint32_t>(shimmer) * 2u);
+        const uint32_t grey = 0xEA - (topB + static_cast<uint32_t>(shimmer) * 2);
         glow[12] = grey << 24 | grey << 16 | grey << 8 | grey; // the glow's colour
     }
 
@@ -462,9 +462,9 @@ namespace mm
                 levels[i].w = one;
             }
         };
-        const bool lateBeforeWeather = city->weatherTomorrow != 0 && city->clock > clockTime(22);
-        const bool earlyAfterWeather = city->weatherYesterday != 0 && city->clock < clockTime(2);
-        if (city->weatherToday != 0)
+        const bool lateBeforeWeather = city->weatherTomorrow != weather::kClear && city->clock > clockTime(22);
+        const bool earlyAfterWeather = city->weatherYesterday != weather::kClear && city->clock < clockTime(2);
+        if (city->weatherToday != weather::kClear)
             copyLevels(globals::kCameraLevelsWeather);
         else if (lateBeforeWeather)
             blendLevels(globals::kCameraLevelsClear, globals::kCameraLevelsWeather, fromInt(city->clock - clockTime(22)) / slotLength);
@@ -523,7 +523,7 @@ namespace mm
             wanted->y = eyeGround;
 
         ps2f step = 0.8f;
-        if (CityScene_GetMode(city) == 13)
+        if (CityScene_GetMode(city) == city_mode::kFirstMorning)
             step = 0.1f;
         vf(4) = load(GuestPtr<Vec4>::of(base.eye));
         vf(5) = load(wanted);
@@ -558,16 +558,16 @@ namespace mm
             }
         }
         const auto approach = [&](ps2f &value, ps2f goal) {
-            const ps2f v = value;
-            if (!(v <= goal))
+            const ps2f was = value;
+            if (!(was <= goal))
             {
-                value = v - step;
+                value = was - step;
                 if (value < goal)
                     value = goal;
             }
-            else if (v < goal)
+            else if (was < goal)
             {
-                value = v + step;
+                value = was + step;
                 if (!(value <= goal))
                     value = goal;
             }
@@ -632,7 +632,7 @@ namespace mm
         const auto fogAt = [](int i) { return ps2f(globals::fogFarByLevel[i]); };
         const ps2f fogFar = (one - u) * fogAt(level) + u * fogAt(level + 1);
         ps2f extra = 0.0f;
-        if (city->weatherToday != 0)
+        if (city->weatherToday != weather::kClear)
             extra = 14.0f;
         else if (lateBeforeWeather)
             extra = fromInt(city->clock - clockTime(22)) / 512.0f;
@@ -686,7 +686,7 @@ namespace mm
             // skyBands: the bands
             cnt(10), 0, vif::kFlush, vif::direct(10),
             gif::last(9), gif::kOneRegister, gif::kAd, 0,
-            0x0Cu, 0, kGsPrim, 0, // gouraud triangle strip
+            0x0C, 0, kGsPrim, 0, // gouraud triangle strip
             0x80800000u, bitsOf(1.0f), kGsRgbaq, 0, // the top colour
             0x79006C00u, 1, kGsXyzf2, 0, // the heights from the view's pitch
             0x79009400u, 1, kGsXyzf2, 0,
@@ -700,8 +700,8 @@ namespace mm
             cnt(8), 0, vif::kFlush, vif::direct(8),
             gif::last(7), gif::kOneRegister, gif::kAd, 0,
             0x70808080u, bitsOf(1.0f), kGsRgbaq, 0,
-            static_cast<uint32_t>(skyTex), static_cast<uint32_t>(skyTex >> 32), kGsTex0_1, 0,
-            0x56u, 0, kGsPrim, 0, // blended textured sprite
+            static_cast<uint32_t>(skyTex), skyTex >> 32, kGsTex0_1, 0,
+            0x56, 0, kGsPrim, 0, // blended textured sprite
             0, 0, kGsSt, 0, // the scroll
             0x79006C00u, 1, kGsXyzf2, 0,
             bitsOf(1.0f), bitsOf(1.0f), kGsSt, 0,
@@ -710,15 +710,15 @@ namespace mm
             // skyGlow: the glow
             cnt(10), 0, vif::kFlush, vif::direct(10),
             gif::last(9), gif::kOneRegister, gif::kAd, 0,
-            0x48u, 0x30u, kGsAlpha1, 0, // additive, fixed 0x30
+            0x48, 0x30, kGsAlpha1, 0, // additive, fixed 0x30
             0xFFFFFFFFu, bitsOf(1.0f), kGsRgbaq, 0,
-            static_cast<uint32_t>(glowTex), static_cast<uint32_t>(glowTex >> 32), kGsTex0_1, 0,
-            0x56u, 0, kGsPrim, 0,
+            static_cast<uint32_t>(glowTex), glowTex >> 32, kGsTex0_1, 0,
+            0x56, 0, kGsPrim, 0,
             0, 0, kGsSt, 0, // the heading
             0x79006C00u, 1, kGsXyzf2, 0,
             bitsOf(1.0f), bitsOf(1.0f), kGsSt, 0,
             0x80009400u, 1, kGsXyzf2, 0,
-            0x44u, 0x20u, kGsAlpha1, 0, // the usual blend
+            0x44, 0x20, kGsAlpha1, 0, // the usual blend
             kRet, 0, 0, 0,
         };
         const GuestPtr<uint32_t> p = camera.field(&CityCamera::skyBands);
@@ -739,19 +739,19 @@ namespace mm
     void Sky_Load()
     {
         port::GuestFrame<0xA0> frame;
-        const uint32_t packet = frame.ptr().address + 0x10u;
+        const uint32_t packet = frame.ptr().address + 0x10;
         const GuestPtr<A3DObject> model = lifetime::create(A3DObject_Load, globals::kPathSkyA3d, 1);
         A3DObject_dtor(model, 1);
         const uint32_t words[] = {cnt(6), 0, vif::kFlush, vif::direct(6),
                                   4, gif::kOneRegister, gif::kAd, 0,
                                   0, 0, kGsTrxpos, 0,
-                                  8u, 2u, kGsTrxreg, 0,
+                                  8, 2, kGsTrxreg, 0,
                                   0, 0x13F2Eu, kGsBitbltbuf, 0,
                                   0, 0, kGsTrxdir, 0,
                                   gif::last(4), gif::kImage, 0, 0,
                                   ref(4), globals::kSkyUpload, 0, vif::direct(4),
                                   kRet, 0, 0, 0};
-        for (uint32_t i = 0; i < 36u; ++i)
+        for (uint32_t i = 0; i < 36; ++i)
             GuestPtr<uint32_t>{packet}[i] = words[i];
         Dma_KickVif1Now(packet);
     }

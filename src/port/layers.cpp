@@ -50,7 +50,7 @@ namespace mm
             kRet, 0, 0, 0,
         });
         layer->lakePacket = packet + 0x60 / 4;
-        putWords(packet.address + 0x60u, {
+        putWords(packet.address + 0x60, {
             cnt(), 0, 0, vif::kFlush,
             ref(1), tagAddress(layer->lakeTex0), vif::kWhole, vif::unpack(1, 0x1D),
             ref(1), tagAddress(layer->lakeMask), vif::kWhole, vif::unpack(1, 0x2D),
@@ -67,11 +67,12 @@ namespace mm
     // lakes).
     void WaterBottomLayer_InitParams(GuestPtr<WaterBottomLayer> layer)
     {
-        putPassParams(layer->params, {128.0f, 128.0f, 128.0f, 128.0f}, 0x9930a698u, 0x4004b085u, 0x3cu);
-        putWords(layer->params.mask, {0x0u, 0x0u, 0x0u, 0x20u});
+        putPassParams(layer->params, {128.0f, 128.0f, 128.0f, 128.0f}, 
+                      {.tbp0 = 0x2698, .tbw = 2, .psm = kPsmT8, .tw = 6, .th = 6, .tcc = 1, .cbp = 0x2584, .cld = 2}, 0x3C);
+        putWords(layer->params.mask, {0x0, 0x0, 0x0, 0x20});
         putFloats(layer->extra, 0.6f, 0.08f, 0.0f, 0.0f);
-        putWords(layer->lakeMask, {0x0u, 0x0u, 0x0u, 0x40u});
-        putWords(layer->lakeTex0, {0x9930a708u, 0x4004b085u, 0x0u, 0x0u});
+        putWords(layer->lakeMask, {0x0, 0x0, 0x0, 0x40});
+        putTex0(layer->lakeTex0, {.tbp0 = 0x2708, .tbw = 2, .psm = kPsmT8, .tw = 6, .th = 6, .tcc = 1, .cbp = 0x2584, .cld = 2});
     }
 
     namespace
@@ -192,11 +193,11 @@ namespace mm
     void WaterLayer_InitParams(GuestPtr<WaterLayer> layer)
     {
         putFloats(layer->colour, 128.0f, 128.0f, 128.0f, 60.0f);
-        putWords(layer->outputOffsets, {0x40u, 0x10u, 0, 0});
-        putWords(layer->gifTag, {0x8020u, 0xD0000000u, 0x24124120u, 0x00041241u}); // 32 loops of 13
-        putWords(layer->primB, {0x27Cu, 0, 0, 0});
-        putWords(layer->primA, {0x7Cu, 0, 0, 0});
-        putWords(layer->mask, {0, 0, 0, 2u});
+        putWords(layer->outputOffsets, {0x40, 0x10, 0, 0});
+        putWords(layer->gifTag, {0x8020, 0xD0000000u, 0x24124120u, 0x00041241u}); // 32 loops of 13
+        putWords(layer->primB, {0x27C, 0, 0, 0});
+        putWords(layer->primA, {0x7C, 0, 0, 0});
+        putWords(layer->mask, {0, 0, 0, 2});
         putHalvesStq(layer->texCoordsRest);
         for (int i = 0; i < 12; ++i)
         {
@@ -215,8 +216,8 @@ namespace mm
             putWords(at, {
                 cnt(5), 0, vif::kFlush, vif::direct(5),
                 gif::last(4), gif::kOneRegister, gif::kAd, 0,
-                0x48u, 0x50u, kGsAlpha1, 0,
-                0x64u, 0x50u, kGsAlpha2, 0,
+                0x48, 0x50, kGsAlpha1, 0,
+                0x64, 0x50, kGsAlpha2, 0,
                 0x9930A78Cu, 0x4004F105u, kGsTex0_1, 0,
                 0x9930A78Cu, 0x4004F105u, kGsTex0_2, 0,
                 kCall, globals::kVu1WaterProgram, 0, 0,
@@ -234,7 +235,7 @@ namespace mm
         uint32_t at = packet.address;
         layer->packets[0] = packet;
         header(at);
-        at += 0xA0u;
+        at += 0xA0;
         for (int section = 0; section < 2; ++section)
         {
             uint32_t source = buffers[section];
@@ -242,22 +243,22 @@ namespace mm
             for (; chunks < 31; chunks += 8)
             {
                 for (uint32_t k = 0; k < 8; ++k)
-                    chunk(at + 0x20u * k, source + 0x400u * k);
-                at += 0x100u;
-                source += 0x2000u;
+                    chunk(at + 0x20 * k, source + 0x400 * k);
+                at += 0x100;
+                source += 0x2000;
             }
             for (; chunks < 39; ++chunks)
             {
                 chunk(at, source);
-                at += 0x20u;
-                source += 0x400u;
+                at += 0x20;
+                source += 0x400;
             }
             putWords(at, {kRet, 0, 0, 0});
             if (section == 1)
-                return GuestPtr<uint32_t>{at + 0x10u};
-            layer->packets[1] = GuestPtr<uint32_t>{at + 0x10u};
-            header(at + 0x10u);
-            at += 0xB0u;
+                return GuestPtr<uint32_t>{at + 0x10};
+            layer->packets[1] = GuestPtr<uint32_t>{at + 0x10};
+            header(at + 0x10);
+            at += 0xB0;
         }
         return GuestPtr<uint32_t>{at};
     }
@@ -291,7 +292,7 @@ namespace mm
         putWords(packet.address, {
             cnt(2), 0, vif::kFlush, vif::direct(2),
             gif::last(1), gif::kOneRegister, gif::kAd, 0,
-            0x48u, 0x30u, kGsAlpha1, 0,
+            0x48, 0x30, kGsAlpha1, 0,
             cnt(), 0, 0, vif::kFlush,
             kCall, globals::kVu1LitRoadProgram, 0, 0,
             ref(19), tagAddress(layer->params), vif::kWhole, vif::unpack(19, 0x1C),
@@ -304,8 +305,9 @@ namespace mm
 
     void LitRoadLayer_InitParams(GuestPtr<LitRoadLayer> layer)
     {
-        putPassParams(layer->params, {128.0f, 128.0f, 128.0f, 128.0f}, 0x9930A7A4u, 0x4004F405u, 0x7Cu);
-        putWords(layer->params.mask, {0, 0, 0, 0x10u});
+        putPassParams(layer->params, {128.0f, 128.0f, 128.0f, 128.0f}, 
+                      {.tbp0 = 0x27A4, .tbw = 2, .psm = kPsmT8, .tw = 6, .th = 6, .tcc = 1, .cbp = 0x27A0, .cld = 2}, 0x7C);
+        putWords(layer->params.mask, {0, 0, 0, 0x10});
     }
 
     GuestPtr<LitRoadLayer> LitRoadLayer_DeletingDtor(GuestPtr<LitRoadLayer> layer, int16_t deleteFlag)
@@ -339,11 +341,11 @@ namespace mm
     {
         putFloats(layer->fillColour, 255.0f, 0, 0, 128.0f);
         putFloats(layer->outlineColour, 0, 0, 0, 128.0f);
-        putWords(layer->outputOffset, {0x68u, 0, 0, 0});
-        putWords(layer->gifTag, {0x801Au, 0xE0000000u, 0x04144410u, 0x00444441u});
-        putWords(layer->primA, {0x44u, 0, 0, 0});
-        putWords(layer->primB, {0x82u, 0, 0, 0});
-        putWords(layer->mask, {0, 0, 0, 4u});
+        putWords(layer->outputOffset, {0x68, 0, 0, 0});
+        putWords(layer->gifTag, {0x801A, 0xE0000000u, 0x04144410u, 0x00444441u});
+        putWords(layer->primA, {0x44, 0, 0, 0});
+        putWords(layer->primB, {0x82, 0, 0, 0});
+        putWords(layer->mask, {0, 0, 0, 4});
         layer->outputOffsets[0] = 0x110;
         for (Vec4 &colour : layer->colours)
             putFloats(colour, 1.0f, 1.0f, 1.0f, 1.0f);
@@ -364,24 +366,24 @@ namespace mm
             cnt(), 0, 0, vif::kFlush,
             cnt(2), 0, vif::kFlush, vif::direct(2),
             gif::last(1), gif::kOneRegister, gif::kAd, 0,
-            0x48u, 0x30u, kGsAlpha1, 0,
+            0x48, 0x30, kGsAlpha1, 0,
             kCall, globals::kVu1HighlightProgram, 0, 0,
             ref(7), tagAddress(layer->fillColour), vif::kWhole, vif::unpack(7, 0x1C),
             cnt(), 0, vif::base(0x56), vif::offset(0x1D5),
             kRet, 0, vif::kStart, vif::kFlush,
             cnt(2), 0, vif::kFlush, vif::direct(2),
             gif::last(1), gif::kOneRegister, gif::kAd, 0,
-            0x44u, 0x20u, kGsAlpha1, 0,
+            0x44, 0x20, kGsAlpha1, 0,
             kRet, 0, 0, 0,
             ref(26), tagAddress(layer->colours), vif::kWhole, vif::unpack(26, 0x12),
             cnt(), 0, 0, vif::kFlush,
             cnt(2), 0, vif::kFlush, vif::direct(2),
             gif::last(1), gif::kOneRegister, gif::kAd, 0,
-            0x48u, 0x30u, kGsAlpha1, 0,
+            0x48, 0x30, kGsAlpha1, 0,
             kCall, globals::kVu1UnlitProgram, 0, 0,
             kRet, 0, vif::base(0x42), vif::offset(0x1DF),
         });
-        return GuestPtr<uint32_t>{p + 0x130u};
+        return GuestPtr<uint32_t>{p + 0x130};
     }
 
     // The placement layer draws the highlighted rectangle: in mode 1 (pass 0) its three packets around the map's own
@@ -473,10 +475,10 @@ namespace mm
             kRet, 0, vif::base(0x42), vif::offset(0x1DF),
         });
         layer->endPacket = packet + 0x40 / 4;
-        putWords(packet.address + 0x40u, {
+        putWords(packet.address + 0x40, {
             cnt(2), 0, vif::kFlush, vif::direct(2),
             gif::last(1), gif::kOneRegister, gif::kAd, 0,
-            0x44u, 0x20u, kGsAlpha1, 0,
+            0x44, 0x20, kGsAlpha1, 0,
             kRet, 0, 0, 0,
         });
         return packet + 0x20;
@@ -573,7 +575,7 @@ namespace mm
     // quad, moved by one drop (picked by a hash of the quad's position) and wrapped into the 40 above the ground.
     void RainLayer_InitParams(GuestPtr<RainLayer> layer)
     {
-        putWords(layer->gifTag, {0x8060u, 0x4034c000u, 0x4141u, 0x0u});
+        putWords(layer->gifTag, {0x8060, 0x4034c000u, 0x4141, 0x0});
         putFloats(layer->lowerColour, 765.0f, 765.0f, 765.0f, 40.0f);
         putFloats(layer->upperColour, 765.0f, 765.0f, 765.0f, 0.0f);
         layer->mask[0] = 8;
@@ -597,8 +599,9 @@ namespace mm
         };
         for (int i = 0; i < 24; ++i)
             putFloats(layer->streaks[i], kStreaks[i][0], kStreaks[i][1], kStreaks[i][2], 1.0f);
-        putPassParams(layer->ground, {128.0f, 128.0f, 128.0f, 128.0f}, 0x9930a7b8u, 0x4004f685u, 0x7cu);
-        putWords(layer->ground.mask, {0x0u, 0x0u, 0x0u, 0x1u});
+        putPassParams(layer->ground, {128.0f, 128.0f, 128.0f, 128.0f}, 
+                      {.tbp0 = 0x27B8, .tbw = 2, .psm = kPsmT8, .tw = 6, .th = 6, .tcc = 1, .cbp = 0x27B4, .cld = 2}, 0x7C);
+        putWords(layer->ground.mask, {0x0, 0x0, 0x0, 0x1});
         putFloats(layer->groundExtra, 0.0f, -0.01f, 0.0f, 1.0f);
     }
 
@@ -629,27 +632,27 @@ namespace mm
                 cnt(), 0, vif::kStart, vif::kFlush,
             });
             uint32_t source = buffers[buffer];
-            at += 0x50u;
+            at += 0x50;
             uint32_t chunks = 0;
             for (; chunks < 70; chunks += 8)
             {
                 for (uint32_t k = 0; k < 8; ++k)
-                    chunk(at + 0x20u * k, source + 0x200u * k);
-                at += 0x100u;
-                source += 0x1000u;
+                    chunk(at + 0x20 * k, source + 0x200 * k);
+                at += 0x100;
+                source += 0x1000;
             }
             for (; chunks < 78; ++chunks)
             {
                 chunk(at, source);
-                at += 0x20u;
-                source += 0x200u;
+                at += 0x20;
+                source += 0x200;
             }
             putWords(at, {kRet, 0, 0, 0});
-            layer->groundPackets[buffer] = GuestPtr<uint32_t>{at + 0x10u};
+            layer->groundPackets[buffer] = GuestPtr<uint32_t>{at + 0x10};
             putWords(at + 0x10, {
                 cnt(2), 0, vif::kFlush, vif::direct(2),
                 gif::last(1), gif::kOneRegister, gif::kAd, 0,
-                0x64u, 0xFFu, kGsAlpha1, 0,
+                0x64, 0xFF, kGsAlpha1, 0,
                 cnt(), 0, 0, vif::kFlush,
                 kCall, globals::kVu1RainGroundProgram, 0, 0,
                 ref(19), paramsTag, vif::kWhole, vif::unpack(19, 0x1C),
@@ -657,16 +660,16 @@ namespace mm
                 cnt(), 0, vif::kStart, vif::kFlush,
                 kRet, 0, 0, 0,
             });
-            at += 0xA0u;
+            at += 0xA0;
         }
         layer->endPacket = GuestPtr<uint32_t>{at};
         putWords(at, {
             cnt(2), 0, vif::kFlush, vif::direct(2),
             gif::last(1), gif::kOneRegister, gif::kAd, 0,
-            0x44u, 0x20u, kGsAlpha1, 0,
+            0x44, 0x20, kGsAlpha1, 0,
             kRet, 0, 0, 0,
         });
-        return GuestPtr<uint32_t>{at + 0x40u};
+        return GuestPtr<uint32_t>{at + 0x40};
     }
 
     // The rain for the time of day (clock in seconds; the seconds up to 5:00, 18000, and from 19:00 (0x10B30) the
@@ -688,7 +691,7 @@ namespace mm
         layer->lowerColour.z = 765.0f; // 765.0
         layer->lowerColour.y = 765.0f;
         layer->lowerColour.x = 765.0f;
-        layer->groundPackets[pass][9] = static_cast<uint32_t>(clock / 600); // ALPHA_1's FIX in the packet
+        layer->groundPackets[pass][9] = clock / 600; // ALPHA_1's FIX in the packet
         // Enhancement (extras.cpp): the extras pass's batches take the frame's drops and splash page as they are, so they
         // match the game's own rain instead of running a step ahead each batch (the pass is undone either way).
         if (!port::enhance::inSidePass())
@@ -710,11 +713,8 @@ namespace mm
         int32_t cycle = ((globals::rainFrames >> 1) % 6) * 64;
         if (cycle < 0)
             cycle += 3;
-        uint32_t (&tex0)[4] = layer->ground.tex0;
-        tex0[3] = 0;
-        tex0[2] = 0;
-        tex0[1] = 0x4004F685u;
-        tex0[0] = static_cast<uint32_t>((cycle >> 2) + 0x27B8) | 0x99308000u; // TBP0 0x27B8 + 0x10 per step
+        const uint32_t picture = 0x27B8 + (cycle >> 2); // the six pictures lie 0x10 blocks apart
+        putTex0(layer->ground.tex0, {.tbp0 = picture, .tbw = 2, .psm = kPsmT8, .tw = 6, .th = 6, .tcc = 1, .cbp = 0x27B4, .cld = 2});
         Dma_AppendCall(layer->groundPackets[pass]);
         Dma_AppendCall(packet);
         Dma_AppendCall(layer->endPacket);
@@ -760,41 +760,41 @@ namespace mm
                 cnt(4), 0, vif::kFlush, vif::direct(4),
                 gif::last(3), gif::kOneRegister, gif::kAd, 0,
                 0x80808080u, bitsOf(1.0f), kGsRgbaq, 0,
-                0x48u, 0x30u, kGsAlpha1, 0,
+                0x48, 0x30, kGsAlpha1, 0,
             });
             // TEX0_1 of the flake: 32 by 32, 4-bit with a 32-bit palette.
             const uint32_t width = Math_Log2(32), height = Math_Log2(32);
-            const uint64_t tex0 = packTex0({.tbp0 = 0x3F70u, .tbw = 1u, .psm = kPsmT4, .tw = width, .th = height, .tcc = 1u, .tfx = 0u,
-                                            .cbp = 0x3F72u, .cpsm = kPsmCt32, .csm = 0u, .csa = 0u, .cld = 1u});
+            const uint64_t tex0 = packTex0({.tbp0 = 0x3F70, .tbw = 1, .psm = kPsmT4, .tw = width, .th = height, .tcc = 1, .tfx = 0,
+                                            .cbp = 0x3F72, .cpsm = kPsmCt32, .csm = 0, .csa = 0, .cld = 1});
             putWords(at + 0x40, {
-                static_cast<uint32_t>(tex0), static_cast<uint32_t>(tex0 >> 32), kGsTex0_1, 0,
+                static_cast<uint32_t>(tex0), tex0 >> 32, kGsTex0_1, 0,
                 kCall, globals::kVu1SnowProgram, 0, 0,
                 ref(86), layerTag, vif::kWhole, vif::unpack(86, 0x12),
                 cnt(), 0, vif::base(0x7C), vif::offset(0x1C2),
                 cnt(), 0, vif::kStart, vif::kFlush,
             });
             uint32_t source = buffers[buffer];
-            at += 0x90u;
+            at += 0x90;
             uint32_t chunks = 0;
             for (; chunks < 70; chunks += 8)
             {
                 for (uint32_t k = 0; k < 8; ++k)
-                    chunk(at + 0x20u * k, source + 0x200u * k);
-                at += 0x100u;
-                source += 0x1000u;
+                    chunk(at + 0x20 * k, source + 0x200 * k);
+                at += 0x100;
+                source += 0x1000;
             }
             for (; chunks < 78; ++chunks)
             {
                 chunk(at, source);
-                at += 0x20u;
-                source += 0x200u;
+                at += 0x20;
+                source += 0x200;
             }
-            layer->groundPackets[buffer] = GuestPtr<uint32_t>{at + 0x10u};
+            layer->groundPackets[buffer] = GuestPtr<uint32_t>{at + 0x10};
             putWords(at, {
                 kRet, 0, 0, 0,
                 cnt(2), 0, vif::kFlush, vif::direct(2),
                 gif::last(1), gif::kOneRegister, gif::kAd, 0,
-                0x64u, 0x60u, kGsAlpha1, 0,
+                0x64, 0x60, kGsAlpha1, 0,
                 cnt(), 0, 0, vif::kFlush,
                 kCall, globals::kVu1SnowGroundProgram, 0, 0,
                 ref(19), paramsTag, vif::kWhole, vif::unpack(19, 0x1C),
@@ -802,16 +802,16 @@ namespace mm
                 cnt(), 0, vif::kStart, vif::kFlush,
                 kRet, 0, 0, 0,
             });
-            at += 0xA0u;
+            at += 0xA0;
         }
         layer->endPacket = GuestPtr<uint32_t>{at};
         putWords(at, {
             cnt(2), 0, vif::kFlush, vif::direct(2),
             gif::last(1), gif::kOneRegister, gif::kAd, 0,
-            0x44u, 0x20u, kGsAlpha1, 0,
+            0x44, 0x20, kGsAlpha1, 0,
             kRet, 0, 0, 0,
         });
-        return GuestPtr<uint32_t>{at + 0x40u};
+        return GuestPtr<uint32_t>{at + 0x40};
     }
 
     // The snow's parameters: the flake sprite's corner ST and size, thirteen points (the flakes of a quad), eight turns
@@ -823,20 +823,18 @@ namespace mm
     {
         port::GuestFrame<0x50> frame; // spills only: the callees' frames start where they did
         const auto randomScale = [] { return fromInt(sdk::abs(Random_Next())) / 10000.0f; };
-        putWords(addressOf(layer->spriteST[0]), {0x0u, 0x0u, 0x3F800000u, 0x0u});
-        putWords(addressOf(layer->spriteST[1]), {0x3F800000u, 0x3F800000u, 0x3F800000u, 0x0u});
-        putWords(addressOf(layer->spriteSize), {0x41200000u, 0x40A00000u, 0x0u, 0x0u});
-        static constexpr uint32_t kPoints[13][4] = {
-            {0xBF75C28Fu, 0x42080000u, 0xBDD2F1AAu, 0x3F800000u}, {0x0u, 0x42180000u, 0x3ED0624Eu, 0x3F800000u},
-            {0xBEF5C28Fu, 0x41D00000u, 0xBF5E353Fu, 0x3F800000u}, {0x3EF5C28Fu, 0x41E80000u, 0xBDD2F1AAu, 0x3F800000u},
-            {0xBEF5C28Fu, 0x418C0000u, 0xBEB74BC7u, 0x3F800000u}, {0x3F75C28Fu, 0x41C40000u, 0x3E1BA5E3u, 0x3F800000u},
-            {0x0u, 0x41600000u, 0xBF1CED91u, 0x3F800000u},        {0xBE75C28Fu, 0x41A00000u, 0x3F6AC083u, 0x3F800000u},
-            {0xBEF5C28Fu, 0x40F00000u, 0x3E1BA5E3u, 0x3F800000u}, {0x3EF5C28Fu, 0x41300000u, 0x3F2978D5u, 0x3F800000u},
-            {0x0u, 0x3F800000u, 0xBEB74BC7u, 0x3F800000u},        {0x3F3851ECu, 0x40800000u, 0xBEB74BC7u, 0x3F800000u},
-            {0x3EF5C28Fu, 0x41B00000u, 0xBF5E353Fu, 0x3F800000u},
+        layer->spriteST[0] = Vec4{0.0f, 0.0f, 1.0f, 0.0f};
+        layer->spriteST[1] = Vec4{1.0f, 1.0f, 1.0f, 0.0f};
+        layer->spriteSize = Vec4{10.0f, 5.0f, 0.0f, 0.0f};
+        static constexpr Vec4 kPoints[13] = {
+            {-0.96f, 34.0f, -0.103f, 1.0f}, {0.0f, 38.0f, 0.407f, 1.0f}, {-0.48f, 26.0f, -0.868f, 1.0f},
+            {0.48f, 29.0f, -0.103f, 1.0f}, {-0.48f, 17.5f, -0.358f, 1.0f}, {0.96f, 24.5f, 0.152f, 1.0f},
+            {0.0f, 14.0f, -0.613f, 1.0f}, {-0.24f, 20.0f, 0.917f, 1.0f}, {-0.48f, 7.5f, 0.152f, 1.0f},
+            {0.48f, 11.0f, 0.662f, 1.0f}, {0.0f, 1.0f, -0.358f, 1.0f}, {0.72f, 4.0f, -0.358f, 1.0f},
+            {0.48f, 22.0f, -0.868f, 1.0f},
         };
         for (int i = 0; i < 13; ++i)
-            putWords(addressOf(layer->points[i]), {kPoints[i][0], kPoints[i][1], kPoints[i][2], kPoints[i][3]});
+            layer->points[i] = kPoints[i];
         layer->mask = 8;
         for (int i = 0; i < 8; ++i)
         {
@@ -850,9 +848,10 @@ namespace mm
             flake.y = -sdk::fmodf(randomScale(), 40.0f);
             flake.z = sdk::fmodf(randomScale(), 1.0f) - ps2f(0.5f);
         }
-        putPassParams(layer->ground, {255.0f, 255.0f, 255.0f, 64.0f}, 0x9930A8F8u, 0x4004F685u, 0x6Cu);
-        layer->ground.mask[0] = 0x8u;
-        putWords(addressOf(layer->groundExtra), {0x0u, 0xBC23D70Au, 0x0u, 0x3F800000u}); // (0, -0.01, 0, 1)
+        putPassParams(layer->ground, {255.0f, 255.0f, 255.0f, 64.0f}, 
+                      {.tbp0 = 0x28F8, .tbw = 2, .psm = kPsmT8, .tw = 6, .th = 6, .tcc = 1, .cbp = 0x27B4, .cld = 2}, 0x6C);
+        layer->ground.mask[0] = 0x8;
+        layer->groundExtra = Vec4{0.0f, -0.01f, 0.0f, 1.0f};
     }
 
     // The snow drawn for the clock (seconds): the time t from midnight (the clock, at most 5 hours, before 19:00
@@ -880,11 +879,11 @@ namespace mm
         layer->flakesPerQuad = t / 1500 + 1;
         uint32_t &rgba = layer->startPackets[pass][8];
         rgba = (rgba & 0x00FFFFFFu) | (static_cast<uint32_t>(t / 144) << 24); // RGBAQ's A
-        layer->groundPackets[pass][9] = static_cast<uint32_t>(t / 180); // ALPHA_1's FIX
+        layer->groundPackets[pass][9] = t / 180; // ALPHA_1's FIX
         layer->gifTag[3] = 0;
         layer->gifTag[2] = 0x4242;
         layer->gifTag[1] = 0x403B4000u;
-        layer->gifTag[0] = (static_cast<uint32_t>(layer->flakesPerQuad) << 3) | 0x8000u;
+        layer->gifTag[0] = (static_cast<uint32_t>(layer->flakesPerQuad) << 3) | 0x8000;
         // Enhancement (extras.cpp): the extras pass's batches take the frame's flakes and turns as they are, so they match
         // the game's own snow instead of running a step ahead each batch (the pass is undone either way).
         if (!port::enhance::inSidePass())

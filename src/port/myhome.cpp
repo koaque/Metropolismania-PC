@@ -72,20 +72,20 @@ namespace mm
     // sides (the facing side kept), clamped to the map (0..128).
     void MyHome_EntranceRect(GuestPtr<TalkView>, int facing, int x, int z, int size, GuestPtr<TileRect> rect)
     {
-        const int e = size + 1;
+        const int reach = size + 1;
         switch (facing)
         {
         case 0:
-            *rect = TileRect{x - e, z, e + (x + size), e + (z + size)};
+            *rect = TileRect{x - reach, z, reach + (x + size), reach + (z + size)};
             break;
         case 1:
-            *rect = TileRect{x - e, z - e, x + size, e + (z + size)};
+            *rect = TileRect{x - reach, z - reach, x + size, reach + (z + size)};
             break;
         case 2:
-            *rect = TileRect{x - e, z - e, e + (x + size), z + size};
+            *rect = TileRect{x - reach, z - reach, reach + (x + size), z + size};
             break;
         case 3:
-            *rect = TileRect{x, z - e, e + (x + size), e + (z + size)};
+            *rect = TileRect{x, z - reach, reach + (x + size), reach + (z + size)};
             break;
         default:
             break;
@@ -216,7 +216,7 @@ namespace mm
                     *hit = frame->crossing;
                 }
             }
-            index += 12u;
+            index += 12;
         }
         return nearest == 100.0f ? 0 : 1;
     }
@@ -262,7 +262,7 @@ namespace mm
                     *hit = frame->hit;
                 }
             }
-            index += 12u;
+            index += 12;
         }
         return *distance == 100.0f ? 0 : 1;
     }
@@ -419,7 +419,7 @@ namespace mm
     }
 
     // My Home: opening marks the entrance once the step ends (if the home is built, flag 0x20); closing also
-    // shows the HUD again.
+    // shows the buildings again.
     void MyHome_Opening(GuestPtr<TalkView> view)
     {
         port::GuestFrame<0x40> frame;
@@ -432,7 +432,7 @@ namespace mm
     {
         port::GuestFrame<0x40> frame;
         blendNearCamera(view, false, frame.local<Vec4>(0x20), frame.local<Vec4>(0x30));
-        view->city->hudVisible[0] = 1;
+        view->city->shown[city_part::kBuildings] = 1;
         if (stepNearView(view) != 0)
         {
             view->city->talkOverlay = 0;

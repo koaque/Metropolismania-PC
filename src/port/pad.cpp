@@ -258,26 +258,26 @@ namespace mm
         if (data != 0)
         {
             const GuestPtr<uint8_t> buffer{static_cast<uint32_t>(data)};
-            held = ((static_cast<uint32_t>(buffer[2]) << 8) | buffer[3]) ^ 0xFFFFu;
-            if ((buffer[1] & 0xF0u) == 0x70u)
+            held = ((static_cast<uint32_t>(buffer[2]) << 8) | buffer[3]) ^ 0xFFFF;
+            if ((buffer[1] & 0xF0) == 0x70)
             {
                 const auto axis = [&](int32_t at, uint32_t low, uint32_t high) {
                     const uint32_t value = buffer[at];
-                    if (value < 64u)
+                    if (value < 64)
                         held |= low;
-                    else if (value >= 193u)
+                    else if (value >= 193)
                         held |= high;
                 };
                 axis(4, 0x800000u, 0x200000u);
                 axis(5, 0x100000u, 0x400000u);
-                axis(6, 0x8000u, 0x2000u);
-                axis(7, 0x1000u, 0x4000u);
+                axis(6, 0x8000, 0x2000);
+                axis(7, 0x1000, 0x4000);
             }
         }
         globals::padHeld = held;
         globals::padPressed = held & ~globals::padHeldBefore;
         globals::padHeldBefore = held;
-        if ((held & 0x40u) == 0)
+        if ((held & 0x40) == 0)
             globals::padSwallowCross = 0;
         if (globals::padSwallowCross != 0)
             globals::padHeld &= ~0x40u;

@@ -70,7 +70,6 @@ namespace mm
     void Stage_Load()
     {
         const GuestPtr<StageState> state = globals::stageState;
-        const uint32_t kStageRecord = GuestPtr<int32_t>::of(state->quota).address;
         Family_ResetForStage();
         const int32_t stage = state->stage + 1;
         state->stage = stage;
@@ -78,11 +77,11 @@ namespace mm
         File_ctor(file, 0);
         File_Open(file, globals::kPathStageBin);
         File_Seek(file, (stage % 25) * 180, 0, 0);
-        File_Read(file, GuestPtr<void>{kStageRecord}, 1, 180, 0);
+        File_Read(file, state.field(&StageState::quota), 1, 180, 0);
         File_Close(file);
         if (24 < stage)
         {
-            int32_t target = static_cast<uint32_t>(state->quota) * 3u;
+            int32_t target = static_cast<uint32_t>(state->quota) * 3;
             if (target < 0)
                 target += 1;
             state->quota = target >> 1;
@@ -176,7 +175,7 @@ namespace mm
         if (loadStage != 0)
         {
             Stage_Load();
-            scene->stage = static_cast<int32_t>(static_cast<uint32_t>(globals::stageState->stage) + 1u);
+            scene->stage = static_cast<int32_t>(static_cast<uint32_t>(globals::stageState->stage) + 1);
         }
         const GuestPtr<LightSet> lights = lifetime::create(LightSet_ctor);
         scene->lights = lights;
@@ -361,7 +360,7 @@ namespace mm
             TextBox_SetCharSize(text(), 0, screen::size(13), 0, screen::size(20));
             TextBox_SetPos(text(), screen::x(160), screen::y(50), -0x100000);
             TextBox_SetText(text(), globals::kStageTextApproval, 0);
-            for (uint32_t i = 0; i < 4u; ++i)
+            for (uint32_t i = 0; i < 4; ++i)
             {
                 TextBox_AppendText(text(), globals::kStageTextIndent, 0);
                 sdk::strcpy(line, globals::kFriendshipNames[static_cast<int32_t>(i) + 1]);
@@ -394,15 +393,15 @@ namespace mm
     void StageScene_ShowTelop(GuestPtr<StageScene> scene)
     {
         const int32_t stage = scene->stage;
-        const uint32_t kind = stage == 1 ? 0u : (stage == 5 ? 1u : 2u);
+        const uint32_t kind = stage == 1 ? 0 : (stage == 5 ? 1 : 2);
         const auto text = [&] { return scene->caption; };
         const auto append = [&](GuestPtr<char> string) { TextBox_AppendText(text(), string, 0); };
-        const auto nextPhase = [&] { scene->phase = scene->phase + 1; };
+        const auto nextPhase = [&] { ++scene->phase; };
         switch (scene->phase)
         {
         case 0:
         {
-            sdk::sprintf(globals::telopBankSqName, globals::kTelopBankName, kind + 1u);
+            sdk::sprintf(globals::telopBankSqName, globals::kTelopBankName, kind + 1);
             sdk::strcpy(globals::telopBankHdName, globals::telopBankSqName);
             sdk::strcpy(globals::telopBankBdName, globals::telopBankSqName);
             sdk::strcat(globals::telopBankSqName, globals::kTelopBankSq);
@@ -456,7 +455,7 @@ namespace mm
                 uint32_t buttons = Pad_Held(0);
                 if (stage == 6)
                     buttons = 0;
-                if (buttons == 0x800u || buttons == 0x40u || globals::telopScrollEnds[kind] < scene->scroll)
+                if (buttons == 0x800 || buttons == 0x40 || globals::telopScrollEnds[kind] < scene->scroll)
                 {
                     scene->fade = 1;
                     SoundCmd_MidiFade(0, 0, 32, 0);
@@ -513,12 +512,10 @@ namespace mm
         port::GuestFrameOf<Locals> frame;
         if (scene->fadeMode != 0)
             return;
-        const auto window = [scene]() { return scene->window; };
-        const auto vtable = [scene]() { return scene->window->base.vtable; };
-        const auto nextStep = [scene]() { scene->phase = scene->phase + 1; };
+        const auto nextStep = [scene]() { ++scene->phase; };
         const uint32_t step = scene->phase;
         bool draw = true;
-        if (step < 10u)
+        if (step < 10)
         {
             switch (step)
             {
@@ -543,24 +540,24 @@ namespace mm
                     nextStep();
                 break;
             case 2:
-                MsgWin_SetMessage(GuestPtr<MsgWin>{window()}, 1, 0x3C);
+                MsgWin_SetMessage(scene->window, 1, 0x3C);
                 nextStep();
                 break;
             case 3:
-                if (port::callGuest<int64_t>(vtable()->isActive, window()) != 0)
+                if (callVirtual(scene->window, &WidgetVtable::isActive) != 0)
                     nextStep();
                 break;
             case 4:
                 if (StageScene_BuildBriefingText(scene) != 0)
                 {
-                    MsgWin_NextLine(GuestPtr<MsgWin>{window()}, GuestPtr<char>::of(scene->text));
+                    MsgWin_NextLine(scene->window, GuestPtr<char>::of(scene->text));
                     nextStep();
                 }
                 else
                     scene->phase = 7;
                 break;
             case 5:
-                if (window()->base.state != 6)
+                if (scene->window->base.state != 6)
                     scene->phase = static_cast<int32_t>(step) + 1;
                 break;
             case 6:
@@ -571,11 +568,11 @@ namespace mm
                 }
                 break;
             case 7:
-                port::callGuest<int64_t>(vtable()->close, window());
+                callVirtual(scene->window, &WidgetVtable::close);
                 nextStep();
                 break;
             case 8:
-                if (port::callGuest<int64_t>(vtable()->isIdle, window()) != 0)
+                if (callVirtual(scene->window, &WidgetVtable::isIdle) != 0)
                     nextStep();
                 break;
             case 9:
@@ -583,9 +580,7 @@ namespace mm
                 scene->fade += 4;
                 if (scene->fade < 128)
                     break;
-                if (const GuestPtr<MsgWin> win = window())
-                    port::callGuest<void>(win->base.vtable->dtor, win, 1);
-                scene->window = null;
+                lifetime::destroyVirtual(scene->window);
                 scene->phase = 0;
                 ++scene->step;
                 draw = false;
@@ -595,7 +590,7 @@ namespace mm
         }
         if (!draw)
             return;
-        port::callGuest<int64_t>(vtable()->update, window());
+        callVirtual(scene->window, &WidgetVtable::update);
         DmaList_QueueGsDefaults();
         LightSet_SelectProgram(scene->lights, 0);
         Packet_Draw(scene->camera.field(&Camera::packet));
@@ -613,7 +608,7 @@ namespace mm
         const ps2f length = A3D_GetAnimLength(actor, scene->animation);
         Mat4_Copy(frame.at(&Locals::matrix), globals::kIdentityMatrix);
         frame->matrix[3] = Vec4{0.0f, 0.4f, -3.65f, 1.0f}; // 0.4, -3.65
-        for (uint32_t row = 0; row < 4u; ++row)
+        for (uint32_t row = 0; row < 4; ++row)
             actor->matrix[row] = frame->matrix[row];
         A3D_AnimateIfRoom(actor, scene->animation, scene->animTime);
         A3DObject_UpdateMatrices(actor);
@@ -630,7 +625,7 @@ namespace mm
                 scene->nextAnimation = -1;
             }
         }
-        port::callGuest<int64_t>(vtable()->draw, window(), 2);
+        callVirtual(scene->window, &WidgetVtable::draw, 2);
         DmaList_QueueClearZ();
         DmaList_QueueFade(scene->fade, 0);
     }
@@ -665,7 +660,7 @@ namespace mm
             nextPhase();
             break;
         case kMissionMovie:
-            if (scene->fadeMode == kSettled && PlayMissionMovie(static_cast<char>(stage & 0xFF)) != 0)
+            if (scene->fadeMode == kSettled && PlayMissionMovie(static_cast<char>(stage)) != 0)
             {
                 DmaList_Flip();
                 scene->phase = 0;
@@ -690,7 +685,7 @@ namespace mm
         case kEnding:
         {
             bool played = false;
-            if (scene->fadeMode == kSettled && PlayMissionMovie(static_cast<char>(stage & 0xFF)) != 0)
+            if (scene->fadeMode == kSettled && PlayMissionMovie(static_cast<char>(stage)) != 0)
             {
                 DmaList_Flip();
                 scene->phase = 0;

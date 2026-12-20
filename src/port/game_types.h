@@ -2466,7 +2466,8 @@ struct CityScene {
     int32_t modeStack[5];      /* +0x10 */
     int32_t modeDepth;         /* +0x24 */
     int32_t talkOverlay;       /* +0x28 a near talk view has the camera; the city draws its overlay (mm_DmaList_QueueOtherOverlay) */
-    int32_t hudVisible[4];     /* +0x2C */
+    int32_t shown[4];          /* +0x2C what is drawn: the buildings, the people and the player, the cursor, the minimap
+                                  (game_constants.h city_part) */
     GuestPtr<TalkSession> talk;         /* +0x3C */
     GuestPtr<LightSet> lights;          /* +0x40 */
     GuestPtr<Camera> camera;            /* +0x44 */
@@ -4297,7 +4298,7 @@ static_assert(offsetof(CityScene, loadCard) == 0x0C, "CityScene.loadCard");
 static_assert(offsetof(CityScene, modeStack) == 0x10, "CityScene.modeStack");
 static_assert(offsetof(CityScene, modeDepth) == 0x24, "CityScene.modeDepth");
 static_assert(offsetof(CityScene, talkOverlay) == 0x28, "CityScene.talkOverlay");
-static_assert(offsetof(CityScene, hudVisible) == 0x2C, "CityScene.hudVisible");
+static_assert(offsetof(CityScene, shown) == 0x2C, "CityScene.shown");
 static_assert(offsetof(CityScene, talk) == 0x3C, "CityScene.talk");
 static_assert(offsetof(CityScene, lights) == 0x40, "CityScene.lights");
 static_assert(offsetof(CityScene, camera) == 0x44, "CityScene.camera");

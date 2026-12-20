@@ -92,7 +92,7 @@ namespace mm
             const ps2f quarterPi = 0.7853982f, threeQuartersPi = 2.3561945f;
             const ps2f eighthPi = 0.3926991f, threeEighthsPi = 1.1780972f;
             const ps2f fiveEighthsPi = 1.9634955f, sevenEighthsPi = 2.7488937f;
-            if (!everyFourthFrame || (vehicle->index & 3u) == (static_cast<uint32_t>(globals::frameCounter) & 3u))
+            if (!everyFourthFrame || (vehicle->index & 3) == (globals::frameCounter & 3))
             {
                 const GuestPtr<MapObject> target = Map_GetTileFirstObject(city->map, vehicle->walkTile);
                 const ps2f size = fromInt(typeOf(target)->size);
@@ -179,7 +179,7 @@ namespace mm
 
             sdk::sceVu0RotMatrixY(turn, globals::kIdentityMatrix, vehicle->heading);
             step->w = 1.0f;
-            step->z = fromInt(-static_cast<int32_t>(vehicle->speed)) / 10000.0f;
+            step->z = fromInt(-vehicle->speed) / 10000.0f;
             step->y = 0.0f;
             step->x = 0.0f;
             Math_MulMatVecVu0(step, turn, step);
@@ -189,7 +189,7 @@ namespace mm
                 return;
             const int tileX = sdk::fptosi(64.0f + vehicle->x);
             const int tileZ = sdk::fptosi(64.0f - vehicle->z);
-            if (static_cast<uint32_t>(tile) != static_cast<uint32_t>(tileX) + (static_cast<uint32_t>(tileZ) << 7))
+            if (tile != static_cast<uint32_t>(tileX) + (static_cast<uint32_t>(tileZ) << 7))
                 Map_UnlinkPersonFromTile(city->map, tile, vehicle->index);
         }
     }
@@ -355,9 +355,9 @@ namespace mm
 
             const int next = speed + change;
             if (next < floor)
-                vehicle->speed = static_cast<uint16_t>(floor);
+                vehicle->speed = floor;
             else
-                vehicle->speed = static_cast<uint16_t>(ceiling < next ? ceiling : next);
+                vehicle->speed = ceiling < next ? ceiling : next;
         }
     }
 
@@ -383,7 +383,7 @@ namespace mm
     // back on its home's. With flag 0x800 the vehicle is then linked to the object under it (or its building); flag 0x1000 is cleared.
     void Vehicle_Update(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> vehicle, uint32_t timeFlags)
     {
-        if ((timeFlags & 2u) != 0 && vehicle->inside != kNoObject && vehicle->target != kNoPerson)
+        if ((timeFlags & 2) != 0 && vehicle->inside != kNoObject && vehicle->target != kNoPerson)
         {
             const GuestPtr<MapPerson> driver = city->map->people + vehicle->target;
             if (Schedule_GetBuildingActivity(city, driver) != driver->activity)
@@ -432,8 +432,8 @@ namespace mm
         }
         else
         {
-            vehicle->awayTime += 3u;
-            if (static_cast<int32_t>(vehicle->awayTime) >= 64800)
+            vehicle->awayTime += 3;
+            if (vehicle->awayTime >= 64800)
             {
                 Map_UnlinkPersonFromTile(city->map, tile, vehicle->index);
                 vehicle->awayTime = 0;

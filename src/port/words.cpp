@@ -156,7 +156,7 @@ namespace mm
     // Talk_SetPose leaves v0 alone, so the result is the city pointer the original holds in v0 when it hands on.
     int WordsFn_SetPose(GuestPtr<WordsCtx> ctx)
     {
-        port::setGuestV0(static_cast<int32_t>(ctx->city.address));
+        port::setGuestV0(ctx->city.address);
         return port::callGuest<int>(addr::Talk_SetPose, ctx->city->talk, static_cast<int>(ctx->familyA), static_cast<int>(ctx->memberA),
                                     static_cast<int>(ctx->arg));
     }
@@ -368,7 +368,7 @@ namespace mm
             const GuestPtr<MapPerson> person = ctx->arg != 0 ? ctx->personB : ctx->personA;
             if (!person)
                 return port::callGuest<int>(fromFamily, static_cast<int>(who.family), static_cast<int>(who.member));
-            return port::callGuest<int>(fromByte, person.field(&MapPerson::status).address);
+            return port::callGuest<int>(fromByte, person.field(&MapPerson::status));
         }
     }
 
@@ -467,9 +467,8 @@ namespace mm
 
         // The goods record of building type B for family B in the season (month / 4), with the argument as the
         // offset in and out: a local in the caller's frame at `slot`.
-        GuestPtr<GoodsRecord> goodsRecord(GuestPtr<WordsCtx> ctx, uint32_t slot)
+        GuestPtr<GoodsRecord> goodsRecord(GuestPtr<WordsCtx> ctx, GuestPtr<int32_t> offset)
         {
-            const GuestPtr<int32_t> offset{slot};
             *offset = ctx->arg;
             const int season = (ctx->city->monthCount % 12) / 4;
             return Goods_GetRecordOffset(ctx->buildingTypeB, ctx->familyB, season, offset);
@@ -484,7 +483,7 @@ namespace mm
     GuestPtr<char> WordsFn_TextGoodsName(GuestPtr<WordsCtx> ctx)
     {
         port::GuestFrame<0x20> frame;
-        const GuestPtr<GoodsRecord> record = goodsRecord(ctx, frame.ptr().address + 0x1Cu);
+        const GuestPtr<GoodsRecord> record = goodsRecord(ctx, frame.local<int32_t>(0x1C));
         return globals::goodsTexts.get() + record->name;
     }
 
@@ -565,9 +564,8 @@ namespace mm
     {
         // Person A as an event actor, written at `slot` (the original builds it in its own stack frame): the person
         // record and the building (6000 and 0x3F80 without them), the family and the member.
-        GuestPtr<ActorRef> actorA(GuestPtr<WordsCtx> ctx, uint32_t slot)
+        GuestPtr<ActorRef> actorA(GuestPtr<WordsCtx> ctx, GuestPtr<ActorRef> actor)
         {
-            const GuestPtr<ActorRef> actor{slot};
             actor->person = ctx->personA ? ctx->personA->index : kNoPerson;
             actor->object = ctx->buildingA ? ctx->buildingA->id : kNoObject;
             actor->family = ctx->familyA;
@@ -578,7 +576,7 @@ namespace mm
         int eventCallAnswer(GuestPtr<WordsCtx> ctx, int index)
         {
             port::GuestFrame<0x20> frame;
-            const GuestPtr<ActorRef> actor = actorA(ctx, frame.ptr().address + 0x18u);
+            const GuestPtr<ActorRef> actor = actorA(ctx, frame.local<ActorRef>(0x18));
             port::setGuestV0(ctx->memberA);
             return port::callGuest<int>(addr::Event_CallAnswer, eventsOf(ctx), ctx->city, actor, static_cast<int>(ctx->arg), index);
         }
@@ -587,7 +585,7 @@ namespace mm
     int WordsFn_FollowPlayer(GuestPtr<WordsCtx> ctx)
     {
         port::GuestFrame<0x20> frame;
-        const GuestPtr<ActorRef> actor = actorA(ctx, frame.ptr().address + 0x18u);
+        const GuestPtr<ActorRef> actor = actorA(ctx, frame.local<ActorRef>(0x18));
         port::setGuestV0(ctx->memberA);
         return EvActor_FollowPlayer(ctx->city, actor);
     }
@@ -596,7 +594,7 @@ namespace mm
     int WordsFn_ActorMoveTo(GuestPtr<WordsCtx> ctx)
     {
         port::GuestFrame<0x20> frame;
-        const GuestPtr<ActorRef> actor = actorA(ctx, frame.ptr().address + 0x18u);
+        const GuestPtr<ActorRef> actor = actorA(ctx, frame.local<ActorRef>(0x18));
         const GuestPtr<ActorRef> target = talkActor(ctx, ctx->arg);
         port::setGuestV0(static_cast<int32_t>(target.address - 0x0Cu));
         return EvActor_MoveTo(ctx->city, actor, target, 1);
@@ -607,7 +605,7 @@ namespace mm
     {
         port::GuestFrame<0x30> frame;
         Person_ExitBuilding(ctx->city, ctx->personA);
-        const GuestPtr<ActorRef> actor = actorA(ctx, frame.ptr().address + 0x28u);
+        const GuestPtr<ActorRef> actor = actorA(ctx, frame.local<ActorRef>(0x28));
         const GuestPtr<ActorRef> target = talkActor(ctx, ctx->arg);
         port::setGuestV0(static_cast<int32_t>(target.address - 0x0Cu));
         return EvActor_Follow(ctx->city, actor, target);
@@ -628,7 +626,7 @@ namespace mm
         const uint16_t object = actor->object;
         if (object == 0 && (Map_GetRecord(ctx->city->map, object)->flags & object_flag::kInEvent) != 0)
             return 0;
-        actorA(ctx, actor.address);
+        actorA(ctx, actor);
         if (ctx->buildingA)
             ctx->buildingA->flags |= object_flag::kInEvent;
         return 1;
@@ -699,7 +697,7 @@ namespace mm
         {
             const int x = sdk::fptosi(64.0f + person->x);
             const int z = sdk::fptosi(64.0f - person->z);
-            const uint32_t tile = (static_cast<uint32_t>(x) + (static_cast<uint32_t>(z) << 7)) & 0xFFFFu;
+            const uint32_t tile = (static_cast<uint32_t>(x) + (static_cast<uint32_t>(z) << 7)) & 0xFFFF;
             return Map_FindPersonObjectOnTile(ctx->city->map, person->index, tile);
         }
 
@@ -753,7 +751,7 @@ namespace mm
     int WordsFn_CanAfford(GuestPtr<WordsCtx> ctx)
     {
         port::GuestFrame<0x30> frame;
-        const GuestPtr<GoodsRecord> record = goodsRecord(ctx, frame.ptr().address + 0x2Cu);
+        const GuestPtr<GoodsRecord> record = goodsRecord(ctx, frame.local<int32_t>(0x2C));
         const int32_t money = globals::stageState->money;
         return money < Goods_GetPrice(record) ? 0 : 1;
     }
@@ -763,7 +761,7 @@ namespace mm
     int WordsFn_GoodsBagFull(GuestPtr<WordsCtx> ctx)
     {
         port::GuestFrame<0x30> frame;
-        const GuestPtr<GoodsRecord> record = goodsRecord(ctx, frame.ptr().address + 0x2Cu);
+        const GuestPtr<GoodsRecord> record = goodsRecord(ctx, frame.local<int32_t>(0x2C));
         const uint8_t category = record->kind;
         if (category < goods::kPresent || category == goods::kMeal || category == goods::kMusic || category == goods::kBarDrink || category == goods::kHouse)
             return 0;
@@ -780,13 +778,13 @@ namespace mm
     int WordsFn_GoodsOwned(GuestPtr<WordsCtx> ctx)
     {
         port::GuestFrame<0x40> frame;
-        const GuestPtr<GoodsRecord> record = goodsRecord(ctx, frame.ptr().address + 0x3Cu);
+        const GuestPtr<GoodsRecord> record = goodsRecord(ctx, frame.local<int32_t>(0x3C));
         const uint32_t active = Laptop_CountActive();
         const uint8_t category = record->kind;
-        if ((active & (1u << (category & 31u))) != 0)
+        if ((active & (1u << (category & 31))) != 0)
             return 1;
         if (category >= 6 && category < 8)
-            return (Laptop_CountActive() & 0x180u) != 0 ? 1 : 0;
+            return (Laptop_CountActive() & 0x180) != 0 ? 1 : 0;
         const uint8_t which = record->value;
         if (category == goods::kMusic)
         {
@@ -935,7 +933,7 @@ namespace mm
         if (applicants->count >= 32)
             return 0;
         const uint32_t people = ctx->city->map->peopleInUse;
-        const uint32_t needed = 7u * static_cast<uint32_t>(Applicants_CountActive(applicants)) + people + 7u;
+        const uint32_t needed = 7 * static_cast<uint32_t>(Applicants_CountActive(applicants)) + people + 7;
         if (static_cast<int32_t>(needed) >= kNoPerson)
             return 0;
         const Who who = whoByArg(ctx);
@@ -1322,7 +1320,7 @@ namespace mm
         GuestPtr<char> bankString(int bank, uint32_t index)
         {
             const GuestPtr<WordsBank> b = globals::wordsBank(bank);
-            return GuestPtr<char>{b->strings.address + b->stringOffsets[index]};
+            return b->strings.as<char>() + b->stringOffsets[index];
         }
     }
 
@@ -1731,7 +1729,7 @@ namespace mm
             GuestPtr<MapObject> record = Map_GetRecord(ctx->city->map, homes[i]);
             for (;;)
             {
-                if (record.address != building.address)
+                if (record != building)
                 {
                     const int32_t at = ctx->candidateCount;
                     ctx->candidates[at] = record->id;
@@ -1838,7 +1836,7 @@ namespace mm
         do
         {
             const int32_t roll = Random_Next();
-            member = remainder(roll, static_cast<int32_t>(members));
+            member = remainder(roll, members);
             if (ctx->buildingB->family == ctx->familyA && static_cast<uint32_t>(member) == ctx->personA->member)
                 member = -1;
         } while (member < 0);
@@ -1959,7 +1957,7 @@ namespace mm
                 globals::wordsPendingRead = File_Read(globals::wordsFile, entry->data, 1, size, 0);
             }
             const GuestPtr<GuestPtr<WordsBlock>> moved = *slot;
-            sdk::memmove((cache + 1), cache, slot.address - cache.address);
+            sdk::memmove(cache + 1, cache, (slot - cache) * 4);
             *cache = moved;
             globals::words->bound = 0;
         }
@@ -2046,17 +2044,17 @@ namespace mm
     {
         const GuestPtr<Words> words = globals::words;
         const GuestPtr<uint16_t> place = words->column != 0 ? words.field(&Words::column) : words.field(&Words::scriptPos);
-        const auto add = [&](uint32_t amount) { place[0] = static_cast<uint16_t>(place[0] + amount); };
+        const auto add = [&](uint32_t amount) { place[0] += amount; };
         const auto hidden = [] { return static_cast<uint32_t>(globals::wordsHiddenChoices); };
         if (code < talk_code::kEvents || code == talk_code::kGoods)
-            add(static_cast<uint16_t>(choice));
+            add(choice);
         if (code == talk_code::kQuestions)
         {
             uint32_t bit = 0;
             int unused = 0;
             for (uint32_t i = 0;; ++i)
             {
-                bit = 1u << (i & 31u);
+                bit = 1u << (i & 31);
                 if ((hidden() & bit) == 0)
                 {
                     ++unused;
@@ -2066,9 +2064,9 @@ namespace mm
                 else
                     add(1);
             }
-            globals::wordsHiddenChoices = static_cast<uint8_t>(hidden() | (bit & 0xFFu));
+            globals::wordsHiddenChoices = hidden() | (bit & 0xFF);
             const GuestPtr<uint16_t> table = globals::wordsBank(1)->choiceRanges;
-            const int entries = static_cast<int>(table[1]) - static_cast<int>(table[0]);
+            const int entries = table[1] - table[0];
             int left = entries;
             for (int j = 0; j < entries; ++j)
                 if ((hidden() & (1u << (j & 31))) != 0)
@@ -2077,7 +2075,7 @@ namespace mm
                 Words_SetFewChoicesLeft(words);
         }
         if (code == talk_code::kEvents)
-            add(static_cast<uint16_t>(Words_SelectEvent(words, choice)));
+            add(Words_SelectEvent(words, choice));
         if (code == talk_code::kFood)
         {
             if (choice < Words_CountChoices(script, city, code) - 1)
@@ -2100,25 +2098,25 @@ namespace mm
     // rest 7; 4 gives 0 for state 13 and 1 for the others; 5 gives the state less 1 (less 2 from 15), 15 when that is negative.
     uint32_t WordsFn_ScheduleState(GuestPtr<WordsCtx> ctx)
     {
-        const uint32_t state = (ctx->personA ? ctx->personA->schedState : Schedule_Evaluate(ctx->familyA, ctx->memberA)) & 0xFFu;
+        const uint32_t state = (ctx->personA ? ctx->personA->schedState : Schedule_Evaluate(ctx->familyA, ctx->memberA)) & 0xFF;
         switch (ctx->arg)
         {
         case 0:
-            if (state - 1u < 2u)
-                return state - 1u;
-            return state == 3 ? 2u : 3u;
+            if (state - 1 < 2)
+                return state - 1;
+            return state == 3 ? 2 : 3;
         case 1:
-            return state == 4 ? 0u : (state == 5 ? 1u : 2u);
+            return state == 4 ? 0 : (state == 5 ? 1 : 2);
         case 2:
-            return state == 6 ? 0u : (state == 7 ? 1u : 2u);
+            return state == 6 ? 0 : (state == 7 ? 1 : 2);
         case 3:
-            return state >= 6 && state < 13 ? state - 6u : 7u;
+            return state >= 6 && state < 13 ? state - 6 : 7;
         case 4:
-            return state != 0xD ? 1u : 0u;
+            return state != 0xD ? 1 : 0;
         case 5:
         {
-            const int32_t line = state < 15 ? state - 1u : state - 2u;
-            return line < 0 ? 0xFu : static_cast<uint32_t>(line);
+            const int32_t line = state < 15 ? state - 1 : state - 2;
+            return line < 0 ? 0xF : static_cast<uint32_t>(line);
         }
         default:
             return 0;
@@ -2224,7 +2222,7 @@ namespace mm
         // Whether the home type of `family` supplies one of the items of a 0-ended list.
         bool suppliesOneOf(GuestPtr<uint16_t> items, uint32_t family)
         {
-            const uint32_t type = static_cast<uint32_t>(Family_GetTypeIndex(family)) & 0xFFFFu;
+            const uint32_t type = static_cast<uint32_t>(Family_GetTypeIndex(family)) & 0xFFFF;
             for (GuestPtr<ClaimSupply> supply = Claim_GetSupplies(globals::buildingType(type)->claimC); supply->id != 0; ++supply)
                 for (GuestPtr<uint16_t> item = items; *item != 0; ++item)
                     if (supply->id == *item)
@@ -2503,7 +2501,7 @@ namespace mm
         const GuestPtr<WordsBank> common = globals::wordsBank(1);
         const auto defaultText = [&](int32_t string)
         {
-            return GuestPtr<char>{common->strings.address + common->stringOffsets[string]};
+            return common->strings.as<char>() + common->stringOffsets[string];
         };
         if (code < talk_code::kQuestions)
         {
@@ -2514,13 +2512,13 @@ namespace mm
                 const GuestPtr<WordsBank> bank = globals::wordsBank(group);
                 const uint32_t first = bank->choiceRanges[entry];
                 const uint32_t offset = bank->stringOffsets[index + static_cast<int>(first)];
-                return GuestPtr<char>{bank->strings.address + offset};
+                return bank->strings.as<char>() + offset;
             }
             const GuestPtr<WordsBank> bank = globals::wordsBank(2);
             const uint32_t line = remapped(globals::wordsTables->choiceRemap, entry, typeBase()->choice);
             const uint32_t block = bank->choiceRanges[line];
             const uint32_t offset = bank->stringOffsets[static_cast<uint32_t>(index) + block];
-            return GuestPtr<char>{bank->strings.address + offset};
+            return bank->strings.as<char>() + offset;
         }
         if (code == talk_code::kQuestions)
         {
@@ -2728,8 +2726,8 @@ namespace mm
             const GuestPtr<ClaimEntry> list = Claim_GetList(
                 globals::buildingType(Map_GetRecord(ctx->city->map, want->object)->type)->claimB);
             const uint32_t value = list[want->claimSlot].id;
-            if (static_cast<int32_t>(value) < 0x8000)
-                frame->oneClaim[0] = static_cast<uint16_t>(value);
+            if (value < 0x8000)
+                frame->oneClaim[0] = value;
             else
                 claims = Claim_GetGroup(value);
             break;
@@ -2752,8 +2750,8 @@ namespace mm
                         if (Family_CanApply(*at, ctx->city) == 0 || !suppliesOneOf(claims, *at))
                             continue;
                         ctx->familyB = home->family;
-                        ctx->memberB = static_cast<uint16_t>(member);
-                        ctx->personB = Map_FindPersonEntry(ctx->city->map, static_cast<int16_t>(ctx->familyB), ctx->memberB);
+                        ctx->memberB = member;
+                        ctx->personB = Map_FindPersonEntry(ctx->city->map, ctx->familyB, ctx->memberB);
                         if (!ctx->personB)
                             continue;
                         ctx->buildingB = home;
@@ -2817,10 +2815,10 @@ namespace mm
             const int32_t token = words->scriptWords[words->scriptPos];
             const auto cond = [&](int index) { return port::callGuest<int>(addr::Words_CallCond, words, index); };
             const auto skip = [&](int count) {
-                words->scriptPos += static_cast<uint32_t>(count) & 0xFFFFu;
+                words->scriptPos += count & 0xFFFF;
             };
             if (token < -0x2332)
-                Words_SetArg(words, static_cast<uint16_t>(token + 0x2710));
+                Words_SetArg(words, token + 0x2710);
             else if (token < -0x1F40)
             {
                 if (token >= -0x22C4)
@@ -2828,12 +2826,12 @@ namespace mm
                 else if (token >= -0x2300)
                 {
                     const int32_t relative = token + 0x2300;
-                    Words_SetArg(words, static_cast<uint16_t>(relative / 26));
+                    Words_SetArg(words, relative / 26);
                     skip(cond(relative % 26 + 1));
                 }
                 else
                 {
-                    Words_SetArg(words, static_cast<uint16_t>(token + 0x2328));
+                    Words_SetArg(words, token + 0x2328);
                     skip(cond(0));
                 }
             }
@@ -2850,7 +2848,7 @@ namespace mm
                 if (separated && length + 1 == sdk::strlen(buffer))
                     buffer[length] = 0;
                 if (words->column != 0)
-                    return static_cast<int16_t>(result);
+                    return result;
             }
             else if (token >= 0)
                 words->scriptPos = static_cast<uint16_t>(token - 1);
@@ -2862,7 +2860,7 @@ namespace mm
             {
                 const GuestPtr<WordsBlockData> block = entry->data.as<WordsBlockData>();
                 words->scriptWords = GuestPtr<int16_t>{block.address + block->words};
-                words->scriptPos = 0xFFFFu;
+                words->scriptPos = 0xFFFF;
             }
             ++words->scriptPos;
             if (result != talk_code::kNothing)
@@ -2957,7 +2955,7 @@ namespace mm
                 const GuestPtr<char> text =
                     stringBank == 2 ? GuestPtr<char>{globals::wordsBank(2)->strings.address +
                                                      remapped(globals::wordsTables->stringRemap, number, typeBase()->string)}
-                                    : bankString(stringBank, static_cast<uint32_t>(number));
+                                    : bankString(stringBank, number);
                 Words_AppendClipped(out, text);
             }
             else if (token >= 5000)
@@ -2975,19 +2973,19 @@ namespace mm
                     choice = cond(selector + 8927);
                 else if (selector >= -8960)
                 {
-                    Words_SetArg(words, static_cast<uint16_t>((selector + 8960) / 26));
+                    Words_SetArg(words, (selector + 8960) / 26);
                     choice = cond((selector + 8960) % 26 + 1);
                 }
                 else
                 {
-                    Words_SetArg(words, static_cast<uint16_t>(selector + 9000));
+                    Words_SetArg(words, selector + 9000);
                     choice = cond(0);
                 }
                 const uint32_t first = answerRecord(token)->first;
                 Words_AppendClipped(out, bankString(answerBank, static_cast<uint32_t>(choice) + first));
             }
             else if (token < -9010)
-                Words_SetArg(words, static_cast<uint16_t>(token + 10000));
+                Words_SetArg(words, token + 10000);
             else if (token < -8000)
             {
                 int moved;
@@ -2995,15 +2993,15 @@ namespace mm
                     moved = cond(token + 8927);
                 else if (token >= -8960)
                 {
-                    Words_SetArg(words, static_cast<uint16_t>((token + 8960) / 26));
+                    Words_SetArg(words, (token + 8960) / 26);
                     moved = cond((token + 8960) % 26 + 1);
                 }
                 else
                 {
-                    Words_SetArg(words, static_cast<uint16_t>(token + 9000));
+                    Words_SetArg(words, token + 9000);
                     moved = cond(0);
                 }
-                column += static_cast<uint32_t>(moved);
+                column += moved;
             }
             else if (token < -7000)
             {
@@ -3012,12 +3010,12 @@ namespace mm
                     text = getText(token + 7907);
                 else if (token >= -7960)
                 {
-                    Words_SetArg(words, static_cast<uint16_t>((token + 7960) / 6));
+                    Words_SetArg(words, (token + 7960) / 6);
                     text = getText((token + 7960) % 6 + 1);
                 }
                 else
                 {
-                    Words_SetArg(words, static_cast<uint16_t>(token + 8000));
+                    Words_SetArg(words, token + 8000);
                     text = getText(0);
                 }
                 Words_AppendClipped(out, GuestPtr<char>{text});
@@ -3026,14 +3024,14 @@ namespace mm
             {
                 if (token >= -6010)
                 {
-                    words->column = static_cast<uint16_t>(column + 1u);
+                    words->column = column + 1;
                     return static_cast<int16_t>(token);
                 }
                 port::callGuest<int>(addr::Words_CallAct, words, token + 7000);
             }
             else
-                column = static_cast<uint32_t>(token) - 1u;
-            column += 1u;
+                column = static_cast<uint32_t>(token) - 1;
+            column += 1;
             token = word(column);
         }
         words->column = 0;

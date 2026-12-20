@@ -20,7 +20,7 @@ namespace mm
     // A character type from its CHARTYPE.BIN record.
     GuestPtr<CharClass> CharType_ctor(GuestPtr<CharClass> cls, GuestPtr<CharTypeRecord> record)
     {
-        const auto part = [](uint8_t index) { return GuestPtr<void>{globals::charParts[index].address}; };
+        const auto part = [](uint8_t index) -> GuestPtr<void> { return globals::charParts[index]; };
         cls->vtable = globals::kCharTypeVtable;
         cls->parts[0] = part(record->parts[0]);
         cls->parts[1] = part(record->parts[1]);
@@ -75,7 +75,7 @@ namespace mm
         port::GuestLocal<int32_t> size;
         File_ctor(file, 0);
         const GuestPtr<CharTypeRecord> data = File_LoadWhole(file, globals::kPathCharTypeBin, size).as<CharTypeRecord>();
-        const uint32_t count = static_cast<uint32_t>(*size) / static_cast<uint32_t>(sizeof(CharTypeRecord));
+        const uint32_t count = (*size) / static_cast<uint32_t>(sizeof(CharTypeRecord));
         globals::charClassCount = count;
         globals::charClasses = sdk::mw_NewArray(count << 2).as<GuestPtr<CharClass>>();
         GuestPtr<CharClass> cls{port::guestS2()};
@@ -133,7 +133,7 @@ namespace mm
         const GuestPtr<Vec4> direction = frame.local<Vec4>(0x40), facing = frame.local<Vec4>(0x50), playerMatrix = frame.local<Vec4>(0x60),
                              turn = frame.local<Vec4>(0xA0), dot = frame.local<Vec4>(0xE0);
         const int pose = static_cast<int16_t>(person->flags) & person_flag::kLook;
-        const int part = (pose != 0 || (person->family & 1u) != 0) ? pose : 3;
+        const int part = (pose != 0 || (person->family & 1) != 0) ? pose : 3;
         const GuestPtr<A3DObject> model = cls->parts[part].as<A3DObject>();
         Player_GetMatrix(city->player, playerMatrix);
         *direction = *globals::kOriginPoint;
@@ -231,7 +231,7 @@ namespace mm
                 bestDistance = distance;
             }
         }
-        return static_cast<int16_t>(best);
+        return best;
     }
 
     // A person without a target of its own (none, or home) picks the school nearest home from the tile list for
@@ -251,8 +251,8 @@ namespace mm
         case schedule::kHighSchool: list = tile_list::kHighSchools; break;
         default: break;
         }
-        person->target = static_cast<uint16_t>(
-            Person_FindBuildingInList(city, list, xOf(home->tile), zOf(home->tile), 0, static_cast<int16_t>(person->home), kNoObject));
+        person->target = 
+            Person_FindBuildingInList(city, list, xOf(home->tile), zOf(home->tile), 0, person->home, kNoObject);
         if (person->target != kNoObject)
         {
             const GuestPtr<MapObject> target = Map_GetRecord(city->map, person->target);
@@ -315,8 +315,8 @@ namespace mm
             const int placed = Map_PlaceObject(city->map, person->family, homeType->fieldType, bx, bz, city);
             if (placed != kNoObject)
             {
-                person->target = static_cast<uint16_t>(placed);
-                return static_cast<uint32_t>(placed) & 0xFFFFu;
+                person->target = placed;
+                return placed & 0xFFFF;
             }
         }
         person->target = person->home;
@@ -571,17 +571,17 @@ namespace mm
                 amount = least;
             if (!(gap <= 0.0f))
             {
-                const ps2f h = person->heading + amount;
-                person->heading = h;
-                if (!(h < pi))
-                    person->heading = h - twoPi;
+                const ps2f heading = person->heading + amount;
+                person->heading = heading;
+                if (!(heading < pi))
+                    person->heading = heading - twoPi;
             }
             else
             {
-                const ps2f h = person->heading - amount;
-                person->heading = h;
-                if (h <= -pi)
-                    person->heading = h + twoPi;
+                const ps2f heading = person->heading - amount;
+                person->heading = heading;
+                if (heading <= -pi)
+                    person->heading = heading + twoPi;
             }
         }
 
@@ -599,7 +599,7 @@ namespace mm
             return;
         const int tileX = sdk::fptosi(centre + person->x);
         const int tileZ = sdk::fptosi(centre - person->z);
-        if (static_cast<uint32_t>(tile) != static_cast<uint32_t>(tileX) + (static_cast<uint32_t>(tileZ) << 7))
+        if (tile != static_cast<uint32_t>(tileX) + (static_cast<uint32_t>(tileZ) << 7))
             Map_UnlinkPersonFromTile(city->map, tile, person->index);
     }
 
@@ -705,7 +705,7 @@ namespace mm
         while (*cursor != kNoPerson)
         {
             const GuestPtr<MapPerson> member = People_Next(city->map, cursor);
-            if (!isResidentClass(member) || member->family != person->family || member->schedState != 2)
+            if (!isResidentClass(member) || member->family != person->family || member->schedState != schedule::kDaycare)
                 continue;
             uint16_t target = member->target;
             if (target == kNoObject || target == member->home)
@@ -716,9 +716,9 @@ namespace mm
             member->follow = person->index;
             person->flags |= person_flag::kLeads;
             person->follow = member->index;
-            return static_cast<int16_t>(target);
+            return target;
         }
-        return static_cast<int16_t>(kNoObject);
+        return kNoObject;
     }
 
     // A person of the character type living at the building, when its claim meter is at level 0, or 0.
@@ -801,8 +801,8 @@ namespace mm
         const int x = sdk::fptosi(64.0f + person->x);
         if (x < x0 || x >= x1 || z < z0 || z >= z1)
             return 1;
-        const GuestPtr<MapObject> on = Map_FindPersonObjectOnTile(city->map, person->index, (static_cast<uint32_t>(x) + (static_cast<uint32_t>(z) << 7)) & 0xFFFFu);
-        if (!on || typeOf(on)->category == 0)
+        const GuestPtr<MapObject> on = Map_FindPersonObjectOnTile(city->map, person->index, (static_cast<uint32_t>(x) + (static_cast<uint32_t>(z) << 7)) & 0xFFFF);
+        if (!on || typeOf(on)->category == category::kNone)
             return 0;
         return on->id != obj->id ? 1 : 0;
     }
@@ -848,7 +848,7 @@ namespace mm
             {
                 const GuestPtr<MapPerson> member = People_Next(city->map, cursor);
                 const GuestPtr<CharClass> cls = globals::charClass(member->charType);
-                if ((cls->flags & class_flag::kVehicle) == 0 && member->family == person->family && member->schedState == 2)
+                if ((cls->flags & class_flag::kVehicle) == 0 && member->family == person->family && member->schedState == schedule::kDaycare)
                     return member;
             }
             return null;
@@ -914,19 +914,19 @@ namespace mm
         if (shifted < 0)
             shifted += 86400;
         int row = (city->flags & city_flag::kHolidayMonth) != 0 ? 2 : 0;
-        if (city->weatherToday != 0)
+        if (city->weatherToday != weather::kClear)
             row += 1;
-        *activity = GuestPtr<uint8_t>{static_cast<uint32_t>(entry)}[shifted / kSecondsPerHour + 24 * row] & 0x1Fu;
-        person->activity = static_cast<uint8_t>(*activity);
-        const int16_t skip = static_cast<int16_t>(exclude);
+        *activity = GuestPtr<uint8_t>{static_cast<uint32_t>(entry)}[shifted / kSecondsPerHour + 24 * row] & 0x1F;
+        person->activity = *activity;
+        const int16_t skip = exclude;
         const auto findIn = [&](int list, int mode, int16_t skipB) {
-            return static_cast<uint16_t>(Person_FindBuildingInList(city, list, x, z, mode, static_cast<int16_t>(person->home), skipB));
+            return static_cast<uint16_t>(Person_FindBuildingInList(city, list, x, z, mode, person->home, skipB));
         };
         // Ports and workplaces: the target stands unless there is none or it is home; a new one has its heading count raised.
         const auto targetFromList = [&](int list) {
             if (person->target == kNoObject || person->target == person->home)
             {
-                person->target = static_cast<uint16_t>(findIn(list, 0, kNoObject));
+                person->target = findIn(list, 0, kNoObject);
                 if (person->target != kNoObject)
                 {
                     const GuestPtr<MapObject> goal = Map_GetRecord(city->map, person->target);
@@ -938,7 +938,7 @@ namespace mm
         switch (*activity)
         {
         case activity::kField:
-            destination = Person_TargetField(city, person) & 0xFFFFu;
+            destination = Person_TargetField(city, person) & 0xFFFF;
             break;
         case activity::kPort:
             destination = targetFromList(tile_list::kPorts);
@@ -974,7 +974,7 @@ namespace mm
             const int32_t again = port::readHardware32(0x10000000u);
             const int list = (person->flags & person_flag::kCultRecruit) != 0
                                  ? tile_list::kCult
-                                 : globals::scheduleDestinations[8u * person->schedState + static_cast<uint32_t>(again & 7)];
+                                 : globals::scheduleDestinations[8 * person->schedState + static_cast<uint32_t>(again & 7)];
             destination = list == 0 ? person->home : findIn(list, 1, skip);
             break;
         }
@@ -1023,7 +1023,7 @@ namespace mm
                 }
             }
         }
-        return static_cast<int16_t>(destination);
+        return destination;
     }
 
     namespace
@@ -1032,9 +1032,9 @@ namespace mm
         // odd family and part 3 for an even one.
         GuestPtr<A3DObject> personPart(GuestPtr<CharClass> cls, GuestPtr<MapPerson> person)
         {
-            uint32_t index = static_cast<uint32_t>(person->flags) & person_flag::kLook;
+            uint32_t index = person->flags & person_flag::kLook;
             if (index == 0)
-                index = (person->family & 1u) != 0 ? 0u : 3u;
+                index = (person->family & 1) != 0 ? 0 : 3;
             return cls->parts[index].as<A3DObject>();
         }
 
@@ -1109,27 +1109,27 @@ namespace mm
         }
         const int length = sdk::fptosi(A3D_GetAnimLength(model, animation));
         animFrame += static_cast<uint16_t>(globals::animFrameSteps[animation]);
-        if (static_cast<int32_t>(animFrame) >= length)
+        if (animFrame >= length)
         {
             const int32_t restart = globals::animRestarts[animation];
             if (restart == -1)
-                animFrame = static_cast<uint16_t>(length / 5);
+                animFrame = length / 5;
             else if (restart == -2)
                 animFrame = GuestPtr<uint16_t>::of(cls->restartFrames[0])[person->flags & person_flag::kLook]; // look 3 reads on
             else
-                animFrame = static_cast<uint16_t>(restart);
+                animFrame = restart;
         }
         const int umbrella = animation == 6 ? 0 : animation == 5 ? 1 : 4;
         const int claimed = homeClaimed(city, person);
         const uint32_t activity = Schedule_GetActivity(city, person);
-        const int shifted = (activity & 0x80u) != 0 ? 1 : 0;
+        const int shifted = (activity & 0x80) != 0 ? 1 : 0;
         const int cult = (person->flags & person_flag::kCultRecruit) != 0 ? 1 : 0;
         A3D_AnimateCharacter(model, animation, fromInt(animFrame));
         A3DObject_UpdateMatrices(model);
         if (animation != 5 && Family_GetFriendship(person->family, person->member) >= 48)
             Person_TurnToPlayer(cls, city, person);
         Instance_DrawModelEx(model, colour, mode, claimed,
-                             activity & 0x7Fu, shifted, cult, umbrella);
+                             activity & 0x7F, shifted, cult, umbrella);
     }
 
     // The same with a pose already chosen: the class's part and the schedule byte are those of the person, or (with none) of the
@@ -1152,15 +1152,15 @@ namespace mm
         if (person)
         {
             model = personPart(cls, person);
-            frame->claimed = static_cast<uint32_t>(homeClaimed(city, person));
+            frame->claimed = homeClaimed(city, person);
             Talk_LookupPose(city->talk, person->family, person->member, frame.at(&Locals::claimed));
             activity = Schedule_GetActivity(city, person);
         }
         else
         {
             const uint32_t part = Family_Get(family, 0)->members[member].look;
-            const uint32_t index = part != 0 ? part : ((family & 1u) != 0 ? 0u : 3u); // any look, as the original reads it
-            model = GuestPtr<GuestPtr<void>>::of(cls->parts[0])[static_cast<int32_t>(index)].as<A3DObject>();
+            const uint32_t index = part != 0 ? part : ((family & 1) != 0 ? 0 : 3); // any look, as the original reads it
+            model = GuestPtr<GuestPtr<void>>::of(cls->parts[0])[index].as<A3DObject>();
             activity = Schedule_BusinessActivity(city, family, member);
             frame->claimed = 0;
             Talk_LookupPose(city->talk, family, member, frame.at(&Locals::claimed));
@@ -1179,14 +1179,14 @@ namespace mm
                 *mesh = *mesh == 2 ? 3 : 2;
             }
         }
-        const int shifted = (activity & 0x80u) != 0 ? 1 : 0;
+        const int shifted = (activity & 0x80) != 0 ? 1 : 0;
         const int cult = person && (person->flags & person_flag::kCultRecruit) != 0 ? 1 : 0;
         if (!withinDrawBudget(model))
             return;
         A3D_AnimateCharacter(model, *mesh, *phase);
         A3DObject_UpdateMatrices(model);
         Instance_DrawModelEx(model, colour, 0, frame->claimed,
-                             activity & 0x7Fu, shifted, cult, 4);
+                             activity & 0x7F, shifted, cult, 4);
     }
 
     namespace
@@ -1239,11 +1239,11 @@ namespace mm
         const GuestPtr<Vec4> playerMatrix = frame.at(&PersonUpdateFrame::playerMatrix);
         const ps2f centre = 64.0f;
 
-        if ((timeFlags & 1u) != 0)
+        if ((timeFlags & 1) != 0)
             Person_TickCounters(cls, city, person);
-        if ((timeFlags & 2u) != 0)
+        if ((timeFlags & 2) != 0)
             Person_CheckBuilding(cls, city, person);
-        if ((timeFlags & 4u) != 0)
+        if ((timeFlags & 4) != 0)
         {
             TalkStatus_NewDay(GuestPtr<uint8_t>::of(person->status));
             // A new day: people from school age up in homes whose type has flag 0x200 may fall ill (flag 0x10, schedule row
@@ -1258,7 +1258,7 @@ namespace mm
                     person->flags |= person_flag::kIllToday;
             }
         }
-        if ((timeFlags & 8u) != 0)
+        if ((timeFlags & 8) != 0)
             TalkStatus_NewYear(GuestPtr<uint8_t>::of(person->status));
         if ((person->flags & person_flag::kAwayByCar) != 0)
             return;
@@ -1380,11 +1380,11 @@ namespace mm
             }
             else if ((globals::frameCounter & 0x3F) == (person->index & 0x3F) && person->cooldown == 0)
             {
-                here = Map_FindPersonObjectOnTile(map, person->index, static_cast<uint32_t>(tile) & 0xFFFFu);
+                here = Map_FindPersonObjectOnTile(map, person->index, tile & 0xFFFF);
                 if (!here)
                     here = Map_GetTileFirstObject(map, tile);
-                person->inside = static_cast<uint16_t>(
-                    Person_ChooseDestination(city, person, frame.at(&PersonUpdateFrame::activity), here->id));
+                person->inside = 
+                    Person_ChooseDestination(city, person, frame.at(&PersonUpdateFrame::activity), here->id);
                 if (person->inside != kNoObject)
                 {
                     const GuestPtr<MapObject> destination = Map_GetRecord(map, person->inside);
@@ -1810,14 +1810,14 @@ namespace mm
         const uint32_t count = record->memberCount;
         for (uint32_t i = 0; i < count; ++i)
         {
-            const uint8_t years = (GuestPtr<FamilyMember>::of(record->members[0]) + static_cast<int32_t>(i))->age;
+            const uint8_t years = (GuestPtr<FamilyMember>::of(record->members[0]) + i)->age;
             if (years < 2)
                 children = 1;
             else if (years < 6 && children == 0)
                 children = 2;
         }
         const bool female = (self->flags & member_flag::kFemale) != 0;
-        const int type = Family_GetTypeIndex(family & 0xFFFFu);
+        const int type = Family_GetTypeIndex(family & 0xFFFF);
         const uint32_t typeFlags = globals::buildingType(type)->flags;
         const auto spouse = [&]() -> uint8_t {
             if (children == 1)
@@ -1825,8 +1825,8 @@ namespace mm
             if (children == 2)
                 return schedule::kChildInDaycare;
             if (!female)
-                return globals::scheduleRowsAdults[((family + static_cast<uint32_t>(member)) & 1u)];
-            return globals::scheduleRowsWives[static_cast<uint32_t>(remainder(static_cast<int32_t>(family + static_cast<uint32_t>(member)), 3))];
+                return globals::scheduleRowsAdults[(family + static_cast<uint32_t>(member)) & 1];
+            return globals::scheduleRowsWives[remainder(family + static_cast<uint32_t>(member), 3)];
         };
         if (age < 4)
             return schedule::kSmallChild;
@@ -1846,7 +1846,7 @@ namespace mm
                 return type == types::kStudentAccom ? schedule::kUniversity : schedule::kHomeType;
             if (member == 1)
                 return spouse();
-            return globals::scheduleRowsYoungAdults[static_cast<uint32_t>(remainder(static_cast<int32_t>(family + static_cast<uint32_t>(member)), 3))];
+            return globals::scheduleRowsYoungAdults[remainder(family + static_cast<uint32_t>(member), 3)];
         }
         if (age < 60)
         {
@@ -1854,7 +1854,7 @@ namespace mm
                 return schedule::kHomeType;
             if (member == 1)
                 return spouse();
-            return globals::scheduleRowsAdults[static_cast<uint32_t>(remainder(static_cast<int32_t>(family + static_cast<uint32_t>(member)), 3))];
+            return globals::scheduleRowsAdults[remainder(family + static_cast<uint32_t>(member), 3)];
         }
         if ((typeFlags & type_flag::kOwnSchedule) != 0 || member == 0)
             return schedule::kHomeType;
@@ -1870,11 +1870,11 @@ namespace mm
         // bits of 6 * family + member, mod 3600), so people do not all change at the same second.
         uint8_t scheduleByte(GuestPtr<CityScene> city, uint32_t family, int member, uint32_t row)
         {
-            int32_t shifted = city->clock - static_cast<int32_t>(Math_SqrtBits(member + 6 * static_cast<int>(family))) % 3600;
+            int32_t shifted = city->clock - static_cast<int32_t>(Math_SqrtBits(member + 6 * family)) % 3600;
             if (shifted < 0)
                 shifted += 86400;
             int variant = (city->flags & city_flag::kHolidayMonth) != 0 ? 2 : 0;
-            if (city->weatherToday != 0)
+            if (city->weatherToday != weather::kClear)
                 variant += 1;
             return (globals::scheduleData.get() + 96 * row)[shifted / kSecondsPerHour + 24 * variant];
         }
@@ -1890,18 +1890,18 @@ namespace mm
     // building type of the family, else 0.
     uint8_t Schedule_BusinessActivity(GuestPtr<CityScene> city, uint32_t family, int member)
     {
-        const int type = Family_GetTypeIndex(family & 0xFFFFu);
+        const int type = Family_GetTypeIndex(family & 0xFFFF);
         const uint32_t row = scheduleRow(Schedule_Evaluate(family, member), type);
         const uint32_t byte = scheduleByte(city, family, member, row);
-        return ((byte >> 5) & 7u) == 0 ? 0 : globals::buildingType(type)->activity;
+        return ((byte >> 5) & 7) == 0 ? 0 : globals::buildingType(type)->activity;
     }
 
     // The same lookup's activity: the low five bits of the schedule byte.
     uint8_t Schedule_MemberActivity(GuestPtr<CityScene> city, uint32_t family, int member)
     {
-        const int type = Family_GetTypeIndex(family & 0xFFFFu);
+        const int type = Family_GetTypeIndex(family & 0xFFFF);
         const uint32_t row = scheduleRow(Schedule_Evaluate(family, member), type);
-        return scheduleByte(city, family, member, row) & 0x1Fu;
+        return scheduleByte(city, family, member, row) & 0x1F;
     }
 
     namespace
@@ -1928,7 +1928,7 @@ namespace mm
     {
         const uint32_t row = personScheduleRow(city, person);
         const uint32_t byte = scheduleByte(city, person->family, person->member, row);
-        if (((byte >> 5) & 7u) == 0)
+        if (((byte >> 5) & 7) == 0)
             return 0;
         const GuestPtr<MapObject> goal = person->target == kNoObject ? Map_GetRecord(city->map, person->home) : Map_GetRecord(city->map, person->target);
         return typeOf(goal)->activity;
@@ -1938,7 +1938,7 @@ namespace mm
     uint8_t Schedule_GetBuildingActivity(GuestPtr<CityScene> city, GuestPtr<MapPerson> person)
     {
         const uint32_t row = personScheduleRow(city, person);
-        return scheduleByte(city, person->family, person->member, row) & 0x1Fu;
+        return scheduleByte(city, person->family, person->member, row) & 0x1F;
     }
 
     // A person's schedule row (SCHEDULE.BIN, 0x60 bytes each): 29 during a farewell party, 30 when ill (person flag 0x10),
@@ -1947,15 +1947,15 @@ namespace mm
     {
         const uint32_t base = globals::scheduleData.get().address;
         if (party != 0)
-            return base + 29u * 96u;
+            return base + 29 * 96;
         if (ill != 0)
-            return base + 30u * 96u;
+            return base + 30 * 96;
         if (state == 15)
         {
             const uint32_t own = globals::buildingType(homeType)->schedule;
-            return base + (own + 15u) * 96u;
+            return base + (own + 15) * 96;
         }
-        return base + static_cast<uint32_t>(state) * 96u;
+        return base + static_cast<uint32_t>(state) * 96;
     }
 
     PORT_FN(CharType_ctor);

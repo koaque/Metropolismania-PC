@@ -958,7 +958,8 @@ struct CityScene {
     int32_t modeStack[5];      /* +0x10 */
     int32_t modeDepth;         /* +0x24 */
     int32_t talkOverlay;       /* +0x28 a near talk view has the camera; the city draws its overlay (mm_DmaList_QueueOtherOverlay) */
-    int32_t hudVisible[4];     /* +0x2C */
+    int32_t shown[4];          /* +0x2C what is drawn: the buildings, the people and the player, the cursor, the minimap
+                                  (game_constants.h city_part) */
     TalkSession *talk;         /* +0x3C */
     LightSet *lights;          /* +0x40 */
     Camera *camera;            /* +0x44 */

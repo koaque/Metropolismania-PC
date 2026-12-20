@@ -323,7 +323,7 @@ namespace mm
     // ---- the font
 
     // Glyph `ch` in the loaded font (0x90 bytes each).
-    int Font_GetGlyph(uint32_t ch) { return globals::fontData.get().address + (ch & 0xFFu) * 144u; }
+    int Font_GetGlyph(uint32_t ch) { return globals::fontData.get().address + (ch & 0xFF) * 144; }
 
     // Frees the loaded font. The one caller ignores the result.
     void Font_Free()

@@ -72,7 +72,7 @@ namespace mm
             globals::laptopDefaultSet = 1;
         }
         for (uint32_t i = 0; i < 14; ++i)
-            globals::laptopEntries[i] = static_cast<int32_t>(globals::laptopTemplate[i]);
+            globals::laptopEntries[i] = globals::laptopTemplate[i];
         globals::laptopEntryCount = globals::laptopDefaultCount;
     }
 
@@ -236,10 +236,10 @@ namespace mm
     }
 
     // One frame of the laptop. The entries sit on a carousel (count at 0x1BDAB8, `selected`, the turn moving toward turnTarget). It
-    // opens with the applicants panel and the HUD off and grows (scale +0.1, lift -0.25) until the scale reaches 1, then the text box
+    // opens with the applicants panel, the people and the cursor off and grows (scale +0.1, lift -0.25) until the scale reaches 1, then the text box
     // (text) shows the selected entry's text. Triangle leaves with nothing run, Cross leaves and runs the entry, left and right
     // turn the carousel by 0.1 a frame (direction at turnDir) until it is within 0.2 of the next entry's angle, where it snaps.
-    // Closing shrinks it (scale -0.2, lift +0.2) until the scale is below 0.1, then deletes the text box, gives the HUD and the panel
+    // Closing shrinks it (scale -0.2, lift +0.2) until the scale is below 0.1, then deletes the text box, gives those and the panel
     // back and runs the entry (mm_Laptop_RunEntry). The result is the city mode wanted next: walking pops the laptop's mode, its own
     // stays, any other is pushed.
     int Laptop_Update(GuestPtr<Laptop> laptop, GuestPtr<CityScene> city)
@@ -274,8 +274,8 @@ namespace mm
             laptop->turn = angle;
             laptop->state = kOpening;
             Sound_PlaySe(se::kLaptopOpens, 0, kOwnPitch, 0.0f, 0.0f);
-            city->hudVisible[1] = 0;
-            city->hudVisible[2] = 0;
+            city->shown[city_part::kPeople] = 0;
+            city->shown[city_part::kCursor] = 0;
             city->applicants->enabled = 0;
             break;
         }
@@ -370,8 +370,8 @@ namespace mm
                 laptop->text = null;
             }
             result = 1;
-            city->hudVisible[1] = 1;
-            city->hudVisible[2] = 1;
+            city->shown[city_part::kPeople] = 1;
+            city->shown[city_part::kCursor] = 1;
             city->applicants->enabled = 1;
             if (laptop->cancelled == 0)
                 result = Laptop_RunEntry(laptop, city);
@@ -393,7 +393,7 @@ namespace mm
     {
         uint32_t bits = 0;
         for (int i = 0; i < globals::laptopEntryCount; ++i)
-            bits |= 1u << (static_cast<uint32_t>(globals::laptopEntries[i]) & 31u);
+            bits |= 1u << (globals::laptopEntries[i] & 31);
         return bits;
     }
 
@@ -546,27 +546,27 @@ namespace mm
         const auto entry = [&](int32_t type) { return pages->index + type; };
         for (int32_t type = 0; type < types; ++type)
             entry(type)->count = 0;
-        for (uint32_t family = 1; family < 10000u; ++family)
+        for (uint32_t family = 1; family < 10000; ++family)
         {
             if (Family_IsKnown(family) == 0)
                 continue;
-            const int32_t type = Family_GetTypeIndex(family & 0xFFFFu);
+            const int32_t type = Family_GetTypeIndex(family & 0xFFFF);
             if (entry(type)->count == 0)
-                entry(type)->firstFamily = static_cast<uint16_t>(family);
+                entry(type)->firstFamily = family;
             ++entry(type)->count;
         }
         int32_t knownTypes = 0, pageCount = 0;
         for (int32_t type = 0; type < types; ++type)
         {
-            const GuestPtr<TownPagesIndex> e = entry(type);
-            if (e->count == 0)
+            const GuestPtr<TownPagesIndex> listing = entry(type);
+            if (listing->count == 0)
             {
-                e->startPage = 0;
+                listing->startPage = 0;
                 continue;
             }
-            e->startPage = static_cast<uint16_t>(pageCount);
+            listing->startPage = pageCount;
             ++knownTypes;
-            pageCount += (static_cast<int32_t>(e->count) - 1) / 10 + 1;
+            pageCount += (listing->count - 1) / 10 + 1;
         }
         pages->pageCount = pageCount;
         pages->contentsPages = (knownTypes + 9) / 10;
@@ -574,10 +574,10 @@ namespace mm
             pages->contentsPages = 1;
         for (int32_t type = 0; type < types; ++type)
         {
-            const GuestPtr<TownPagesIndex> e = entry(type);
-            const uint16_t start = e->startPage;
-            if (start != 0xFFFFu)
-                e->startPage = static_cast<uint16_t>(start + static_cast<uint16_t>(pages->contentsPages));
+            const GuestPtr<TownPagesIndex> listing = entry(type);
+            const uint16_t start = listing->startPage;
+            if (start != 0xFFFF)
+                listing->startPage = start + pages->contentsPages;
         }
         pages->pageCount += pages->contentsPages;
     }
@@ -615,7 +615,7 @@ namespace mm
             do
             {
                 const GuestPtr<TownPagesIndex> entry = entryAt(type);
-                if (entry->count != 0 && pages->page < static_cast<int32_t>(entry->startPage))
+                if (entry->count != 0 && pages->page < entry->startPage)
                     break;
                 ++type;
             } while (type < types);
@@ -642,7 +642,7 @@ namespace mm
         TextBox_SetText(pages->text[5], globals::kTownPagesIndex, 0);
         const GuestPtr<TownPagesIndex> entry = entryAt(type);
         uint32_t family = entry->firstFamily;
-        const int32_t skip = (pages->page - static_cast<int32_t>(entry->startPage)) * 10;
+        const int32_t skip = (pages->page - entry->startPage) * 10;
         int32_t counted = 0;
         if (skip > 0)
         {
@@ -654,7 +654,7 @@ namespace mm
             } while (counted < skip);
         }
         int32_t rows = 0;
-        while (counted < static_cast<int32_t>(entryAt(type)->count))
+        while (counted < entryAt(type)->count)
         {
             if (Family_IsKnown(family) != 0)
             {
@@ -742,8 +742,8 @@ namespace mm
         case kBookStarts:
             pages->openTime = 0.0f;
             state(kBookOpens);
-            city->hudVisible[1] = 0;
-            city->hudVisible[2] = 0;
+            city->shown[city_part::kPeople] = 0;
+            city->shown[city_part::kCursor] = 0;
             applicantsEnabled(0);
             Sound_PlaySe(se::kOpen, 0, kOwnPitch, 0.0f, 0.0f);
             return;
@@ -783,14 +783,14 @@ namespace mm
         case kBookOpen:
         {
             const uint32_t pad = Pad_Pressed(0);
-            if ((pad & pad::kTriangle) != 0u)
+            if ((pad & pad::kTriangle) != 0)
             {
                 pages->chosenFamily = 0;
                 closeBook();
                 return;
             }
             const bool contents = pages->page < pages->contentsPages;
-            if ((pad & pad::kSquare) != 0u)
+            if ((pad & pad::kSquare) != 0)
             {
                 if (contents)
                     return;
@@ -798,7 +798,7 @@ namespace mm
                 goBack();
                 return;
             }
-            if ((pad & pad::kCross) != 0u)
+            if ((pad & pad::kCross) != 0)
             {
                 const int32_t row = pages->row;
                 if (contents)
@@ -833,7 +833,7 @@ namespace mm
                 if (moved)
                     Sound_PlaySe(se::kMove, 0, kOwnPitch, 0.0f, 0.0f);
             };
-            if ((Pad_Held(0) & pad::kLeft) != 0u)
+            if ((Pad_Held(0) & pad::kLeft) != 0)
             {
                 const int32_t row = pages->row;
                 if (placeX(row) != 0)
@@ -852,7 +852,7 @@ namespace mm
                 Sound_PlaySe(se::kTurnPage, 0, kOwnPitch, 0.0f, 0.0f);
                 return;
             }
-            if ((Pad_Held(0) & pad::kRight) != 0u)
+            if ((Pad_Held(0) & pad::kRight) != 0)
             {
                 const int32_t row = pages->row;
                 if (placeX(row) != 0)
@@ -870,7 +870,7 @@ namespace mm
                 state(kCursorSlides);
                 return;
             }
-            if ((Pad_Held(0) & pad::kUp) != 0u)
+            if ((Pad_Held(0) & pad::kUp) != 0)
             {
                 const int32_t before = pages->targetRow;
                 pages->targetRow = TownPages_ClampCursor(pages, pages->row - 1, 0);
@@ -878,7 +878,7 @@ namespace mm
                 state(kCursorSlides);
                 return;
             }
-            if ((Pad_Held(0) & pad::kDown) != 0u)
+            if ((Pad_Held(0) & pad::kDown) != 0)
             {
                 const int32_t before = pages->targetRow;
                 pages->targetRow = TownPages_ClampCursor(pages, pages->row + 1, 2);
@@ -930,20 +930,20 @@ namespace mm
             slide(time);
             if (!(pages->openTime <= 0.0f))
                 return;
-            city->hudVisible[1] = 1;
-            city->hudVisible[2] = 1;
+            city->shown[city_part::kPeople] = 1;
+            city->shown[city_part::kCursor] = 1;
             applicantsEnabled(1);
             state(kBookStarts);
             const uint32_t family = pages->chosenFamily;
-            if (family == 0u)
+            if (family == 0)
             {
                 CityScene_PopMode(city);
                 return;
             }
-            const GuestPtr<MapObject> home = Map_FindFamilyHome(city->map, static_cast<uint16_t>(family));
+            const GuestPtr<MapObject> home = Map_FindFamilyHome(city->map, family);
             if (home)
                 CityScene_StartTalk(city, 0, home->id, kNoPerson, 1);
-            else if ((globals::stageState->flags & stage_flag::kEveryoneFriend) != 0u)
+            else if ((globals::stageState->flags & stage_flag::kEveryoneFriend) != 0)
                 CityScene_StartTalk(city, 1, family, 6, 3);
             else
                 CityScene_StartTalk(city, 1, family, 6, 1);
@@ -1044,7 +1044,7 @@ namespace mm
         {
             const GuestPtr<TownPagesIndex> index = pages->index;
             int type = 0;
-            for (int n = 0; n < page * 10; ++n)
+            for (int skipped = 0; skipped < page * 10; ++skipped)
             {
                 while (index[type].count == 0)
                     ++type;
@@ -1068,7 +1068,7 @@ namespace mm
         const int first = index[type].firstFamily;
         const int skip = pages->row + (page - index[type].startPage) * 10;
         int offset = 0;
-        for (int n = 0; n < skip; ++n)
+        for (int skipped = 0; skipped < skip; ++skipped)
         {
             do
                 ++offset;
@@ -1239,11 +1239,11 @@ namespace mm
             ++scene->effect;
             changed = 1;
             if (scene->effect > 71)
-                scene->effect = static_cast<uint8_t>(0);
+                scene->effect = 0;
         }
         if (repeated == pad::kDown)
         {
-            scene->effect = static_cast<uint8_t>(scene->effect == 0 ? 71 : scene->effect - 1);
+            scene->effect = scene->effect == 0 ? 71 : scene->effect - 1;
             changed = 1;
         }
         if ((repeated & 0x200000u) != 0)
@@ -1258,59 +1258,59 @@ namespace mm
             if (scene->note != 0)
                 --scene->note;
         }
-        if ((pressed & 0x400u) != 0)
+        if ((pressed & 0x400) != 0)
         {
-            scene->note = static_cast<uint8_t>(0x3C);
+            scene->note = 0x3C;
             changed = 1;
         }
         const int pitch = scene->pitch;
-        if ((repeated & 0x2000u) != 0)
+        if ((repeated & 0x2000) != 0)
         {
             changed = 1;
             if (pitch + 10 < 0x4000)
-                scene->pitch = static_cast<int16_t>(pitch + 10);
+                scene->pitch = pitch + 10;
         }
-        else if ((repeated & 0x8000u) != 0)
+        else if ((repeated & 0x8000) != 0)
         {
             changed = 1;
             if (-0x4000 < pitch + 10)
-                scene->pitch = static_cast<int16_t>(pitch - 10);
+                scene->pitch = pitch - 10;
         }
-        if ((pressed & 0x200u) != 0)
+        if ((pressed & 0x200) != 0)
         {
             scene->pitch = 0;
             changed = 1;
         }
         const int pan = scene->pan;
-        if ((held & 4u) != 0 && (held & 1u) != 0)
+        if ((held & 4) != 0 && (held & 1) != 0)
         {
-            scene->pan = static_cast<int8_t>(0);
+            scene->pan = 0;
             changed = 1;
         }
-        else if ((repeated & 4u) != 0)
+        else if ((repeated & 4) != 0)
         {
             changed = 1;
             if (-10 < pan)
-                scene->pan = static_cast<int8_t>(pan - 1);
+                scene->pan = pan - 1;
         }
-        else if ((repeated & 1u) != 0)
+        else if ((repeated & 1) != 0)
         {
             changed = 1;
             if (pan < 10)
-                scene->pan = static_cast<int8_t>(pan + 1);
+                scene->pan = pan + 1;
         }
-        if ((held & 8u) != 0 && (held & 2u) != 0)
+        if ((held & 8) != 0 && (held & 2) != 0)
         {
-            scene->distance = static_cast<uint8_t>(0);
+            scene->distance = 0;
             changed = 1;
         }
-        else if ((repeated & 8u) != 0)
+        else if ((repeated & 8) != 0)
         {
             changed = 1;
             if (scene->distance != 0)
                 --scene->distance;
         }
-        else if ((repeated & 2u) != 0)
+        else if ((repeated & 2) != 0)
         {
             changed = 1;
             if (scene->distance < 16)
@@ -1319,7 +1319,7 @@ namespace mm
         const ps2f panScale = fromInt(scene->pan) / 10.0f;
         const ps2f distance = fromInt(scene->distance);
         const uint8_t effect = scene->effect;
-        const bool onPress = (globals::seSound(effect)->flags & 0x10u) != 0;
+        const bool onPress = (globals::seSound(effect)->flags & 0x10) != 0;
         if (onPress ? pressed == pad::kCross : (held & pad::kCross) != 0)
             Sound_PlaySe(effect, scene->pitch, scene->note, panScale, distance);
         if (pressed == pad::kTriangle)
@@ -1356,8 +1356,8 @@ namespace mm
     {
         int changed = 0;
         const auto setTempo = [&](int tempo) {
-            scene->tempo = static_cast<int16_t>(tempo);
-            SoundCmd_MidiSetTempo(music::kVoice, static_cast<uint16_t>(tempo), 0);
+            scene->tempo = tempo;
+            SoundCmd_MidiSetTempo(music::kVoice, tempo, 0);
             changed = 1;
         };
         const auto setVolume = [&](int volume) {
@@ -1374,33 +1374,33 @@ namespace mm
         }
         if (repeated == pad::kDown)
         {
-            scene->song = scene->song == 0 ? 19 : static_cast<uint8_t>(scene->song - 1);
+            scene->song = scene->song == 0 ? 19 : (scene->song - 1);
             changed = 1;
         }
         const int tempo = scene->tempo;
-        if ((repeated & 0x2000u) != 0)
+        if ((repeated & 0x2000) != 0)
         {
             if (tempo < 255)
                 setTempo(tempo + 1);
         }
-        else if ((repeated & 0x8000u) != 0 && -255 < tempo)
+        else if ((repeated & 0x8000) != 0 && -255 < tempo)
             setTempo(tempo - 1);
-        if ((pressed & 0x200u) != 0)
+        if ((pressed & 0x200) != 0)
             setTempo(0);
         const int volume = scene->volume;
-        if ((held & 4u) != 0 && (held & 1u) != 0)
+        if ((held & 4) != 0 && (held & 1) != 0)
             setVolume(0x27FF);
-        else if ((held & 4u) != 0)
+        else if ((held & 4) != 0)
             setVolume(volume + 100 > 0x3FFF ? 0x3FFF : volume + 100);
-        else if ((held & 1u) != 0)
+        else if ((held & 1) != 0)
             setVolume(volume - 100 < 0 ? 0 : volume - 100);
         const auto play = [&] {
             if (pressed == 0x40 && Sound_IsBusy() == 0)
             {
-                if (static_cast<uint32_t>(scene->playingSong) == scene->song)
+                if (scene->playingSong == scene->song)
                 {
                     SoundCmd_MidiSetVolume(music::kVoice, scene->volume, 0);
-                    SoundCmd_MidiSetTempo(music::kVoice, static_cast<uint16_t>(scene->tempo), 0);
+                    SoundCmd_MidiSetTempo(music::kVoice, scene->tempo, 0);
                     SoundCmd_MidiPlay(music::kVoice, music::kSlot, 0, 0, 0);
                 }
                 else
@@ -1418,14 +1418,14 @@ namespace mm
             play();
             return changed;
         }
-        if ((Sound_GetStatus()->midiPlaying & 0x8000u) == 0)
+        if ((Sound_GetStatus()->midiPlaying & 0x8000) == 0)
         {
             scene->bankLoading = 0;
             SoundCmd_MidiClose(music::kSlot, 0);
             const GuestPtr<char> bank = globals::kBgmBanks + 0x30 * static_cast<uint8_t>(scene->playingSong);
             SoundCmd_MidiOpen(music::kSlot, bank, bank + 0x10, bank + 0x20, 0);
             SoundCmd_MidiSetVolume(music::kVoice, scene->volume, 0);
-            SoundCmd_MidiSetTempo(music::kVoice, static_cast<uint16_t>(scene->tempo), 0);
+            SoundCmd_MidiSetTempo(music::kVoice, scene->tempo, 0);
             SoundCmd_MidiPlay(music::kVoice, music::kSlot, 0, 0, 0);
             play();
             return changed;
@@ -1453,7 +1453,7 @@ namespace mm
         const uint32_t repeated = Pad_GetRepeat();
         const uint32_t held = Pad_Held(0);
         const auto box = [scene] { return scene->hintText; };
-        const auto page = [scene] { return static_cast<uint32_t>(scene->testPage); };
+        const auto page = [scene] { return scene->testPage; };
         const auto setPage = [scene](uint32_t value) { scene->testPage = value; };
         if (pressed == pad::kStart && page() < kStartsTest && scene->bankLoading == 0)
             setPage(kLeaves);
@@ -1483,7 +1483,7 @@ namespace mm
             }
             break;
         case kStartsBanks:
-            if ((Sound_GetStatus()->midiPlaying & 0x8000u) == 0)
+            if ((Sound_GetStatus()->midiPlaying & 0x8000) == 0)
             {
                 SoundCmd_MidiClose(music::kSlot, 0);
                 SoundCmd_WaveCloseBankSet();

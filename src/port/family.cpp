@@ -30,7 +30,7 @@ namespace mm
     // Friendship meter of a member (bits 0-6 of the member byte), capped at 120.
     uint8_t Family_GetFriendship(int family, int member)
     {
-        const uint8_t meter = globals::memberBytes[family * kFamilyMembers + member] & 0x7Fu;
+        const uint8_t meter = globals::memberBytes[family * kFamilyMembers + member] & 0x7F;
         return meter > 120 ? 120 : meter;
     }
 
@@ -53,7 +53,7 @@ namespace mm
         const GuestPtr<uint16_t> ends = globals::familyTypeTable;
         const int32_t count = globals::familyTypeCount;
         for (int i = 0; i < count; ++i)
-            if ((static_cast<uint32_t>(family) & 0xFFFFu) < ends[i])
+            if ((family & 0xFFFF) < ends[i])
                 return i;
         return 0;
     }
@@ -124,7 +124,7 @@ namespace mm
         {
             const int32_t id = family;
             const uint32_t word = bitset[id / 32];
-            return (word >> ((id % 32) & 31)) & 1u;
+            return (word >> ((id % 32) & 31)) & 1;
         }
     }
 
@@ -147,7 +147,7 @@ namespace mm
     void Family_ClearMemberFlag(int family, int member)
     {
         const GuestPtr<uint8_t> byte = memberByte(family, member);
-        *byte &= 0x7Fu;
+        *byte &= 0x7F;
     }
 
     namespace
@@ -163,15 +163,15 @@ namespace mm
         }
     }
 
-    int Family_MeterAgrees(int family, int member, int approval) { return meterAgrees(*memberByte(family, member) & 0x7Fu, approval); }
+    int Family_MeterAgrees(int family, int member, int approval) { return meterAgrees(*memberByte(family, member) & 0x7F, approval); }
 
     // The same for friends only (bit 7 of the member byte).
     int Family_FriendAgrees(int family, int member, int approval)
     {
         const uint8_t byte = *memberByte(family, member);
-        if ((byte & 0x80u) == 0)
+        if ((byte & 0x80) == 0)
             return 0;
-        return meterAgrees(byte & 0x7Fu, approval);
+        return meterAgrees(byte & 0x7F, approval);
     }
 
     // A family may apply when its home type's call level (callFlags, low 7 bits) is reached by the stage, it is not in
@@ -185,7 +185,7 @@ namespace mm
         const GuestPtr<uint16_t> ends = globals::familyTypeTable;
         for (int i = 0; i < globals::familyTypeCount; ++i)
         {
-            if ((family & 0xFFFFu) < ends[i])
+            if ((family & 0xFFFF) < ends[i])
             {
                 type = i;
                 break;
@@ -201,7 +201,7 @@ namespace mm
         const int32_t people = city->map->peopleInUse;
         if (people + 231 < 6000)
             return 1;
-        return static_cast<int32_t>(7u * static_cast<uint32_t>(Applicants_CountActive(city->applicants)) + static_cast<uint32_t>(people) + 7u) < 6000 ? 1 : 0;
+        return static_cast<int32_t>(7 * static_cast<uint32_t>(Applicants_CountActive(city->applicants)) + static_cast<uint32_t>(people) + 7) < 6000 ? 1 : 0;
     }
 
     // The family's cached record when its load has finished: the family's slot, then its pending file request (familyRequests, -1
@@ -278,10 +278,10 @@ namespace mm
         const int fraction = sum & 7;
         if (isFriend == 0 && steps > 0)
         {
-            const int chance = level < *approval ? static_cast<int>(*approval) : level;
+            const int chance = level < *approval ? (*approval) : level;
             result = Random_Next();
             if (static_cast<int32_t>(result) % 120 < chance)
-                isFriend = 0x80u;
+                isFriend = 0x80;
         }
         level += steps * 8;
         if (level < 0)
@@ -294,7 +294,7 @@ namespace mm
             value = 1;
         else if (value >= 128)
             value = 0x7F;
-        *meter = static_cast<uint8_t>(isFriend | value);
+        *meter = isFriend | value;
         const int after = Family_GetFriendshipBand(family, member);
         int change = after - before;
         if (change > 0 && before == 0)
@@ -363,7 +363,7 @@ namespace mm
         // A slot that was claimed but whose record never loaded is emptied.
         void emptyFamilySlot(int32_t slot)
         {
-            globals::familyUsedAt[slot] = 0u;
+            globals::familyUsedAt[slot] = 0;
             globals::cachedFamilies[slot] = 0;
             globals::familyRequests[slot] = -1;
         }
@@ -389,11 +389,11 @@ namespace mm
         slot = oldestFamilySlot();
         globals::familyRecords[slot].homeType = 0;
         const GuestPtr<GameFile> file = globals::familyFile;
-        File_Seek(file, family * static_cast<int>(sizeof(Family)), 0, 0);
+        File_Seek(file, family * sizeof(Family), 0, 0);
         const GuestPtr<Family> record = globals::familyRecords + slot;
         File_Read(file, record, 1, sizeof(Family), 0);
         globals::cachedFamilies[slot] = family;
-        globals::familyUsedAt[slot] = static_cast<uint32_t>(globals::frameCounter);
+        globals::familyUsedAt[slot] = globals::frameCounter;
         globals::familyRequests[slot] = -1;
         FileQueue_WaitAll(flags);
         return record;
@@ -423,11 +423,11 @@ namespace mm
             slot = oldestFamilySlot();
             globals::familyRecords[slot].homeType = 0;
             const GuestPtr<GameFile> file = globals::familyFile;
-            File_Seek(file, family * static_cast<int>(sizeof(Family)), 0, static_cast<uint16_t>(flags));
-            const int requestId = File_Read(file, globals::familyRecords + slot, 1, sizeof(Family), static_cast<uint16_t>(flags));
+            File_Seek(file, family * sizeof(Family), 0, flags);
+            const int requestId = File_Read(file, globals::familyRecords + slot, 1, sizeof(Family), flags);
             globals::familyRequests[slot] = requestId;
             globals::cachedFamilies[slot] = family;
-            globals::familyUsedAt[slot] = static_cast<uint32_t>(globals::frameCounter);
+            globals::familyUsedAt[slot] = globals::frameCounter;
         }
         return null;
     }
@@ -459,7 +459,7 @@ namespace mm
             for (;;)
             {
                 const uint32_t cursor = map->freePerson;
-                if (map->people[cursor].charType == 0)
+                if (map->people[cursor].charType == char_type::kNone)
                     return cursor;
                 ++steps;
                 map->freePerson = cursor + 1;
@@ -498,10 +498,10 @@ namespace mm
             const GuestPtr<FamilyMember> member = GuestPtr<FamilyMember>::of(record->members[0]) + i;
             const uint32_t index = nextFreePerson(map);
             const GuestPtr<MapPerson> person = place(index);
-            person->charType = static_cast<uint8_t>(member->charType);
+            person->charType = member->charType;
             person->nextHere = kNoPerson;
-            person->index = static_cast<uint16_t>(index);
-            person->home = static_cast<uint16_t>(object);
+            person->index = index;
+            person->home = object;
             person->inside = kNoObject;
             person->destination = kNoObject;
             person->walkTile = kNoTile;
@@ -510,12 +510,12 @@ namespace mm
             person->cooldown = 0;
             person->target = kNoObject;
             person->follow = 0;
-            person->family = static_cast<uint16_t>(family);
-            person->member = static_cast<uint8_t>(i);
+            person->family = family;
+            person->member = i;
             person->schedState = Schedule_Evaluate(person->family, person->member);
             person->flags = member->look;
             person->activity = 0x13;
-            person->introduces = static_cast<uint16_t>(Family_PickIntroduction(person->family, person->member, city));
+            person->introduces = Family_PickIntroduction(person->family, person->member, city);
             if ((member->flags & member_flag::kDrives) != 0)
             {
                 extra = true;
@@ -523,7 +523,7 @@ namespace mm
             }
             person->flags |= person_flag::kOffTile;
             const uint32_t traits = globals::charClass(person->charType)->traits;
-            CityScene_RecordPlacementScore(city, (traits & 0x7000u) >> 12, (traits & 0xE00u) >> 9);
+            CityScene_RecordPlacementScore(city, (traits & 0x7000) >> 12, (traits & 0xE00) >> 9);
             ++map->population;
             ++map->peopleInUse;
         }
@@ -536,9 +536,9 @@ namespace mm
             const GuestPtr<MapPerson> person = place(index);
             person->charType = char_type::kCar;
             person->nextHere = kNoPerson;
-            person->index = static_cast<uint16_t>(index);
+            person->index = index;
             person->flags = 0;
-            person->home = static_cast<uint16_t>(object);
+            person->home = object;
             person->inside = kNoObject;
             person->walkTile = kNoTile;
             person->previousTile = kNoTile;
@@ -568,18 +568,18 @@ namespace mm
         if (level >= 12)
             return;
         const uint8_t next = (level + 1) & 0xF;
-        *status = static_cast<uint8_t>((*status & 0x0F) | (next << 4));
+        *status = (*status & 0x0F) | (next << 4);
         if (next >= 2)
             *status &= 0xFC;
     }
 
-    uint8_t TalkStatus_RecentTalks(GuestPtr<uint8_t> status) { return *status & 3u; }
+    uint8_t TalkStatus_RecentTalks(GuestPtr<uint8_t> status) { return *status & 3; }
 
-    uint32_t TalkStatus_TalksToday(GuestPtr<uint8_t> status) { return (*status >> 2) & 3u; }
+    uint32_t TalkStatus_TalksToday(GuestPtr<uint8_t> status) { return (*status >> 2) & 3; }
 
     namespace
     {
-        uint32_t statusLevel(uint8_t status) { return (status >> 4) & 0xFu; }
+        uint32_t statusLevel(uint8_t status) { return (status >> 4) & 0xF; }
     }
 
     int TalkStatus_LongApart(GuestPtr<uint8_t> status) { return statusLevel(*status) >= 14 ? 1 : 0; }
@@ -589,20 +589,20 @@ namespace mm
     {
         if (statusLevel(*status) >= 2)
         {
-            const uint32_t mid = (*status >> 2) & 3u;
+            const uint32_t mid = (*status >> 2) & 3;
             if (mid < 2)
-                *status = static_cast<uint8_t>((*status & 0xF3u) | (((mid + 1u) & 3u) << 2));
+                *status = (*status & 0xF3) | (((mid + 1) & 3) << 2);
         }
-        const uint32_t low = *status & 3u;
+        const uint32_t low = *status & 3;
         if (low < 2)
-            *status = static_cast<uint8_t>((*status & 0xFCu) | ((low + 1u) & 3u));
-        *status &= 0x0Fu;
+            *status = (*status & 0xFC) | ((low + 1) & 3);
+        *status &= 0x0F;
     }
 
     void TalkStatus_NewDay(GuestPtr<uint8_t> status)
     {
-        if (((*status >> 2) & 3u) != 0)
-            *status &= 0xF3u;
+        if (((*status >> 2) & 3) != 0)
+            *status &= 0xF3;
     }
 
     // Levels 12 and 13 go one up (14 is the top).
@@ -611,7 +611,7 @@ namespace mm
         const uint32_t level = statusLevel(*status);
         if (level < 12 || level >= 14)
             return;
-        *status = static_cast<uint8_t>((*status & 0x0Fu) | (((level + 1u) & 0xFu) << 4));
+        *status = (*status & 0x0F) | (((level + 1) & 0xF) << 4);
     }
 
     // From level 12 the member gains `amount` friendship points.
@@ -636,13 +636,13 @@ namespace mm
             const GuestPtr<uint8_t> status = entry.field(&MemberStatus::status);
             if (clock % 600 == 0)
                 TalkStatus_Tick(status);
-            if (clock % kSecondsPerDay == 0 && ((*status & 0xFu) >> 2) != 0)
+            if (clock % kSecondsPerDay == 0 && ((*status & 0xF) >> 2) != 0)
                 *status &= 0xF3;
             if (clock == 0 && month % 12 == 0)
             {
                 const uint8_t level = *status >> 4;
                 if (level > 11 && level < 14)
-                    *status = static_cast<uint8_t>((*status & 0x0F) | (((level + 1) & 0xF) << 4));
+                    *status = (*status & 0x0F) | (((level + 1) & 0xF) << 4);
             }
         }
     }
@@ -654,13 +654,13 @@ namespace mm
             TalkStatus_ctor(globals::memberStatus + i);
     }
 
-    uint8_t MemberStatus_RecentTalks(int family, int member) { return *MemberStatus_Lookup(family, member) & 3u; }
+    uint8_t MemberStatus_RecentTalks(int family, int member) { return *MemberStatus_Lookup(family, member) & 3; }
 
-    uint32_t MemberStatus_TalksToday(int family, int member) { return (*MemberStatus_Lookup(family, member) >> 2) & 3u; }
+    uint32_t MemberStatus_TalksToday(int family, int member) { return (*MemberStatus_Lookup(family, member) >> 2) & 3; }
 
     namespace
     {
-        uint8_t statusHigh(uint8_t status) { return static_cast<uint8_t>((status >> 4) & 0xFu); }
+        uint8_t statusHigh(uint8_t status) { return (status >> 4) & 0xF; }
     }
 
     int MemberStatus_LongApart(int family, int member) { return statusHigh(*MemberStatus_Lookup(family, member)) >= 14 ? 1 : 0; }
@@ -672,14 +672,14 @@ namespace mm
         const GuestPtr<uint8_t> status = MemberStatus_Lookup(family, member);
         if (statusHigh(*status) >= 2)
         {
-            const uint32_t mid = (*status >> 2) & 3u;
+            const uint32_t mid = (*status >> 2) & 3;
             if (mid < 2)
-                *status = static_cast<uint8_t>((*status & 0xF3u) | (((mid + 1u) & 3u) << 2));
+                *status = (*status & 0xF3) | (((mid + 1) & 3) << 2);
         }
-        const uint32_t low = *status & 3u;
+        const uint32_t low = *status & 3;
         if (low < 2)
-            *status = static_cast<uint8_t>((*status & 0xFCu) | ((low + 1u) & 3u));
-        *status &= 0x0Fu;
+            *status = (*status & 0xFC) | ((low + 1) & 3);
+        *status &= 0x0F;
     }
 
     // From level 12 the member gains friendship points (mm_Family_AddFriendship); below it the result is the status
@@ -689,7 +689,7 @@ namespace mm
         const GuestPtr<uint8_t> status = MemberStatus_Lookup(family, member);
         if (statusHigh(*status) < 12)
             return status.address;
-        port::setGuestV0(static_cast<int32_t>(status.address)); // Family_AddFriendship leaves v0 as it finds it
+        port::setGuestV0(status.address); // Family_AddFriendship leaves v0 as it finds it
         return Family_AddFriendship(family, member, approval, points);
     }
 
@@ -707,8 +707,8 @@ namespace mm
         {
             if (entries[i].family != 0)
                 continue;
-            entries[i].family = static_cast<uint16_t>(family);
-            entries[i].member = static_cast<uint8_t>(member);
+            entries[i].family = family;
+            entries[i].member = member;
             return (entries + i).field(&MemberStatus::status);
         }
         int worst = 0;
@@ -719,9 +719,9 @@ namespace mm
                 worst = i;
             else if ((theirs >> 4) == (mine >> 4))
             {
-                if (((mine >> 2) & 3u) < ((theirs >> 2) & 3u))
+                if (((mine >> 2) & 3) < ((theirs >> 2) & 3))
                     worst = i;
-                else if (((mine >> 2) & 3u) == ((theirs >> 2) & 3u) && (mine & 3u) < (theirs & 3u))
+                else if (((mine >> 2) & 3) == ((theirs >> 2) & 3) && (mine & 3) < (theirs & 3))
                     worst = i;
             }
         }

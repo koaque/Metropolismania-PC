@@ -66,10 +66,10 @@ namespace mm
         globals::clearRgbaq0 = 0x3F80000000000000ull; // black, Q 1.0
         globals::clearRgbaq1 = 0x3F80000000000000ull;
         sdk::FlushCache(0);
-        port::writeHardware32(kTimer0Mode, 0x82u);
+        port::writeHardware32(kTimer0Mode, 0x82);
         PadInit();
         globals::padFocusOwner = 0;
-        globals::padFocusMask = 0u;
+        globals::padFocusMask = 0;
         globals::padRepeatTimer = 0;
         Font_Load();
         DmaList_Init();
@@ -125,8 +125,8 @@ namespace mm
         ps2f floatOfUnsigned(uint32_t count)
         {
             if (static_cast<int32_t>(count) >= 0)
-                return fromInt(static_cast<int32_t>(count));
-            const ps2f half = fromInt(static_cast<int32_t>((count >> 1) | (count & 1u)));
+                return fromInt(count);
+            const ps2f half = fromInt((count >> 1) | (count & 1));
             return half + half;
         }
     }
@@ -142,13 +142,13 @@ namespace mm
     void MainLoop(GuestPtr<App> app)
     {
         port::GuestFrame<0x30> frame;
-        port::callGuest<void>(lifetime::virtualSlot(app, kSlotStart), app);
+        port::callGuest<void>(virtualSlot(app, kSlotStart), app);
         Gs_InitDisplay(640, 448);
-        globals::frameParity = 0u;
+        globals::frameParity = 0;
         sdk::sceGsSyncV(0);
         for (;;)
         {
-            port::writeHardware32(kTimer0Count, 0u);
+            port::writeHardware32(kTimer0Count, 0);
             ++globals::frameCounter;
             Pad_Update();
             FileQueue_Pump();
@@ -160,16 +160,16 @@ namespace mm
             const int32_t buffer = globals::instanceBuffer;
             globals::instanceCount = 0;
             globals::instanceBuffer = buffer ^ 1;
-            port::callGuest<void>(lifetime::virtualSlot(app, kSlotFrame), app);
+            port::callGuest<void>(virtualSlot(app, kSlotFrame), app);
             sdk::FlushCache(0);
             globals::timerAfterUpdate = port::readHardware32(kTimer0Count);
             sdk::sceGsSyncPath(0, 0);
             globals::timerAfterSync = port::readHardware32(kTimer0Count);
             globals::frameLoad = 100.0f * floatOfUnsigned(globals::timerAfterSync) / 9765.625f;
             const int field = sdk::sceGsSyncV(0) == 0 ? 1 : 0;
-            const auto parity = [] { return globals::frameParity.get() & 1u; };
-            sdk::sceGsSetHalfOffset(parity() == 0u ? globals::kHalfOffsetA0 : globals::kHalfOffsetA1, 0x800, 0x800, field);
-            sdk::sceGsSetHalfOffset2(parity() == 0u ? globals::kHalfOffsetB0 : globals::kHalfOffsetB1, 0x800, 0x800, field);
+            const auto parity = [] { return globals::frameParity.get() & 1; };
+            sdk::sceGsSetHalfOffset(parity() == 0 ? globals::kHalfOffsetA0 : globals::kHalfOffsetA1, 0x800, 0x800, field);
+            sdk::sceGsSetHalfOffset2(parity() == 0 ? globals::kHalfOffsetB0 : globals::kHalfOffsetB1, 0x800, 0x800, field);
             sdk::sceGsSwapDBuffDc(globals::displayBuffers, parity());
             ++globals::frameParity;
             port::checkpoint();
@@ -232,12 +232,7 @@ namespace mm
             if (StageScene_Update(game->briefing) == 0)
                 break;
             DmaList_Rewind();
-            const uint32_t briefing = game->briefing.address;
-            if (briefing != 0u)
-            {
-                port::callGuest<void>(game->briefing->vtable->dtor, briefing, 1); // mm_StageScene_dtor, deleting
-                game->briefing = null;
-            }
+            lifetime::destroyVirtual(game->briefing);
             game->state = 5;
             break;
         }
@@ -251,7 +246,7 @@ namespace mm
         case 6:
         {
             const uint32_t result = CityScene_Update(game->city);
-            if (result != 1u && result != 2u)
+            if (result != 1 && result != 2)
                 break;
             DmaList_Rewind();
             if (game->city)
@@ -259,7 +254,7 @@ namespace mm
                 CityScene_dtor(game->city, 1);
                 game->city = null;
             }
-            game->state = result == 2u ? 1 : 3;
+            game->state = result == 2 ? 1 : 3;
             break;
         }
         default:

@@ -146,7 +146,7 @@ friendship changed. A is the person talked to.
 | `0x001787B0` | `void mm_Talk_EndChoosing(TalkSession *talk)` | 24 | no | the view's forcedChoice = -1, endChoosing = 1 |
 | `0x001787D0` | `void mm_Talk_SelectPerson(TalkSession *talk, uint32_t family, uint32_t member)` | 44 | no | (talk, family, member) forces the view's choice (forcedChoice) to the slot of family `family` member `member` |
 | `0x00178800` | `void mm_Talk_ChooseInput(TalkSession *talk)` | 348 | yes | choosing a person: confirm (0x40) starts the conversation, cancel (0x10) closes |
-| `0x00178960` | `void mm_Talk_Closed(TalkSession *talk)` | 240 | indirect | state 5: when the view is idle, pops the scene mode, deletes view and conversation, restores HUD |
+| `0x00178960` | `void mm_Talk_Closed(TalkSession *talk)` | 240 | indirect | state 5: when the view is idle, pops the scene mode, deletes view and conversation, shows the people, the cursor and the minimap again |
 | `0x00178A50` | `void mm_Talk_Closing(TalkSession *talk)` | 120 | indirect | state 4: when the conversation is idle, closes the view or goes back to choosing |
 | `0x00178AD0` | `void mm_Talk_Active(TalkSession *talk)` | 104 | indirect | state 3: person animation while talking, closes when the conversation does |
 | `0x00178B40` | `void mm_Talk_Opened(TalkSession *talk)` | 104 | indirect | state 2: waits for the conversation to open |

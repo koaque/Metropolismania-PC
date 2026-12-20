@@ -156,12 +156,12 @@ namespace mm
         const GuestPtr<char> line = globals::applicantText + base;
         const GuestPtr<uint16_t> texts = globals::claimTexts;
         const uint32_t claim = applicants->claims[applicants->top];
-        sdk::memcpy(line, texts.as<uint8_t>() + (texts + texts[2])[static_cast<int32_t>(claim)], 26);
+        sdk::memcpy(line, texts.as<uint8_t>() + (texts + texts[2])[claim], 26);
         card[base + 0x1A] = 0;
         const int total = sdk::strlen(globals::applicantText);
         sdk::memset(globals::applicantText + total, 0x20, base + 0x1E - total);
         card[base + 0x1E] = 0;
-        sdk::sprintf(line + 0x1Eu, globals::kApplicantTextMetres, size);
+        sdk::sprintf(line + 0x1E, globals::kApplicantTextMetres, size);
         const uint32_t state = static_cast<uint16_t>(entry->state);
         applicants->stateColour = state < 8 ? globals::applicantStateColours[state] : 0;
         TextBox_SetText(applicants->cardText, globals::applicantText, 0);
@@ -181,7 +181,7 @@ namespace mm
     {
         applicants->sliding = 1;
         applicants->slideFrame = 0;
-        applicants->savedTop = static_cast<uint32_t>(applicants->top);
+        applicants->savedTop = applicants->top;
         applicants->top = index;
         applicants->cursor = index;
         Mat4_Copy(applicants->cardNodeA, globals::kIdentityMatrix);
@@ -295,7 +295,7 @@ namespace mm
         for (int i = 0; i < 32; ++i)
         {
             applicants->entries[i].state = 0;
-            applicants->entries[i].index = static_cast<uint16_t>(i);
+            applicants->entries[i].index = i;
         }
         return applicants;
     }
@@ -328,7 +328,7 @@ namespace mm
         Vec4 &place = applicants->cardNodeA[3];
         if (frame < 20)
         {
-            place.x = place.x + 0.15f;
+            place.x += 0.15f;
             const ps2f x = place.x, scale = place.z, y = place.y;
             const int pixelX = sdk::fptosi(ps2f(144.0f) * (ps2f(0.015f) + ps2f(1.1f) * x));
             const int pixelY = sdk::fptosi(72.0f * (y - 0.03f));
@@ -338,7 +338,7 @@ namespace mm
         {
             if (frame < 66)
             {
-                place.y = place.y + 0.4f;
+                place.y += 0.4f;
                 const ps2f x = place.x, scale = place.z, y = place.y;
                 const int pixelX = sdk::fptosi(144.0f * x);
                 const int pixelY = sdk::fptosi(ps2f(72.0f) * (1.11f * y - 0.1f * y));
@@ -367,14 +367,14 @@ namespace mm
         GuestPtr<ApplicantEntry> entry = null; // with no applicants the game reads the start of memory
         if (applicants->count != 0)
             entry = applicants.as<ApplicantEntry>() + applicants->cursor;
-        if (static_cast<uint16_t>(entry->state) == applicant_state::kToBePlaced)
+        if (entry->state == applicant_state::kToBePlaced)
         {
             entry->timer = 6;
             const uint32_t type = Family_GetTypeIndex(entry->family);
             const uint32_t tile = entry->tile;
             Map_HighlightArea(city->map, xOf(tile), zOf(tile), globals::buildingType(type)->size);
         }
-        Pad_TakeFocus(1, pad::kTriangle);
+        Pad_TakeFocus(pad_focus::kPanel, pad::kTriangle);
         applicants->mode = kFliesBack;
         applicants->step = 0.02f;
         Applicants_SetMode(applicants, 1);
@@ -424,13 +424,13 @@ namespace mm
             return 0;
         const GuestPtr<Family> record = Family_Get(family, 0);
         const GuestPtr<ApplicantEntry> entry = GuestPtr<ApplicantEntry>::of(applicants->entries[index]);
-        entry->state = static_cast<int16_t>(state);
-        entry->family = static_cast<uint16_t>(family);
+        entry->state = state;
+        entry->family = family;
         entry->month = month;
         entry->home = kNoObject;
         entry->type = record->homeType;
         entry->tile = kNoTile;
-        entry->index = static_cast<uint16_t>(index);
+        entry->index = index;
         entry->timer = 0;
         ++applicants->count;
         return index;
@@ -451,7 +451,7 @@ namespace mm
     void Applicants_AssignToBuilding(GuestPtr<Applicants> applicants, GuestPtr<CityScene> city, int index)
     {
         const GuestPtr<ApplicantEntry> entry = GuestPtr<ApplicantEntry>::of(applicants->entries[index]);
-        const auto setState = [&](uint16_t state) { entry->state = static_cast<int16_t>(state); };
+        const auto setState = [&](uint16_t state) { entry->state = state; };
         const auto tick = [&] {
             const int32_t timer = entry->timer + 1;
             entry->timer = timer;
@@ -463,9 +463,9 @@ namespace mm
             if (tick() >= 5)
             {
                 int active = 0;
-                for (uint32_t i = 0; i < 32u; ++i)
+                for (uint32_t i = 0; i < 32; ++i)
                 {
-                    const uint32_t state = static_cast<uint16_t>(applicants->entries[i].state);
+                    const uint32_t state = applicants->entries[i].state;
                     if (state >= applicant_state::kWaiting && state <= applicant_state::kBuilding)
                         ++active;
                 }
@@ -490,7 +490,7 @@ namespace mm
                     setState(applicant_state::kApplied);
                 else
                 {
-                    entry->home = static_cast<uint16_t>(placed);
+                    entry->home = placed;
                     setState(applicant_state::kBuilding);
                 }
             }
@@ -578,8 +578,8 @@ namespace mm
             {
                 applicants->mode = kOpen;
                 applicants->cardPoint.y = arrival;
-                city->hudVisible[2] = 0;
-                city->hudVisible[3] = 0;
+                city->shown[city_part::kCursor] = 0;
+                city->shown[city_part::kMinimap] = 0;
             }
             place();
             return result;
@@ -589,13 +589,13 @@ namespace mm
             {
                 applicants->mode = kSlidesOut;
                 applicants->step = 0.02f;
-                city->hudVisible[2] = 1;
-                city->hudVisible[3] = 1;
+                city->shown[city_part::kCursor] = 1;
+                city->shown[city_part::kMinimap] = 1;
                 Sound_PlaySe(se::kClose, 0, kOwnPitch, 0.0f, 0.0f);
             }
             else if ((Pad_Pressed(0) & pad::kCross) != 0)
             {
-                const uint32_t state = static_cast<uint16_t>(applicants->entries[applicants->cursor].state);
+                const uint32_t state = applicants->entries[applicants->cursor].state;
                 if ((state != applicant_state::kFree && state <= applicant_state::kToBePlaced) || state == applicant_state::kBoughtHouse)
                 {
                     applicants->mode = kFliesAway;
@@ -625,21 +625,21 @@ namespace mm
         case kPlacing:
         {
             const GuestPtr<ApplicantEntry> entry = selected();
-            const int32_t state = static_cast<uint16_t>(entry->state);
+            const int32_t state = entry->state;
             if (state == applicant_state::kApplied || state == applicant_state::kWaiting)
             {
                 const int type = Family_GetTypeIndex(entry->family);
                 const GuestPtr<BuildingType> record = globals::buildingType(type);
                 const uint8_t sort = record->rule;
                 if (sort == 4)
-                    Notice_Show(city->notice, 5);
+                    Notice_Show(city->notice, notice_text::kStackUnits);
                 else if (sort == 0)
-                    Notice_Show(city->notice, (record->flags & type_flag::kPort) != 0 ? 6 : 2);
+                    Notice_Show(city->notice, (record->flags & type_flag::kPort) != 0 ? notice_text::kOnTheCoast : notice_text::kPickPlace);
                 else
-                    Notice_Show(city->notice, 4);
+                    Notice_Show(city->notice, notice_text::kMoveTogether);
             }
             else if (state == applicant_state::kToBePlaced)
-                Notice_Show(city->notice, 3);
+                Notice_Show(city->notice, notice_text::kChangePlace);
             return result;
         }
         case kFliesAway:
@@ -651,7 +651,7 @@ namespace mm
             if (!(applicants->cardPoint.y < 1.8f))
             {
                 const GuestPtr<ApplicantEntry> entry = selected();
-                if (static_cast<uint16_t>(entry->state) == applicant_state::kToBePlaced)
+                if (entry->state == applicant_state::kToBePlaced)
                 {
                     const int type = Family_GetTypeIndex(entry->family);
                     const uint32_t position = entry->tile;
@@ -684,7 +684,7 @@ namespace mm
                 applicants->cardPoint.y = arrival;
                 applicants->cardPoint.z = 0.0f;
                 Applicants_ScrollTo(applicants, -1);
-                Pad_ReleaseFocus(1);
+                Pad_ReleaseFocus(pad_focus::kPanel);
             }
             place();
             return result;
@@ -867,7 +867,7 @@ namespace mm
                 {
                     if (applicants->sliding != 0 && i == applicants->top)
                         continue;
-                    const uint32_t kind = static_cast<uint16_t>(applicants->entries[i].state);
+                    const uint32_t kind = applicants->entries[i].state;
                     const uint32_t node = globals::kApplicantFrameNodes[kind >= 4 && kind < 8 ? 1 : 0];
                     const GuestPtr<Vec4> world = GuestPtr<Vec4>::of(iconModel()->model->nodes[node].slot.matrix[0]);
                     Mat4_Copy(world, globals::kIdentityMatrix);

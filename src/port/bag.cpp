@@ -4,7 +4,7 @@
 
 #include "game_functions.h"
 #include "game_globals.h"
-#include "widgets.h"
+#include "virtuals.h"
 #include "lifetime.h"
 #include "render.h"
 #include "sdk.h"
@@ -68,11 +68,11 @@ namespace mm
         GuestPtr<BagSlot> slot = bagSlot(bag, 0);
         while (slot->group != 0)
             ++slot;
-        slot->group = static_cast<uint16_t>(group);
-        slot->index = static_cast<uint16_t>(index);
+        slot->group = group;
+        slot->index = index;
         slot->stage = stage;
         slot->month = month;
-        slot->seller = static_cast<uint16_t>(seller);
+        slot->seller = seller;
         slot->unk_0E = unk0E;
         slot->unk_0F = unk0F;
         slot->count = globals::goodsAt(group, index)->count;
@@ -88,7 +88,7 @@ namespace mm
                 return;
         for (BagMusicTrack &music : bag->musicTracks)
         {
-            if (static_cast<uint16_t>(music.track) != 0xFFFFu)
+            if (static_cast<uint16_t>(music.track) != 0xFFFF)
                 continue;
             music.track = track;
             music.enabled = 1;
@@ -158,7 +158,7 @@ namespace mm
         };
 
         // The kinds that are placed in the city.
-        bool isToPlace(uint32_t kind) { return kind == goods::kPaving || kind - goods::kOrnament < 2u || kind == goods::kBigPyramid; }
+        bool isToPlace(uint32_t kind) { return kind == goods::kPaving || kind - goods::kOrnament < 2 || kind == goods::kBigPyramid; }
     }
 
     // The goods record of the slot being set up (setupSlot, -1 none): returns its value and writes how it is used for
@@ -284,9 +284,8 @@ namespace mm
         }
         packet(bag->frames[1]);
         text(bag->labels[1]);
-        const uint32_t closing = bag->question.address;
-        if (closing != 0)
-            port::callGuest<void>(widgetMethod(closing, &WidgetVtable::draw), closing, 2);
+        if (bag->question)
+            callVirtual(bag->question, &WidgetVtable::draw, 2);
     }
 
     // Rebuilds the list menu (list) from the bag slots, up to the first empty one and within the slots its size gives: the goods'
@@ -310,7 +309,7 @@ namespace mm
             if (isToPlace(kind))
             {
                 const uint32_t count = static_cast<uint8_t>(slot->count);
-                if (static_cast<int32_t>(count) >= 2)
+                if (count >= 2)
                     sdk::sprintf(line + sdk::strlen(line), globals::kBagTextCount, count);
             }
             ListMenu_SetItemText(list(), line, -1);
@@ -350,14 +349,14 @@ namespace mm
             bag->state = kPutAway;
             bag->slide = 120.0f;
             Sound_PlaySe(se::kTakeOut, 0, kOwnPitch, 0.0f, 0.0f);
-            bag->setupSlot = static_cast<uint32_t>(bag->cursor);
+            bag->setupSlot = bag->cursor;
             break;
         case goods::kClothes:
         {
             const uint32_t previous = bag->outfit;
             bag->outfit = record->value;
             Bag_RemoveSlot(bag, slot);
-            Bag_AddItem(bag, previous == 0 ? 5 : 0xE5, previous == 0 ? 0 : static_cast<int>(previous) - 1, static_cast<int16_t>(globals::stageState->stage),
+            Bag_AddItem(bag, previous == 0 ? 5 : 0xE5, previous == 0 ? 0 : previous - 1, globals::stageState->stage,
                         city->monthCount, 0, 0xFF, 0);
             BagMenu_RefreshList(bag);
             break;
@@ -390,10 +389,10 @@ namespace mm
         }
     }
 
-    // One frame of the bag menu. The bag model's slide (slide) counts in 10s up to 120. Opening hides the HUD, slides the bag in
+    // One frame of the bag menu. The bag model's slide (slide) counts in 10s up to 120. Opening hides the people and the cursor, slides the bag in
     // and builds the list menu (4, 10 or 20 items by the bag size), the text boxes and frames. Open, the list takes the pad (the
     // choice is cursor) and the item text follows; Cross uses a filled slot (mm_BagMenu_UseSelected), Square asks whether to throw
-    // it away and Triangle shuts it all, gives the HUD back and leaves the mode. For something to place the bag slides away, the
+    // it away and Triangle shuts it all, shows them again and leaves the mode. For something to place the bag slides away, the
     // city and the player go to their placing modes with the item's name as a notice (and its count from two on), and the bag
     // comes back when it is placed or given up (mm_BagMenu_FinishUse).
     void BagMenu_Update(GuestPtr<Bag> bag, GuestPtr<CityScene> city)
@@ -409,8 +408,8 @@ namespace mm
         const auto selected = [&]() { return bag.field(&Bag::slots) + bag->cursor; };
         const auto model = [&]() { return bag->model; };
         const auto hudBack = [&]() {
-            city->hudVisible[1] = 1;
-            city->hudVisible[2] = 1;
+            city->shown[city_part::kPeople] = 1;
+            city->shown[city_part::kCursor] = 1;
             city->applicants->enabled = 1;
         };
         switch (bag->state)
@@ -418,8 +417,8 @@ namespace mm
         case kShut:
             bag->slide = 0.0f;
             setState(kSlidesIn);
-            city->hudVisible[1] = 0;
-            city->hudVisible[2] = 0;
+            city->shown[city_part::kPeople] = 0;
+            city->shown[city_part::kCursor] = 0;
             city->applicants->enabled = 0;
             Sound_PlaySe(se::kOpen, 0, kOwnPitch, 0.0f, 0.0f);
             break;
@@ -501,9 +500,8 @@ namespace mm
             break;
         case kThrowAway:
         {
-            const uint32_t question = bag->question.address;
-            port::callGuest<void>(widgetMethod(question, &WidgetVtable::update), question);
-            if (port::callGuest<int>(widgetMethod(question, &WidgetVtable::isIdle), question) == 0)
+            callVirtual(bag->question, &WidgetVtable::update);
+            if (callVirtual<int>(bag->question, &WidgetVtable::isIdle) == 0)
                 break;
             const int32_t answer = bag->question->choice;
             setState(kOpen);
@@ -530,7 +528,7 @@ namespace mm
                 if (isToPlace(kind))
                 {
                     const uint32_t count = static_cast<uint8_t>(selected()->count);
-                    if (static_cast<int32_t>(count) >= 2)
+                    if (count >= 2)
                         sdk::sprintf(buffer + sdk::strlen(buffer), globals::kBagTextCount, count);
                 }
             }
@@ -543,7 +541,7 @@ namespace mm
             A3D_Animate(model(), 0, bag->slide);
             if (bag->slide <= 0.0f)
             {
-                city->hudVisible[1] = 1;
+                city->shown[city_part::kPeople] = 1;
                 CityScene_PushMode(city, city_mode::kPlaceGoods);
                 Player_SetMode(city->player, player_mode::kPlaceGoods);
                 setState(kPlacing);
@@ -556,7 +554,7 @@ namespace mm
             if (bag->slide < 120.0f)
                 break;
             Notice_Clear(city->notice);
-            city->hudVisible[1] = 0;
+            city->shown[city_part::kPeople] = 0;
             CityScene_PopMode(city);
             setState(kOpen);
             break;
@@ -601,11 +599,11 @@ namespace mm
     {
         const GuestPtr<GoodsGroup> goods = globals::goodsGroup(group);
         const uint32_t variants = goods->variants, perVariant = goods->perVariant;
-        const uint32_t variant = remainder(family, static_cast<int32_t>(variants));
-        *offset = static_cast<int32_t>(static_cast<uint32_t>(*offset) + perVariant * (variant * 4u));
+        const uint32_t variant = remainder(family, variants);
+        *offset = static_cast<uint32_t>(*offset) + perVariant * (variant * 4);
         if (goods->perVariant >= 2)
-            *offset = static_cast<int32_t>(static_cast<uint32_t>(*offset) + static_cast<uint32_t>(season) * 4u);
-        return globals::goodsRecords.get() + static_cast<int32_t>(static_cast<uint32_t>(*offset) + goods->first);
+            *offset = static_cast<uint32_t>(*offset) + static_cast<uint32_t>(season) * 4;
+        return globals::goodsRecords.get() + (static_cast<uint32_t>(*offset) + goods->first);
     }
 
     PORT_FN(Bag_ctor);

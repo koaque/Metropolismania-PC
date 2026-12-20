@@ -17,26 +17,26 @@ namespace mm
     GuestPtr<ClaimSupply> Claim_GetSupplies(int index)
     {
         const uint32_t offset = globals::claimSupplyOffsets[index];
-        return (globals::claimData.get() + static_cast<int32_t>(offset)).as<ClaimSupply>();
+        return (globals::claimData.get() + offset).as<ClaimSupply>();
     }
 
     // The text of a claim's line: an item, or with bit 15 an item group. The texts (0x1BDA74) start with two tables of offsets into them.
     GuestPtr<char> Claim_GetText(uint32_t claim)
     {
         const GuestPtr<uint16_t> texts = globals::claimTexts;
-        const GuestPtr<uint16_t> table = texts + texts[(claim & 0x8000u) != 0 ? 1 : 0];
+        const GuestPtr<uint16_t> table = texts + texts[(claim & 0x8000) != 0 ? 1 : 0];
         return texts.as<char>() + table[claim & 0xFFFF7FFFu];
     }
 
     // Claim list `index` (CLAIM.BIN section B) and item group `index` (section D, from 0x8000; 0-ended ids).
     GuestPtr<ClaimEntry> Claim_GetList(int index)
     {
-        return (globals::claimData.get() + static_cast<int32_t>(globals::claimListOffsets[index])).as<ClaimEntry>();
+        return (globals::claimData.get() + globals::claimListOffsets[index]).as<ClaimEntry>();
     }
 
     GuestPtr<uint16_t> Claim_GetGroup(uint32_t index)
     {
-        return (globals::claimData.get() + static_cast<int32_t>(globals::claimGroupOffsets[index & 0x7FFFu])).as<uint16_t>();
+        return (globals::claimData.get() + globals::claimGroupOffsets[index & 0x7FFF]).as<uint16_t>();
     }
 
     // The text of the item of entry `line` of claim list `claim`.
@@ -64,7 +64,7 @@ namespace mm
         for (const Section &section : sections)
         {
             const GuestPtr<uint32_t> data = globals::claimData;
-            *GuestPtr<uint32_t>{section.global} = data.address + data[section.word] * 4u;
+            *GuestPtr<uint32_t>{section.global} = data.address + data[section.word] * 4;
         }
         File_dtor(file, -1);
     }
@@ -90,7 +90,7 @@ namespace mm
             *colour = *globals::kClaimIconNoColour;
             return;
         }
-        const uint32_t id = (icon & 0x8000u) ? (icon & 0x7FFFu) + 0x40u : icon & 0xFFFFu;
+        const uint32_t id = (icon & 0x8000) ? (icon & 0x7FFF) + 0x40 : icon & 0xFFFF;
         const int set = globals::claimIconSets[id];
         *colour = globals::claimIconColours[level - 1 + set * 2];
     }
@@ -176,7 +176,7 @@ namespace mm
             return 0;
         const int before = claimBand(obj->claimMeter);
         const uint8_t step = globals::claimThresholds()->step;
-        const uint16_t increase = obj->claimTimer < step * 10 ? step : static_cast<uint16_t>(obj->claimTimer / 10);
+        const uint16_t increase = obj->claimTimer < step * 10 ? step : (obj->claimTimer / 10);
         obj->claimMeter += increase;
         if (globals::claimThresholds()->low < obj->claimMeter)
             BldgClaims_WeighNeighbours(btype, city, obj);
@@ -198,7 +198,7 @@ namespace mm
     uint32_t BldgClaims_CountNearby(GuestPtr<BuildingType>, GuestPtr<CityScene> city, GuestPtr<ClaimEntry> claim, GuestPtr<TileRect> rect)
     {
         const bool wish = claim->wish != 0;
-        int32_t total = wish ? -static_cast<int32_t>(claim->value) : static_cast<int32_t>(claim->value);
+        int32_t total = wish ? -claim->value : claim->value;
         const uint16_t claimed = claim->id;
         GuestPtr<uint16_t> id = GuestPtr<uint16_t>::of(claim->id);
         if (claimed >= 0x8000)
@@ -234,7 +234,7 @@ namespace mm
                 break;
             ++id;
         } while (*id != 0);
-        return total < 0 ? 0u : static_cast<uint32_t>(total);
+        return total < 0 ? 0 : total;
     }
 
     // Picks the building's claim: each claim of its type's list weighs its value among the nearby buildings
@@ -244,8 +244,7 @@ namespace mm
     void BldgClaims_Pick(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj)
     {
         port::GuestFrame<0x40> frame;
-        const uint32_t sp = frame.ptr().address;
-        const GuestPtr<uint8_t> weights{sp};
+        const GuestPtr<uint8_t> weights = frame.local<uint8_t>(0);
         const GuestPtr<TileRect> rect = frame.local<TileRect>(0x30);
         const GuestPtr<ClaimEntry> claims = Claim_GetList(btype->claimB);
         const int x0 = xOf(obj->tile), z0 = zOf(obj->tile), x1 = x0 + btype->size, z1 = z0 + btype->size;
@@ -254,7 +253,7 @@ namespace mm
         for (GuestPtr<ClaimEntry> entry = claims; entry->id != 0; ++entry, ++k)
         {
             if (entry->id == kRoadClaim)
-                weights[k] = obj->entranceTile == kNoTile ? static_cast<uint8_t>(entry->value) : 0;
+                weights[k] = obj->entranceTile == kNoTile ? entry->value : 0;
             else
             {
                 const int reach = entry->reach;
@@ -262,7 +261,7 @@ namespace mm
                 rect->z0 = z0 - reach;
                 rect->x1 = x1 + reach;
                 rect->z1 = z1 + reach;
-                weights[k] = static_cast<uint8_t>(BldgClaims_CountNearby(btype, city, entry, rect));
+                weights[k] = BldgClaims_CountNearby(btype, city, entry, rect);
             }
             sum += weights[k];
         }
@@ -361,7 +360,7 @@ namespace mm
         uint32_t claimValue(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj, GuestPtr<ClaimEntry> entry, GuestPtr<TileRect> rect)
         {
             if (entry->id == kRoadClaim)
-                return obj->entranceTile == kNoTile ? entry->value : 0u;
+                return obj->entranceTile == kNoTile ? entry->value : 0;
             const int reach = entry->reach;
             const int x = xOf(obj->tile), z = zOf(obj->tile);
             rect->x0 = x - reach;
@@ -420,11 +419,11 @@ namespace mm
                 claimMet(btype, city, obj);
             }
             else
-                obj->claimTimer = static_cast<uint8_t>(value);
+                obj->claimTimer = value;
         }
         else if (timer < value)
         {
-            obj->claimTimer = static_cast<uint8_t>(value);
+            obj->claimTimer = value;
             if ((obj->flags & object_flag::kNeedPartlyMet) != 0 && value == claim->value)
                 obj->flags &= ~object_flag::kNeedPartlyMet;
         }
@@ -450,14 +449,14 @@ namespace mm
             uint32_t id = entry->id;
             if (id >= 0x8000)
                 id -= 0x7FC0;
-            return (globals::claimTallies.as<uint32_t>() + static_cast<int32_t>(entry->wish + 2u * id)).as<ClaimTally>();
+            return (globals::claimTallies.as<uint32_t>() + (entry->wish + 2 * id)).as<ClaimTally>();
         };
         sdk::memset(globals::claimTallies, 0, 0x300);
         const GuestPtr<ClaimEntry> claims = Claim_GetList(btype->claimB);
         uint32_t k = 0;
         for (GuestPtr<ClaimEntry> entry = claims; entry->id != 0; ++entry, ++k)
         {
-            weights[k] = static_cast<uint8_t>(claimValue(btype, city, obj, entry, rect));
+            weights[k] = claimValue(btype, city, obj, entry, rect);
             if (weights[k] != 0)
                 slotOf(entry)->own = 1;
         }
@@ -524,13 +523,13 @@ namespace mm
             }
         }
         uint32_t bestId = 0, bestFlag = 0, bestMeters = 0, bestWeights = 0;
-        for (uint32_t i = 0; i < 192u; ++i)
+        for (uint32_t i = 0; i < 192; ++i)
         {
             const GuestPtr<ClaimTally> slot = globals::claimTallies + i;
             if (slot->own == 0 || bestMeters >= slot->meters)
                 continue;
             bestId = i >> 1;
-            bestFlag = i & 1u;
+            bestFlag = i & 1;
             bestWeights = slot->weight;
             bestMeters = slot->meters;
         }
@@ -543,11 +542,11 @@ namespace mm
         {
             const uint32_t average = bestMeters / bestWeights;
             uint32_t step = limits->step;
-            if (static_cast<uint32_t>(obj->claimTimer) >= step * 10u)
-                step = obj->claimTimer / 10u;
+            if (obj->claimTimer >= step * 10)
+                step = obj->claimTimer / 10;
             const uint32_t meter = obj->claimMeter;
-            const auto halfStep = static_cast<uint16_t>(static_cast<int32_t>(step) >> 1);
-            if (average >= meter * 2u || static_cast<int32_t>(average - (step >> 1)) >= static_cast<int32_t>(meter))
+            const auto halfStep = static_cast<int32_t>(step) >> 1;
+            if (average >= meter * 2 || static_cast<int32_t>(average - (step >> 1)) >= static_cast<int32_t>(meter))
                 obj->claimMeter += halfStep;
             else if (average + step < meter)
                 obj->claimMeter -= halfStep;
@@ -560,7 +559,7 @@ namespace mm
         {
             if (entry->id != bestId || entry->wish != bestFlag)
                 continue;
-            obj->claimSlot = static_cast<uint8_t>(index);
+            obj->claimSlot = index;
             obj->claimTimer = weights[index];
             if (entry->wish == 0 && obj->claimTimer != entry->value)
                 obj->flags |= object_flag::kNeedPartlyMet;
@@ -663,7 +662,7 @@ namespace mm
             return 0;
         wants->index[wants->count].offset = wants->wordsUsed;
         wants->index[wants->count].held = eventId;
-        wants->data[wants->wordsUsed] = static_cast<uint32_t>(value);
+        wants->data[wants->wordsUsed] = value;
         ++wants->count;
         ++wants->wordsUsed;
         return 1;
@@ -678,7 +677,7 @@ namespace mm
             if (wants->index[i].held != eventId)
                 continue;
             const uint32_t offset = wants->index[i].offset;
-            if (wants->data[offset] != static_cast<uint32_t>(value))
+            if (wants->data[offset] != value)
                 continue;
             for (uint32_t j = offset; j + 1 < 256; ++j)
                 wants->data[j] = wants->data[j + 1];
@@ -784,24 +783,24 @@ namespace mm
     void WantsWin_FormatLine(GuestPtr<WantsWin> wants, GuestPtr<CityScene> city, int index, GuestPtr<char> out)
     {
         const GuestPtr<WantsIndex> entry = GuestPtr<WantsIndex>::of(wants->index[0]) + index;
-        const GuestPtr<Want> want{(GuestPtr<uint32_t>::of(wants->data[0]) + entry->offset).address};
+        const GuestPtr<uint32_t> words = GuestPtr<uint32_t>::of(wants->data[0]) + entry->offset;
+        const GuestPtr<Want> want = words.as<Want>();
         if (entry->held != 0)
         {
-            Words_LoadForWants(city, static_cast<int16_t>(entry->held), port::load<int32_t>(want.address), out); // its first word
+            Words_LoadForWants(city, static_cast<int16_t>(entry->held), words[0], out);
             return;
         }
         const GuestPtr<Family> family = Family_Get(want->family, 0);
         const GuestPtr<char> claimLine = Claim_GetLine(globals::buildingType(family->homeType)->claimB, want->claimSlot);
         const GuestPtr<FamilyMember> member = GuestPtr<FamilyMember>::of(family->members[0]) + want->member;
-        sdk::sprintf(out, globals::kWantsTextLine, GuestPtr<char>::of(member->givenName[0]).address,
-                     GuestPtr<char>::of(member->surname[0]).address, claimLine);
+        sdk::sprintf(out, globals::kWantsTextLine, GuestPtr<char>::of(member->givenName[0]), GuestPtr<char>::of(member->surname[0]), claimLine);
     }
 
     // The residents' wants window (the notebook) for one frame. While the city walks the wants are pruned (Wants_Prune) and that is
-    // all. Opening takes the HUD and the applicants panel off, slides the window model's matrix in over 10 frames, plays the model,
+    // all. Opening takes the people, the cursor and the applicants panel off, slides the window model's matrix in over 10 frames, plays the model,
     // and after 25 frames makes the four text boxes (two lines of the wants page, two page numbers) and fills them. Triangle or
     // Cross closes it, left and right turn the page: the time moves by 6 a frame, and when its whole part is 60 the page moves and
-    // the four boxes are refilled. Closing plays the model back, slides the matrix back, gives the HUD and the panel back and pops
+    // the four boxes are refilled. Closing plays the model back, slides the matrix back, gives them all back and pops
     // the city mode. textsShown is set while the window waits for input.
     void WantsWin_Update(GuestPtr<WantsWin> wants, GuestPtr<CityScene> city)
     {
@@ -817,7 +816,7 @@ namespace mm
         port::GuestFrameOf<Locals> frame;
         const auto box = [wants](int i) { return wants->texts[i]; };
         const auto model = [wants]() { return wants->model; };
-        if (CityScene_GetMode(city) != 8)
+        if (CityScene_GetMode(city) != city_mode::kNotebook)
         {
             Wants_Prune(wants, city);
             return;
@@ -858,8 +857,8 @@ namespace mm
             wants->animTime = 0.0f;
             wants->state = kOpening;
             wants->textsShown = 0;
-            city->hudVisible[1] = 0;
-            city->hudVisible[2] = 0;
+            city->shown[city_part::kPeople] = 0;
+            city->shown[city_part::kCursor] = 0;
             applicantsEnabled(0);
             Sound_PlaySe(se::kOpen, 0, kOwnPitch, 0.0f, 0.0f);
             return;
@@ -896,7 +895,7 @@ namespace mm
         }
         case kReading:
         {
-            if ((Pad_Pressed(0) & pad::kTriangle) != 0u || (Pad_Pressed(0) & pad::kCross) != 0u)
+            if ((Pad_Pressed(0) & pad::kTriangle) != 0 || (Pad_Pressed(0) & pad::kCross) != 0)
             {
                 wants->state = kClosing;
                 wants->animTime = 25.0f;
@@ -912,7 +911,7 @@ namespace mm
                 }
                 Sound_PlaySe(se::kClose, 0, kOwnPitch, 0.0f, 0.0f);
             }
-            else if ((Pad_Held(0) & pad::kLeft) != 0u)
+            else if ((Pad_Held(0) & pad::kLeft) != 0)
             {
                 if (wants->page > 0)
                 {
@@ -921,7 +920,7 @@ namespace mm
                     wants->animTime = 120.0f;
                 }
             }
-            else if ((Pad_Held(0) & pad::kRight) != 0u)
+            else if ((Pad_Held(0) & pad::kRight) != 0)
             {
                 if (wants->page < wants->pageCount - 1)
                 {
@@ -975,8 +974,8 @@ namespace mm
             if (wants->animTime <= 0.0f)
             {
                 wants->state = kShut;
-                city->hudVisible[1] = 1;
-                city->hudVisible[2] = 1;
+                city->shown[city_part::kPeople] = 1;
+                city->shown[city_part::kCursor] = 1;
                 applicantsEnabled(1);
                 CityScene_PopMode(city);
             }

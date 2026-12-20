@@ -5,11 +5,12 @@
 #include "game_functions.h"
 #include "game_globals.h"
 #include "sdk.h"
+#include "virtuals.h"
 
 namespace mm
 {
     // The widget step moves the timer by dt and says (1) when the state is over.
-    inline int64_t widgetStep(GuestPtr<Widget> widget, float dt) { return port::callGuest<int64_t>(widget->vtable->step, widget, dt); }
+    inline int64_t widgetStep(GuestPtr<Widget> widget, float dt) { return callVirtual(widget, &WidgetVtable::step, dt); }
 
     inline GuestPtr<Camera> cityCamera(GuestPtr<TalkView> view) { return view->city->cityCamera.as<Camera>(); }
 

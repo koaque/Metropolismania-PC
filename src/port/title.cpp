@@ -99,9 +99,9 @@ namespace mm
         scene->showHint = 0;
         scene->effect = 0;
         scene->song = 0;
-        scene->pitch = static_cast<int16_t>(0);
+        scene->pitch = 0;
         scene->note = 0x3C;
-        scene->tempo = static_cast<int16_t>(0);
+        scene->tempo = 0;
         scene->codeStep = 0;
         scene->hintText = lifetime::newTextBox(30, 15, -1);
         TextBox_SetPos(scene->hintText, screen::x(140), screen::y(30), -0x100000);
@@ -259,7 +259,7 @@ namespace mm
         port::GuestFrameOf<Locals> frame;
         scene->loadProgress = globals::assetLoadCount;
         scene->loadStep = CityAssets_LoadStep();
-        const auto next = [&]() { scene->pressStep = scene->pressStep + 1; };
+        const auto next = [&]() { ++scene->pressStep; };
         const auto draw = [&]() { return Title_DrawCommon(scene, (loaded != 0 ? kLayersLoadMenu : kLayersMenu) | 1); };
         switch (scene->pressStep)
         {
@@ -361,8 +361,8 @@ namespace mm
         Packet_Draw(scene->camera.field(&Camera::packet));
         const int card = McManagerUpdate(scene->mc);
         const uint32_t mode = scene->mode;
-        const auto setMode = [&](uint32_t value) { scene->mode = static_cast<int32_t>(value); };
-        const auto next = [&]() { setMode(static_cast<uint32_t>(scene->mode) + 1u); };
+        const auto setMode = [&](uint32_t value) { scene->mode = value; };
+        const auto next = [&]() { setMode(static_cast<uint32_t>(scene->mode) + 1); };
         const auto stepLoader = [&]() {
             scene->loadProgress = globals::assetLoadCount;
             scene->loadStep = CityAssets_LoadStep();
@@ -510,7 +510,7 @@ namespace mm
         static_assert(offsetof(Locals, images) == 0x20 && sizeof(Locals) == 0x4060);
         port::GuestFrameOf<Locals> frame;
         const GuestPtr<TexImage> images = frame.at(&Locals::images);
-        const auto nextStep = [scene]() { scene->waitFrames = scene->waitFrames + 1; };
+        const auto nextStep = [scene]() { ++scene->waitFrames; };
         // A sprite from the file `name` kept in the scene's field `field`.
         const auto loadSprite = [](GuestPtr<TexSprite> &field, GuestPtr<char> name) {
             const GuestPtr<TexSprite> sprite = lifetime::create(TexSprite_Load, name, 1);
@@ -842,7 +842,7 @@ namespace mm
             A3DObject_Draw(scene->logoModel);
             const int alpha = scene->introFrame;
             scene->introFrame = alpha + 1;
-            TexSprite_SetAlpha(scene->titleSprite, static_cast<uint8_t>(alpha), 0);
+            TexSprite_SetAlpha(scene->titleSprite, alpha, 0);
             TexSprite_Draw(scene->titleSprite);
             if (scene->introFrame < 128)
                 return 0;
@@ -967,7 +967,7 @@ namespace mm
                 scene->codeStep = 0;
             else
             {
-                scene->codeStep = static_cast<uint8_t>(step + 1);
+                scene->codeStep = step + 1;
                 if (codeButton(scene->codeStep) == 0)
                 {
                     scene->showHint = 1;
@@ -1074,7 +1074,7 @@ namespace mm
                 last = i;
         if (last < 0)
             return 0;
-        const uint32_t pick = static_cast<uint32_t>(Random_TimerMix()) % static_cast<uint32_t>(last + 1);
+        const uint32_t pick = static_cast<uint32_t>(Random_TimerMix()) % (last + 1);
         scene->previewModel = globals::charParts[pick];
         scene->previewState = 0;
         scene->previewTurn = -1.4f;
@@ -1142,7 +1142,7 @@ namespace mm
         A3D_AnimateIfRoom(model, scene->previewState, scene->previewTime);
         A3DObject_UpdateMatrices(model);
         Instance_DrawModelEx(model, colour, 0, 0, 0, 0, 0, 4);
-        scene->previewTime = scene->previewTime + 2.0f;
+        scene->previewTime += 2.0f;
         if (state == 8)
         {
             if (scene->previewTime <= scene->previewEnd)
@@ -1157,12 +1157,12 @@ namespace mm
             scene->previewTime = scene->previewEnd / 5.0f;
         if (state == 1)
         {
-            scene->previewTurn = scene->previewTurn + 2.0f * scene->previewTurnStep;
+            scene->previewTurn += 2.0f * scene->previewTurnStep;
             if (!(scene->previewTurn < 1.4f))
                 scene->previewModel = null;
             return;
         }
-        scene->previewTurn = scene->previewTurn + scene->previewTurnStep;
+        scene->previewTurn += scene->previewTurnStep;
         if (scene->previewTurn < 0.0f)
             return;
         scene->previewState = 8;
@@ -1178,7 +1178,7 @@ namespace mm
     int Title_OpeningMovieStep(GuestPtr<TitleScene> scene)
     {
         const int drawn = Title_DrawCommon(scene, kLayersTitle | 1);
-        const auto next = [&]() { scene->pressStep = scene->pressStep + 1; };
+        const auto next = [&]() { ++scene->pressStep; };
         switch (scene->pressStep)
         {
         case 0:

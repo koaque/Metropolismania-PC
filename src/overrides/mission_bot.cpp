@@ -714,14 +714,14 @@ namespace mm::bot
                 if (known == introBonus.end())
                 {
                     const bool take = wouldPlace(city, type, &claims);
-                    known = introBonus.emplace(type, !take ? 0 : globals::buildingType(type)->category == 5 ? 3 : 15).first;
+                    known = introBonus.emplace(type, !take ? 0 : globals::buildingType(type)->category == category::kHome ? 3 : 15).first;
                 }
                 return friendly ? known->second : known->second / 3;
             };
             for (uint32_t i = 0; i < kNoPerson; ++i)
             {
                 const MapPerson &person = *(map->people + static_cast<int32_t>(i));
-                if (person.family == 0 || person.inside != kNoObject || person.charType == 0)
+                if (person.family == 0 || person.inside != kNoObject || person.charType == char_type::kNone)
                     continue;
                 if ((person.flags & 0x20u) != 0) // held by an event
                     continue;
@@ -830,7 +830,7 @@ namespace mm::bot
                 if (obj.type == 0 || obj.claimSlot == 0x18 || (obj.flags & 8u) != 0)
                     continue;
                 const GuestPtr<BuildingType> btype = globals::buildingType(obj.type);
-                if (btype->category == 0 || ClaimMeter_Level(obj.claimMeter) == 0)
+                if (btype->category == category::kNone || ClaimMeter_Level(obj.claimMeter) == 0)
                     continue;
                 // A wish claim counts up with what the neighbours supply (a home's claim on factories within 4 tiles is a
                 // complaint about them): no building placed meets it, so only needs are open claims here.
@@ -865,7 +865,7 @@ namespace mm::bot
             // family waiting could meet those claims brought stage 0 down from 124 residents to 71 in a month.)
             constexpr size_t kHomeClaimsOpen = 6;
             const size_t homeClaims = static_cast<size_t>(
-                std::count_if(claims.begin(), claims.end(), [](const OpenClaim &c) { return c.category == 5; }));
+                std::count_if(claims.begin(), claims.end(), [](const OpenClaim &c) { return c.category == category::kHome; }));
             // The brake: with kRiskBrake or more claims close to falling (meter level 2: about nine more new family buildings
             // and they fall, together, as the runs' collapses showed), only an applicant that meets one of them is placed,
             // ranked by how many it meets: every other placement only brings the fall nearer.
@@ -900,7 +900,7 @@ namespace mm::bot
                 }
                 for (size_t c = 0; c < claims.size(); ++c)
                 {
-                    const int32_t kind = claims[c].category >= 6 ? 0 : claims[c].category == 5 ? 2 : 1;
+                    const int32_t kind = claims[c].category >= 6 ? 0 : claims[c].category == category::kHome ? 2 : 1;
                     if (config().claimWeights[kind] <= 0 || !typeSupplies(entry.type, claims[c].id))
                         continue;
                     meets[kind] = true;
@@ -932,7 +932,7 @@ namespace mm::bot
                     for (size_t c = 0; c < claims.size() && !meetsAny; ++c)
                         meetsAny = typeSupplies(entry.type, claims[c].id);
                     const bool theme = missionShort && btype->category == wanted;
-                    const bool take = btype->category == 5 ? meets[0] || meets[1] || homeClaims <= kHomeClaimsOpen
+                    const bool take = btype->category == category::kHome ? meets[0] || meets[1] || homeClaims <= kHomeClaimsOpen
                                                            : meetsAny || theme || wantBookShop(entry.type);
                     if (!take)
                         continue;
@@ -965,18 +965,18 @@ namespace mm::bot
             // down to (the run's claim lines: everyone waits for a hospital and the police, no applicant supplies them),
             // and they come only through introductions, often a chain (a school teacher who knows the hospital): always
             // taken, so a chain is not cut at a link no claim asks for yet.
-            if (globals::buildingType(type)->category == 10)
+            if (globals::buildingType(type)->category == category::kPublic)
                 return true;
             const std::vector<OpenClaim> claims = known ? *known : openClaims(city);
             size_t homeClaims = 0;
             bool meetsOther = false, meetsAny = false;
             for (const OpenClaim &c : claims)
             {
-                homeClaims += c.category == 5 ? 1u : 0u;
+                homeClaims += c.category == category::kHome ? 1u : 0u;
                 if (!typeSupplies(type, c.id))
                     continue;
                 meetsAny = true;
-                meetsOther = meetsOther || c.category != 5;
+                meetsOther = meetsOther || c.category != category::kHome;
             }
             static const int32_t kMissionCategory[] = {-1, 1, 7, 3, 4, 5};
             const GuestPtr<StageState> stage = globals::stageState;
@@ -985,7 +985,7 @@ namespace mm::bot
             const GuestPtr<BuildingType> btype = globals::buildingType(type);
             const bool theme = wanted >= 0 && btype->category == wanted && (mission != 5 || btype->size >= 3) &&
                                CityScene_MissionProgress(city) < stage->missionTarget;
-            if (btype->category == 5)
+            if (btype->category == category::kHome)
                 return meetsOther || homeClaims <= 6 || theme;
             return meetsAny || theme;
         }
@@ -1080,7 +1080,7 @@ namespace mm::bot
                 const GuestPtr<BuildingType> placingType = globals::buildingType(applicants->entries[cursor].type);
                 const int32_t size = std::max<int32_t>(1, placingType->size);
                 // Homes complain about factories within 4 tiles (their wish claim): neither goes within 5 of the other.
-                const uint8_t avoid = placingType->category == 2 ? 5 : placingType->category == 5 ? 2 : 0;
+                const uint8_t avoid = placingType->category == category::kFactory ? 5 : placingType->category == category::kHome ? 2 : 0;
                 const int32_t before = (size - 1) / 2;
                 // A compact town: a home is safe only while every one of its needs has a supplier within reach (10 to 18
                 // tiles), so the road spots nearest an anchor come first: the claimant when meeting a claim, else the

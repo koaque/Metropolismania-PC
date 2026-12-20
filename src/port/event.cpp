@@ -20,7 +20,7 @@ namespace mm
         // An event's data begins at its kind: what is cleared when it ends and saved with the city. Its class says how long it is
         // (vtable +8).
         GuestPtr<void> eventData(GuestPtr<EventData> event) { return event.field(&EventData::kind); }
-        int eventSize(GuestPtr<EventData> event) { return port::callGuest<int>(lifetime::virtualSlot(event, 8), event); }
+        int eventSize(GuestPtr<EventData> event) { return port::callGuest<int>(virtualSlot(event, 8), event); }
 
         // A new event object of the base class (vtable 0x1BD908), its data cleared. Returns the object (0 when the allocation
         // failed, nothing is done then).
@@ -66,9 +66,9 @@ namespace mm
                 at->member = 0;
             }
         }
-        events->talks[0] = newEventObject(0x84u, true);
-        events->talks[1] = newEventObject(0x24u, false);
-        events->talks[2] = newEventObject(0x24u, false);
+        events->talks[0] = newEventObject(0x84, true);
+        events->talks[1] = newEventObject(0x24, false);
+        events->talks[2] = newEventObject(0x24, false);
         globals::eventTypesCopy = globals::eventTypes;
         const int32_t stage = globals::stageState->stage;
         if (stage >= 0)
@@ -101,8 +101,8 @@ namespace mm
     {
         const GuestPtr<EventSlot> slots = events.field(&EventMgr::slots);
         EventQueue_InsertByPriority(globals::eventQueue, slots.as<EventQueueEntry>(), 2, 0);
-        sdk::memmove(slots, (slots + 1), 4 * sizeof(EventSlot));
-        sdk::memset((slots + 4), 0, sizeof(EventSlot));
+        sdk::memmove(slots, slots + 1, 4 * sizeof(EventSlot));
+        sdk::memset(slots + 4, 0, sizeof(EventSlot));
     }
 
     // Returns every event to the queue's free level, queues the ones still in the manager's slots, frees the two talk
@@ -268,8 +268,8 @@ namespace mm
         const uint32_t claimList = row->claimList;
         if (claimList != 0)
         {
-            port::setGuestV0(static_cast<int32_t>(claimList));
-            Event_AddClaims(static_cast<int>(claimList) - 1);
+            port::setGuestV0(claimList);
+            Event_AddClaims(claimList - 1);
         }
         (*cell)->var = 1;
         const uint32_t id = row->handler;
@@ -404,7 +404,7 @@ namespace mm
             talk->days = row->days;
             talk->var = 0;
             const uint32_t id = row->handler;
-            talk->update = id == 0 ? 0u : eventHandler(id)->update;
+            talk->update = id == 0 ? 0 : eventHandler(id)->update;
             if (person)
             {
                 talk->actor.person = person->index;
@@ -470,7 +470,7 @@ namespace mm
         {
             if (Event_CheckCondition(events, city, entry.field(&EventQueueEntry::type), person) != 0)
             {
-                sdk::memmove((slots + 1), slots, 4 * sizeof(EventSlot));
+                sdk::memmove(slots + 1, slots, 4 * sizeof(EventSlot));
                 sdk::memset(slots, 0, sizeof(EventSlot));
                 entry->wait = 3;
                 events->slots[0].kind = entry->type;
@@ -503,7 +503,7 @@ namespace mm
     // first), runs its Start slot and the call returns 1.
     int Event_Trigger(GuestPtr<EventMgr> events, int16_t id, GuestPtr<CityScene> city, GuestPtr<MapPerson> person)
     {
-        const uint32_t index = static_cast<uint8_t>(id) == 6 ? 1u : 0u;
+        const uint32_t index = static_cast<uint8_t>(id) == 6 ? 1 : 0;
         uint32_t position = 0;
         const GuestPtr<uint16_t> list = globals::eventTypeIds.as<uint16_t>(), listEnd = list + globals::eventTypeCount;
         if (list < listEnd)
@@ -553,7 +553,7 @@ namespace mm
                     const GuestPtr<EventType> row = globals::eventType((*cell)->kind);
                     const uint32_t claimList = row->claimList;
                     if (claimList != 0)
-                        Event_AddClaims(static_cast<int>(claimList) - 1);
+                        Event_AddClaims(claimList - 1);
                     (*cell)->var = 1;
                     callHandler(row, &EventHandler::start, *cell, city, person.address);
                     return 1;
@@ -598,7 +598,7 @@ namespace mm
             else if (now < start || end <= now)
                 return 0;
         }
-        if (city->map->population < static_cast<int32_t>(row->population))
+        if (city->map->population < row->population)
             return 0;
         const uint32_t modules = row->modules;
         if (modules != (row->modules & Laptop_CountActive()))
@@ -607,7 +607,7 @@ namespace mm
         {
             if (row->charTypes[0] != 0)
             {
-                const uint32_t listed = level == 2 ? 1u : 4u;
+                const uint32_t listed = level == 2 ? 1 : 4;
                 bool found = false;
                 for (uint32_t i = 0; i < listed && row->charTypes[i] != 0; ++i)
                     if (row->charTypes[i] == person->charType)
@@ -618,7 +618,7 @@ namespace mm
                 if (!found)
                     return 0;
             }
-            if (row->gender != 0 && static_cast<int32_t>(row->gender) != (static_cast<int16_t>(person->flags) & person_flag::kLook) + 1)
+            if (row->gender != 0 && row->gender != (static_cast<int16_t>(person->flags) & person_flag::kLook) + 1)
                 return 0;
             if (row->friendship != 0)
             {
@@ -649,7 +649,7 @@ namespace mm
             {
                 const int tileX = sdk::fptosi(64.0f + person->x);
                 const int tileZ = sdk::fptosi(64.0f - person->z);
-                const GuestPtr<MapObject> here = Map_FindPersonObjectOnTile(city->map, person->index, static_cast<uint32_t>(tileX + (tileZ << 7)) & 0xFFFFu);
+                const GuestPtr<MapObject> here = Map_FindPersonObjectOnTile(city->map, person->index, (tileX + (tileZ << 7)) & 0xFFFF);
                 if (!here)
                     return 0;
                 const GuestPtr<BuildingType> hereType = typeOf(here);
@@ -701,16 +701,16 @@ namespace mm
                 }
             }
         }
-        if (row->prosperityTier != 0 && static_cast<int>(row->prosperityTier) - 1 != CityScene_ProsperityTier(city))
+        if (row->prosperityTier != 0 && row->prosperityTier - 1 != CityScene_ProsperityTier(city))
             return 0;
-        if (row->conductTier != 0 && static_cast<int>(row->conductTier) - 1 != CityScene_ConductTier(city))
+        if (row->conductTier != 0 && row->conductTier - 1 != CityScene_ConductTier(city))
             return 0;
-        if (row->approvalTier != 0 && static_cast<int>(row->approvalTier) - 1 != CityScene_ApprovalTier(city))
+        if (row->approvalTier != 0 && row->approvalTier - 1 != CityScene_ApprovalTier(city))
             return 0;
         const uint32_t handler = row->handler;
         if (handler == 0)
             return 1;
-        const uint32_t which = level == 2 ? 2u : row->group == 6 ? 1u : 0u;
+        const uint32_t which = level == 2 ? 2 : row->group == 6 ? 1 : 0;
         const uint32_t check = eventHandler(handler)->check;
         if (check == 0)
             return 1;
@@ -741,7 +741,7 @@ namespace mm
         {
             const GuestPtr<EventSlot> last = events.field(&EventMgr::slots) + 4;
             if (slot < last)
-                sdk::memmove(slot, (slot + 1), (static_cast<int32_t>(last.address - slot.address) >> 5) << 5);
+                sdk::memmove(slot, slot + 1, (last - slot) * sizeof(EventSlot));
             sdk::memset(last, 0, sizeof(EventSlot));
         }
 
@@ -770,20 +770,19 @@ namespace mm
         const GuestPtr<EventType> types = globals::eventTypes;
         const int32_t minute = city->clock / 60;
         const uint32_t counter = events->minute;
-        if (static_cast<uint32_t>(minute) == counter)
+        if (minute == counter)
             return;
         const GuestPtr<GuestPtr<EventData>> cellA = GuestPtr<GuestPtr<EventData>>::of(events->talks[0]);
         const GuestPtr<GuestPtr<EventData>> cellB = GuestPtr<GuestPtr<EventData>>::of(events->talks[1]);
         const auto talkKind = [&](GuestPtr<GuestPtr<EventData>> cell) { return (*cell)->kind; };
         port::GuestFrame<0x90> frame;
-        const uint32_t ctx = frame.ptr().address;
         // The tests handed to the queue's moves, where the original kept them in its frame.
-        const GuestPtr<EventTest> outOfRank{ctx + 0x60u}, inRankLevel{ctx + 0x68u}, inRank{ctx + 0x78u}, dueLevel{ctx + 0x80u},
-            due{ctx + 0x8Cu};
-        if (!((static_cast<uint32_t>(minute) & 0xFFFFu) < counter))
+        const GuestPtr<EventTest> outOfRank = frame.local<EventTest>(0x60), inRankLevel = frame.local<EventTest>(0x68);
+        const GuestPtr<EventTest> inRank = frame.local<EventTest>(0x78), dueLevel = frame.local<EventTest>(0x80), due = frame.local<EventTest>(0x8C);
+        if (!((static_cast<uint32_t>(minute) & 0xFFFF) < counter))
         {
             // The same day: the counter follows the clock; on the hour a second event may start.
-            events->minute = static_cast<uint16_t>(minute);
+            events->minute = minute;
             if (events->minute % 60 == 0 && talkKind(cellB) == 0)
             {
                 const uint8_t running = talkKind(cellA);
@@ -793,12 +792,12 @@ namespace mm
         }
         else
         {
-            events->minute = static_cast<uint16_t>(minute);
+            events->minute = minute;
             const uint32_t rank = events->rank;
             if (static_cast<int32_t>(rank) < CityScene_PopulationRank(city))
             {
-                events->rank = static_cast<uint8_t>(CityScene_PopulationRank(city));
-                const auto mask = [&] { return static_cast<int32_t>(1u << ((events->rank - 1u) & 0x1Fu)); };
+                events->rank = CityScene_PopulationRank(city);
+                const auto mask = [&] { return 1u << ((events->rank - 1) & 0x1F); };
                 outOfRank->types = types;
                 outOfRank->ranks = mask();
                 for (int bucket = 0; bucket < 4; ++bucket)
@@ -830,7 +829,7 @@ namespace mm
             const GuestPtr<EventSlot> slotsEnd = events.field(&EventMgr::slots) + 5;
             for (GuestPtr<EventSlot> slot = events.field(&EventMgr::slots); slot->kind != 0 && slot < slotsEnd;)
             {
-                const int8_t left = static_cast<int8_t>(slot->stage - 1);
+                const int8_t left = slot->stage - 1;
                 slot->stage = left;
                 if (left > 0)
                 {
@@ -849,7 +848,7 @@ namespace mm
                 const int8_t counted = talkB->days;
                 if (counted > 0)
                 {
-                    talkB->days = static_cast<int8_t>(counted - 1);
+                    talkB->days = counted - 1;
                     if (static_cast<int8_t>(counted - 1) <= 0)
                         Event_Finish(events, city, 1);
                 }
@@ -872,7 +871,7 @@ namespace mm
                     if (now->kind == 0)
                     {
                         const GuestPtr<EventSlot> first = events.field(&EventMgr::slots);
-                        for (GuestPtr<EventSlot> slot = first + 4; !(slot < first); slot = slot - 1)
+                        for (GuestPtr<EventSlot> slot = first + 4; !(slot < first); --slot)
                         {
                             const uint8_t kind = slot->kind;
                             if (kind == 0 || slot->joined[4].family == 0)
@@ -884,7 +883,7 @@ namespace mm
                             now->days = row->days;
                             now->var = 0;
                             const uint32_t handler = row->handler;
-                            now->update = handler == 0 ? 0u : eventHandler(handler)->update;
+                            now->update = handler == 0 ? 0 : eventHandler(handler)->update;
                             // The slot's persons and joined residents become the actors.
                             GuestPtr<ActorRef> actor = cellA->field(&EventData::actor);
                             for (GuestPtr<MemberId> from = slot.field(&EventSlot::familyA).as<MemberId>(); from < (slot + 1).as<MemberId>(); ++from, ++actor)
@@ -906,7 +905,7 @@ namespace mm
                 const int8_t counted = talkA->days;
                 if (counted > 0)
                 {
-                    talkA->days = static_cast<int8_t>(counted - 1);
+                    talkA->days = counted - 1;
                     if (static_cast<int8_t>(counted - 1) <= 0)
                         Event_Finish(events, city, 0);
                 }
@@ -965,10 +964,10 @@ namespace mm
             {
                 // A type new to the saved game goes into the queue and the numbers from its index up shift.
                 const uint32_t rank = events->rank;
-                const uint32_t mask = rank == 0 ? 0u : 1u << ((rank - 1u) & 0x1Fu);
+                const uint32_t mask = rank == 0 ? 0 : 1u << ((rank - 1) & 0x1F);
                 const uint32_t rankMask = record->ranks;
                 uint32_t level = 6;
-                if ((rankMask & mask & 0xFFu) == 0)
+                if ((rankMask & mask & 0xFF) == 0)
                 {
                     if ((mask & 0xFFu) < rankMask)
                         level = 5;
@@ -980,7 +979,7 @@ namespace mm
                         level = 3;
                 }
                 const GuestPtr<EventQueueEntry> entry = frame.local<EventQueueEntry>(0x8C);
-                entry->type = static_cast<uint8_t>(index);
+                entry->type = index;
                 entry->wait = record->wait;
                 EventQueue_InsertByPriority(queue, entry, level, 0);
                 for (uint32_t i = 0; i < 2; ++i)
@@ -988,13 +987,13 @@ namespace mm
                     const GuestPtr<EventData> talk = talkAt(i);
                     const uint32_t kind = talk->kind;
                     if (kind != 0 && static_cast<int32_t>(kind) >= index)
-                        talk->kind = static_cast<uint8_t>(kind + 1);
+                        talk->kind = kind + 1;
                 }
                 for (GuestPtr<EventSlot> slot = slots; slot->kind != 0 && slot < slotsEnd; ++slot)
-                    if (static_cast<int32_t>(slot->kind) >= index)
+                    if (slot->kind >= index)
                         ++slot->kind;
                 for (GuestPtr<EventQueueEntry> at = queueStart(), end = queueEnd(); at < end; ++at)
-                    if (static_cast<int32_t>(at->type) >= index)
+                    if (at->type >= index)
                         ++at->type;
                 ++record;
                 ++index;
@@ -1012,7 +1011,7 @@ namespace mm
                 bool removed = false;
                 for (GuestPtr<EventSlot> slot = slots; slot->kind != 0 && slot < slotsEnd; ++slot)
                 {
-                    if (static_cast<int32_t>(slot->kind) != index)
+                    if (slot->kind != index)
                         continue;
                     dropSlot(events, slot);
                     removed = true;
@@ -1022,7 +1021,7 @@ namespace mm
                 {
                     const GuestPtr<EventQueueEntry> end = bucketBegin(queue, bucket + 1);
                     for (GuestPtr<EventQueueEntry> at = bucketBegin(queue, bucket); at < end; ++at)
-                        if (static_cast<int32_t>(at->type) == index)
+                        if (at->type == index)
                         {
                             EventQueue_RemoveAt(queue, bucket, at);
                             removed = true;
@@ -1035,13 +1034,13 @@ namespace mm
                 const GuestPtr<EventData> talk = talkAt(i);
                 const uint32_t kind = talk->kind;
                 if (kind != 0 && index < static_cast<int32_t>(kind))
-                    talk->kind = static_cast<uint8_t>(kind - 1);
+                    talk->kind = kind - 1;
             }
             for (GuestPtr<EventSlot> slot = slots; slot->kind != 0 && slot < slotsEnd; ++slot)
-                if (index < static_cast<int32_t>(slot->kind))
+                if (index < slot->kind)
                     --slot->kind;
             for (GuestPtr<EventQueueEntry> at = queueStart(), end = queueEnd(); at < end; ++at)
-                if (index < static_cast<int32_t>(at->type))
+                if (index < at->type)
                     --at->type;
             ++saved;
             changed = true;
@@ -1064,9 +1063,9 @@ namespace mm
                 continue;
             const GuestPtr<EventType> row = globals::eventType(kind);
             const uint32_t handler = row->handler;
-            talk->update = handler == 0 ? 0u : eventHandler(handler)->update;
+            talk->update = handler == 0 ? 0 : eventHandler(handler)->update;
             if (i == 0 && talkAt(0)->var != 0 && row->claimList != 0)
-                Event_AddClaims(static_cast<int>(row->claimList) - 1);
+                Event_AddClaims(row->claimList - 1);
         }
     }
 
@@ -1079,7 +1078,7 @@ namespace mm
         if (File_Open(file, globals::kPathEventBin) >= 0)
         {
             const uint32_t size = File_Seek(file, 0, 2, 0);
-            globals::eventTypeCount = size / 76u;
+            globals::eventTypeCount = size / 76;
             const uint32_t count = globals::eventTypeCount;
             globals::eventTypes = sdk::mw_NewArray(count * static_cast<uint32_t>(sizeof(EventType))).as<EventType>();
             File_Seek(file, 0, 0, 0);
@@ -1135,7 +1134,7 @@ namespace mm
         const GuestPtr<char> name = GuestPtr<char>::of(family->members[entry->memberB].surname);
         const int length = sdk::strlen(globals::eventTextBuffer);
         const int nameLength = sdk::strlen(name);
-        if (static_cast<uint32_t>(length + nameLength) < 25u)
+        if (static_cast<uint32_t>(length + nameLength) < 25)
             sdk::strcpy(globals::eventTextBuffer + length, name);
         else
         {
@@ -1196,12 +1195,11 @@ namespace mm
             if (list->family == 0)
             {
                 const uint32_t checkType = type->handler;
-                const uint32_t descriptor = checkType != 0 ? eventHandler(checkType).address : 0u;
-                const uint32_t check = descriptor != 0 ? GuestPtr<EventHandler>{descriptor}->answer : 0u;
-                if (check == 0)
+                const GuestPtr<EventHandler> handler = checkType != 0 ? eventHandler(checkType) : null;
+                if (!handler || handler->answer == 0)
                 {
-                    list->family = static_cast<uint16_t>(family);
-                    list->member = static_cast<uint16_t>(index);
+                    list->family = family;
+                    list->member = index;
                     return 2;
                 }
                 const GuestPtr<EventData> probe = events->talks[2];
@@ -1210,8 +1208,8 @@ namespace mm
                 probe->actor.family = entry->familyB;
                 probe->actor.member = entry->memberB;
                 frame->asked = *globals::kNoActor;
-                frame->asked.family = static_cast<uint16_t>(family);
-                frame->asked.member = static_cast<uint16_t>(index);
+                frame->asked.family = family;
+                frame->asked.member = index;
                 const uint32_t function = eventHandler(type->handler)->answer;
                 if (port::callGuest<int64_t>(function, probe, city, frame.at(&Locals::asked), 0) == 0)
                     result = 0;
@@ -1244,8 +1242,7 @@ namespace mm
         const int8_t own = priority(entry->type);
         while (slot < end && priority(slot->type) < own)
             ++slot;
-        const int bytes = static_cast<int32_t>((entries + queue->starts[8]).address - slot.address) / 2 * 2;
-        sdk::memmove((slot + 1), slot, bytes);
+        sdk::memmove(slot + 1, slot, (entries + queue->starts[8] - slot) * sizeof(EventQueueEntry));
         slot->type = entry->type;
         slot->wait = entry->wait;
         for (int b = bucket + 1; b < 9; ++b)
@@ -1256,9 +1253,8 @@ namespace mm
     // counted from the entry) and the starts of buckets `bucket` + 1 to 8 move back one (the last is the count).
     void EventQueue_RemoveAt(GuestPtr<EventQueue> queue, int bucket, GuestPtr<EventQueueEntry> entry)
     {
-        const uint32_t end = (GuestPtr<EventQueueEntry>::of(queue->entries[0]) + queue->starts[8]).address;
-        const int32_t bytes = end - entry.address;
-        sdk::memmove(entry, (entry + 1), (bytes / 2) * 2);
+        const GuestPtr<EventQueueEntry> end = GuestPtr<EventQueueEntry>::of(queue->entries[0]) + queue->starts[8];
+        sdk::memmove(entry, entry + 1, (end - entry) * sizeof(EventQueueEntry));
         for (int i = bucket + 1; i < 9; ++i)
             --queue->starts[i];
     }
@@ -1280,7 +1276,6 @@ namespace mm
                 while (place < end && priority(types, place->type) < prio)
                     ++place;
             };
-            const auto entries = [](GuestPtr<EventQueueEntry> a, GuestPtr<EventQueueEntry> b) { return static_cast<int32_t>(a.address - b.address) / 2; };
             int32_t moved = 0;
             if (from < to)
             {
@@ -1294,7 +1289,7 @@ namespace mm
                         continue;
                     }
                     findPlace(priority(types, type));
-                    sdk::memmove(source, (source + 1), 2 * (entries(place, source) - 1));
+                    sdk::memmove(source, source + 1, 2 * ((place - source) - 1));
                     (place - 1)->type = type;
                     (place - 1)->wait = wait;
                     ++moved;
@@ -1310,7 +1305,7 @@ namespace mm
                 if (!test(eventRecord(types, type), wait))
                     continue;
                 findPlace(priority(types, type));
-                sdk::memmove((place + 1), place, 2 * entries(source, place));
+                sdk::memmove(place + 1, place, 2 * (source - place));
                 place->type = type;
                 place->wait = wait;
                 ++place;
@@ -1462,7 +1457,7 @@ namespace mm
             const GuestPtr<MapPerson> person = map->people + actor->person;
             const int z = sdk::fptosi(64.0f - person->z);
             const int x = sdk::fptosi(64.0f + person->x);
-            const uint32_t tile = (static_cast<uint32_t>(x) + (static_cast<uint32_t>(z) << 7)) & 0xFFFFu;
+            const uint32_t tile = (static_cast<uint32_t>(x) + (static_cast<uint32_t>(z) << 7)) & 0xFFFF;
             if (!Map_FindPersonObjectOnTile(map, person->index, tile))
                 return 0;
         }
@@ -1608,7 +1603,7 @@ namespace mm
         const GuestPtr<MapPerson> person = city->map->people + actor->person;
         const int z = sdk::fptosi(64.0f - person->z);
         const int x = sdk::fptosi(64.0f + person->x);
-        const GuestPtr<MapObject> object = Map_FindPersonObjectOnTile(city->map, person->index, static_cast<uint32_t>(x + (z << 7)) & 0xFFFFu);
+        const GuestPtr<MapObject> object = Map_FindPersonObjectOnTile(city->map, person->index, static_cast<uint32_t>(x + (z << 7)) & 0xFFFF);
         if (!object)
             return 0;
         return CityScene_StartTalk(city, 0, object->id, person->index, 2);
@@ -1637,8 +1632,8 @@ namespace mm
     // Shows notice 1 and closes on Cross (0x40).
     void PartyPopup_Update(GuestPtr<PartyPopup>, GuestPtr<CityScene> city)
     {
-        Notice_Show(city->notice, 1);
-        if ((Pad_Pressed(4) & pad::kCross) != 0)
+        Notice_Show(city->notice, notice_text::kLastDay);
+        if ((Pad_Pressed(pad_focus::kAfterTalk) & pad::kCross) != 0)
             CityScene_PopMode(city);
     }
 

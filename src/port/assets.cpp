@@ -179,7 +179,7 @@ namespace mm
     namespace
     {
         // A character part's model: the model's struct and 0x10 bytes more.
-        GuestPtr<A3DObject> newCharPartModel() { return lifetime::createSized(0x70u, CharPartModel_ctor); }
+        GuestPtr<A3DObject> newCharPartModel() { return lifetime::createSized(0x70, CharPartModel_ctor); }
     }
 
     // Loads DATA\A3D\CHAR.A3D: 81 character part models into the table at 0x1F3B90 (the model being filled is kept in 0x1BDB58;
@@ -255,7 +255,7 @@ namespace mm
     int CityAssets_LoadStep()
     {
         const uint32_t load = globals::assetLoadsDone;
-        if (load >= 6u)
+        if (load >= 6)
             return 0;
         switch (load)
         {
@@ -268,7 +268,7 @@ namespace mm
             globals::assetLoadIndex = 0;
             globals::assetLoadsDone = done + 1;
             globals::assetLoadCount = 0;
-            for (uint32_t slot = 0; slot < 83u; ++slot)
+            for (uint32_t slot = 0; slot < 83; ++slot)
                 globals::charParts[slot] = null;
             break;
         }

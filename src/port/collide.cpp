@@ -48,7 +48,7 @@ namespace mm
                     *hit = frame->crossing;
                 }
             }
-            index += 12u;
+            index += 12;
         }
         return nearest == 100.0f ? 0 : 1;
     }
@@ -87,7 +87,7 @@ namespace mm
                     *hit = frame->crossing;
                 }
             }
-            index += 12u;
+            index += 12;
         }
         return *distance == 100.0f ? 0 : 1;
     }

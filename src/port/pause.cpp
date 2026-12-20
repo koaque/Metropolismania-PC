@@ -197,7 +197,7 @@ namespace mm
         const int32_t waiting = pause->pendingChoice;
         pause->pendingChoice = -1;
         ListMenu_ScrollTo(list(), waiting != -1 ? waiting : newest);
-        for (uint32_t i = 0; i < 16u; ++i)
+        for (uint32_t i = 0; i < 16; ++i)
             pause->slotTexts[i].text[0] = 0;
     }
 
@@ -221,9 +221,9 @@ namespace mm
         const GuestPtr<TextBox> message = pause->message;
         if (choice == kNo || choice == kCancelled)
         {
-            Pad_TakeFocus(1, 0x10);
+            Pad_TakeFocus(pad_focus::kPanel, pad::kTriangle);
             PauseMenu_Reset(pause);
-            Pad_ReleaseFocus(1);
+            Pad_ReleaseFocus(pad_focus::kPanel);
             TextBox_SetText(message, globals::kPauseEmptyText, 0);
             TextBox_SetPos(message, screen::x(160), screen::y(80), -0x100000);
             pause->state = kPicksSlot;
@@ -249,7 +249,7 @@ namespace mm
     int PauseMenu_StateSave(GuestPtr<PauseMenu> pause, GuestPtr<CityScene> city)
     {
         const auto mc = [pause]() { return pause->mc; };
-        const auto nextStep = [pause]() { pause->waitFrames = pause->waitFrames + 1; };
+        const auto nextStep = [pause]() { ++pause->waitFrames; };
         // Steps 1 and 7: the folder is ready (1, on to the next step) or the attempt failed (2, start over and answer 1).
         const auto folderStep = [&](GuestPtr<char> name, int create) {
             const int result = SaveFile_PrepareDir(mc(), pause->cardPort, name, create);
@@ -338,7 +338,7 @@ namespace mm
         const auto mc = [pause]() { return pause->mc; };
         const auto menu = [pause]() { return pause->mainMenu; };
         const auto message = [pause]() { return pause->message; };
-        const auto nextStep = [pause]() { pause->waitFrames = pause->waitFrames + 1; };
+        const auto nextStep = [pause]() { ++pause->waitFrames; };
         switch (pause->waitFrames)
         {
         case 0:
@@ -354,9 +354,9 @@ namespace mm
             const int32_t choice = *choiceAt;
             if (choice == kNo || choice == kCancelled)
             {
-                Pad_TakeFocus(1, 0x10);
+                Pad_TakeFocus(pad_focus::kPanel, pad::kTriangle);
                 PauseMenu_Reset(pause);
-                Pad_ReleaseFocus(1);
+                Pad_ReleaseFocus(pad_focus::kPanel);
                 pause->state = kPicksSlot;
                 return;
             }
@@ -537,7 +537,7 @@ namespace mm
         {
             pause->saveSlot = McManager_GetSaveFolder(mc(), choice, pause.field(&PauseMenu::cardPort));
             TextBox_SetPos(message(), screen::x(92), screen::y(50), -0x100000);
-            TextBox_SetText(message(), GuestPtr<char>{(GuestPtr<PauseSlotText>::of(pause->slotTexts[0]) + choice).address}, 0);
+            TextBox_SetText(message(), (GuestPtr<PauseSlotText>::of(pause->slotTexts[0]) + choice).as<char>(), 0);
             TextBox_AppendText(message(), globals::kPauseTextOverwrite, 0);
             ListMenu_ClearItem(main(), -1);
             ListMenu_ScrollTo(main(), 0);
@@ -551,10 +551,10 @@ namespace mm
     }
 
     // One frame of the pause menu. The start makes its parts (the main list of three items, mainMenu, the slot list of sixteen
-    // (slotMenu), the memory card manager (mc), the message box (message) and the save header (saveTitle)) and hides the city's HUD;
+    // (slotMenu), the memory card manager (mc), the message box (message) and the save header (saveTitle)) and hides the people and the cursor;
     // the window slides in (openTime up by 10 to 120) and the main list offers to resume, save or quit. Saving shows the "checking
     // memory card" text until the manager is idle, then the slots. Resuming slides out (openTime down by 10) and, with the manager
-    // idle, frees the parts, shows the HUD again and pops the city mode. Quitting counts the city's fadeLevel up by 2 to 128 and then
+    // idle, frees the parts, shows the people and the cursor again and pops the city mode. Quitting counts the city's fadeLevel up by 2 to 128 and then
     // does the same; the result is 1 then, else 0.
     int PauseMenu_Update(GuestPtr<PauseMenu> pause, GuestPtr<CityScene> city)
     {
@@ -578,7 +578,7 @@ namespace mm
             ListMenu_SetItemText(main(), globals::kPauseTextSave, -1);
             ListMenu_SetItemText(main(), globals::kPauseTextQuit, -1);
         };
-        // Frees the four parts, shows the HUD again and pops the city's mode (sliding out also puts the state back to the start;
+        // Frees the four parts, shows the people and the cursor again and pops the city's mode (sliding out also puts the state back to the start;
         // quitting leaves it).
         const auto close = [&](bool resetState) {
             if (main())
@@ -601,8 +601,8 @@ namespace mm
                 TextBox_dtor(message(), 1);
                 pause->message = null;
             }
-            city->hudVisible[1] = 1;
-            city->hudVisible[2] = 1;
+            city->shown[city_part::kPeople] = 1;
+            city->shown[city_part::kCursor] = 1;
             applicantsEnabled(1);
             if (resetState)
                 pause->state = kStarts;
@@ -621,8 +621,8 @@ namespace mm
             pause->mc = lifetime::create(McManager_ctor);
             McManager_ClearSlots(mc());
             pause->message = lifetime::newTextBox(20, 5, -1);
-            city->hudVisible[1] = 0;
-            city->hudVisible[2] = 0;
+            city->shown[city_part::kPeople] = 0;
+            city->shown[city_part::kCursor] = 0;
             applicantsEnabled(0);
             McManager_BuildSaveTitle(mc(), city, GuestPtr<SaveTitle>::of(pause->saveTitle));
             pause->state = kSlidesIn;

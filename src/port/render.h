@@ -159,14 +159,20 @@ namespace mm::packet
             putFloats(stq[i], kST[i][0], kST[i][1], 1.0f, 0.0f);
     }
 
-    // A terrain pass's parameters as the layers set them up: the colour scale, TEX0 (two words), the output offset 0x68,
+    // TEX0 as VU1 gets it: the value and two empty words.
+    inline void putTex0(uint32_t (&field)[4], const Tex0 &t)
+    {
+        const uint64_t value = packTex0(t);
+        putWords(field, {static_cast<uint32_t>(value), static_cast<uint32_t>(value >> 32), 0, 0});
+    }
+
+    // A terrain pass's parameters as the layers set them up: the colour scale, the texture, the output offset 0x68,
     // the GIF tag (26 loops of TEX0_1, PRIM, then ST, RGBAQ, XYZF2 four times), PRIM and the two-strip texture
     // coordinates. The mask is the caller's.
-    inline void putPassParams(TerrainPassParams &params, std::initializer_list<float> colour, uint32_t tex0Low, uint32_t tex0High,
-                              uint32_t prim)
+    inline void putPassParams(TerrainPassParams &params, const Vec4 &colour, const Tex0 &texture, uint32_t prim)
     {
-        putFloats(addressOf(params.colour), colour);
-        putWords(params.tex0, {tex0Low, tex0High, 0u, 0u});
+        params.colour = colour;
+        putTex0(params.tex0, texture);
         putWords(params.outputOffset, {0x68u, 0u, 0u, 0u});
         putWords(params.gifTag, {0x801Au, 0xE0000000u, 0x41241206u, 0x00412412u});
         putWords(params.prim, {prim, 0u, 0u, 0u});
