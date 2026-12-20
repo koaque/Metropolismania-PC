@@ -678,14 +678,7 @@ namespace mm
                     frame->middle.x = worldX(xOf(tile)) + size / 2.0f;
                     frame->self.z = person->z;
                     frame->middle.z = worldZ(zOf(tile)) - size / 2.0f;
-                    vf(4) = load(frame.at(&Locals::self));
-                    vf(5) = load(frame.at(&Locals::middle));
-                    set(vf(6), sub(vf(5), vf(4)), XYZW);
-                    set(vf(7), mul(vf(6), vf(6)), XYZ);
-                    set(vf(8), add(vf(7), lane(vf(7), 2)), X);
-                    q() = sqrtQ(x(vf(8)));
-                    set(vf(9), add(vf(0), _mm_set1_ps(q())), XYZW);
-                    store(frame.at(&Locals::distance), vf(9));
+                    groundDistance(frame.at(&Locals::distance), frame.at(&Locals::self), frame.at(&Locals::middle));
                     if (frame->distance.x < 8.0f)
                         return 0;
                     break;

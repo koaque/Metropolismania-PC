@@ -1645,14 +1645,8 @@ namespace mm
         listener[1].y = toFloat(level * 6);
         rawTarget->y = listener[1].y;
 
-        vf(4) = load(target.ptr());
-        vf(5) = load(listener);
-        set(vf(4), sub(vf(4), vf(5)), XYZW);
-        store(listener + 2, vf(4));
-        vf(4) = load(rawTarget.ptr());
-        vf(5) = load(listener + 1);
-        set(vf(4), sub(vf(4), vf(5)), XYZW);
-        store(listener + 3, vf(4));
+        subtractVectors(listener + 2, target.ptr(), listener);
+        subtractVectors(listener + 3, rawTarget.ptr(), listener + 1);
         Vec3_Normalize(listener + 2, listener + 2);
         Vec3_Normalize(listener + 3, listener + 3);
         Math_MulMatVecVu0(listener + 2, turn, listener + 2);

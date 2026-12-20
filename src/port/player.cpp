@@ -138,6 +138,41 @@ namespace mm
         Se_PlayVariant(variant);
     }
 
+    namespace
+    {
+        // The resident on the object's tiles whose distance to the ray is at most 0.3 and who is nearest along it, less than 10 away (kNoPerson
+        // for none).
+        uint16_t nearestResident(GuestPtr<CityMap> map, GuestPtr<MapObject> obj, GuestPtr<Vec4> from, GuestPtr<Vec4> to, GuestPtr<Vec4> aim, GuestPtr<Vec4> hit,
+                                 GuestPtr<ps2f> distance, GuestPtr<uint16_t> cursor)
+        {
+            using namespace vu0;
+            *cursor = obj->firstPerson;
+            ps2f best = 10.0f;
+            uint16_t nearest = kNoPerson;
+            while (const GuestPtr<MapPerson> person = People_Next(map, cursor))
+            {
+                const GuestPtr<CharClass> cls = globals::charClass(person->charType);
+                if ((cls->flags & class_flag::kVehicle) == 0)
+                {
+                    *aim = Vec4{person->x, 0.0f, person->z, 1.0f};
+                    Math_RayPlaneDistance(from, to, aim, hit, distance);
+                    if (*distance <= 0.3f)
+                    {
+                        const ps2f along = distanceBetween(from, hit);
+                        *distance = along;
+                        if (!(best <= along))
+                        {
+                            nearest = person->index;
+                            best = along;
+                        }
+                    }
+                }
+                *cursor = person->nextHere;
+            }
+            return nearest;
+        }
+    }
+
     // What the player points at. A kept target is dropped when it is gone (an empty record, a person not
     // found on its tile or inside a building with flag 0x40) or after 30 frames more than pi/8 off the
     // player's heading. Then a ray steps from the player along the heading (0x1B0930 turned by it) towards a
@@ -176,10 +211,7 @@ namespace mm
                 else
                 {
                     const ps2f half = fromInt(typeOf(obj)->size) / 2.0f;
-                    aim->x = worldX(xOf(obj->tile)) + half;
-                    aim->y = 0.0f;
-                    aim->z = worldZ(zOf(obj->tile)) - half;
-                    aim->w = 1.0f;
+                    *aim = Vec4{worldX(xOf(obj->tile)) + half, 0.0f, worldZ(zOf(obj->tile)) - half, 1.0f};
                 }
                 // A target found empty still takes the heading test, on the vector left in the frame.
                 checkAim = true;
@@ -194,10 +226,7 @@ namespace mm
                     dropTarget();
                 else
                 {
-                    aim->x = person->x;
-                    aim->y = 0.0f;
-                    aim->z = person->z;
-                    aim->w = 1.0f;
+                    *aim = Vec4{person->x, 0.0f, person->z, 1.0f};
                     checkAim = true;
                 }
             }
@@ -208,13 +237,7 @@ namespace mm
             vf(4) = load(aim);
             vf(5) = load(player.field(&Player::position));
             set(vf(4), sub(vf(4), vf(5)), XYZW);
-            vf(1) = vf(4);
-            set(vf(2), mul(vf(1), vf(1)), XYZW);
-            set(vf(2), add(vf(2), lane(vf(2), 1)), X);
-            set(vf(2), add(vf(2), lane(vf(2), 2)), X);
-            q() = rsqrt(x(vf(2)));
-            set(vf(2), mul(vf(1), _mm_set1_ps(q())), XYZ);
-            store(direction, vf(2));
+            unitVector(direction, vf(4));
             const ps2f angle = sdk::atan2f(direction->x, direction->z);
             const ps2f off = (1.5707964f + (-angle)) - player->heading;
             if (off <= -0.3926991f || !(off < 0.3926991f))
@@ -226,19 +249,10 @@ namespace mm
         }
 
         sdk::sceVu0RotMatrixY(turn, globals::kIdentityMatrix, player->heading);
-        from->x = player->position.x;
-        from->y = 0.0f;
-        from->z = player->position.z;
-        from->w = 1.0f;
-        to->x = 0.0f;
-        to->y = 0.0f;
-        to->z = -8.0f;
-        to->w = 1.0f;
+        *from = Vec4{player->position.x, 0.0f, player->position.z, 1.0f};
+        *to = Vec4{0.0f, 0.0f, -8.0f, 1.0f};
         Math_MulMatVecVu0(to, turn, to);
-        vf(4) = load(to);
-        vf(5) = load(from);
-        set(vf(4), add(vf(4), vf(5)), XYZW);
-        store(to, vf(4));
+        addVectors(to, to, from);
         *step = *globals::kPickStep;
         Math_MulMatVecVu0(step, turn, step);
         *walk = *player.field(&Player::position);
@@ -271,40 +285,7 @@ namespace mm
             }
             if (player->mode != player_mode::kPhone)
                 continue;
-            *cursor = obj->firstPerson;
-            ps2f best = 10.0f;
-            uint16_t nearest = kNoPerson;
-            while (const GuestPtr<MapPerson> person = People_Next(city->map, cursor))
-            {
-                const GuestPtr<CharClass> cls = globals::charClass(person->charType);
-                if ((cls->flags & class_flag::kVehicle) == 0)
-                {
-                    aim->x = person->x;
-                    aim->y = 0.0f;
-                    aim->z = person->z;
-                    aim->w = 1.0f;
-                    Math_RayPlaneDistance(from, to, aim, hit, distance);
-                    if (*distance <= 0.3f)
-                    {
-                        vf(4) = load(from);
-                        vf(5) = load(hit);
-                        set(vf(6), sub(vf(5), vf(4)), XYZW);
-                        set(vf(7), mul(vf(6), vf(6)), XYZ);
-                        set(vf(8), add(vf(7), lane(vf(7), 1)), X);
-                        set(vf(8), add(vf(8), lane(vf(7), 2)), X);
-                        q() = sqrtQ(x(vf(8)));
-                        set(vf(9), add(vf(0), _mm_set1_ps(q())), XYZW);
-                        const ps2f along = x(vf(9));
-                        *distance = along;
-                        if (!(best <= along))
-                        {
-                            nearest = person->index;
-                            best = along;
-                        }
-                    }
-                }
-                *cursor = person->nextHere;
-            }
+            const uint16_t nearest = nearestResident(city->map, obj, from, to, frame.local<Vec4>(0x90), hit, distance, cursor);
             if (nearest == kNoPerson)
                 continue;
             player->target = nearest;
@@ -736,28 +717,175 @@ namespace mm
                       sizeof(PlayerUpdateFrame) == 0xE0);
     }
 
-    // The player for one frame. The move speed follows the stamina object's counter (the count over 100000 over 140,
-    // plus 0.04; 0.02 with none). The tile the player stands on (64 added to x, and to minus z as the row) is found,
-    // then the move vector (zero to start) is made by the mode: 0 and 3 turn and show the placing highlight, 1
-    // walks (Cross held lays a road on the tile) and shows it, 2 turns and places a family, 4 only turns, 5 turns and
-    // places a bag item (3 and 0 also pick the target). Moving, or rising, uses stamina. The vector is turned by the
-    // heading (the model's matrix) and added to the position; Triangle or the two shoulder buttons jump (the speed
-    // -0.25 when not already rising fast, two jumps at most); gravity then speeds the fall (the time in the air over
-    // 60, 9.8 and 0.01) and moves the height. The new spot (0.15 higher) is checked against the nearest object (radius
-    // 0.05 over the speed, at least 0.2): in the walk mode a hit flips the grid step and mirrors the step frames (2
-    // over the speed minus them), in the other modes the player is pushed out along the unit direction to the hit; a
-    // second hit puts x and z back. The height of the ground (at most 0.4 over the city's water level, or the colliding
-    // object's top) then lands a fall (speed 0), settles a standing player (eased by a fifth when far above, snapped
-    // when close) or ends a jump; the model's matrix follows, the building occupant of the tile is drawn, the action,
-    // footstep and visibility (by the zoom) are updated, the cursor is shown with the phone and the expulsion order, the minimap view is
-    // set and the pad focus 3 is let go of unless Cross is held.
+    namespace
+    {
+        // This frame's move by the mode, before it is turned by the heading: with the phone and the expulsion order the player turns, the
+        // placing highlight shows and the target is picked; with the chalk he walks, and Cross held lays a road on the tile; with a home or
+        // goods to place he turns and places them; with the shovel he only turns.
+        void moveByMode(GuestPtr<Player> player, GuestPtr<CityScene> city, port::GuestFrameOf<PlayerUpdateFrame> &frame, int tileX, int tileZ)
+        {
+            const GuestPtr<Vec4> move = frame.at(&PlayerUpdateFrame::move);
+            const auto showHighlight = [&]() {
+                Map_SetPlacementHighlight(city->map, 0, frame.at(&PlayerUpdateFrame::idleRect), frame.at(&PlayerUpdateFrame::idleColour));
+            };
+            switch (player->mode)
+            {
+            case player_mode::kPhone:
+                Player_Turn(player, move.as<ps2f>());
+                showHighlight();
+                Player_PickTarget(player, city);
+                break;
+            case player_mode::kChalk:
+                Player_Move(player, move);
+                if ((Pad_Held(0) & pad::kCross) != 0)
+                    Map_PlaceRoad(city->map, tileX, tileZ, city);
+                showHighlight();
+                break;
+            case player_mode::kPlaceHome:
+                Player_Turn(player, move.as<ps2f>());
+                Player_PlaceForApplicant(player, city);
+                break;
+            case player_mode::kExpulsionOrder:
+                Player_Turn(player, move.as<ps2f>());
+                showHighlight();
+                Player_PickTarget(player, city);
+                break;
+            case player_mode::kShovel:
+                Player_Turn(player, move.as<ps2f>());
+                break;
+            case player_mode::kPlaceGoods:
+                Player_Turn(player, move.as<ps2f>());
+                Player_PlaceBagItem(player, city);
+                break;
+            default:
+                break;
+            }
+        }
+
+        // Triangle or a shoulder stick's button jumps, twice at most and not while already rising fast; gravity then speeds the fall (the
+        // time in the air over 60, 9.8 and 0.01).
+        void jumpAndFall(GuestPtr<Player> player)
+        {
+            if ((Pad_Pressed(0) & pad::kTriangle) != 0 || (Pad_Pressed(0) & pad::kL3) != 0 || (Pad_Pressed(0) & pad::kR3) != 0)
+            {
+                const ps2f speed = player->jumpSpeed;
+                if (!(speed < -0.3f) && speed <= 0.07f && player->jumps < 2)
+                {
+                    player->jumpSpeed = ps2f(-0.25f);
+                    player->airTime = 0.0f;
+                    const int32_t jumps = player->jumps;
+                    player->jumps = jumps + 1;
+                    Se_PlayVariant(6);
+                }
+            }
+            if (!(0.0f == player->jumpSpeed))
+            {
+                player->airTime += 0.016666668f;
+                const ps2f pull = ps2f(0.01f) * (9.8f * player->airTime);
+                const ps2f speed = player->jumpSpeed + pull;
+                player->jumpSpeed = speed;
+                player->position.y += speed;
+            }
+        }
+
+        // The new spot against the nearest object (the radius 0.05 over the speed, at least 0.2). With the chalk a hit flips the grid step
+        // and mirrors its frames; else the player is pushed out along the way to the hit. A second hit puts x and z back.
+        void keepOutOfObjects(GuestPtr<Player> player, GuestPtr<CityScene> city, port::GuestFrameOf<PlayerUpdateFrame> &frame)
+        {
+            const GuestPtr<Vec4> hit = frame.at(&PlayerUpdateFrame::hit), spot = frame.at(&PlayerUpdateFrame::spot), before = frame.at(&PlayerUpdateFrame::before);
+            const GuestPtr<ps2f> distance = frame.at(&PlayerUpdateFrame::distance);
+            ps2f radius = 0.05f + player->moveSpeed;
+            if (radius < 0.2f)
+                radius = ps2f(0.2f);
+            if (Player_NearestObject(city->map, spot.as<ps2f>(), hit, distance, radius) != 0)
+            {
+                if (player->mode == player_mode::kChalk)
+                {
+                    const int32_t step = player->step;
+                    if (step == 1 || step == 2)
+                    {
+                        player->step = step == 1 ? 2 : 1;
+                        player->stepFrames = 2.0f / player->moveSpeed - player->stepFrames;
+                    }
+                }
+                else
+                {
+                    using namespace vu0;
+                    const GuestPtr<Vec4> push = ptrTo(player->push);
+                    subtractVectors(push, hit, spot);
+                    player->push.y = 0.0f;
+                    unitVector(push, load(push));
+                    const ps2f out = (0.001f + radius) - *distance;
+                    spot->x -= player->push.x * out;
+                    spot->z -= player->push.z * out;
+                }
+            }
+            if (Player_NearestObject(city->map, spot.as<ps2f>(), hit, distance, radius) != 0)
+            {
+                spot->x = before->x;
+                spot->z = before->z;
+            }
+        }
+
+        // The ground (at most 0.4 over the city's water level, or the top of what is there) lands a fall, settles a standing player (eased by
+        // a fifth when far above, snapped when close) or lets him drop.
+        void standOnGround(GuestPtr<Player> player, GuestPtr<CityScene> city, GuestPtr<Vec4> hit)
+        {
+            ps2f ground = Map_SampleHeight(city->map, player->position.x, player->position.z);
+            const ps2f ceiling = 0.4f + city->waterLevel;
+            if (!(ground <= ceiling))
+                ground = ceiling;
+            if (Player_FloorBelow(city->map, ptrTo(player->position.x), hit, 0.9f) != 0)
+                ground = hit->y;
+            const ps2f speed = player->jumpSpeed;
+            if (!(speed <= 0.0f))
+            {
+                // Falling: lands when the player is below the ground.
+                if (ground < player->position.y)
+                {
+                    player->airTime = ps2f(0.0f);
+                    player->jumpSpeed = ps2f(0.0f);
+                    player->position.y = ground;
+                    player->jumps = 0;
+                }
+            }
+            else if (0.0f == speed)
+            {
+                const ps2f height = player->position.y;
+                const ps2f above = height - ground;
+                if (!(above <= 0.1f))
+                    player->jumpSpeed = (-above) / 5.0f;
+                else if (ground < height)
+                {
+                    player->airTime = ps2f(0.0f);
+                    player->position.y = ground;
+                }
+                else
+                {
+                    const ps2f below = ground - height;
+                    if (!(below <= 0.1f))
+                        player->jumpSpeed = ps2f(0.0005f);
+                    else if (!(ground <= height))
+                    {
+                        player->airTime = ps2f(0.0f);
+                        player->position.y = ground;
+                    }
+                }
+            }
+        }
+    }
+
+    // The player for one frame. The speed follows the stamina (its count over 100000 over 140, plus 0.04; 0.02 with none). The mode makes the
+    // move; moving, or rising, uses stamina. The move is turned by the heading and added to the position, the jump and the fall change the
+    // height, objects and the ground stop it. Then the model's matrix follows, the light is the one of the building on the tile, the action,
+    // the footsteps and the visibility (by the zoom) are updated, the cursor shows with the phone and the expulsion order, the minimap's view
+    // is set, and the pad's focus is let go of unless Cross is held.
     void Player_Update(GuestPtr<Player> player, GuestPtr<CityScene> city)
     {
         port::enhance::mouseFrame(); // the mouse look's share of this frame (enhance.h), for Player_Turn and the camera
         port::GuestFrameOf<PlayerUpdateFrame> frame;
         const GuestPtr<Vec4> move = frame.at(&PlayerUpdateFrame::move), hit = frame.at(&PlayerUpdateFrame::hit);
         const GuestPtr<Vec4> spot = frame.at(&PlayerUpdateFrame::spot), before = frame.at(&PlayerUpdateFrame::before);
-        const GuestPtr<ps2f> distance = frame.at(&PlayerUpdateFrame::distance);
         *move = *globals::kZeroVector;
         const int32_t count = city->stamina->value;
         if (count == 0)
@@ -770,41 +898,7 @@ namespace mm
         }
         const int tileX = sdk::fptosi(64.0f + player->position.x);
         const int tileZ = sdk::fptosi(64.0f - player->position.z);
-        const auto showHighlight = [&]() {
-            Map_SetPlacementHighlight(city->map, 0, frame.at(&PlayerUpdateFrame::idleRect), frame.at(&PlayerUpdateFrame::idleColour));
-        };
-        switch (player->mode)
-        {
-        case player_mode::kPhone:
-            Player_Turn(player, move.as<ps2f>());
-            showHighlight();
-            Player_PickTarget(player, city);
-            break;
-        case player_mode::kChalk:
-            Player_Move(player, move);
-            if ((Pad_Held(0) & pad::kCross) != 0)
-                Map_PlaceRoad(city->map, tileX, tileZ, city);
-            showHighlight();
-            break;
-        case player_mode::kPlaceHome:
-            Player_Turn(player, move.as<ps2f>());
-            Player_PlaceForApplicant(player, city);
-            break;
-        case player_mode::kExpulsionOrder:
-            Player_Turn(player, move.as<ps2f>());
-            showHighlight();
-            Player_PickTarget(player, city);
-            break;
-        case player_mode::kShovel:
-            Player_Turn(player, move.as<ps2f>());
-            break;
-        case player_mode::kPlaceGoods:
-            Player_Turn(player, move.as<ps2f>());
-            Player_PlaceBagItem(player, city);
-            break;
-        default:
-            break;
-        }
+        moveByMode(player, city, frame, tileX, tileZ);
         if (!(0.0f == move->x) || !(0.0f == move->z) || player->jumpSpeed < 0.0f)
             Stamina_Tick(city->stamina, city);
         *before = player->position;
@@ -813,116 +907,15 @@ namespace mm
         sdk::sceVu0ApplyMatrix(move, matrix, move);
         {
             using namespace vu0;
-            vf(4) = load(ptrTo(player->position));
-            vf(5) = load(move);
-            set(vf(4), add(vf(4), vf(5)), XYZW);
-            store(ptrTo(player->position), vf(4));
+            addVectors(ptrTo(player->position), ptrTo(player->position), move);
         }
-        if ((Pad_Pressed(0) & pad::kTriangle) != 0 || (Pad_Pressed(0) & pad::kL3) != 0 || (Pad_Pressed(0) & pad::kR3) != 0)
-        {
-            const ps2f speed = player->jumpSpeed;
-            if (!(speed < -0.3f) && speed <= 0.07f && player->jumps < 2)
-            {
-                player->jumpSpeed = ps2f(-0.25f);
-                player->airTime = 0.0f;
-                const int32_t jumps = player->jumps;
-                player->jumps = jumps + 1;
-                Se_PlayVariant(6);
-            }
-        }
-        if (!(0.0f == player->jumpSpeed))
-        {
-            player->airTime += 0.016666668f;
-            const ps2f pull = ps2f(0.01f) * (9.8f * player->airTime);
-            const ps2f speed = player->jumpSpeed + pull;
-            player->jumpSpeed = speed;
-            player->position.y += speed;
-        }
+        jumpAndFall(player);
         *spot = player->position;
         spot->y -= 0.15f;
-        ps2f radius = 0.05f + player->moveSpeed;
-        if (radius < 0.2f)
-            radius = ps2f(0.2f);
-        if (Player_NearestObject(city->map, spot.as<ps2f>(), hit, distance, radius) != 0)
-        {
-            if (player->mode == player_mode::kChalk)
-            {
-                const int32_t step = player->step;
-                if (step == 1 || step == 2)
-                {
-                    player->step = step == 1 ? 2 : 1;
-                    player->stepFrames = 2.0f / player->moveSpeed - player->stepFrames;
-                }
-            }
-            else
-            {
-                using namespace vu0;
-                const GuestPtr<Vec4> push = ptrTo(player->push);
-                vf(4) = load(hit);
-                vf(5) = load(spot);
-                set(vf(4), sub(vf(4), vf(5)), XYZW);
-                store(push, vf(4));
-                player->push.y = 0.0f;
-                vf(1) = load(push);
-                set(vf(2), mul(vf(1), vf(1)), XYZW);
-                set(vf(2), add(vf(2), lane(vf(2), 1)), X);
-                set(vf(2), add(vf(2), lane(vf(2), 2)), X);
-                q() = rsqrt(x(vf(2)));
-                set(vf(2), mul(vf(1), _mm_set1_ps(q())), XYZ);
-                store(push, vf(2));
-                const ps2f out = (0.001f + radius) - *distance;
-                spot->x -= player->push.x * out;
-                spot->z -= player->push.z * out;
-            }
-        }
-        if (Player_NearestObject(city->map, spot.as<ps2f>(), hit, distance, radius) != 0)
-        {
-            spot->x = before->x;
-            spot->z = before->z;
-        }
+        keepOutOfObjects(player, city, frame);
         player->position.x = spot->x;
         player->position.z = spot->z;
-        ps2f ground = Map_SampleHeight(city->map, player->position.x, player->position.z);
-        const ps2f ceiling = 0.4f + city->waterLevel;
-        if (!(ground <= ceiling))
-            ground = ceiling;
-        if (Player_FloorBelow(city->map, ptrTo(player->position.x), hit, 0.9f) != 0)
-            ground = hit->y;
-        const ps2f speed = player->jumpSpeed;
-        if (!(speed <= 0.0f))
-        {
-            // Falling: lands when the player is below the ground.
-            if (ground < player->position.y)
-            {
-                player->airTime = ps2f(0.0f);
-                player->jumpSpeed = ps2f(0.0f);
-                player->position.y = ground;
-                player->jumps = 0;
-            }
-        }
-        else if (0.0f == speed)
-        {
-            const ps2f height = player->position.y;
-            const ps2f above = height - ground;
-            if (!(above <= 0.1f))
-                player->jumpSpeed = (-above) / 5.0f;
-            else if (ground < height)
-            {
-                player->airTime = ps2f(0.0f);
-                player->position.y = ground;
-            }
-            else
-            {
-                const ps2f below = ground - height;
-                if (!(below <= 0.1f))
-                    player->jumpSpeed = ps2f(0.0005f);
-                else if (!(ground <= height))
-                {
-                    player->airTime = ps2f(0.0f);
-                    player->position.y = ground;
-                }
-            }
-        }
+        standOnGround(player, city, hit);
         matrix[3].x = player->position.x;
         matrix[3].y = player->position.y;
         matrix[3].z = player->position.z;

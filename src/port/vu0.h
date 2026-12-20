@@ -103,6 +103,72 @@ namespace mm::vu0
     }
     inline void store(GuestPtr<Vec4> p, __m128 v) { std::memcpy(p.get(), &v, sizeof(v)); }
 
+    // What the compiler wrote out in line for the game's vector functions. Each leaves the registers it used as they were left there.
+    // out = a + b, out = a - b (in vf4).
+    inline void addVectors(GuestPtr<Vec4> out, GuestPtr<Vec4> a, GuestPtr<Vec4> b)
+    {
+        vf(4) = load(a);
+        vf(5) = load(b);
+        set(vf(4), add(vf(4), vf(5)), XYZW);
+        store(out, vf(4));
+    }
+    inline void subtractVectors(GuestPtr<Vec4> out, GuestPtr<Vec4> a, GuestPtr<Vec4> b)
+    {
+        vf(4) = load(a);
+        vf(5) = load(b);
+        set(vf(4), sub(vf(4), vf(5)), XYZW);
+        store(out, vf(4));
+    }
+
+    // out = v with length 1 (in vf2); its w is what vf2 held.
+    inline void unitVector(GuestPtr<Vec4> out, __m128 v)
+    {
+        vf(1) = v;
+        set(vf(2), mul(vf(1), vf(1)), XYZW);
+        set(vf(2), add(vf(2), lane(vf(2), 1)), X);
+        set(vf(2), add(vf(2), lane(vf(2), 2)), X);
+        q() = rsqrt(x(vf(2)));
+        set(vf(2), mul(vf(1), _mm_set1_ps(q())), XYZ);
+        store(out, vf(2));
+    }
+
+    // The distance between two points, and the one in the ground plane (x and z); it ends up in every lane of vf9, and of `out`.
+    inline ps2f distanceFromSquares()
+    {
+        q() = sqrtQ(x(vf(8)));
+        set(vf(9), add(vf(0), _mm_set1_ps(q())), XYZW);
+        return x(vf(9));
+    }
+    inline ps2f distanceBetween(GuestPtr<Vec4> a, GuestPtr<Vec4> b)
+    {
+        vf(4) = load(a);
+        vf(5) = load(b);
+        set(vf(6), sub(vf(5), vf(4)), XYZW);
+        set(vf(7), mul(vf(6), vf(6)), XYZ);
+        set(vf(8), add(vf(7), lane(vf(7), 1)), X);
+        set(vf(8), add(vf(8), lane(vf(7), 2)), X);
+        return distanceFromSquares();
+    }
+    inline ps2f groundDistance(GuestPtr<Vec4> a, GuestPtr<Vec4> b)
+    {
+        vf(4) = load(a);
+        vf(5) = load(b);
+        set(vf(6), sub(vf(5), vf(4)), XYZW);
+        set(vf(7), mul(vf(6), vf(6)), XYZ);
+        set(vf(8), add(vf(7), lane(vf(7), 2)), X);
+        return distanceFromSquares();
+    }
+    inline void distanceBetween(GuestPtr<Vec4> out, GuestPtr<Vec4> a, GuestPtr<Vec4> b)
+    {
+        distanceBetween(a, b);
+        store(out, vf(9));
+    }
+    inline void groundDistance(GuestPtr<Vec4> out, GuestPtr<Vec4> a, GuestPtr<Vec4> b)
+    {
+        groundDistance(a, b);
+        store(out, vf(9));
+    }
+
     // A point through a matrix as the game does it in macro mode: the four rows in vf1 to vf4, the point in vf5,
     // the sum of the first three products in the accumulator and the result (plus row 4 times w) in vf9.
     inline void applyMatrix(GuestPtr<Vec4> matrix, GuestPtr<Vec4> point, GuestPtr<Vec4> out)

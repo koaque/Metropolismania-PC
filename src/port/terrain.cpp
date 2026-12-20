@@ -57,15 +57,7 @@ namespace mm
                 if (0.1f < tileAt(map, tx, tz).height)
                     continue;
                 place(point, tx, tz);
-                vf(4) = load(centre);
-                vf(5) = load(point);
-                set(vf(6), sub(vf(5), vf(4)), XYZW);
-                set(vf(7), mul(vf(6), vf(6)), XYZ);
-                set(vf(8), add(vf(7), lane(vf(7), 1)), X);
-                set(vf(8), add(vf(8), lane(vf(7), 2)), X);
-                q() = sqrtQ(vu0::x(vf(8)));
-                set(vf(9), add(vf(0), _mm_set1_ps(q())), XYZW);
-                store(distance, vf(9));
+                distanceBetween(distance, centre, point);
                 const ps2f d = distance->x;
                 if (!(d < radius))
                     continue;
@@ -140,15 +132,7 @@ namespace mm
                 if (x < 0 || x >= kMapSize)
                     continue;
                 place(point, x, z);
-                vf(4) = load(centre);
-                vf(5) = load(point);
-                set(vf(6), sub(vf(5), vf(4)), XYZW);
-                set(vf(7), mul(vf(6), vf(6)), XYZ);
-                set(vf(8), add(vf(7), lane(vf(7), 1)), X);
-                set(vf(8), add(vf(8), lane(vf(7), 2)), X);
-                q() = sqrtQ(vu0::x(vf(8)));
-                set(vf(9), add(vf(0), _mm_set1_ps(q())), XYZW);
-                store(distance, vf(9));
+                distanceBetween(distance, centre, point);
                 const ps2f d = distance->x;
                 if (!(d < radius))
                     continue;
@@ -203,15 +187,7 @@ namespace mm
                 if (tx < 0 || tx >= kMapSize)
                     continue;
                 place(point, tx, tz);
-                vf(4) = load(centre);
-                vf(5) = load(point);
-                set(vf(6), sub(vf(5), vf(4)), XYZW);
-                set(vf(7), mul(vf(6), vf(6)), XYZ);
-                set(vf(8), add(vf(7), lane(vf(7), 1)), X);
-                set(vf(8), add(vf(8), lane(vf(7), 2)), X);
-                q() = sqrtQ(vu0::x(vf(8)));
-                set(vf(9), add(vf(0), _mm_set1_ps(q())), XYZW);
-                store(distance, vf(9));
+                distanceBetween(distance, centre, point);
                 const ps2f d = distance->x;
                 if (!(d < radius))
                     continue;
@@ -354,10 +330,7 @@ namespace mm
             sdk::sceVu0RotMatrixY(turnB, globals::kIdentityMatrix, turnScale * sdk::cosf(heading));
             applyMatrix(turnA, step, moved);
             applyMatrix(turnB, moved, moved);
-            vf(4) = load(position);
-            vf(5) = load(moved);
-            set(vf(4), add(vf(4), vf(5)), XYZW);
-            store(position, vf(4));
+            addVectors(position, position, moved);
             const ps2f across = sdk::dptofp(sdk::fabs(sdk::fptodp(sdk::cosf(phase))));
             const int tileX = sdk::fptosi(mapHalf + position->x);
             const int tileZ = sdk::fptosi(mapHalf + position->z);

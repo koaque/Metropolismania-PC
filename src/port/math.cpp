@@ -125,15 +125,7 @@ namespace mm
         const ps2f dx = x(vf(2)), dy = x(lane(vf(2), 1)), dz = x(lane(vf(2), 2));
         const ps2f d = ((-dx) * planePoint->x - dy * planePoint->y) - dz * planePoint->z;
         Math_LinePlaneIntersect(from.as<ps2f>(), hit.as<ps2f>(), dx, dy, dz, dx, dy, dz, d);
-        vf(4) = load(hit);
-        vf(5) = load(planePoint);
-        set(vf(6), sub(vf(5), vf(4)), XYZW);
-        set(vf(7), mul(vf(6), vf(6)), XYZ);
-        set(vf(8), add(vf(7), lane(vf(7), 1)), X);
-        set(vf(8), add(vf(8), lane(vf(7), 2)), X);
-        q() = sqrtQ(x(vf(8)));
-        set(vf(9), add(vf(0), _mm_set1_ps(q())), XYZW);
-        const ps2f result = x(vf(9));
+        const ps2f result = distanceBetween(hit, planePoint);
         *distance = result;
         port::setGuestV0(1);
         return result;
@@ -248,13 +240,7 @@ namespace mm
     void Vec3_Normalize(GuestPtr<Vec4> out, GuestPtr<Vec4> v)
     {
         using namespace vu0;
-        vf(1) = load(v);
-        set(vf(2), mul(vf(1), vf(1)), XYZW);
-        set(vf(2), add(vf(2), lane(vf(2), 1)), X);
-        set(vf(2), add(vf(2), lane(vf(2), 2)), X);
-        q() = rsqrt(x(vf(2)));
-        set(vf(2), mul(vf(1), _mm_set1_ps(q())), XYZ);
-        store(out, vf(2));
+        unitVector(out, load(v));
     }
 
     // Whether point p lies inside triangle (a, b, c), on VU0: the normals (a - p) x (c - p), (b - a) x (c - a)
@@ -315,15 +301,7 @@ namespace mm
         if (Math_LinePlaneIntersect(origin.as<ps2f>(), hit.as<ps2f>(), -plane->x, -plane->y, -plane->z,
                                     plane->x, plane->y, plane->z, plane->w) == 0)
             return 0;
-        vf(4) = load(hit);
-        vf(5) = load(origin);
-        set(vf(6), sub(vf(5), vf(4)), XYZW);
-        set(vf(7), mul(vf(6), vf(6)), XYZ);
-        set(vf(8), add(vf(7), lane(vf(7), 1)), X);
-        set(vf(8), add(vf(8), lane(vf(7), 2)), X);
-        q() = sqrtQ(x(vf(8)));
-        set(vf(9), add(vf(0), _mm_set1_ps(q())), XYZW);
-        store(length, vf(9));
+        distanceBetween(length, hit, origin);
         *distance = length->x;
         if (!(length->x < range))
             return 0;
@@ -343,30 +321,15 @@ namespace mm
         port::GuestLocal<Vec4> toEnd;
         port::GuestLocal<Vec4> plane;
         port::GuestLocal<Vec4> direction;
-        vf(4) = load(end);
-        vf(5) = load(start);
-        set(vf(4), sub(vf(4), vf(5)), XYZW);
-        store(direction, vf(4));
-        vf(1) = load(direction);
-        set(vf(2), mul(vf(1), vf(1)), XYZW);
-        set(vf(2), add(vf(2), lane(vf(2), 1)), X);
-        set(vf(2), add(vf(2), lane(vf(2), 2)), X);
-        q() = rsqrt(x(vf(2)));
-        set(vf(2), mul(vf(1), _mm_set1_ps(q())), XYZ);
-        store(direction, vf(2));
+        subtractVectors(direction, end, start);
+        unitVector(direction, load(direction));
         Math_TriangleNormal(plane, a, b, c);
         plane->w = (-plane->x * a->x - plane->y * a->y) - plane->z * a->z;
         if (Math_LinePlaneIntersect(start.as<ps2f>(), hit.as<ps2f>(), direction->x, direction->y, direction->z,
                                     plane->x, plane->y, plane->z, plane->w) == 0)
             return 0;
-        vf(4) = load(hit);
-        vf(5) = load(start);
-        set(vf(4), sub(vf(4), vf(5)), XYZW);
-        store(toStart, vf(4));
-        vf(4) = load(hit);
-        vf(5) = load(end);
-        set(vf(4), sub(vf(4), vf(5)), XYZW);
-        store(toEnd, vf(4));
+        subtractVectors(toStart, hit, start);
+        subtractVectors(toEnd, hit, end);
         vf(4) = load(toStart);
         vf(5) = load(toEnd);
         set(vf(4), mul(vf(4), vf(5)), XYZ);

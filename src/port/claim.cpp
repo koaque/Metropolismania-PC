@@ -423,14 +423,103 @@ namespace mm
         }
     }
 
-    // Weighs the building's claims against its neighbours': the table at 0x1F4B90 (0x300 bytes; per claim id, ids
-    // from 0x8000 as 0x40 on, a need and a wish slot of four bytes: present, summed weights, weighted meters)
-    // marks the claims the building has a value for, then the neighbours over the weighted 13 x 13 grid (as in
-    // mm_BldgClaims_Spread, stopping once a slot's weights pass 200) add their meters to the slots of their claims.
-    // The heaviest slot wins: when it is the building's own claim the meter moves towards the neighbours' average
-    // by half a step (the threshold step, or a tenth of a larger claim timer); otherwise, with the meter at most
-    // the high threshold and its share (meter x switch factor) below the slot's weighted meters, the building
-    // takes that claim.
+    namespace
+    {
+        // The tally of a claim: two per item (need, wish), the groups from 64 on.
+        GuestPtr<ClaimTally> tallyOf(GuestPtr<ClaimEntry> entry)
+        {
+            uint32_t id = entry->id;
+            if (id >= kClaimGroup)
+                id -= kClaimGroup - 64;
+            return (globals::claimTallies.as<uint32_t>() + (entry->wish + 2 * id)).as<ClaimTally>();
+        }
+
+        // The neighbours on the weighted 13 by 13 grid (as in mm_BldgClaims_Spread) add their meters to the tallies of their claims, until a
+        // tally's weights pass 200.
+        void tallyNeighbours(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj, GuestPtr<uint16_t> seen, GuestPtr<ClaimThresholds> limits)
+        {
+            int seenCount = 0;
+            const uint16_t tile = obj->tile;
+            const int half = btype->size >> 1;
+            GuestPtr<uint8_t> weight{globals::kClaimWeights}; // 13 by 13, every second tile around
+            bool full = false;
+            for (int dz = -12; dz <= 12 && !full; dz += 2)
+            {
+                const int z = zOf(tile) + half + dz;
+                if (z < 0)
+                {
+                    weight += 13;
+                    continue;
+                }
+                if (z > 127)
+                    break;
+                for (int dx = -12; dx < 13 && !full; dx += 2, ++weight)
+                {
+                    const int x = xOf(tile) + half + dx;
+                    if (x < 0)
+                        continue;
+                    if (x > 127)
+                    {
+                        weight += (12 - dx) / 2 + 1;
+                        break;
+                    }
+                    if (*weight == 0)
+                        continue;
+                    GuestPtr<MapObject> other = Map_GetTileObject(city->map, x, z);
+                    if ((typeOf(other)->flags & type_flag::kFamilyMovesIn) == 0)
+                        continue;
+                    bool already = false;
+                    for (int i = 0; i < seenCount; ++i)
+                        if (other->id == seen[i])
+                            already = true;
+                    if (already)
+                        continue;
+                    seen[seenCount++] = other->id;
+                    for (;;)
+                    {
+                        if (other->id != obj->id && other->claimSlot != kNoClaim && limits->low < other->claimMeter)
+                        {
+                            const GuestPtr<BuildingType> type = typeOf(other);
+                            const GuestPtr<ClaimTally> slot = tallyOf(Claim_GetList(type->claimB) + other->claimSlot);
+                            if (slot->own != 0)
+                            {
+                                slot->meters += other->claimMeter * *weight;
+                                slot->weight += *weight;
+                                if (slot->weight > 200)
+                                {
+                                    full = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if (other->nextOnTile == kNoObject)
+                            break;
+                        other = Map_GetRecord(city->map, other->nextOnTile);
+                    }
+                    if (full)
+                        break;
+                }
+            }
+        }
+
+        // The meter moves towards the neighbours' average by half a step (the threshold's, or a tenth of a larger claim timer).
+        void moveMeter(GuestPtr<MapObject> obj, uint32_t average, uint32_t step)
+        {
+            if (obj->claimTimer >= step * 10)
+                step = obj->claimTimer / 10;
+            const uint32_t meter = obj->claimMeter;
+            const auto halfStep = static_cast<int32_t>(step) >> 1;
+            if (average >= meter * 2 || static_cast<int32_t>(average - (step >> 1)) >= static_cast<int32_t>(meter))
+                obj->claimMeter += halfStep;
+            else if (average + step < meter)
+                obj->claimMeter -= halfStep;
+        }
+    }
+
+    // Weighs the building's claims against its neighbours'. The tallies (present, summed weights, weighted meters) mark the claims the building
+    // has a value for, then the neighbours add theirs. The heaviest wins: when it is the building's own claim the meter moves towards the
+    // neighbours' average; otherwise, with the meter at most the high threshold and its share (meter x switch factor) below the tally's
+    // weighted meters, the building takes that claim.
     void BldgClaims_WeighNeighbours(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj)
     {
         port::GuestFrame<0x1C0> frame;
@@ -438,84 +527,16 @@ namespace mm
         const GuestPtr<TileRect> rect = frame.local<TileRect>(0x50);
         const GuestPtr<uint16_t> seen = frame.local<uint16_t>(0x60);
         const GuestPtr<ClaimThresholds> limits = globals::claimThresholds();
-        // The tally of a claim: two per item (need, wish), the groups from 64 on.
-        const auto slotOf = [](GuestPtr<ClaimEntry> entry) {
-            uint32_t id = entry->id;
-            if (id >= kClaimGroup)
-                id -= kClaimGroup - 64;
-            return (globals::claimTallies.as<uint32_t>() + (entry->wish + 2 * id)).as<ClaimTally>();
-        };
-        sdk::memset(globals::claimTallies, 0, 0x300);
+        sdk::memset(globals::claimTallies, 0, 192 * sizeof(ClaimTally));
         const GuestPtr<ClaimEntry> claims = Claim_GetList(btype->claimB);
         uint32_t k = 0;
         for (GuestPtr<ClaimEntry> entry = claims; entry->id != 0; ++entry, ++k)
         {
             weights[k] = claimValue(btype, city, obj, entry, rect);
             if (weights[k] != 0)
-                slotOf(entry)->own = 1;
+                tallyOf(entry)->own = 1;
         }
-        int seenCount = 0;
-        const uint16_t tile = obj->tile;
-        const int half = btype->size >> 1;
-        GuestPtr<uint8_t> weight{globals::kClaimWeights}; // 13 by 13, every second tile around
-        bool full = false;
-        for (int dz = -12; dz <= 12 && !full; dz += 2)
-        {
-            const int z = zOf(tile) + half + dz;
-            if (z < 0)
-            {
-                weight += 13;
-                continue;
-            }
-            if (z > 127)
-                break;
-            for (int dx = -12; dx < 13 && !full; dx += 2, ++weight)
-            {
-                const int x = xOf(tile) + half + dx;
-                if (x < 0)
-                    continue;
-                if (x > 127)
-                {
-                    weight += (12 - dx) / 2 + 1;
-                    break;
-                }
-                if (*weight == 0)
-                    continue;
-                GuestPtr<MapObject> other = Map_GetTileObject(city->map, x, z);
-                if ((typeOf(other)->flags & type_flag::kFamilyMovesIn) == 0)
-                    continue;
-                bool already = false;
-                for (int i = 0; i < seenCount; ++i)
-                    if (other->id == seen[i])
-                        already = true;
-                if (already)
-                    continue;
-                seen[seenCount++] = other->id;
-                for (;;)
-                {
-                    if (other->id != obj->id && other->claimSlot != kNoClaim && limits->low < other->claimMeter)
-                    {
-                        const GuestPtr<BuildingType> type = typeOf(other);
-                        const GuestPtr<ClaimTally> slot = slotOf(Claim_GetList(type->claimB) + other->claimSlot);
-                        if (slot->own != 0)
-                        {
-                            slot->meters += other->claimMeter * *weight;
-                            slot->weight += *weight;
-                            if (slot->weight > 200)
-                            {
-                                full = true;
-                                break;
-                            }
-                        }
-                    }
-                    if (other->nextOnTile == kNoObject)
-                        break;
-                    other = Map_GetRecord(city->map, other->nextOnTile);
-                }
-                if (full)
-                    break;
-            }
-        }
+        tallyNeighbours(btype, city, obj, seen, limits);
         uint32_t bestId = 0, bestFlag = 0, bestMeters = 0, bestWeights = 0;
         for (uint32_t i = 0; i < 192; ++i)
         {
@@ -530,20 +551,11 @@ namespace mm
         if (bestWeights == 0)
             return;
         if (static_cast<int32_t>(bestId) > 63)
-            bestId += 0x7FC0;
+            bestId += kClaimGroup - 64;
         const GuestPtr<ClaimEntry> own = claims + obj->claimSlot;
         if (bestId == own->id && bestFlag == own->wish)
         {
-            const uint32_t average = bestMeters / bestWeights;
-            uint32_t step = limits->step;
-            if (obj->claimTimer >= step * 10)
-                step = obj->claimTimer / 10;
-            const uint32_t meter = obj->claimMeter;
-            const auto halfStep = static_cast<int32_t>(step) >> 1;
-            if (average >= meter * 2 || static_cast<int32_t>(average - (step >> 1)) >= static_cast<int32_t>(meter))
-                obj->claimMeter += halfStep;
-            else if (average + step < meter)
-                obj->claimMeter -= halfStep;
+            moveMeter(obj, bestMeters / bestWeights, limits->step);
             return;
         }
         if (obj->claimMeter > limits->high || static_cast<uint32_t>(obj->claimMeter) * limits->switchFactor >= bestMeters)

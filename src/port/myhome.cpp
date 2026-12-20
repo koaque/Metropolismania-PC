@@ -60,10 +60,7 @@ namespace mm
         frame->step.z = 0.5f * footprint - 0.1f;
         frame->step.w = ps2f(0.0f);
         applyMatrix(turn, step, step);
-        vf(4) = load(view.field(&MyHomeView::position));
-        vf(5) = load(step);
-        set(vf(4), add(vf(4), vf(5)), XYZW);
-        store(view.field(&MyHomeView::position), vf(4));
+        addVectors(view.field(&MyHomeView::position), view.field(&MyHomeView::position), step);
         view->pitch = ps2f(0.0f);
         return talkView;
     }
@@ -298,18 +295,9 @@ namespace mm
         {
             if (MyHome_WallHit(talkView, matrix, hit, frame.at(&CollideFrame::distance)) == 0)
                 continue;
-            vf(4) = load(hit);
-            vf(5) = load(view.field(&MyHomeView::position));
-            set(vf(4), sub(vf(4), vf(5)), XYZW);
-            store(toWall, vf(4));
+            subtractVectors(toWall, hit, view.field(&MyHomeView::position));
             frame->toWall.y = ps2f(0.0f);
-            vf(1) = load(toWall);
-            set(vf(2), mul(vf(1), vf(1)), XYZW);
-            set(vf(2), add(vf(2), lane(vf(2), 1)), X);
-            set(vf(2), add(vf(2), lane(vf(2), 2)), X);
-            q() = rsqrt(x(vf(2)));
-            set(vf(2), mul(vf(1), _mm_set1_ps(q())), XYZ);
-            store(toWall, vf(2));
+            unitVector(toWall, load(toWall));
             if (frame->distance == 0.0f)
             {
                 frame->toWall.x = ps2f(0.5f);
@@ -398,20 +386,14 @@ namespace mm
         view->pitch = pitch;
         sdk::sceVu0RotMatrixY(turn, globals::kIdentityMatrix, view->facing);
         applyMatrix(turn, move, move);
-        vf(4) = load(view.field(&MyHomeView::position));
-        vf(5) = load(move);
-        set(vf(4), add(vf(4), vf(5)), XYZW);
-        store(view.field(&MyHomeView::position), vf(4));
+        addVectors(view.field(&MyHomeView::position), view.field(&MyHomeView::position), move);
         MyHome_Collide(talkView);
         const ps2f floor = MapObj_GetHeight(city->map, view->base.targetObject) - 0.5f;
         if (!(view->position.y <= floor))
             view->position.y = floor;
         frame->move = Vec4{0.0f, 0.0f, 0.1f, 0.0f};
         applyMatrix(turn, move, move);
-        vf(4) = load(view.field(&MyHomeView::position));
-        vf(5) = load(move);
-        set(vf(4), sub(vf(4), vf(5)), XYZW);
-        store(view.field(&MyHomeView::target), vf(4));
+        subtractVectors(view.field(&MyHomeView::target), view.field(&MyHomeView::position), move);
         view->target.y += view->pitch;
         Camera_SetEyeTarget(city->cityCamera.as<Camera>(), view.field(&MyHomeView::position), view.field(&MyHomeView::target));
         Camera_UpdateMatrices(city->cityCamera.as<Camera>());

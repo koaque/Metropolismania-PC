@@ -105,10 +105,7 @@ namespace mm
                 here->z = vehicle->z;
                 here->y = 0.0f;
                 here->x = vehicle->x;
-                vf(4) = load(goal);
-                vf(5) = load(here);
-                set(vf(4), sub(vf(4), vf(5)), XYZW);
-                store(way, vf(4));
+                subtractVectors(way, goal, here);
                 const ps2f nearZero = 0.01f;
                 ps2f aim = 0.0f;
                 if (way->x < nearZero && !(way->x <= -nearZero))

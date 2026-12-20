@@ -391,17 +391,8 @@ namespace mm
         position->z = person->z;
         position->y = 0.0f;
         position->x = person->x;
-        vf(4) = load(facing);
-        vf(5) = load(position);
-        set(vf(4), sub(vf(4), vf(5)), XYZW);
-        store(facing, vf(4));
-        vf(1) = load(facing);
-        set(vf(2), mul(vf(1), vf(1)), XYZW);
-        set(vf(2), add(vf(2), lane(vf(2), 1)), X);
-        set(vf(2), add(vf(2), lane(vf(2), 2)), X);
-        q() = rsqrt(x(vf(2)));
-        set(vf(2), mul(vf(1), _mm_set1_ps(q())), XYZ);
-        store(facing, vf(2));
+        subtractVectors(facing, facing, position);
+        unitVector(facing, load(facing));
         Mat4_Copy(matrix, globals::kIdentityMatrix);
         const ps2f fz = facing->z, fx = facing->x;
         matrix[0].x = -fz;
@@ -434,18 +425,151 @@ namespace mm
         person->heading = sdk::atan2f(-facing->x, -facing->z);
     }
 
-    // A person's walk each frame. It aims at the middle of the building on the tile it walks to; when
-    // following (flag 0x20) someone now on its own tile (the player when it follows no one, kept within 62 of
-    // the middle), at that one instead, though as in the original the followed z lands in the aim's y, so only
-    // x follows. The aim runs straight along an axis when within 0.01. On road it keeps to a pavement lane by
-    // its offset across its two-tile block (0 to 2), heading pi/8 to one side or the other: one way in 0.5 to 1
-    // or above 1.875, the other in 1 to 1.5 or below 0.125; in between straight on, unless the tile ahead is
-    // taken (mm_Person_ProbeTile), when the quarter it is in decides. It turns by the gap scaled by its
-    // distance to the aim (up to 2) over 2 (a gap past pi wrapped as the original does), taking the aim
-    // outright when that is within 0.04, else turning by the gap squared over 40 but at least 0.04. It steps
-    // the class's walking speed plus (index & 3) / 2000 (twice when running, flag 0x80) along its heading,
-    // through the shared step vector, and a person that left `tile` is unlinked from it unless flag 0x800
-    // holds it there. The original's frame is reserved whole.
+    namespace
+    {
+        // Where the person walks: the middle of the building on the tile it walks to; when following someone now on its own tile (the player
+        // when it follows no one, kept within 62 of the middle), that one instead, though as in the original the followed z lands in the
+        // goal's y, so only x follows.
+        void walkGoal(GuestPtr<CityScene> city, GuestPtr<MapPerson> person, GuestPtr<MapObject> obj, GuestPtr<Vec4> goal, GuestPtr<Vec4> playerMatrix)
+        {
+            const ps2f centre = 64.0f, two = 2.0f;
+            const GuestPtr<MapObject> target = Map_GetTileFirstObject(city->map, person->walkTile);
+            const ps2f size = fromInt(typeOf(target)->size);
+            goal->w = 1.0f;
+            goal->z = worldZ(zOf(person->walkTile)) - size / two;
+            goal->y = 0.0f;
+            goal->x = worldX(xOf(person->walkTile)) + size / two;
+            if ((person->flags & person_flag::kFollows) != 0)
+            {
+                ps2f fx, fz;
+                if (person->follow == kNoPerson)
+                {
+                    Player_GetMatrix(city->player, playerMatrix);
+                    const ps2f edge = 62.0f;
+                    const auto clampToMap = [&](ps2f v) {
+                        if (v < -edge)
+                            return -edge;
+                        return v <= edge ? v : edge;
+                    };
+                    fx = clampToMap(playerMatrix[3].x);
+                    fz = clampToMap(playerMatrix[3].z);
+                }
+                else
+                {
+                    const MapPerson &followed = city->map->people[person->follow];
+                    fx = followed.x;
+                    fz = followed.z;
+                }
+                const int tileZ = sdk::fptosi(centre - fz);
+                const int tileX = sdk::fptosi(centre + fx);
+                if (Map_GetTileObject(city->map, tileX, tileZ)->tile == obj->tile)
+                {
+                    goal->x = fx;
+                    goal->y = fz;
+                }
+            }
+        }
+
+        // The heading along `way`, straight along an axis when within 0.01 of it.
+        ps2f headingOf(GuestPtr<Vec4> way)
+        {
+            const ps2f pi = 3.1415927f, halfPi = 1.5707964f;
+            const ps2f nearZero = 0.01f;
+            ps2f aim = 0.0f;
+            if (way->x < nearZero && !(way->x <= -nearZero))
+                aim = way->z <= aim ? aim : -pi;
+            else if (way->z < nearZero && !(way->z <= -nearZero))
+                aim = way->x <= 0.0f ? halfPi : -halfPi;
+            else
+            {
+                Vec3_Normalize(way, way);
+                aim = sdk::atan2f(-way->x, -way->z);
+            }
+            return aim;
+        }
+
+        // On road a person keeps to a pavement lane by its offset across its two-tile block (0 to 2), heading pi/8 to one side or the other: one
+        // way in 0.5 to 1 or above 1.875, the other in 1 to 1.5 or below 0.125; in between straight on, unless the tile ahead is taken
+        // (mm_Person_ProbeTile), when the quarter it is in decides.
+        ps2f keepToPavement(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> person, GuestPtr<MapObject> obj, ps2f aim)
+        {
+            const ps2f pi = 3.1415927f, halfPi = 1.5707964f, two = 2.0f;
+            const ps2f quarterPi = 0.7853982f, threeQuartersPi = 2.3561945f;
+            const ps2f eighthPi = 0.3926991f, threeEighthsPi = 1.1780972f;
+            const ps2f fiveEighthsPi = 1.9634955f, sevenEighthsPi = 2.7488937f;
+            const ps2f offset = 128.0f;
+            const ps2f acrossX = sdk::fmodf(offset + person->x, two);
+            const ps2f acrossZ = sdk::fmodf(offset + person->z, two);
+            const int blocked = Person_ProbeTile(cls, city, person, obj->tile);
+            if (Map_TileIndexWalkable(city->map, obj->tile) != 0)
+            {
+                const auto pavement = [&](ps2f f, ps2f oneSide, ps2f otherSide, ps2f straight) {
+                    if ((!(f < 0.5f) && f <= 1.0f) || !(f <= 1.875f))
+                        return oneSide;
+                    if ((!(f <= 1.0f) && f <= 1.5f) || f < 0.125f)
+                        return otherSide;
+                    if (blocked == 0)
+                        return straight;
+                    if (f < 0.25f)
+                        return otherSide;
+                    if (f < 1.0f)
+                        return oneSide;
+                    return f < 1.75f ? otherSide : oneSide;
+                };
+                if (!(aim < -quarterPi) && aim < quarterPi)
+                    aim = pavement(acrossX, eighthPi, -eighthPi, 0.0f);
+                else if (!(aim < -quarterPi) && aim < threeQuartersPi)
+                    aim = pavement(acrossZ, threeEighthsPi, fiveEighthsPi, halfPi);
+                else if (!(aim < -threeQuartersPi) && aim < threeQuartersPi)
+                    aim = pavement(acrossZ, -threeEighthsPi, -fiveEighthsPi, -halfPi);
+                else
+                    aim = pavement(acrossX, sevenEighthsPi, -sevenEighthsPi, -pi);
+            }
+            return aim;
+        }
+
+        // Turns by the gap scaled by the distance to the goal (up to 2) over 2 (a gap past pi wrapped as the original does): the aim outright
+        // when that is within 0.04, else by the gap squared over 40 but at least 0.04.
+        void turnTowards(GuestPtr<MapPerson> person, ps2f aim, ps2f reach)
+        {
+            const ps2f pi = 3.1415927f, twoPi = 6.2831855f, two = 2.0f;
+            if (!(reach <= two))
+                reach = two;
+            ps2f gap = aim - person->heading;
+            const ps2f scale = reach / two;
+            if (!(gap <= pi))
+                gap = pi - gap;
+            else if (gap <= -pi)
+                gap = -pi - gap;
+            const ps2f step = gap * scale, least = 0.04f;
+            if (step <= least && !(step < -least))
+                person->heading = aim;
+            else
+            {
+                ps2f amount = gap * gap / 40.0f;
+                if (amount < least)
+                    amount = least;
+                if (!(gap <= 0.0f))
+                {
+                    const ps2f heading = person->heading + amount;
+                    person->heading = heading;
+                    if (!(heading < pi))
+                        person->heading = heading - twoPi;
+                }
+                else
+                {
+                    const ps2f heading = person->heading - amount;
+                    person->heading = heading;
+                    if (heading <= -pi)
+                        person->heading = heading + twoPi;
+                }
+            }
+        }
+    }
+
+    // A person's walk each frame: it aims at its goal, keeps to the pavement, turns, and steps the class's walking speed plus (index & 3) /
+    // 2000 (twice when running) along its heading, through the shared step vector. A person that left `tile` is unlinked from it unless flag
+    // 0x800 holds it there. The original's frame is reserved whole.
     void Person_Walk(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> person, GuestPtr<MapObject> obj, int tile)
     {
         using namespace vu0;
@@ -453,137 +577,17 @@ namespace mm
         const GuestPtr<Vec4> goal = frame.local<Vec4>(0x80), here = frame.local<Vec4>(0x90), way = frame.local<Vec4>(0xA0),
                              playerMatrix = frame.local<Vec4>(0xB0);
         const GuestPtr<Vec4> turn = frame.local<Vec4>(0xF0), moved = frame.local<Vec4>(0x130), distance = frame.local<Vec4>(0x140);
-        const ps2f pi = 3.1415927f, twoPi = 6.2831855f, halfPi = 1.5707964f;
-        const ps2f quarterPi = 0.7853982f, threeQuartersPi = 2.3561945f;
-        const ps2f eighthPi = 0.3926991f, threeEighthsPi = 1.1780972f;
-        const ps2f fiveEighthsPi = 1.9634955f, sevenEighthsPi = 2.7488937f;
         const ps2f centre = 64.0f, two = 2.0f;
 
-        const GuestPtr<MapObject> target = Map_GetTileFirstObject(city->map, person->walkTile);
-        const ps2f size = fromInt(typeOf(target)->size);
-        goal->w = 1.0f;
-        goal->z = worldZ(zOf(person->walkTile)) - size / two;
-        goal->y = 0.0f;
-        goal->x = worldX(xOf(person->walkTile)) + size / two;
-        if ((person->flags & person_flag::kFollows) != 0)
-        {
-            ps2f fx, fz;
-            if (person->follow == kNoPerson)
-            {
-                Player_GetMatrix(city->player, playerMatrix);
-                const ps2f edge = 62.0f;
-                const auto clampToMap = [&](ps2f v) {
-                    if (v < -edge)
-                        return -edge;
-                    return v <= edge ? v : edge;
-                };
-                fx = clampToMap(playerMatrix[3].x);
-                fz = clampToMap(playerMatrix[3].z);
-            }
-            else
-            {
-                const MapPerson &followed = city->map->people[person->follow];
-                fx = followed.x;
-                fz = followed.z;
-            }
-            const int tileZ = sdk::fptosi(centre - fz);
-            const int tileX = sdk::fptosi(centre + fx);
-            if (Map_GetTileObject(city->map, tileX, tileZ)->tile == obj->tile)
-            {
-                goal->x = fx;
-                goal->y = fz;
-            }
-        }
+        walkGoal(city, person, obj, goal, playerMatrix);
         here->w = 1.0f;
         here->z = person->z;
         here->y = 0.0f;
         here->x = person->x;
-        vf(4) = load(goal);
-        vf(5) = load(here);
-        set(vf(4), sub(vf(4), vf(5)), XYZW);
-        store(way, vf(4));
-        const ps2f nearZero = 0.01f;
-        ps2f aim = 0.0f;
-        if (way->x < nearZero && !(way->x <= -nearZero))
-            aim = way->z <= aim ? aim : -pi;
-        else if (way->z < nearZero && !(way->z <= -nearZero))
-            aim = way->x <= 0.0f ? halfPi : -halfPi;
-        else
-        {
-            Vec3_Normalize(way, way);
-            aim = sdk::atan2f(-way->x, -way->z);
-        }
-
-        const ps2f offset = 128.0f;
-        const ps2f acrossX = sdk::fmodf(offset + person->x, two);
-        const ps2f acrossZ = sdk::fmodf(offset + person->z, two);
-        const int blocked = Person_ProbeTile(cls, city, person, obj->tile);
-        if (Map_TileIndexWalkable(city->map, obj->tile) != 0)
-        {
-            const auto pavement = [&](ps2f f, ps2f oneSide, ps2f otherSide, ps2f straight) {
-                if ((!(f < 0.5f) && f <= 1.0f) || !(f <= 1.875f))
-                    return oneSide;
-                if ((!(f <= 1.0f) && f <= 1.5f) || f < 0.125f)
-                    return otherSide;
-                if (blocked == 0)
-                    return straight;
-                if (f < 0.25f)
-                    return otherSide;
-                if (f < 1.0f)
-                    return oneSide;
-                return f < 1.75f ? otherSide : oneSide;
-            };
-            if (!(aim < -quarterPi) && aim < quarterPi)
-                aim = pavement(acrossX, eighthPi, -eighthPi, 0.0f);
-            else if (!(aim < -quarterPi) && aim < threeQuartersPi)
-                aim = pavement(acrossZ, threeEighthsPi, fiveEighthsPi, halfPi);
-            else if (!(aim < -threeQuartersPi) && aim < threeQuartersPi)
-                aim = pavement(acrossZ, -threeEighthsPi, -fiveEighthsPi, -halfPi);
-            else
-                aim = pavement(acrossX, sevenEighthsPi, -sevenEighthsPi, -pi);
-        }
-
-        vf(4) = load(goal);
-        vf(5) = load(here);
-        set(vf(6), sub(vf(5), vf(4)), XYZW);
-        set(vf(7), mul(vf(6), vf(6)), XYZ);
-        set(vf(8), add(vf(7), lane(vf(7), 1)), X);
-        set(vf(8), add(vf(8), lane(vf(7), 2)), X);
-        q() = sqrtQ(x(vf(8)));
-        set(vf(9), add(vf(0), _mm_set1_ps(q())), XYZW);
-        store(distance, vf(9));
-        ps2f reach = distance->x;
-        if (!(reach <= two))
-            reach = two;
-        ps2f gap = aim - person->heading;
-        const ps2f scale = reach / two;
-        if (!(gap <= pi))
-            gap = pi - gap;
-        else if (gap <= -pi)
-            gap = -pi - gap;
-        const ps2f step = gap * scale, least = 0.04f;
-        if (step <= least && !(step < -least))
-            person->heading = aim;
-        else
-        {
-            ps2f amount = gap * gap / 40.0f;
-            if (amount < least)
-                amount = least;
-            if (!(gap <= 0.0f))
-            {
-                const ps2f heading = person->heading + amount;
-                person->heading = heading;
-                if (!(heading < pi))
-                    person->heading = heading - twoPi;
-            }
-            else
-            {
-                const ps2f heading = person->heading - amount;
-                person->heading = heading;
-                if (heading <= -pi)
-                    person->heading = heading + twoPi;
-            }
-        }
+        subtractVectors(way, goal, here);
+        const ps2f aim = keepToPavement(cls, city, person, obj, headingOf(way));
+        distanceBetween(distance, goal, here);
+        turnTowards(person, aim, distance->x);
 
         sdk::sceVu0RotMatrixY(turn, globals::kIdentityMatrix, person->heading);
         const ps2f walkSpeed = cls.as<PersonClass>()->walkSpeed;
@@ -1374,14 +1378,7 @@ namespace mm
             target->x = tx;
             self->z = person->z;
             target->z = tz;
-            vf(4) = load(self);
-            vf(5) = load(target);
-            set(vf(6), sub(vf(5), vf(4)), XYZW);
-            set(vf(7), mul(vf(6), vf(6)), XYZ);
-            set(vf(8), add(vf(7), lane(vf(7), 2)), X);
-            q() = sqrtQ(x(vf(8)));
-            set(vf(9), add(vf(0), _mm_set1_ps(q())), XYZW);
-            store(result, vf(9));
+            groundDistance(result, self, target);
             return result->x;
         };
 

@@ -70,10 +70,7 @@ namespace mm
         set4(camera->eye, 0.0f, 0.0f, -5.0f, 1.0f);
         set4(camera->target, 0.0f, 0.0f, 0.0f, 1.0f);
         set4(camera->up, 0.0f, 1.0f, 0.0f, 1.0f);
-        vf(4) = load(ptrTo(camera->target));
-        vf(5) = load(ptrTo(camera->eye));
-        set(vf(4), sub(vf(4), vf(5)), XYZW);
-        store(direction, vf(4));
+        subtractVectors(direction, ptrTo(camera->target), ptrTo(camera->eye));
         Vec3_Normalize(direction, direction);
         sdk::sceVu0CameraMatrix(at(camera->view[0]), at(camera->eye), direction, at(camera->up));
         sdk::sceVu0MulMatrix(at(camera->worldScreenA[0]), at(camera->screenA[0]), at(camera->view[0]));
@@ -112,17 +109,8 @@ namespace mm
         using namespace vu0;
         const auto at = [](const Vec4 &v) { return ptrTo(v); };
         port::GuestLocal<Vec4> direction;
-        vf(4) = load(ptrTo(camera->target));
-        vf(5) = load(ptrTo(camera->eye));
-        set(vf(4), sub(vf(4), vf(5)), XYZW);
-        store(direction, vf(4));
-        vf(1) = load(direction);
-        set(vf(2), mul(vf(1), vf(1)), XYZW);
-        set(vf(2), add(vf(2), lane(vf(2), 1)), X);
-        set(vf(2), add(vf(2), lane(vf(2), 2)), X);
-        q() = rsqrt(x(vf(2)));
-        set(vf(2), mul(vf(1), _mm_set1_ps(q())), XYZ);
-        store(direction, vf(2));
+        subtractVectors(direction, ptrTo(camera->target), ptrTo(camera->eye));
+        unitVector(direction, load(direction));
         sdk::sceVu0CameraMatrix(at(camera->view[0]), at(camera->eye), direction.ptr(), at(camera->up));
         sdk::sceVu0MulMatrix(at(camera->worldScreenA[0]), at(camera->screenA[0]), at(camera->view[0]));
         sdk::sceVu0MulMatrix(at(camera->worldScreenB[0]), at(camera->screenB[0]), at(camera->view[0]));
@@ -354,10 +342,7 @@ namespace mm
         bands.lowColour[0] = lowColour;
         Camera_SetFogColour(camera.as<Camera>(), bands.lowColour[0]);
 
-        vf(4) = load(ptrTo(base.target));
-        vf(5) = load(ptrTo(base.eye));
-        set(vf(4), sub(vf(4), vf(5)), XYZW);
-        store(view, vf(4));
+        subtractVectors(view, ptrTo(base.target), ptrTo(base.eye));
         Vec3_Normalize(view, view);
         int horizon = 0 - static_cast<uint32_t>(sdk::fptosi(2048.0f * view->y));
         horizon = std::clamp(horizon, -1024, 512);
@@ -393,19 +378,227 @@ namespace mm
         glow.colour[0] = grey << 24 | grey << 16 | grey << 8 | grey; // the glow's colour
     }
 
-    // The city camera each frame (heights grow downwards). The projection is reset, then the pad steps the zoom level:
-    // L1 or R1 out to 3, L2 or R2 in to 0. Each level has an eye offset in the player's frame, from the clear weather
-    // table or the other one, blended over the last two hours of a day before bad weather and the first two after it.
-    // At levels 2 and 3 the offset shortens while the player stands above ground level (y below 0), down to level 3's.
-    // The wanted eye stays no higher than level 3's height and at least 0.6 above the ground, and the camera's eye
-    // moves towards it by at most 0.8 a frame (0.1 in mode 13): height first, rising 1.5 times as fast, while sinking
-    // lets the sideways step grow by 1.3. Level 0 holds the eye 0.5 above the player. The target is 0.7 above the
-    // player at levels 2 and 3; at 0 and 1 it is 2 ahead of the player (level 1 at that point's height), eased a fifth
-    // of the way a frame to 0.7 above the ground there (level 0: two thirds of the eye's height less 0.5, if that is
-    // higher, and at once while the player jumps), and at least 0.2 above zero. The fog's far distance is interpolated
-    // by the eye's height between the levels' heights, its near distance 3 closer, and 14 more in bad weather (ramped
-    // over the same two hours). The original's frame is reserved whole: the level table sits at sp + 0xF0 and the fog
-    // search reads past it.
+    namespace
+    {
+        // L1 or R1 steps the zoom level out to 3, L2 or R2 in to 0, and so does the mouse's wheel.
+        void stepZoom(GuestPtr<CityCamera> camera)
+        {
+            if ((Pad_Pressed(0) & pad::kL1) != 0 || (Pad_Pressed(0) & pad::kR1) != 0)
+            {
+                ++camera->zoomLevel;
+                if (camera->zoomLevel >= 4)
+                    camera->zoomLevel = 3;
+            }
+            if ((Pad_Pressed(0) & pad::kL2) != 0 || (Pad_Pressed(0) & pad::kR2) != 0)
+            {
+                --camera->zoomLevel;
+                if (camera->zoomLevel < 0)
+                    camera->zoomLevel = 0;
+            }
+            // Mouse look (enhance.h): the wheel steps the zoom level as the shoulder buttons do; a new level starts at its own
+            // height angle.
+            if (const int steps = port::enhance::mouseZoom(); steps != 0)
+                camera->zoomLevel = std::clamp(camera->zoomLevel + steps, 0, 3);
+            static int s_lastZoom = -1;
+            if (camera->zoomLevel != s_lastZoom)
+            {
+                s_lastZoom = camera->zoomLevel;
+                port::enhance::mouseResetPitch();
+            }
+        }
+
+        // The weather changes the camera over two hours: the last of a day before bad weather, and the first after it.
+        bool lateBeforeWeather(GuestPtr<CityScene> city) { return city->weatherTomorrow != weather::kClear && city->clock > clockTime(22); }
+        bool earlyAfterWeather(GuestPtr<CityScene> city) { return city->weatherYesterday != weather::kClear && city->clock < clockTime(2); }
+
+        // Each zoom level's offset of the eye in the player's frame, by the weather.
+        void levelsForWeather(GuestPtr<CityScene> city, GuestPtr<Vec4> levels)
+        {
+            const ps2f slotLength = 7200.0f, one = 1.0f;
+            const auto copyLevels = [&](GuestPtr<Vec4> table) {
+                for (int i = 0; i < 4; ++i)
+                    levels[i] = table[i];
+            };
+            const auto blendLevels = [&](GuestPtr<Vec4> from, GuestPtr<Vec4> to, ps2f t) {
+                const ps2f keep = one - t;
+                for (int i = 0; i < 4; ++i)
+                {
+                    const Vec4 &a = from[i], &b = to[i];
+                    levels[i].x = keep * a.x + t * b.x;
+                    levels[i].y = keep * a.y + t * b.y;
+                    levels[i].z = keep * a.z + t * b.z;
+                    levels[i].w = one;
+                }
+            };
+            if (city->weatherToday != weather::kClear)
+                copyLevels(globals::kCameraLevelsWeather);
+            else if (lateBeforeWeather(city))
+                blendLevels(globals::kCameraLevelsClear, globals::kCameraLevelsWeather, fromInt(city->clock - clockTime(22)) / slotLength);
+            else if (earlyAfterWeather(city))
+                blendLevels(globals::kCameraLevelsWeather, globals::kCameraLevelsClear, fromInt(city->clock) / slotLength);
+            else
+                copyLevels(globals::kCameraLevelsClear);
+        }
+
+        // Enhancement: the mouse's share of where the eye wants to be.
+        void swingByMouse(GuestPtr<CityCamera> camera, GuestPtr<Vec4> wanted)
+        {
+            // Mouse look (enhance.h): the eye swung up or down over the player, its distance kept, its height angle between 5
+            // and 88 degrees (heights grow downwards, the eye sits behind at +z).
+            if (const float pitch = port::enhance::mousePitch(); pitch != 0.0f)
+            {
+                const float up = -static_cast<float>(wanted->y), back = static_cast<float>(wanted->z);
+                const float reach = std::sqrt(up * up + back * back);
+                const float angle = std::clamp(std::atan2(up, back) + pitch, 0.087f, 1.536f);
+                wanted->y = ps2f(-reach * std::sin(angle));
+                wanted->z = ps2f(reach * std::cos(angle));
+            }
+            if (port::enhance::mouseScripted()) // the eye's angle and distance, logged when they change
+            {
+                const float up = -static_cast<float>(wanted->y), back = static_cast<float>(wanted->z);
+                const float degrees = std::atan2(up, back) * 57.29578f, reach = std::sqrt(up * up + back * back);
+                static float s_loggedDegrees = -1000.0f;
+                static int s_loggedZoom = -1;
+                if (std::fabs(degrees - s_loggedDegrees) > 0.01f || camera->zoomLevel != s_loggedZoom)
+                {
+                    s_loggedDegrees = degrees;
+                    s_loggedZoom = camera->zoomLevel;
+                    std::fprintf(stderr, "[mm] mouse camera: zoom %d, eye at %.2f degrees, %.3f away\n", camera->zoomLevel, degrees, reach);
+                }
+            }
+        }
+
+        // The eye moves towards where it wants to be by at most 0.8 a frame (0.1 on the first morning): height first, rising 1.5 times as fast,
+        // while sinking lets the sideways step grow by 1.3. Level 0 holds it 0.5 above the player.
+        void moveEye(Camera &base, GuestPtr<CityScene> city, int zoom, GuestPtr<Vec4> wanted, ps2f playerHeight, GuestPtr<Vec4> distance)
+        {
+            using namespace vu0;
+            ps2f step = 0.8f;
+            if (CityScene_GetMode(city) == city_mode::kFirstMorning)
+                step = 0.1f;
+            distanceBetween(distance, ptrTo(base.eye), wanted);
+            if (distance->x <= step)
+                step = distance->x;
+            if (zoom == 0)
+                base.eye.y = playerHeight - 0.5f;
+            else
+            {
+                const ps2f y = base.eye.y;
+                if (!(y <= wanted->y))
+                {
+                    const ps2f risen = y - 1.5f * step;
+                    base.eye.y = risen;
+                    if (risen < wanted->y)
+                        base.eye.y = wanted->y;
+                }
+                else if (y < wanted->y)
+                {
+                    const ps2f sunk = y + step;
+                    base.eye.y = sunk;
+                    if (!(sunk <= wanted->y))
+                        base.eye.y = wanted->y;
+                    step *= 1.3f;
+                }
+            }
+            const auto approach = [&](ps2f &value, ps2f goal) {
+                const ps2f was = value;
+                if (!(was <= goal))
+                {
+                    value = was - step;
+                    if (value < goal)
+                        value = goal;
+                }
+                else if (was < goal)
+                {
+                    value = was + step;
+                    if (!(value <= goal))
+                        value = goal;
+                }
+            };
+            approach(base.eye.x, wanted->x);
+            approach(base.eye.z, wanted->z);
+        }
+
+        // The target is 0.7 above the player at levels 2 and 3. At 0 and 1 it is 2 ahead of the player (level 1 at that point's height), eased
+        // a fifth of the way a frame to 0.7 above the ground there (level 0: two thirds of the eye's height less 0.5, if that is higher, and
+        // at once while the player jumps), and at least 0.2 above zero.
+        void moveTarget(Camera &base, GuestPtr<CityScene> city, int zoom, GuestPtr<Vec4> position, GuestPtr<Vec4> turn, GuestPtr<Vec4> ahead)
+        {
+            if (zoom >= 2)
+            {
+                base.target = *position;
+                base.target.y -= 0.7f;
+            }
+            else
+            {
+                *ahead = *globals::kCameraLookAhead;
+                Math_MulMatVecVu0(ahead, turn, ahead);
+                base.target.x = position->x + ahead->x;
+                base.target.z = position->z + ahead->z;
+                if (zoom == 1)
+                    base.target.y = position->y + ahead->y;
+                const ps2f targetGround = Map_SampleHeight(city->map, base.target.x, base.target.z) - 0.7f;
+                const auto ease = [&](ps2f goal) {
+                    const ps2f y = base.target.y;
+                    if (y < goal)
+                    {
+                        const ps2f eased = y + (goal - y) / 5.0f;
+                        base.target.y = eased;
+                        if (!(eased <= goal))
+                            base.target.y = goal;
+                    }
+                    else if (!(y <= goal))
+                    {
+                        const ps2f eased = y + (goal - y) / 5.0f;
+                        base.target.y = eased;
+                        if (eased < goal)
+                            base.target.y = goal;
+                    }
+                };
+                if (zoom == 0)
+                {
+                    ps2f goal = 2.0f * (base.eye.y / 3.0f) - ps2f(0.5f);
+                    if (!(goal <= targetGround))
+                        goal = targetGround;
+                    if (0.0f == city->player->jumpSpeed)
+                        ease(goal);
+                    else
+                        base.target.y = goal;
+                }
+                else
+                    ease(targetGround);
+                if (!(base.target.y <= -0.2f))
+                    base.target.y = -0.2f;
+            }
+        }
+
+        // The fog's far distance goes by the eye's height between the levels' heights, its near distance is 3 closer, and 14 more in bad weather
+        // (ramped over the same two hours).
+        void setFog(GuestPtr<Camera> camera, GuestPtr<CityScene> city, GuestPtr<Vec4> levels)
+        {
+            const ps2f eyeY = camera->eye.y;
+            int level = 0;
+            while (eyeY < levels[level + 1].y)
+                ++level;
+            const ps2f low = levels[level].y;
+            const ps2f u = (eyeY - low) / (levels[level + 1].y - low);
+            const auto fogAt = [](int i) { return ps2f(globals::fogFarByLevel[i]); };
+            const ps2f fogFar = (1.0f - u) * fogAt(level) + u * fogAt(level + 1);
+            ps2f extra = 0.0f;
+            if (city->weatherToday != weather::kClear)
+                extra = 14.0f;
+            else if (lateBeforeWeather(city))
+                extra = fromInt(city->clock - clockTime(22)) / 512.0f;
+            else if (earlyAfterWeather(city))
+                extra = 14.0f - fromInt(city->clock) / 512.0f;
+            Camera_SetFogRange(camera, fogFar - (3.0f + extra), fogFar);
+        }
+    }
+
+    // The city camera each frame (heights grow downwards). The projection is reset and the zoom level stepped. The wanted eye is the level's
+    // offset turned with the player; at levels 2 and 3 the offset shortens while the player stands above ground level (y below 0), down to
+    // level 3's. It stays no higher than level 3's height and at least 0.6 above the ground. Then the eye and the target move, and the fog and
+    // the time of day follow. The original's frame is reserved whole: the level table sits at sp + 0xF0 and the fog's search reads past it.
     void CityCamera_Update(GuestPtr<CityCamera> camera, GuestPtr<CityScene> city)
     {
         using namespace vu0;
@@ -423,56 +616,8 @@ namespace mm
         base.zNear = 0.1f;
         Camera_UpdateProjection(cam);
         Player_GetMatrix(city->player, playerMatrix);
-        if ((Pad_Pressed(0) & pad::kL1) != 0 || (Pad_Pressed(0) & pad::kR1) != 0)
-        {
-            ++camera->zoomLevel;
-            if (camera->zoomLevel >= 4)
-                camera->zoomLevel = 3;
-        }
-        if ((Pad_Pressed(0) & pad::kL2) != 0 || (Pad_Pressed(0) & pad::kR2) != 0)
-        {
-            --camera->zoomLevel;
-            if (camera->zoomLevel < 0)
-                camera->zoomLevel = 0;
-        }
-        // Mouse look (enhance.h): the wheel steps the zoom level as the shoulder buttons do; a new level starts at its own
-        // height angle.
-        if (const int steps = port::enhance::mouseZoom(); steps != 0)
-            camera->zoomLevel = std::clamp(camera->zoomLevel + steps, 0, 3);
-        static int s_lastZoom = -1;
-        if (camera->zoomLevel != s_lastZoom)
-        {
-            s_lastZoom = camera->zoomLevel;
-            port::enhance::mouseResetPitch();
-        }
-
-        const ps2f slotLength = 7200.0f, one = 1.0f;
-        const auto copyLevels = [&](GuestPtr<Vec4> table) {
-            for (int i = 0; i < 4; ++i)
-                levels[i] = table[i];
-        };
-        const auto blendLevels = [&](GuestPtr<Vec4> from, GuestPtr<Vec4> to, ps2f t) {
-            const ps2f keep = one - t;
-            for (int i = 0; i < 4; ++i)
-            {
-                const Vec4 &a = from[i], &b = to[i];
-                levels[i].x = keep * a.x + t * b.x;
-                levels[i].y = keep * a.y + t * b.y;
-                levels[i].z = keep * a.z + t * b.z;
-                levels[i].w = one;
-            }
-        };
-        const bool lateBeforeWeather = city->weatherTomorrow != weather::kClear && city->clock > clockTime(22);
-        const bool earlyAfterWeather = city->weatherYesterday != weather::kClear && city->clock < clockTime(2);
-        if (city->weatherToday != weather::kClear)
-            copyLevels(globals::kCameraLevelsWeather);
-        else if (lateBeforeWeather)
-            blendLevels(globals::kCameraLevelsClear, globals::kCameraLevelsWeather, fromInt(city->clock - clockTime(22)) / slotLength);
-        else if (earlyAfterWeather)
-            blendLevels(globals::kCameraLevelsWeather, globals::kCameraLevelsClear, fromInt(city->clock) / slotLength);
-        else
-            copyLevels(globals::kCameraLevelsClear);
-
+        stepZoom(camera);
+        levelsForWeather(city, levels);
         // The player's matrix without its translation, and its position.
         turn[0] = playerMatrix[0];
         turn[1] = playerMatrix[1];
@@ -488,157 +633,20 @@ namespace mm
             if (z < levels[3].z)
                 wanted->z = levels[3].z;
         }
-        // Mouse look (enhance.h): the eye swung up or down over the player, its distance kept, its height angle between 5
-        // and 88 degrees (heights grow downwards, the eye sits behind at +z).
-        if (const float pitch = port::enhance::mousePitch(); pitch != 0.0f)
-        {
-            const float up = -static_cast<float>(wanted->y), back = static_cast<float>(wanted->z);
-            const float reach = std::sqrt(up * up + back * back);
-            const float angle = std::clamp(std::atan2(up, back) + pitch, 0.087f, 1.536f);
-            wanted->y = ps2f(-reach * std::sin(angle));
-            wanted->z = ps2f(reach * std::cos(angle));
-        }
-        if (port::enhance::mouseScripted()) // the eye's angle and distance, logged when they change
-        {
-            const float up = -static_cast<float>(wanted->y), back = static_cast<float>(wanted->z);
-            const float degrees = std::atan2(up, back) * 57.29578f, reach = std::sqrt(up * up + back * back);
-            static float s_loggedDegrees = -1000.0f;
-            static int s_loggedZoom = -1;
-            if (std::fabs(degrees - s_loggedDegrees) > 0.01f || camera->zoomLevel != s_loggedZoom)
-            {
-                s_loggedDegrees = degrees;
-                s_loggedZoom = camera->zoomLevel;
-                std::fprintf(stderr, "[mm] mouse camera: zoom %d, eye at %.2f degrees, %.3f away\n", camera->zoomLevel, degrees, reach);
-            }
-        }
+        swingByMouse(camera, wanted);
         Math_MulMatVecVu0(wanted, turn, wanted);
-        vf(4) = load(position);
-        vf(5) = load(wanted);
-        set(vf(4), add(vf(4), vf(5)), XYZW);
-        store(wanted, vf(4));
+        addVectors(wanted, position, wanted);
         if (wanted->y < levels[3].y)
             wanted->y = levels[3].y;
         const ps2f eyeGround = Map_SampleHeight(city->map, wanted->x, wanted->z) - 0.6f;
         if (!(wanted->y <= eyeGround))
             wanted->y = eyeGround;
 
-        ps2f step = 0.8f;
-        if (CityScene_GetMode(city) == city_mode::kFirstMorning)
-            step = 0.1f;
-        vf(4) = load(ptrTo(base.eye));
-        vf(5) = load(wanted);
-        set(vf(6), sub(vf(5), vf(4)), XYZW);
-        set(vf(7), mul(vf(6), vf(6)), XYZ);
-        set(vf(8), add(vf(7), lane(vf(7), 1)), X);
-        set(vf(8), add(vf(8), lane(vf(7), 2)), X);
-        q() = sqrtQ(x(vf(8)));
-        set(vf(9), add(vf(0), _mm_set1_ps(q())), XYZW);
-        store(distance, vf(9));
-        if (distance->x <= step)
-            step = distance->x;
-        if (zoom == 0)
-            base.eye.y = playerMatrix[3].y - 0.5f;
-        else
-        {
-            const ps2f y = base.eye.y;
-            if (!(y <= wanted->y))
-            {
-                const ps2f risen = y - 1.5f * step;
-                base.eye.y = risen;
-                if (risen < wanted->y)
-                    base.eye.y = wanted->y;
-            }
-            else if (y < wanted->y)
-            {
-                const ps2f sunk = y + step;
-                base.eye.y = sunk;
-                if (!(sunk <= wanted->y))
-                    base.eye.y = wanted->y;
-                step *= 1.3f;
-            }
-        }
-        const auto approach = [&](ps2f &value, ps2f goal) {
-            const ps2f was = value;
-            if (!(was <= goal))
-            {
-                value = was - step;
-                if (value < goal)
-                    value = goal;
-            }
-            else if (was < goal)
-            {
-                value = was + step;
-                if (!(value <= goal))
-                    value = goal;
-            }
-        };
-        approach(base.eye.x, wanted->x);
-        approach(base.eye.z, wanted->z);
-
-        if (zoom >= 2)
-        {
-            base.target = *position;
-            base.target.y -= 0.7f;
-        }
-        else
-        {
-            *ahead = *globals::kCameraLookAhead;
-            Math_MulMatVecVu0(ahead, turn, ahead);
-            base.target.x = position->x + ahead->x;
-            base.target.z = position->z + ahead->z;
-            if (zoom == 1)
-                base.target.y = position->y + ahead->y;
-            const ps2f targetGround = Map_SampleHeight(city->map, base.target.x, base.target.z) - 0.7f;
-            const auto ease = [&](ps2f goal) {
-                const ps2f y = base.target.y;
-                if (y < goal)
-                {
-                    const ps2f eased = y + (goal - y) / 5.0f;
-                    base.target.y = eased;
-                    if (!(eased <= goal))
-                        base.target.y = goal;
-                }
-                else if (!(y <= goal))
-                {
-                    const ps2f eased = y + (goal - y) / 5.0f;
-                    base.target.y = eased;
-                    if (eased < goal)
-                        base.target.y = goal;
-                }
-            };
-            if (zoom == 0)
-            {
-                ps2f goal = 2.0f * (base.eye.y / 3.0f) - ps2f(0.5f);
-                if (!(goal <= targetGround))
-                    goal = targetGround;
-                if (0.0f == city->player->jumpSpeed)
-                    ease(goal);
-                else
-                    base.target.y = goal;
-            }
-            else
-                ease(targetGround);
-            if (!(base.target.y <= -0.2f))
-                base.target.y = -0.2f;
-        }
+        moveEye(base, city, zoom, wanted, playerMatrix[3].y, distance);
+        moveTarget(base, city, zoom, position, turn, ahead);
         Camera_UpdateMatrices(cam);
 
-        const ps2f eyeY = base.eye.y;
-        int level = 0;
-        while (eyeY < levels[level + 1].y)
-            ++level;
-        const ps2f low = levels[level].y;
-        const ps2f u = (eyeY - low) / (levels[level + 1].y - low);
-        const auto fogAt = [](int i) { return ps2f(globals::fogFarByLevel[i]); };
-        const ps2f fogFar = (one - u) * fogAt(level) + u * fogAt(level + 1);
-        ps2f extra = 0.0f;
-        if (city->weatherToday != weather::kClear)
-            extra = 14.0f;
-        else if (lateBeforeWeather)
-            extra = fromInt(city->clock - clockTime(22)) / 512.0f;
-        else if (earlyAfterWeather)
-            extra = 14.0f - fromInt(city->clock) / 512.0f;
-        Camera_SetFogRange(cam, fogFar - (3.0f + extra), fogFar);
+        setFog(cam, city, levels);
         CityCamera_UpdateTimeOfDay(camera, city);
     }
 

@@ -438,20 +438,14 @@ namespace mm
             Mat4_MulVu0(turnY, turnY, tilt);
             *radius = laptop->radius;
             Math_MulMatVecVu0(place, turnY, radius);
-            vf(4) = load(place);
-            vf(5) = load(ptrTo(laptop->centre));
-            set(vf(4), add(vf(4), vf(5)), XYZW);
-            store(place, vf(4));
+            addVectors(place, place, ptrTo(laptop->centre));
             const GuestPtr<Vec4> entry = laptop.field(&Laptop::entryMatrices) + 4 * i;
             Mat4_Copy(entry, identity);
             entry[3] = *place;
             Mat4_MulVu0(entry, entry, scale);
             if (laptop->state == kPicking && i == laptop->selected)
             {
-                vf(4) = load(entry + 3);
-                vf(5) = load(globals::kLaptopLift);
-                set(vf(4), add(vf(4), vf(5)), XYZW);
-                store(entry + 3, vf(4));
+                addVectors(entry + 3, entry + 3, globals::kLaptopLift);
             }
         }
     }

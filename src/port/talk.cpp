@@ -232,14 +232,63 @@ namespace mm
         talk->base.state = widget_state::kOpened;
     }
 
+    namespace
+    {
+        // The view for what is talked to: a My Home type gets the home view, a building the building view, a person the person view (a person
+        // inside a building the occupant view) in their near or far versions, a whole family the family phone view, a member the member view.
+        void makeView(GuestPtr<TalkSession> talk, int byFamily, int isMyHome, bool isNear)
+        {
+            if (byFamily == 0)
+            {
+                if (talk->peopleInside != 0)
+                {
+                    if (talk->person == kNoPerson)
+                    {
+                        if (isMyHome != 0)
+                            talk->view = lifetime::createSized(0x2A0, MyHome_ctor, talk->city, talk->building);
+                        else if (isNear)
+                            talk->view = lifetime::createSized(0x290, TalkBldgNear_ctor, talk->city, talk->building);
+                        else
+                            talk->view = lifetime::createSized(0x290, TalkBldgFar_ctor, talk->city, talk->building);
+                        talk->singleTarget = 0;
+                    }
+                    else
+                    {
+                        if (isNear)
+                            talk->view = lifetime::createSized(0x2A0, TalkOccupantNear_ctor, talk->city, talk->building, talk->person);
+                        else
+                            talk->view = lifetime::createSized(0x2A0, TalkOccupantFar_ctor, talk->city, talk->building, talk->person);
+                        talk->singleTarget = 1;
+                    }
+                }
+                else
+                {
+                    if (isNear)
+                        talk->view = lifetime::createSized(0x2A0, TalkPersonNear_ctor, talk->city, talk->person);
+                    else
+                        talk->view = lifetime::createSized(0x2A0, TalkPersonFar_ctor, talk->city, talk->person);
+                    talk->singleTarget = 1;
+                }
+            }
+            else if (talk->member == 6)
+            {
+                talk->view = lifetime::createSized(0x270, TalkPhoneFamily_ctor, talk->city, talk->family);
+                talk->singleTarget = 0;
+            }
+            else
+            {
+                talk->view = lifetime::createSized(0x2A0, TalkPhoneMember_ctor, talk->city, talk->family, talk->member);
+                talk->singleTarget = 1;
+            }
+        }
+    }
+
     // Starts a talk (once: a session already running answers 0) and makes the view for it. `byFamily` 0 talks to a building
     // (target) and the person (member, 6000 for none), 1 to a family (target) and its member (6 = the whole family): the family
     // and the member of a building talk are those of the person; a family talk looks up the family's home and the member's entry on
     // the map when the family is in the city. The view depends on whether the building is within 20 of the camera (the distance
     // in the ground plane, from the camera's eye to the building's centre; a talk with no building counts as near) and what is
-    // talked to: a My Home type gets the home view, a building the building view, a person the person view (a person inside
-    // a building the occupant view) in their near or far versions, a whole family the family phone view, a member the member
-    // view. The conversation window is made too, the people, the cursor and the minimap go off and the poses are cleared.
+    // talked to. The conversation window is made too, the people, the cursor and the minimap go off and the poses are cleared.
     // The result is 1.
     int Talk_Start(GuestPtr<TalkSession> talk, int byFamily, int target, int member, int origin, GuestPtr<CityScene> city)
     {
@@ -316,58 +365,10 @@ namespace mm
             frame->middle.x = centreX;
             frame->eye.z = camera.z;
             frame->middle.z = centreZ;
-            vf(4) = load(frame.at(&Locals::middle));
-            vf(5) = load(frame.at(&Locals::eye));
-            set(vf(6), sub(vf(5), vf(4)), XYZW);
-            set(vf(7), mul(vf(6), vf(6)), XYZ);
-            set(vf(8), add(vf(7), lane(vf(7), 2)), X);
-            q() = sqrtQ(vu0::x(vf(8)));
-            set(vf(9), add(vf(0), _mm_set1_ps(q())), XYZW);
-            store(frame.at(&Locals::distance), vf(9));
+            groundDistance(frame.at(&Locals::distance), frame.at(&Locals::middle), frame.at(&Locals::eye));
             isNear = frame->distance.x <= 20.0f;
         }
-        if (byFamily == 0)
-        {
-            if (talk->peopleInside != 0)
-            {
-                if (talk->person == kNoPerson)
-                {
-                    if (isMyHome != 0)
-                        talk->view = lifetime::createSized(0x2A0, MyHome_ctor, talk->city, talk->building);
-                    else if (isNear)
-                        talk->view = lifetime::createSized(0x290, TalkBldgNear_ctor, talk->city, talk->building);
-                    else
-                        talk->view = lifetime::createSized(0x290, TalkBldgFar_ctor, talk->city, talk->building);
-                    talk->singleTarget = 0;
-                }
-                else
-                {
-                    if (isNear)
-                        talk->view = lifetime::createSized(0x2A0, TalkOccupantNear_ctor, talk->city, talk->building, talk->person);
-                    else
-                        talk->view = lifetime::createSized(0x2A0, TalkOccupantFar_ctor, talk->city, talk->building, talk->person);
-                    talk->singleTarget = 1;
-                }
-            }
-            else
-            {
-                if (isNear)
-                    talk->view = lifetime::createSized(0x2A0, TalkPersonNear_ctor, talk->city, talk->person);
-                else
-                    talk->view = lifetime::createSized(0x2A0, TalkPersonFar_ctor, talk->city, talk->person);
-                talk->singleTarget = 1;
-            }
-        }
-        else if (talk->member == 6)
-        {
-            talk->view = lifetime::createSized(0x270, TalkPhoneFamily_ctor, talk->city, talk->family);
-            talk->singleTarget = 0;
-        }
-        else
-        {
-            talk->view = lifetime::createSized(0x2A0, TalkPhoneMember_ctor, talk->city, talk->family, talk->member);
-            talk->singleTarget = 1;
-        }
+        makeView(talk, byFamily, isMyHome, isNear);
         callVirtual(talk->view, &WidgetVtable::open);
         talk->conversation = lifetime::create(TalkConv_ctor, talk->city).as<Widget>();
         Widget_Open(talk.as<Widget>());
@@ -1145,10 +1146,7 @@ namespace mm
         back->y = 0.0f;
         back->z = 0.4f;
         back->w = 0.0f;
-        vf(4) = load(ptrTo(view->target));
-        vf(5) = load(ptrTo(view->eye));
-        set(vf(4), sub(vf(4), vf(5)), XYZW);
-        store(direction, vf(4));
+        subtractVectors(direction, ptrTo(view->target), ptrTo(view->eye));
         direction->y = 0.0f;
         Vec3_Normalize(direction, direction);
         Mat4_Copy(turn, globals::kIdentityMatrix);
@@ -1158,10 +1156,7 @@ namespace mm
         turn[2].x = -direction->x;
         turn[2].z = dz;
         Math_MulMatVecVu0(back, turn, back);
-        vf(4) = load(eye);
-        vf(5) = load(back);
-        set(vf(4), add(vf(4), vf(5)), XYZW);
-        store(eye, vf(4));
+        addVectors(eye, eye, back);
     }
 
     // The camera for a talk at building `object`, eye first. The target is the middle of the footprint at the
@@ -1198,10 +1193,7 @@ namespace mm
         {
             Math_MulMatVecVu0(eye, turn, ptrTo(btype->talkEye));
         }
-        vf(4) = load(target);
-        vf(5) = load(eye);
-        set(vf(4), add(vf(4), vf(5)), XYZW);
-        store(eye, vf(4));
+        addVectors(eye, target, eye);
         target->y = eye->y;
         eye->w = 1.0f;
     }
@@ -2185,18 +2177,9 @@ namespace mm
             frame->step.y = ps2f(0.0f);
             frame->step.z = ps2f(1.3f);
             frame->step.w = ps2f(0.0f);
-            vf(4) = load(view.field(&TalkPersonView::base).field(&TalkView::target));
-            vf(5) = load(view.field(&TalkPersonView::base).field(&TalkView::eye));
-            set(vf(4), sub(vf(4), vf(5)), XYZW);
-            store(direction, vf(4));
+            subtractVectors(direction, view.field(&TalkPersonView::base).field(&TalkView::target), view.field(&TalkPersonView::base).field(&TalkView::eye));
             frame->direction.y = ps2f(0.0f);
-            vf(1) = load(direction);
-            set(vf(2), mul(vf(1), vf(1)), XYZW);
-            set(vf(2), add(vf(2), lane(vf(2), 1)), X);
-            set(vf(2), add(vf(2), lane(vf(2), 2)), X);
-            q() = rsqrt(x(vf(2)));
-            set(vf(2), mul(vf(1), _mm_set1_ps(q())), XYZ);
-            store(direction, vf(2));
+            unitVector(direction, load(direction));
             Mat4_Copy(turn, globals::kIdentityMatrix);
             const ps2f directionZ = frame->direction.z, directionX = frame->direction.x;
             frame->turn[0].x = -directionZ;
@@ -2204,10 +2187,7 @@ namespace mm
             frame->turn[2].x = -directionX;
             frame->turn[2].z = -directionZ;
             applyMatrix(turn, step, step);
-            vf(4) = load(view.field(&TalkPersonView::eye));
-            vf(5) = load(step);
-            set(vf(4), add(vf(4), vf(5)), XYZW);
-            store(view.field(&TalkPersonView::eye), vf(4));
+            addVectors(view.field(&TalkPersonView::eye), view.field(&TalkPersonView::eye), step);
             const ps2f floor = Map_SampleHeight(city->map, view->eye.x, view->eye.z) - 0.5f;
             if (!(view->eye.y <= floor))
                 view->eye.y = floor;
