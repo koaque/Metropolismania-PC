@@ -285,7 +285,7 @@ namespace mm
         void nextCaptionPhase(GuestPtr<StageScene> scene)
         {
             ++scene->phase;
-            scene->fade = 0x80;
+            scene->fade = 128;
         }
     }
 
@@ -528,7 +528,7 @@ namespace mm
                 scene->animTime = 0.0f;
                 scene->animation = 7;
                 scene->nextAnimation = -1;
-                scene->fade = 0x80;
+                scene->fade = 128;
                 scene->briefingIndex = 0;
                 scene->briefingPhase = 0;
                 nextStep();
@@ -786,7 +786,7 @@ namespace mm
         TexSprite_SetPosScale(loading->background, 20, 20, 1, 1.0f, 1.0f);
         loading->text = lifetime::newTextBox(24, 4, -1);
         loading->frame = 0;
-        loading->fade = 0x80;
+        loading->fade = 128;
         loading->spriteX = 0;
         loading->spriteY = 0;
         loading->spriteZ = 1;

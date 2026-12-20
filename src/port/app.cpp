@@ -38,7 +38,7 @@ namespace mm
     GuestPtr<App> App_ctor(GuestPtr<App> app)
     {
         port::GuestFrame<0x20> frame;
-        app->vtable = GuestPtr<void>{globals::kAppVtable};
+        app->vtable = globals::kAppVtable;
         sdk::sceCdInit(0);
         sdk::sceCdMmode(1);
         while (sdk::sceSifRebootIop(globals::kPathIoprpImg) == 0)
@@ -83,7 +83,7 @@ namespace mm
     {
         if (app)
         {
-            app->vtable = GuestPtr<void>{globals::kAppVtable};
+            app->vtable = globals::kAppVtable;
             Sound_Shutdown();
             DmaList_Free();
             Font_Free();
@@ -103,9 +103,9 @@ namespace mm
         Heap_Probe();
         sdk::crt0_InitCpp();
         App_ctor(app);
-        app->vtable = GuestPtr<void>{globals::kGameVtable};
+        app->vtable = globals::kGameVtable;
         MainLoop(app);
-        app->vtable = GuestPtr<void>{globals::kGameVtable};
+        app->vtable = globals::kGameVtable;
         App_dtor(app, 0);
         sdk::destroy_global_chain();
         return 0;

@@ -467,7 +467,7 @@ namespace mm
     {
         constexpr uint32_t kBaseCtor = 0, kBldg = 1, kBusiness = 2;
 
-        GuestPtr<BuildingType> constructBuildingType(GuestPtr<BuildingType> btype, GuestPtr<BuildingRecord> record, int id, int base, uint32_t table)
+        GuestPtr<BuildingType> constructBuildingType(GuestPtr<BuildingType> btype, GuestPtr<BuildingRecord> record, int id, int base, GuestPtr<BuildingTypeVtable> table)
         {
             if (base == kBaseCtor)
                 BldgType_BaseCtor(btype, record, id);
@@ -475,7 +475,7 @@ namespace mm
                 Bldg_ctor(btype, record, id);
             else
                 BldgBusiness_ctor(btype, record, id);
-            btype->vtable = GuestPtr<BuildingTypeVtable>{table};
+            btype->vtable = table;
             return btype;
         }
     }
@@ -725,12 +725,12 @@ namespace mm
         // The destructor of a building type class: the vtable pointer (vtable) steps down the class chain (the
         // derived class's vtable first, the base class's last), then the base destructor and the delete.
         GuestPtr<BuildingType> destroyBuildingType(GuestPtr<BuildingType> btype, int16_t deleteFlag,
-                                                   std::initializer_list<uint32_t> vtables)
+                                                   std::initializer_list<GuestPtr<BuildingTypeVtable>> vtables)
         {
             if (btype)
             {
-                for (const uint32_t vtable : vtables)
-                    btype->vtable = GuestPtr<BuildingTypeVtable>{vtable};
+                for (const GuestPtr<BuildingTypeVtable> vtable : vtables)
+                    btype->vtable = vtable;
                 BldgType_BaseDtor(btype, 0);
                 if (0 < deleteFlag)
                     sdk::operator_delete(btype);
@@ -1110,11 +1110,11 @@ namespace mm
         // Offices: the block's mesh set (three per set) from the size's table of three by the tile, then part 0 the
         // block (the set's second once built, else its construction mesh), parts 1 and 2 the set's first, 3 its third,
         // 4 its second.
-        int officeMesh(GuestPtr<BuildingType> btype, GuestPtr<MapObject> obj, uint32_t part, uint32_t table)
+        int officeMesh(GuestPtr<BuildingType> btype, GuestPtr<MapObject> obj, uint32_t part, GuestPtr<uint32_t> table)
         {
             const int size = btype->size;
             const int column = remainder(divide(obj->tile, size), 3);
-            const uint32_t set = GuestPtr<uint32_t>{table}[3 * size + column];
+            const uint32_t set = table[3 * size + column];
             uint32_t mesh = btype->builtCollision + 3 * set;
             switch (part & stack_part::kMask)
             {

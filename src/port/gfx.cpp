@@ -550,7 +550,7 @@ namespace mm
                     gif::last(7), gif::kOneRegister, gif::kAd, 0,
                     0, 0, kGsTexflush, 0,
                     0x80808080u, bitsOf(1.0f), kGsRgbaq, 0, // grey, Q 1
-                    static_cast<uint32_t>(tex0), tex0 >> 32, kGsTex0_1, 0,
+                    low(tex0), high(tex0), kGsTex0_1, 0,
                     0, 0, kGsSt, 0,
                     ((y0 + 0x7900) << 16) | (x0 + 0x6C00), static_cast<uint32_t>(sprite->z), kGsXyz2, 0,
                     bitsOf(1.0f), bitsOf(1.0f), kGsSt, 0,

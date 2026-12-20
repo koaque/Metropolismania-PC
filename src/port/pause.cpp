@@ -745,7 +745,7 @@ namespace mm
             bool done = false;
             if (city->fadeLevel >= 129)
             {
-                city->fadeLevel = 0x80;
+                city->fadeLevel = 128;
                 done = busy < 2;
             }
             if (!done)

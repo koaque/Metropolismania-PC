@@ -184,7 +184,7 @@ namespace mm
         {
             obj->flags |= object_flag::kMeterMaxed;
             obj->claimTimer = globals::claimThresholds()->holdTime;
-            obj->claimMeter = 0xFF;
+            obj->claimMeter = 255;
         }
         const int after = claimBand(obj->claimMeter);
         if (before < after && (before != 0 || city->approval > 0))
@@ -339,7 +339,7 @@ namespace mm
                             {
                                 other->flags |= object_flag::kMeterMaxed;
                                 other->claimTimer = limits->holdTime;
-                                other->claimMeter = 0xFF;
+                                other->claimMeter = 255;
                             }
                             if (before < claimBand(other->claimMeter))
                                 --city->pendingApproval;

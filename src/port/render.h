@@ -59,6 +59,10 @@ namespace mm::packet
 
     inline uint32_t dmaAddress(uint32_t address) { return address & 0x7FFFFFFFu; }
 
+    // The two words of a 64-bit register value, as a row holds them.
+    constexpr uint32_t low(uint64_t value) { return static_cast<uint32_t>(value); }
+    constexpr uint32_t high(uint64_t value) { return static_cast<uint32_t>(value >> 32); }
+
     // Words or floats one after the other from `at`.
     inline void putWords(uint32_t at, std::initializer_list<uint32_t> words)
     {
@@ -127,7 +131,7 @@ namespace mm::packet
 
     inline void putAd(GsAdWrite &write, uint64_t value, uint32_t reg)
     {
-        putAd(write, static_cast<uint32_t>(value), static_cast<uint32_t>(value >> 32), reg);
+        putAd(write, low(value), high(value), reg);
     }
 
     // An ST write: the texture coordinates, then the register.
@@ -163,7 +167,7 @@ namespace mm::packet
     inline void putTex0(uint32_t (&field)[4], const Tex0 &t)
     {
         const uint64_t value = packTex0(t);
-        putWords(field, {static_cast<uint32_t>(value), static_cast<uint32_t>(value >> 32), 0, 0});
+        putWords(field, {low(value), high(value), 0, 0});
     }
 
     // A terrain pass's parameters as the layers set them up: the colour scale, the texture, the output offset 0x68,

@@ -87,7 +87,7 @@ namespace mm::globals
     inline constexpr GuestVar<int32_t> padFocusOwner{0x001BDCB0u};   // 0 = nobody (mm_Pad_TakeFocus)
     inline constexpr GuestVar<uint32_t> padFocusMask{0x001BDCB4u};   // buttons other owners do not see
     inline constexpr GuestPtr<int32_t> padPortStates{0x001BDB08u};          // int32_t per port, 100 = ready (gp-0x7E68)
-    inline constexpr uint32_t kPadBuffers = 0x001F3AC0u;             // 0x20 bytes per port
+    inline constexpr GuestPtr<void> kPadBuffers{0x001F3AC0u};             // 0x20 bytes per port
 
     // family: one member byte per (family * 6 + member): friendship meter in bits 0-6, friend flag in bit 7.
     inline constexpr GuestPtr<uint8_t> memberBytes{0x001C59B0u};
@@ -330,7 +330,7 @@ namespace mm::globals
     inline GuestPtr<SeSound> seSound(uint32_t sound) { return kSoundTable + static_cast<int32_t>(sound); }
     // Sound scripts (0x18 bytes, picked by a voice's voiceParam low byte): eight opcodes, then a uint16_t argument
     // for each (mm_Se_UpdateVoices).
-    inline constexpr uint32_t kSeScripts = 0x001B3410u;
+    inline constexpr GuestPtr<SeScript> kSeScripts{0x001B3410u};
     // sound: this frame's effect requests (SeRequest, 578 and one spare) and their count.
     inline constexpr GuestPtr<SeRequest> seRequests{0x001F8710u};
     inline constexpr GuestVar<uint16_t> seRequestCount{0x001BDD08u};
@@ -562,11 +562,11 @@ namespace mm::globals
     // the ambient level, lights 0 and 1, and the sky's two colours; a frame counter (started on first use) drives
     // the sky scroll and shimmer.
     inline constexpr GuestPtr<Vec4> kSunDirections{0x001B0E10u};
-    inline constexpr uint32_t kAmbientBySlot = 0x001B0E30u;
-    inline constexpr uint32_t kLightColourBySlot0 = 0x001B0F50u;
-    inline constexpr uint32_t kLightColourBySlot1 = 0x001B1070u;
-    inline constexpr uint32_t kSkyColourBySlotA = 0x001B1190u;
-    inline constexpr uint32_t kSkyColourBySlotB = 0x001B12B0u;
+    inline constexpr GuestPtr<ps2f> kAmbientBySlot{0x001B0E30u};
+    inline constexpr GuestPtr<ps2f> kLightColourBySlot0{0x001B0F50u};
+    inline constexpr GuestPtr<ps2f> kLightColourBySlot1{0x001B1070u};
+    inline constexpr GuestPtr<ps2f> kSkyColourBySlotA{0x001B1190u};
+    inline constexpr GuestPtr<ps2f> kSkyColourBySlotB{0x001B12B0u};
     inline constexpr GuestVar<int32_t> timeOfDayFrames{0x001BDBB0u};
     inline constexpr GuestVar<int8_t> timeOfDayStarted{0x001BDBB4u};
 
@@ -670,23 +670,23 @@ namespace mm::globals
     inline constexpr GuestPtr<CityMapVtable> kMapObjectsVtable{0x001BCEF0u};
     inline constexpr GuestPtr<CityMapVtable> kCityRenderVtable{0x001BCF00u};
     inline constexpr GuestPtr<BuildingTypeVtable> kBldgTypeVtable{0x001BD000u}; // the base building type
-    inline constexpr uint32_t kBldgVtable = 0x001BD100u; // building types (stored as words by constructBuildingType)
-    inline constexpr uint32_t kBldgBusinessVtable = 0x001BD1C0u;
-    inline constexpr uint32_t kBldgAmusementParkVtable = 0x001BD040u;
-    inline constexpr uint32_t kBldgOfficeVtable = 0x001BD080u;
-    inline constexpr uint32_t kBldgRanchVtable = 0x001BD0C0u;
-    inline constexpr uint32_t kBldgFieldVtable = 0x001BD140u;
-    inline constexpr uint32_t kBldgPortVtable = 0x001BD180u;
-    inline constexpr uint32_t kBldgKeepOutVtable = 0x001BD200u;
-    inline constexpr uint32_t kBldgLeveledVtable = 0x001BD240u;
-    inline constexpr uint32_t kBldgHousingVtable = 0x001BD280u;
-    inline constexpr uint32_t kBldgMyHomeVtable = 0x001BD2C0u;
-    inline constexpr uint32_t kBldgPigFarmVtable = 0x001BD300u;
-    inline constexpr uint32_t kBldgRoadVtable = 0x001BD340u;
-    inline constexpr uint32_t kBldgSmallGoodsVtable = 0x001BD380u;
-    inline constexpr uint32_t kBldgWastelandVtable = 0x001BD3C0u;
-    inline constexpr uint32_t kGameVtable = 0x001BCE60u;
-    inline constexpr uint32_t kAppVtable = 0x001BD8D0u;
+    inline constexpr GuestPtr<BuildingTypeVtable> kBldgVtable{0x001BD100u}; // building types
+    inline constexpr GuestPtr<BuildingTypeVtable> kBldgBusinessVtable{0x001BD1C0u};
+    inline constexpr GuestPtr<BuildingTypeVtable> kBldgAmusementParkVtable{0x001BD040u};
+    inline constexpr GuestPtr<BuildingTypeVtable> kBldgOfficeVtable{0x001BD080u};
+    inline constexpr GuestPtr<BuildingTypeVtable> kBldgRanchVtable{0x001BD0C0u};
+    inline constexpr GuestPtr<BuildingTypeVtable> kBldgFieldVtable{0x001BD140u};
+    inline constexpr GuestPtr<BuildingTypeVtable> kBldgPortVtable{0x001BD180u};
+    inline constexpr GuestPtr<BuildingTypeVtable> kBldgKeepOutVtable{0x001BD200u};
+    inline constexpr GuestPtr<BuildingTypeVtable> kBldgLeveledVtable{0x001BD240u};
+    inline constexpr GuestPtr<BuildingTypeVtable> kBldgHousingVtable{0x001BD280u};
+    inline constexpr GuestPtr<BuildingTypeVtable> kBldgMyHomeVtable{0x001BD2C0u};
+    inline constexpr GuestPtr<BuildingTypeVtable> kBldgPigFarmVtable{0x001BD300u};
+    inline constexpr GuestPtr<BuildingTypeVtable> kBldgRoadVtable{0x001BD340u};
+    inline constexpr GuestPtr<BuildingTypeVtable> kBldgSmallGoodsVtable{0x001BD380u};
+    inline constexpr GuestPtr<BuildingTypeVtable> kBldgWastelandVtable{0x001BD3C0u};
+    inline constexpr GuestPtr<void> kGameVtable{0x001BCE60u};
+    inline constexpr GuestPtr<void> kAppVtable{0x001BD8D0u};
     inline constexpr GuestPtr<PartyPopupVtable> kPartyPopupBaseVtable{0x001BD8B0u}; // the farewell party's popup, base class
     inline constexpr GuestPtr<PartyPopupVtable> kPartyPopupVtable{0x001BD8E0u};
     // The talk event the shopping script works with, base class
@@ -696,9 +696,9 @@ namespace mm::globals
     // words: the static constructor's registration (mm_StaticInit_Words), and the script function tables (member
     // pointers by function number: conditions, texts, actions).
     inline constexpr uint32_t kWordsDtor = 0x00180490u; // the destructor registered for the WORDS object
-    inline constexpr uint32_t kWordsConds = 0x001B9100u;
-    inline constexpr uint32_t kWordsTexts = 0x001B9570u;
-    inline constexpr uint32_t kWordsActs = 0x001B9630u;
+    inline constexpr GuestPtr<MemberPointer> kWordsConds{0x001B9100u};
+    inline constexpr GuestPtr<MemberPointer> kWordsTexts{0x001B9570u};
+    inline constexpr GuestPtr<MemberPointer> kWordsActs{0x001B9630u};
     // Int per member look: how far mm_Words_CollectNearbyHomes looks
     inline constexpr GuestPtr<int32_t> lookRanges{0x001B97F0u};
     // Per argument a pointer to a zero-ended list of character types (mm_Words_PickResidentByType)
@@ -823,8 +823,8 @@ namespace mm::globals
     inline constexpr GuestPtr<Vec4> kFieldPeopleSpots{0x001B1460u};
     inline constexpr GuestPtr<int32_t> wastelandStepX{0x001B1770u};
     inline constexpr GuestPtr<int32_t> wastelandStepZ{0x001B1780u};
-    inline constexpr uint32_t kOfficeHitMeshes = 0x001B1408u;
-    inline constexpr uint32_t kOfficeFloorMeshes = 0x001B1428u;
+    inline constexpr GuestPtr<uint32_t> kOfficeHitMeshes{0x001B1408u};
+    inline constexpr GuestPtr<uint32_t> kOfficeFloorMeshes{0x001B1428u};
     inline constexpr GuestPtr<Vec4> kCityEye{0x001B2480u};
     inline constexpr GuestPtr<Vec4> kCityTarget{0x001B2490u};
     // The claim spread weights by distance (mm_BldgClaims_Spread, mm_BldgClaims_WeighNeighbours)
@@ -891,7 +891,7 @@ namespace mm::globals
     // number.
     inline constexpr GuestPtr<uint32_t> monthNames{0x001B0B8Cu};
     inline constexpr GuestPtr<uint32_t> numberSuffixes{0x001B0BC0u};
-    inline constexpr uint32_t kSaveClock = 0x001BDBA0u;           // BcdClock (mm_McManager_FormatSlotText)
+    inline constexpr GuestPtr<BcdClock> kSaveClock{0x001BDBA0u}; // what a save line starts from
     inline constexpr GuestVar<int32_t> saveFilePort{0x001BDB94u};
     inline constexpr GuestVar<GuestPtr<char>> saveFileName{0x001BDB98u};
     inline constexpr GuestVar<int32_t> formatResult{0x001BDBA8u};
@@ -973,7 +973,7 @@ namespace mm::globals
     inline constexpr GuestPtr<int32_t> padFault{0x001BDB20u};
     inline constexpr GuestPtr<int32_t> padUnused{0x001BDB30u};
     inline constexpr GuestPtr<uint8_t> padActAlignData{0x001BDB28u}; // the 6 bytes handed to scePadSetActAlign
-    inline constexpr uint32_t kPadPortBuffers = 0x001F38C0u;  // 0x100 bytes per port for the library's DMA
+    inline constexpr GuestPtr<void> kPadPortBuffers{0x001F38C0u};  // 0x100 bytes per port for the library's DMA
 
     // text: the powers of ten (nine int32_t).
     inline constexpr GuestPtr<int32_t> powersOfTen{0x001B9AB0u}; // nine int32_t

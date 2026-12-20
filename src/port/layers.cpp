@@ -447,7 +447,7 @@ namespace mm
         {
             putWords(instance.packet, {cnt(2), 0, vif::kFlush, vif::direct(2), gif::last(1), gif::kOneRegister, gif::kAd, 0});
             instance.alpha = 0x68;
-            instance.fade = 0x80;
+            instance.fade = 128;
             putWords(instance.alphaRegister, {0x42, 0});
             putWords(instance.ret, {kRet, 0, 0, 0});
         }
@@ -767,7 +767,7 @@ namespace mm
             const uint64_t tex0 = packTex0({.tbp0 = 0x3F70, .tbw = 1, .psm = kPsmT4, .tw = width, .th = height, .tcc = 1, .tfx = 0,
                                             .cbp = 0x3F72, .cpsm = kPsmCt32, .csm = 0, .csa = 0, .cld = 1});
             putWords(at + 0x40, {
-                static_cast<uint32_t>(tex0), tex0 >> 32, kGsTex0_1, 0,
+                low(tex0), high(tex0), kGsTex0_1, 0,
                 kCall, globals::kVu1SnowProgram, 0, 0,
                 ref(86), layerTag, vif::kWhole, vif::unpack(86, 0x12),
                 cnt(), 0, vif::base(0x7C), vif::offset(0x1C2),

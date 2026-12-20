@@ -56,9 +56,9 @@ namespace mm
         city->trafficTimer = 0;
         city->unk_9C = 0;
         city->waterLevel = 0.5f;
-        city->prosperity = 0xFA;
+        city->prosperity = 250;
         city->prosperityCount = 0;
-        city->conduct = 0xFA;
+        city->conduct = 250;
         city->conductCount = 0;
         city->paydayScore = 0;
         city->shown[city_part::kBuildings] = 1;
@@ -66,7 +66,7 @@ namespace mm
         city->shown[city_part::kCursor] = 1;
         city->shown[city_part::kMinimap] = 1;
         city->talkOverlay = 0;
-        city->fadeLevel = 0x80;
+        city->fadeLevel = 128;
         city->fade = 0;
         city->fadeOverAll = 0;
         BldgType_LoadAll();

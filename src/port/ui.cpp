@@ -366,7 +366,7 @@ namespace mm
                 const uint32_t block = ((column + row * textbox->columns) * 2 + 0x1E01) & 0x3FFF;
                 const uint64_t tex0 = kTex0 | block;
                 const uint32_t z = textbox->z;
-                p = emitWords(p, {static_cast<uint32_t>(tex0), tex0 >> 32, kGsTex0_1, 0,
+                p = emitWords(p, {low(tex0), high(tex0), kGsTex0_1, 0,
                                   0, 0, kGsPrim, 0,
                                   static_cast<uint32_t>(x), static_cast<uint32_t>(y), z, 0xFF,
                                   0x3EC00000, 0x3F300000, 0, 0,
@@ -1353,7 +1353,7 @@ namespace mm
                 sdk::strcpy(name, GuestPtr<char>::of(entry->name));
                 for (int length = sdk::strlen(GuestPtr<char>::of(entry->name)); length < entry->maxLength; ++length)
                     sdk::strcat(name, globals::kNameEntryMark);
-                if (entry->blink == 0x10)
+                if (entry->blink == 16)
                 {
                     char &cursor = name[entry->length];
                     if (cursor != 0)
@@ -1749,7 +1749,7 @@ namespace mm
                    gif::last(7), gif::kOneRegister, gif::kAd, 0,
                    0x56, 0, kGsPrim, 0,
                    0x80808080u, bitsOf(1.0f), kGsRgbaq, 0,
-                   static_cast<uint32_t>(kTex0), static_cast<uint32_t>(kTex0 >> 32), kGsTex0_1, 0,
+                   low(kTex0), high(kTex0), kGsTex0_1, 0,
                    bitsOf(1.0f), bitsOf(1.0f), kGsSt, 0,
                    0x812087A0u, 0x10, kGsXyz2, 0,
                    0, 0, kGsSt, 0,
@@ -1890,7 +1890,7 @@ namespace mm
             cnt(83), 0, vif::kFlush, vif::direct(83),
             gif::last(82), gif::kOneRegister, gif::kAd, 0,
             0x80808080u, bitsOf(1.0f), kGsRgbaq, 0, // grey, Q 1
-            static_cast<uint32_t>(tex0), static_cast<uint32_t>(tex0 >> 32), kGsTex0_1, 0,
+            low(tex0), high(tex0), kGsTex0_1, 0,
             0x16, 0, kGsPrim, 0, // textured sprite
         };
         GuestPtr<uint32_t> p = packet;

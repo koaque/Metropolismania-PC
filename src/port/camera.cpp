@@ -301,12 +301,13 @@ namespace mm
             slot += 12;
             next += 12;
         }
-        const auto blend = [&](uint32_t table, uint32_t lane) {
-            const ps2f now = port::load<float>(table + 12 * static_cast<uint32_t>(slot) + 4 * lane);
-            const ps2f later = port::load<float>(table + 12 * static_cast<uint32_t>(next) + 4 * lane);
+        // A table has three colours' lanes for each slot.
+        const auto blend = [&](GuestPtr<ps2f> table, int lane) {
+            const ps2f now = table[3 * slot + lane];
+            const ps2f later = table[3 * next + lane];
             return ((slotLength - t) * now + t * later) / slotLength;
         };
-        const auto setColour = [&](Vec4 &out, uint32_t table) {
+        const auto setColour = [&](Vec4 &out, GuestPtr<ps2f> table) {
             out.x = blend(table, 0);
             out.y = blend(table, 1);
             out.z = blend(table, 2);
@@ -336,7 +337,7 @@ namespace mm
         setColour(base.ambient, globals::kAmbientBySlot);
         Camera_UpdateLightMatrices(camera.as<Camera>());
 
-        const auto skyByte = [&](uint32_t table, uint32_t lane) { return sdk::fptoui(256.0f * blend(table, lane)); };
+        const auto skyByte = [&](GuestPtr<ps2f> table, int lane) { return sdk::fptoui(256.0f * blend(table, lane)); };
         const uint32_t topR = skyByte(globals::kSkyColourBySlotA, 0);
         const uint32_t topG = skyByte(globals::kSkyColourBySlotA, 1);
         const uint32_t topB = skyByte(globals::kSkyColourBySlotA, 2);
@@ -700,7 +701,7 @@ namespace mm
             cnt(8), 0, vif::kFlush, vif::direct(8),
             gif::last(7), gif::kOneRegister, gif::kAd, 0,
             0x70808080u, bitsOf(1.0f), kGsRgbaq, 0,
-            static_cast<uint32_t>(skyTex), skyTex >> 32, kGsTex0_1, 0,
+            low(skyTex), high(skyTex), kGsTex0_1, 0,
             0x56, 0, kGsPrim, 0, // blended textured sprite
             0, 0, kGsSt, 0, // the scroll
             0x79006C00u, 1, kGsXyzf2, 0,
@@ -712,7 +713,7 @@ namespace mm
             gif::last(9), gif::kOneRegister, gif::kAd, 0,
             0x48, 0x30, kGsAlpha1, 0, // additive, fixed 0x30
             0xFFFFFFFFu, bitsOf(1.0f), kGsRgbaq, 0,
-            static_cast<uint32_t>(glowTex), glowTex >> 32, kGsTex0_1, 0,
+            low(glowTex), high(glowTex), kGsTex0_1, 0,
             0x56, 0, kGsPrim, 0,
             0, 0, kGsSt, 0, // the heading
             0x79006C00u, 1, kGsXyzf2, 0,

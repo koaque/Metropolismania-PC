@@ -255,6 +255,9 @@ namespace mm
         inline constexpr uint32_t kRoofSign = 8; // set by the Aahn building, for the parts above it
     }
 
+    // SeVoice.sound, SeRequest.sound and the like: none.
+    inline constexpr uint8_t kNoSound = 0xFF;
+
     // The city's music (globals::bgmState): what it goes by. It plays on sequence voice 15 from bank slot 7.
     namespace music
     {

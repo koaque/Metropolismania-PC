@@ -69,7 +69,7 @@ namespace mm
         const uint32_t index = padPort;
         if (globals::padPortStates[index] != 100)
             return 0;
-        return globals::kPadBuffers + 0x20u * index;
+        return globals::kPadBuffers.address + 0x20 * index;
     }
 
     PORT_FN(Pad_SwallowCross);
@@ -125,7 +125,7 @@ namespace mm
             globals::padLastFrame[port] = 0;
             globals::padFault[port] = 0;
             globals::padUnused[port] = 0;
-            sdk::scePadPortOpen(port, 0, GuestPtr<void>{globals::kPadPortBuffers + 0x100u * port});
+            sdk::scePadPortOpen(port, 0, globals::kPadPortBuffers.as<uint8_t>() + 0x100 * port);
         }
         sdk::sceGsSyncPath(0, 0);
     }
@@ -226,7 +226,7 @@ namespace mm
                 if (status == 6 || status == 2)
                 {
                     state = Ready;
-                    sdk::scePadRead(port, 0, GuestPtr<void>{globals::kPadBuffers + 0x20u * static_cast<uint32_t>(port)});
+                    sdk::scePadRead(port, 0, globals::kPadBuffers.as<uint8_t>() + 0x20 * port);
                     const int32_t last = globals::padLastFrame[port];
                     if (last != 0 && globals::padFrame[port] != last)
                     {

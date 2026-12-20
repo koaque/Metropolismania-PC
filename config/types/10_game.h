@@ -772,6 +772,24 @@ struct SeRequest {
     uint8_t unk_1A[2];
 };
 
+/* A clock as the real-time clock keeps it, every field in BCD. (0x8 bytes) */
+struct BcdClock {
+    uint8_t status;            /* +0x00 */
+    uint8_t second;            /* +0x01 */
+    uint8_t minute;            /* +0x02 */
+    uint8_t hour;              /* +0x03 */
+    uint8_t pad;               /* +0x04 */
+    uint8_t day;               /* +0x05 */
+    uint8_t month;             /* +0x06 */
+    uint8_t year;              /* +0x07 since 2000 */
+};
+
+/* A sound script (0x18 bytes, the table at 0x1B3410 by a voice's parameter): up to eight steps. */
+struct SeScript {
+    uint8_t ops[8];            /* +0x00 what a step does (sound.cpp script_op) */
+    uint16_t args[8];          /* +0x08 */
+};
+
 /* Effect voice (0x30 bytes): 16 of group A (driver voices 0..15) then 15 of group B at 0x1F8140, given to the
    frame's requests by mm_Se_AssignVoices. */
 struct SeVoice {

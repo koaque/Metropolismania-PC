@@ -1260,7 +1260,7 @@ namespace mm
         }
         if ((pressed & 0x400) != 0)
         {
-            scene->note = 0x3C;
+            scene->note = kOwnPitch;
             changed = 1;
         }
         const int pitch = scene->pitch;

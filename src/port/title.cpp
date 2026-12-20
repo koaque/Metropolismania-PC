@@ -100,7 +100,7 @@ namespace mm
         scene->effect = 0;
         scene->song = 0;
         scene->pitch = 0;
-        scene->note = 0x3C;
+        scene->note = kOwnPitch;
         scene->tempo = 0;
         scene->codeStep = 0;
         scene->hintText = lifetime::newTextBox(30, 15, -1);
@@ -224,7 +224,7 @@ namespace mm
             if (Title_DrawCommon(scene, kLayersLogo) == 1)
             {
                 ++scene->pressStep;
-                scene->introFrame = 0x8C;
+                scene->introFrame = 140;
             }
         }
         else if (step == 0)
@@ -611,7 +611,7 @@ namespace mm
             break;
         case 100:
             if (scene->afterGame == 0)
-                scene->waitFrames = 0x68;
+                scene->waitFrames = 104;
             else
             {
                 Sound_StopAllSequences();
@@ -744,7 +744,7 @@ namespace mm
         }
         if (fade >= 128)
         {
-            scene->fade = 0x7F;
+            scene->fade = 127;
             return 1;
         }
         if (fade < 64)

@@ -2280,6 +2280,24 @@ struct SeRequest {
     uint8_t unk_1A[2];
 };
 
+/* A clock as the real-time clock keeps it, every field in BCD. (0x8 bytes) */
+struct BcdClock {
+    uint8_t status;            /* +0x00 */
+    uint8_t second;            /* +0x01 */
+    uint8_t minute;            /* +0x02 */
+    uint8_t hour;              /* +0x03 */
+    uint8_t pad;               /* +0x04 */
+    uint8_t day;               /* +0x05 */
+    uint8_t month;             /* +0x06 */
+    uint8_t year;              /* +0x07 since 2000 */
+};
+
+/* A sound script (0x18 bytes, the table at 0x1B3410 by a voice's parameter): up to eight steps. */
+struct SeScript {
+    uint8_t ops[8];            /* +0x00 what a step does (sound.cpp script_op) */
+    uint16_t args[8];          /* +0x08 */
+};
+
 /* Effect voice (0x30 bytes): 16 of group A (driver voices 0..15) then 15 of group B at 0x1F8140, given to the
    frame's requests by mm_Se_AssignVoices. */
 struct SeVoice {
@@ -4181,6 +4199,18 @@ static_assert(offsetof(SeRequest, volumeLeft) == 0x10, "SeRequest.volumeLeft");
 static_assert(offsetof(SeRequest, volumeRight) == 0x14, "SeRequest.volumeRight");
 static_assert(offsetof(SeRequest, cooldown) == 0x18, "SeRequest.cooldown");
 static_assert(offsetof(SeRequest, hold) == 0x19, "SeRequest.hold");
+static_assert(sizeof(BcdClock) == 0x8, "BcdClock size");
+static_assert(offsetof(BcdClock, status) == 0x00, "BcdClock.status");
+static_assert(offsetof(BcdClock, second) == 0x01, "BcdClock.second");
+static_assert(offsetof(BcdClock, minute) == 0x02, "BcdClock.minute");
+static_assert(offsetof(BcdClock, hour) == 0x03, "BcdClock.hour");
+static_assert(offsetof(BcdClock, pad) == 0x04, "BcdClock.pad");
+static_assert(offsetof(BcdClock, day) == 0x05, "BcdClock.day");
+static_assert(offsetof(BcdClock, month) == 0x06, "BcdClock.month");
+static_assert(offsetof(BcdClock, year) == 0x07, "BcdClock.year");
+static_assert(sizeof(SeScript) == 0x18, "SeScript size");
+static_assert(offsetof(SeScript, ops) == 0x00, "SeScript.ops");
+static_assert(offsetof(SeScript, args) == 0x08, "SeScript.args");
 static_assert(sizeof(SeVoice) == 0x30, "SeVoice size");
 static_assert(offsetof(SeVoice, sound) == 0x00, "SeVoice.sound");
 static_assert(offsetof(SeVoice, voice) == 0x01, "SeVoice.voice");

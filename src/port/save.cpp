@@ -599,18 +599,6 @@ namespace mm
     // 16) and is the result.
     int McManager_FormatSlotText(GuestPtr<McManager> mc, GuestPtr<int32_t> cursor, GuestPtr<char> text, GuestPtr<uint32_t> isNewest)
     {
-        // A clock as the real-time clock keeps it, every field in BCD.
-        struct BcdClock
-        {
-            uint8_t status;
-            uint8_t second;
-            uint8_t minute;
-            uint8_t hour;
-            uint8_t pad;
-            uint8_t day;
-            uint8_t month;
-            uint8_t year;              // since 2000
-        };
         struct Locals
         {
             uint8_t gap_00[0xB0];
@@ -669,7 +657,7 @@ namespace mm
             }
         }
         const CardTime &saved = globals::saveSlotEntry(slot)->modified;
-        frame->clock = *GuestPtr<BcdClock>{globals::kSaveClock};
+        frame->clock = *globals::kSaveClock;
         const auto toBcd = [](uint32_t value) { return static_cast<uint8_t>((value / 10) * 16 + value % 10); };
         const auto fromBcd = [](uint8_t value) { return (value & 0xF) + static_cast<int32_t>(value >> 4) * 10; };
         BcdClock &clock = frame->clock;

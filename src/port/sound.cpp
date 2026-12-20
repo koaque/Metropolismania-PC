@@ -126,7 +126,7 @@ namespace mm
     void Sound_InitState()
     {
         for (uint32_t voice = 0; voice < 31; ++voice)
-            globals::seVoice(voice)->sound = 0xFF;
+            globals::seVoice(voice)->sound = kNoSound;
         globals::soundLastClock = -1;
         globals::seRequestCount = 0;
         globals::soundNextOwner = 0;
@@ -201,7 +201,7 @@ namespace mm
             SoundCmd_MidiSetTrackVolume(voice, 0x100, 0);
         SoundCmd_MidiSetTrackVolume(music::kVoice, 0xC0, 0);
         for (uint32_t voice = 0; voice < 31; ++voice)
-            globals::seVoice(voice)->sound = 0xFF;
+            globals::seVoice(voice)->sound = kNoSound;
         globals::seRequestCount = 0;
     }
 
@@ -447,7 +447,7 @@ namespace mm
             for (int i = 0; i < count; ++i)
             {
                 SeRequest &queued = requests[i];
-                if (queued.sound == 0xFF || request.owner != queued.owner || request.sound != queued.sound)
+                if (queued.sound == kNoSound || request.owner != queued.owner || request.sound != queued.sound)
                     continue;
                 if (queued.volumeLeft < request.volumeLeft)
                     queued.volumeLeft = request.volumeLeft;
@@ -461,7 +461,7 @@ namespace mm
             for (int i = 0; i < globals::seRequestCount; ++i)
             {
                 SeRequest &queued = requests[i];
-                if (queued.sound != 0xFF && request.priority < queued.priority)
+                if (queued.sound != kNoSound && request.priority < queued.priority)
                     swapRequests(queued, request);
             }
             if (globals::seRequestCount < 578)
@@ -562,7 +562,7 @@ namespace mm
                 voice.unk_2B[1] = 0;
                 voice.unk_2B[2] = 0;
             }
-            request.sound = 0xFF;
+            request.sound = kNoSound;
         }
 
         // One listed voice of a request, in group A (first) or B: refresh the owner's voice for the sound, else
@@ -577,10 +577,10 @@ namespace mm
             for (int v = first; v < first + count; ++v)
             {
                 SeVoice &voice = voices[v];
-                if (voice.sound == 0xFF || voice.owner != request.owner || voice.sound != request.sound)
+                if (voice.sound == kNoSound || voice.owner != request.owner || voice.sound != request.sound)
                     continue;
                 refreshVoice(voice, request, groupA);
-                request.sound = 0xFF;
+                request.sound = kNoSound;
                 return true;
             }
             if (request.updateOnly != 0)
@@ -588,7 +588,7 @@ namespace mm
             for (int v = first; v < first + count; ++v)
             {
                 SeVoice &voice = voices[v];
-                if (voice.sound != 0xFF || (groupA && voice.rest != 0))
+                if (voice.sound != kNoSound || (groupA && voice.rest != 0))
                     continue;
                 const bool pitched = request.pitch != 0;
                 startVoice(voice, request, groupA);
@@ -598,7 +598,7 @@ namespace mm
             int victim = -1;
             if (groupA)
                 for (int v = 0; v < kGroupA && victim == -1; ++v)
-                    if (voices[v].sound == 0xFF)
+                    if (voices[v].sound == kNoSound)
                         victim = v;
             if (victim == -1)
             {
@@ -640,13 +640,13 @@ namespace mm
                 --sounds[id].cooldown;
         }
         for (int index = 0; index < kGroupA + kGroupB; ++index)
-            if (voices[index].sound != 0xFF && (voices[index].voiceParam & 0x100) != 0)
+            if (voices[index].sound != kNoSound && (voices[index].voiceParam & 0x100) != 0)
                 ++sounds[voices[index].sound].playing;
 
         for (int i = 0; i < globals::seRequestCount; ++i)
         {
             SeRequest &request = requests[i];
-            if (request.sound == 0xFF)
+            if (request.sound == kNoSound)
                 continue;
             SeSound &sound = sounds[request.sound];
             if (sound.playing >= sound.maxVoices || sound.cooldown != 0)
@@ -667,7 +667,7 @@ namespace mm
         for (int index = 0; index < kGroupA; ++index)
         {
             SeVoice &voice = voices[index];
-            if (voice.sound == 0xFF)
+            if (voice.sound == kNoSound)
             {
                 if (voice.rest != 0)
                     --voice.rest;
@@ -683,12 +683,12 @@ namespace mm
             if ((voice.voiceParam & 0x100) != 0)
                 continue;
             SoundCmd_WaveFade(static_cast<uint8_t>(index), 0, 0, 0x800, 0x800, 0);
-            voice.sound = 0xFF;
+            voice.sound = kNoSound;
         }
         for (int index = 0; index < kGroupB; ++index)
         {
             SeVoice &voice = voices[kGroupA + index];
-            if (voice.sound == 0xFF || voice.flags != 0)
+            if (voice.sound == kNoSound || voice.flags != 0)
                 continue;
             if (voice.hold != 0)
             {
@@ -698,14 +698,14 @@ namespace mm
             if ((voice.voiceParam & 0x100) != 0)
                 continue;
             SoundCmd_MidiStop(index, 0);
-            voice.sound = 0xFF;
+            voice.sound = kNoSound;
         }
 
         if (globals::ambiencePhase == 3)
             for (int index = 0; index < kGroupA + kGroupB; ++index)
             {
                 SeVoice &voice = voices[index];
-                if (voice.sound == 0xFF || voice.hold == 0)
+                if (voice.sound == kNoSound || voice.hold == 0)
                     continue;
                 const bool groupA = index < kGroupA;
                 if (voice.volumeLeft != voice.heldLeft || voice.volumeRight != voice.heldRight)
@@ -742,7 +742,7 @@ namespace mm
             constexpr uint8_t kLouder = 9, kSofter = 10; // a volume offset
         }
 
-        // A script step's opcode and argument (the argument array follows the eight opcodes).
+        // A script step: what it does and its argument.
         struct ScriptStep
         {
             uint8_t op;
@@ -751,8 +751,8 @@ namespace mm
 
         ScriptStep scriptStep(const SeVoice &voice)
         {
-            const GuestPtr<uint8_t> script{globals::kSeScripts + 0x18 * (voice.voiceParam & 0xFF)};
-            return {script[voice.scriptStep], (script + 8).as<uint16_t>()[voice.scriptStep]};
+            const SeScript &script = globals::kSeScripts[voice.voiceParam & 0xFF];
+            return {script.ops[voice.scriptStep], script.args[voice.scriptStep]};
         }
 
         // How many times a start step plays its sound (the driver's loop count, 0 until stopped): the argument's low
@@ -820,7 +820,7 @@ namespace mm
                 if ((voice.voiceParam & 0x100) != 0)
                 {
                     SoundCmd_WaveFade(id, 0, 0, 0x800, 0x800, 0);
-                    voice.sound = 0xFF;
+                    voice.sound = kNoSound;
                 }
                 return;
             case script_op::kStart:
@@ -837,7 +837,7 @@ namespace mm
                 return;
             case script_op::kStop:
                 SoundCmd_WaveFade(id, 0, 0, 0x800, 0x800, 0);
-                voice.sound = 0xFF;
+                voice.sound = kNoSound;
                 return;
             case script_op::kWait:
                 scriptWait(voice, step.arg);
@@ -897,7 +897,7 @@ namespace mm
                 if ((voice.voiceParam & 0x100) != 0)
                 {
                     SoundCmd_MidiStop(index, 0);
-                    voice.sound = 0xFF;
+                    voice.sound = kNoSound;
                 }
                 return;
             case script_op::kStart:
@@ -915,7 +915,7 @@ namespace mm
                 return;
             case script_op::kStop:
                 SoundCmd_MidiStop(index, 0);
-                voice.sound = 0xFF;
+                voice.sound = kNoSound;
                 return;
             case script_op::kWait:
                 scriptWait(voice, step.arg);
@@ -953,14 +953,14 @@ namespace mm
             for (uint32_t index = 0; index < kGroupA; ++index, sounding >>= 1)
             {
                 SeVoice &voice = voices[index];
-                if (voice.sound != 0xFF && ((voice.priority >> 8) & 0xF) == priorityClass)
+                if (voice.sound != kNoSound && ((voice.priority >> 8) & 0xF) == priorityClass)
                     stepVoiceA(index, voice, (sounding & 1) != 0);
             }
             sounding = status->midiPlaying;
             for (uint32_t index = 0; index < kGroupB; ++index, sounding >>= 1)
             {
                 SeVoice &voice = voices[kGroupA + index];
-                if (voice.sound != 0xFF && ((voice.priority >> 8) & 0xFu) == priorityClass)
+                if (voice.sound != kNoSound && ((voice.priority >> 8) & 0xFu) == priorityClass)
                     stepVoiceB(index, voice, (sounding & 1) != 0);
             }
         }
@@ -1021,8 +1021,8 @@ namespace mm
             SoundCmd_CancelWavePlay(0);
             const GuestPtr<SeVoice> voices = voiceSlots();
             for (int v = 0; v < kGroupA + kGroupB; ++v)
-                if (voices[v].sound != 0xFF && voices[v].hold != 0)
-                    voices[v].sound = 0xFF;
+                if (voices[v].sound != kNoSound && voices[v].hold != 0)
+                    voices[v].sound = kNoSound;
             if (globals::bgmBankLoaded != 0)
             {
                 globals::bgmBankLoaded = 0;
@@ -1757,7 +1757,7 @@ namespace mm
             if (slot->sound != id)
                 continue;
             SoundCmd_WaveFade(voice, 0, 0, 0x800, 0x800, 0);
-            slot->sound = 0xFF;
+            slot->sound = kNoSound;
         }
         for (uint32_t voice = 0; voice < 15; ++voice)
         {
@@ -1765,14 +1765,14 @@ namespace mm
             if (slot->sound != id)
                 continue;
             SoundCmd_MidiStop(voice & 0xFF, 0);
-            slot->sound = 0xFF;
+            slot->sound = kNoSound;
         }
         const int count = globals::seRequestCount;
         for (int i = 0; i < count; ++i)
         {
             const GuestPtr<SeRequest> request = globals::seRequests + i;
             if (request->sound == id)
-                request->sound = 0xFF;
+                request->sound = kNoSound;
         }
     }
 

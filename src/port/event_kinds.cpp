@@ -2537,7 +2537,7 @@ namespace mm
             {
                 stage->salary += 2500;
                 if (stage->salary < 0)
-                    stage->salary = 0x7FFFFFFF;
+                    stage->salary = INT32_MAX;
                 Sound_PlaySe(se::kGoodPayday, 0, kOwnPitch, 0.0f, 0.0f);
                 result = 1;
             }
@@ -3251,7 +3251,7 @@ namespace mm
             {
                 stage->salary += 1250;
                 if (stage->salary < 0)
-                    stage->salary = 0x7FFFFFFF;
+                    stage->salary = INT32_MAX;
             }
             const int32_t salary = stage->salary;
             stage->money += salary;
