@@ -11,6 +11,7 @@
 namespace mm::packet
 {
     // DMA tag IDs, the bits 28-30 of a tag's first word.
+    inline constexpr uint32_t kRefe = 0x00000000u, kNext = 0x20000000u;
     inline constexpr uint32_t kCnt = 0x10000000u;
     inline constexpr uint32_t kRef = 0x30000000u;
     inline constexpr uint32_t kCall = 0x50000000u;

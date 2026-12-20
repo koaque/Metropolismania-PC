@@ -23,19 +23,24 @@ namespace mm
 
     namespace
     {
-        // Sums and differences that wrap as the EE's addu and subu do.
-        int32_t wrapAdd(int32_t a, int32_t b) { return static_cast<uint32_t>(a) + static_cast<uint32_t>(b); }
-        int32_t wrapSub(int32_t a, int32_t b) { return static_cast<uint32_t>(a) - static_cast<uint32_t>(b); }
-
         constexpr uint32_t kPictureBytes = 0x12C000u; // one slot of the picture queue (640 x 480 RGBA)
-        constexpr uint32_t kBlockBytes = 0x800u;      // one block of the video ring
+        constexpr int32_t kBlockBytes = 2048;         // one block of the video ring
         constexpr uint32_t kUploadPacket = offsetof(MoviePicture, uploadPacket);
         constexpr uint32_t kDrawPacket = offsetof(MoviePicture, drawPacket);
 
         constexpr uint32_t kGsCsr = 0x12001000u;
 
-        // An address through the uncached view of main memory, where the DMA sees at once what is written.
-        uint32_t uncached(uint32_t address) { return (address & 0x0FFFFFFFu) | 0x20000000u; }
+        // What the sound driver on the IOP is asked to do (sceSdRemote's second argument, src/port/iop/sdrdrv.cpp).
+        namespace sound_driver
+        {
+            constexpr int kInit = 0x8000, kSetParameter = 0x8010, kVoiceTransfer = 0x80D0, kBlockTransfer = 0x80E0, kBlockPosition = 0x8100;
+            // Its parameters (the low bit picks the core): the master volume, and that of the stream played from a block of IOP memory.
+            constexpr int kMasterLeft = 0x980, kMasterRight = 0xA80, kStreamLeft = 0xF80, kStreamRight = 0x1080;
+        }
+
+        // An address as the DMA takes it, and through the uncached view of main memory, where the DMA sees at once what is written.
+        uint32_t physical(uint32_t address) { return address & 0x0FFFFFFFu; }
+        uint32_t uncached(uint32_t address) { return physical(address) | 0x20000000u; }
         GuestPtr<uint8_t> uncachedArea(int32_t address) { return GuestPtr<uint8_t>{uncached(address)}; }
 
         // The decoder's coded video ring (the original reaches it from the decoder; the callbacks use its fixed address).
@@ -82,16 +87,16 @@ namespace mm
     {
         if (ring->fill <= size)
             size = ring->fill;
-        ring->fill = wrapSub(ring->fill, size);
+        ring->fill -= size;
         return size;
     }
 
     // Where the next bytes go (*where, unless the ring is full) and how much room there is.
     int Movie_ReadRingSpace(GuestPtr<MovieReadRing> ring, GuestPtr<int32_t> where)
     {
-        const int32_t room = wrapSub(ring->size, ring->fill);
+        const int32_t room = ring->size - ring->fill;
         if (room != 0)
-            *where = static_cast<int32_t>(ring.address + static_cast<uint32_t>(ring->write));
+            *where = ring.address + ring->write;
         return room;
     }
 
@@ -101,7 +106,7 @@ namespace mm
         if (ring->fill != 0)
         {
             const int32_t size = ring->size;
-            *start = static_cast<int32_t>(ring.address + static_cast<uint32_t>(remainder(wrapAdd(size, wrapSub(ring->write, ring->fill)), size)));
+            *start = ring.address + remainder(size + ring->write - ring->fill, size);
         }
         return ring->fill;
     }
@@ -109,11 +114,11 @@ namespace mm
     // The bytes written (at most the room): the write position moves on round the ring.
     int Movie_ReadRingAdd(GuestPtr<MovieReadRing> ring, int size)
     {
-        const int32_t room = wrapSub(ring->size, ring->fill);
+        const int32_t room = ring->size - ring->fill;
         if (room <= size)
             size = room;
-        ring->write = remainder(wrapAdd(ring->write, size), ring->size);
-        ring->fill = wrapAdd(ring->fill, size);
+        ring->write = remainder(ring->write + size, ring->size);
+        ring->fill += size;
         return size;
     }
 
@@ -164,7 +169,7 @@ namespace mm
         if (queue->count != 0)
         {
             const int32_t slots = queue->slots;
-            front = queue->records + remainder(wrapAdd(slots, wrapSub(queue->write, queue->count)), slots);
+            front = queue->records + remainder(slots + queue->write - queue->count, slots);
         }
         return front;
     }
@@ -180,9 +185,9 @@ namespace mm
     {
         if (audio->state == 0)
         {
-            *ptr0 = audio.address + static_cast<uint32_t>(audio->headerFill) + offsetof(MovieAudioStream, header);
-            *len0 = 0x28 - audio->headerFill;
-            *ptr1 = static_cast<int32_t>(audio->ring.address);
+            *ptr0 = audio.field(&MovieAudioStream::header).address + audio->headerFill;
+            *len0 = sizeof(MovieAudioHeader) - audio->headerFill;
+            *ptr1 = audio->ring.address;
             *len1 = audio->size;
             return;
         }
@@ -190,14 +195,14 @@ namespace mm
         const int32_t room = audio->size - audio->fill;
         if (audio->size - write < room)
         {
-            *ptr0 = audio->ring.address + static_cast<uint32_t>(write);
+            *ptr0 = audio->ring.address + write;
             *len0 = audio->size - audio->write;
             *ptr1 = audio->ring.address;
             *len1 = room - (audio->size - audio->write);
         }
         else
         {
-            *ptr0 = audio->ring.address + static_cast<uint32_t>(write);
+            *ptr0 = audio->ring.address + write;
             *len0 = room;
             *ptr1 = 0;
             *len1 = 0;
@@ -211,8 +216,8 @@ namespace mm
     int Movie_VideoRingTrimStamps(GuestPtr<MovieVideoRing> ring, GuestPtr<MovieStamp> stamp)
     {
         const int32_t slots = ring->stampSlots;
-        int32_t index = remainder(wrapAdd(slots, wrapSub(ring->stampNext, ring->stampCount)), slots);
-        const int32_t span = static_cast<uint32_t>(ring->blocks) << 11;
+        int32_t index = remainder(slots + ring->stampNext - ring->stampCount, slots);
+        const int32_t span = ring->blocks * kBlockBytes;
         if (ring->stampCount <= 0)
             return 0;
         bool again = true;
@@ -226,13 +231,13 @@ namespace mm
             if (length == 0)
                 return 0;
             const int32_t start = record->start, at = stamp->start;
-            if (remainder(wrapSub(wrapAdd(start, span), at), span) < length)
+            if (remainder(start + span - at, span) < length)
             {
-                const int32_t reach = wrapSub(wrapAdd(at, length), start);
+                const int32_t reach = at + length - start;
                 if (left > reach)
                     left = reach;
-                record->start = remainder(wrapAdd(start, left), span);
-                record->length = wrapSub(record->length, left);
+                record->start = remainder(start + left, span);
+                record->length -= left;
                 if (record->length == 0)
                 {
                     if (record->pts >= 0)
@@ -300,6 +305,12 @@ namespace mm
         // Stops the IPU input channel (5: the direction and chain mode kept, the start bit off).
         void stopIpuDma() { writeChannelControl(kIpuToChcr, 5); }
 
+        // The tag that sends a block of the ring to the IPU.
+        uint64_t blockTag(uint32_t kind, GuestPtr<MovieVideoRing> ring, int32_t block)
+        {
+            return static_cast<uint64_t>(physical(ring->data.address + block * kBlockBytes)) << 32 | kind | kBlockBytes / 16;
+        }
+
         // Unsigned remainder with the EE's rule for a zero divisor (the dividend itself).
         uint32_t remainderUnsigned(uint32_t dividend, uint32_t divisor) { return divisor == 0 ? dividend : dividend % divisor; }
     }
@@ -349,14 +360,13 @@ namespace mm
         int blocks = 0;
         while (blocks < ring->blocks)
         {
-            const uint64_t address = (ring->data.address + static_cast<uint32_t>(blocks) * kBlockBytes) & 0x0FFFFFFFu;
-            ring->tags[blocks].tag = (address << 32) | 0x30000080ull;
+            ring->tags[blocks].tag = blockTag(kRef, ring, blocks);
             ++blocks;
         }
-        ring->tags[blocks].tag = (static_cast<uint64_t>(ring->tags.address & 0x0FFFFFFFu) << 32) | 0x20000000ull;
+        ring->tags[blocks].tag = static_cast<uint64_t>(physical(ring->tags.address)) << 32 | kNext;
         port::writeHardware32(kIpuToQwc, 0);
-        port::writeHardware32(kIpuToMadr, ring->data.address & 0x0FFFFFFFu);
-        port::writeHardware32(kIpuToTadr, ring->tags.address & 0x0FFFFFFFu);
+        port::writeHardware32(kIpuToMadr, physical(ring->data.address));
+        port::writeHardware32(kIpuToTadr, physical(ring->tags.address));
         stopIpuDma();
         return 1;
     }
@@ -390,9 +400,9 @@ namespace mm
         static_assert(offsetof(Locals, sema) == 0x20 && sizeof(Locals) == 0x40);
         port::GuestFrameOf<Locals> frame;
         ring->data = data;
-        ring->tags = GuestPtr<MovieDmaTag>{(tags.address & 0x0FFFFFFFu) | 0x20000000u};
+        ring->tags = GuestPtr<MovieDmaTag>{uncached(tags.address)};
         ring->blocks = blocks;
-        ring->size = blocks << 11;
+        ring->size = blocks * kBlockBytes;
         ring->stamps = stamps;
         ring->stampSlots = stampSlots;
         frame->sema.initCount = 1;
@@ -793,22 +803,22 @@ namespace mm
     {
         for (uint32_t core = 0; core < 2; ++core)
         {
-            sdk::sceSdRemote(1, 0x8010, core | 0x980, volume);
-            sdk::sceSdRemote(1, 0x8010, core | 0xA80, volume);
+            sdk::sceSdRemote(1, sound_driver::kSetParameter, core | sound_driver::kMasterLeft, volume);
+            sdk::sceSdRemote(1, sound_driver::kSetParameter, core | sound_driver::kMasterRight, volume);
         }
     }
 
     namespace
     {
-        // Start and resume the same way: both cores' volume to full, then the stream over the IOP buffer (its size rounded down
+        // Start and resume the same way: the stream's volume to full, then the stream over the IOP buffer (its size rounded down
         // to 1 KB) from the buffer plus resumeAt (always 0 by then: mm_Movie_AudioStop clears it); the state becomes 2 (playing).
         void startStream(GuestPtr<MovieAudioStream> audio)
         {
-            sdk::sceSdRemote(1, 0x8010, 0xF80, 0x7FFF);
-            sdk::sceSdRemote(1, 0x8010, 0x1080, 0x7FFF);
+            sdk::sceSdRemote(1, sound_driver::kSetParameter, sound_driver::kStreamLeft, 0x7FFF);
+            sdk::sceSdRemote(1, sound_driver::kSetParameter, sound_driver::kStreamRight, 0x7FFF);
             const int32_t size = audio->iopSize;
-            const int32_t kilobytes = (size >= 0 ? size : size + 0x3FF) >> 10;
-            sdk::sceSdRemote(1, 0x80E0, 0, 0x13, audio->iopBuffer, static_cast<uint32_t>(kilobytes) << 10, audio->iopBuffer + static_cast<uint32_t>(audio->resumeAt));
+            const int32_t kilobytes = size / 1024;
+            sdk::sceSdRemote(1, sound_driver::kBlockTransfer, 0, 0x13, audio->iopBuffer, kilobytes * 1024, audio->iopBuffer + audio->resumeAt);
             audio->state = 2;
         }
     }
@@ -816,16 +826,16 @@ namespace mm
     void Movie_AudioStart(GuestPtr<MovieAudioStream> audio) { startStream(audio); }
     void Movie_AudioResume(GuestPtr<MovieAudioStream> audio) { startStream(audio); }
 
-    // Stops the stream: volume 0, the driver's position noted in resumeAt (24 bits, from the buffer's start; cleared again below
+    // Stops the stream: its volume 0, the driver's position noted in resumeAt (24 bits, from the buffer's start; cleared again below
     // with the other counters), the silence block played, the state back to 0.
     void Movie_AudioStop(GuestPtr<MovieAudioStream> audio)
     {
         audio->state = 3;
-        sdk::sceSdRemote(1, 0x8010, 0xF80, 0);
-        sdk::sceSdRemote(1, 0x8010, 0x1080, 0);
-        const int64_t position = sdk::sceSdRemote(1, 0x80E0, 0, 2, 0, 0);
-        audio->resumeAt = static_cast<uint32_t>(position & 0xFFFFFF) - audio->iopBuffer;
-        sdk::sceSdRemote(1, 0x80D0, 0, 0, audio->iopSilence, 0x4000, 0x800);
+        sdk::sceSdRemote(1, sound_driver::kSetParameter, sound_driver::kStreamLeft, 0);
+        sdk::sceSdRemote(1, sound_driver::kSetParameter, sound_driver::kStreamRight, 0);
+        const int64_t position = sdk::sceSdRemote(1, sound_driver::kBlockTransfer, 0, 2, 0, 0);
+        audio->resumeAt = static_cast<int32_t>(position & 0xFFFFFF) - audio->iopBuffer;
+        sdk::sceSdRemote(1, sound_driver::kVoiceTransfer, 0, 0, audio->iopSilence, 0x4000, 0x800);
         audio->state = 0;
         audio->headerFill = 0;
         audio->write = 0;
@@ -841,11 +851,11 @@ namespace mm
     {
         if (audio->state == 0)
         {
-            uint32_t taken = 0x28 - static_cast<uint32_t>(audio->headerFill);
+            uint32_t taken = sizeof(MovieAudioHeader) - audio->headerFill;
             if (taken >= size)
                 taken = size;
             audio->headerFill += taken;
-            if (audio->headerFill >= 40u)
+            if (audio->headerFill >= static_cast<int32_t>(sizeof(MovieAudioHeader)))
             {
                 audio->state = 1;
                 sdk::printf(globals::kMovieLogAudioTitle);
@@ -857,9 +867,9 @@ namespace mm
             }
             size -= taken;
         }
-        audio->write = remainder(static_cast<uint32_t>(audio->write) + size, audio->size);
+        audio->write = remainder(audio->write + size, audio->size);
         audio->fill += size;
-        audio->total = static_cast<uint32_t>(audio->total) + size;
+        audio->total += size;
     }
 
     // Closes the file: the disc stream stopped and its buffer freed, or the ordinary file closed.
@@ -895,8 +905,7 @@ namespace mm
     {
         sdk::WaitSema(ring->sema);
         const int32_t sum = ring->pending + 0x7FF;
-        const int32_t blocks = (sum >= 0 ? sum : sum + 0x7FF) >> 11;
-        ring->pending = static_cast<uint32_t>(blocks) << 11;
+        ring->pending = sum / kBlockBytes * kBlockBytes;
         sdk::SignalSema(ring->sema);
     }
 
@@ -904,7 +913,7 @@ namespace mm
     int Movie_VideoRingBytes(GuestPtr<MovieVideoRing> ring)
     {
         sdk::WaitSema(ring->sema);
-        const uint32_t count = static_cast<uint32_t>(ring->pending) + (static_cast<uint32_t>(ring->queued) << 11);
+        const int32_t count = ring->pending + ring->queued * kBlockBytes;
         sdk::SignalSema(ring->sema);
         return count;
     }
@@ -913,8 +922,8 @@ namespace mm
     void Movie_VideoRingAdd(GuestPtr<MovieVideoRing> ring, int size)
     {
         sdk::WaitSema(ring->sema);
-        ring->pending = wrapAdd(ring->pending, size);
-        ring->total += static_cast<uint64_t>(static_cast<int64_t>(size));
+        ring->pending += size;
+        ring->total += size;
         sdk::SignalSema(ring->sema);
     }
 
@@ -924,19 +933,18 @@ namespace mm
     {
         sdk::WaitSema(ring->sema);
         const int32_t used = ring->head + ring->queued;
-        const int32_t position = remainder((static_cast<uint32_t>(used) << 11) + static_cast<uint32_t>(ring->pending), ring->size);
-        const int32_t free =
-            static_cast<int32_t>(((static_cast<uint32_t>(ring->blocks) - 2 - static_cast<uint32_t>(ring->queued)) << 11) - static_cast<uint32_t>(ring->pending));
+        const int32_t position = remainder(used * kBlockBytes + ring->pending, ring->size);
+        const int32_t free = (ring->blocks - 2 - ring->queued) * kBlockBytes - ring->pending;
         if (ring->size - position < free)
         {
-            *ptr0 = ring->data.address + static_cast<uint32_t>(position);
+            *ptr0 = ring->data.address + position;
             *len0 = ring->size - position;
             *ptr1 = ring->data.address;
             *len1 = free - (ring->size - position);
         }
         else
         {
-            *ptr0 = ring->data.address + static_cast<uint32_t>(position);
+            *ptr0 = ring->data.address + position;
             *len0 = free;
             *ptr1 = 0;
             *len1 = 0;
@@ -962,7 +970,7 @@ namespace mm
                 entry->dts = stamp->dts;
                 entry->start = stamp->start;
                 entry->length = stamp->length;
-                ring->stampCount = wrapAdd(ring->stampCount, 1);
+                ++ring->stampCount;
                 ring->stampNext = remainder(ring->stampNext + 1, ring->stampSlots);
             }
         }
@@ -979,7 +987,7 @@ namespace mm
         bool found = false;
         sdk::WaitSema(ring->sema);
         const uint32_t saved = ring->ipuPosition;
-        const int32_t size = static_cast<uint32_t>(ring->blocks) << 11;
+        const int32_t size = ring->blocks * kBlockBytes;
         stamp->pts = -1;
         stamp->dts = -1;
         const uint32_t held = ((bp >> 16) & 3) + ((bp >> 8) & 0xF);
@@ -1112,8 +1120,8 @@ namespace mm
         sendToIop(frame.at(&Locals::silence), globals::movieSilence.address, audio->iopSilence, 0x800);
         for (uint32_t core = 0; core < 2; ++core)
         {
-            sdk::sceSdRemote(1, 0x8010, core | 0x980, 0x3FFF);
-            sdk::sceSdRemote(1, 0x8010, core | 0xA80, 0x3FFF);
+            sdk::sceSdRemote(1, sound_driver::kSetParameter, core | sound_driver::kMasterLeft, 0x3FFF);
+            sdk::sceSdRemote(1, sound_driver::kSetParameter, core | sound_driver::kMasterRight, 0x3FFF);
         }
         return 1;
     }
@@ -1131,15 +1139,12 @@ namespace mm
             return 0;
         if (state == 2)
         {
-            const int64_t position = sdk::sceSdRemote(1, 0x8100, 0);
+            const int64_t position = sdk::sceSdRemote(1, sound_driver::kBlockPosition, 0);
             iop1 = audio->iopBuffer;
             const int32_t size = audio->iopSize;
             const int32_t filled = audio->iopWrite;
-            const int32_t free = remainder(static_cast<int32_t>(static_cast<uint32_t>(position & 0xFFFFFF) - static_cast<uint32_t>(iop1) +
-                                                                static_cast<uint32_t>(size) - static_cast<uint32_t>(filled) - 0x400),
-                                           size);
-            const int32_t kilobytes = (free >= 0 ? free : free + 0x3FF) >> 10;
-            const int32_t room = kilobytes * 1024;
+            const int32_t free = remainder(static_cast<int32_t>(position & 0xFFFFFF) - iop1 + size - filled - 1024, size);
+            const int32_t room = free / 1024 * 1024;
             iop0 = iop1 + filled;
             iopSize0 = size - filled;
             if (iopSize0 < room)
@@ -1174,9 +1179,9 @@ namespace mm
         int sent = 0;
         if (iopSize0 + iopSize1 >= 1024 && first + second >= 1024)
             sent = Movie_CopyToIop(iop0, iopSize0, iop1, iopSize1, ee0, first, ring, second);
-        audio->fill = wrapSub(audio->fill, sent);
-        audio->sent = wrapAdd(audio->sent, sent);
-        audio->iopWrite = remainder(wrapAdd(audio->iopWrite, sent), audio->iopSize);
+        audio->fill -= sent;
+        audio->sent += sent;
+        audio->iopWrite = remainder(audio->iopWrite + sent, audio->iopSize);
         return sent;
     }
 
@@ -1256,34 +1261,34 @@ namespace mm
         if (address < base)
         {
             qwc = (base - address) >> 4;
-            tagAddress = ring->tags.address & 0x0FFFFFFFu;
-            address += blocks << 11;
-            const uint32_t mode = madr == base ? 0 : (madr == base + (blocks << 11) ? 0 : 3);
+            tagAddress = physical(ring->tags.address);
+            address += blocks * kBlockBytes;
+            const uint32_t mode = madr == base ? 0 : (madr == base + blocks * kBlockBytes ? 0 : 3);
             control = (chcr & 0x0FFFFFFFu) | (mode << 28) | 0x100;
             if (movedOn(blocks - static_cast<uint32_t>(ring->head)))
             {
                 ring->head = blocks - 1;
-                ring->queued = wrapAdd(ring->queued, 1);
+                ++ring->queued;
             }
         }
         else
         {
             const uint32_t tags = ring->tags.address;
             const uint32_t end = (tags + (blocks + 1) * 16) & 0x0FFFFFFFu;
-            const uint32_t madrBlock = madr == end ? 0 : (madr - base) >> 11;
-            const uint32_t addressBlock = address == end ? 0 : (address - base) >> 11;
+            const uint32_t madrBlock = madr == end ? 0 : (madr - base) / kBlockBytes;
+            const uint32_t addressBlock = address == end ? 0 : (address - base) / kBlockBytes;
             if (madrBlock != addressBlock)
             {
                 qwc = (base + madrBlock * kBlockBytes - address) >> 4;
                 tagAddress = (tags + madrBlock * 16) & 0x0FFFFFFFu;
-                const uint32_t position = base + remainderUnsigned(madr - base, blocks << 11);
-                const uint32_t expected = base + static_cast<uint32_t>(remainder(wrapAdd(ring->head, ring->queued), blocks)) * kBlockBytes;
+                const uint32_t position = base + remainderUnsigned(madr - base, blocks * kBlockBytes);
+                const uint32_t expected = base + static_cast<uint32_t>(remainder(ring->head + ring->queued, blocks)) * kBlockBytes;
                 const uint32_t mode = position == expected ? 0 : 3;
                 control = (chcr & 0x0FFFFFFFu) | (mode << 28) | 0x100;
                 if (movedOn(addressBlock + blocks - static_cast<uint32_t>(ring->head)))
                 {
                     ring->head = addressBlock;
-                    ring->queued = wrapAdd(ring->queued, 1);
+                    ++ring->queued;
                 }
             }
         }
@@ -1883,35 +1888,29 @@ namespace mm
         const uint32_t madr = port::readHardware32(kIpuToMadr);
         uint32_t reached = 0;
         if (madr != ((ring->tags.address + static_cast<uint32_t>(count + 1) * 16) & 0x0FFFFFFFu))
-            reached = (madr - ring->data.address) >> 11;
+            reached = (madr - ring->data.address) / kBlockBytes;
         const int32_t head = ring->head;
         const int32_t consumed = remainder(static_cast<int32_t>(reached + static_cast<uint32_t>(count) - static_cast<uint32_t>(head)), count);
         ring->head = remainder(head + consumed, count);
-        ring->queued = wrapSub(ring->queued, consumed);
+        ring->queued -= consumed;
         const int32_t pending = ring->pending;
-        int32_t tag = remainder(wrapAdd(ring->head, ring->queued), ring->blocks);
-        const int32_t blocks = (pending < 0 ? pending + 0x7FF : pending) >> 11;
-        int32_t left = pending & 0x7FF;
-        if (pending < 0 && left != 0)
-            left -= 0x800;
-        ring->pending = left;
+        int32_t tag = remainder(ring->head + ring->queued, ring->blocks);
+        const int32_t blocks = pending / kBlockBytes;
+        ring->pending = pending % kBlockBytes;
         bool added = false;
         if (blocks > 0)
         {
             const int32_t last = remainder(static_cast<uint32_t>(ring->blocks) + (static_cast<uint32_t>(ring->head) + static_cast<uint32_t>(ring->queued) - 1),
                                            ring->blocks);
-            const uint64_t address = ring->data.address + (static_cast<uint32_t>(last) << 11);
-            ring->tags[last].tag = (address << 32) | 0x30000080ull;
+            ring->tags[last].tag = blockTag(kRef, ring, last);
             added = true;
         }
         for (int32_t k = 0; k < blocks; ++k)
         {
-            const uint64_t address = ring->data.address + (static_cast<uint32_t>(tag) << 11);
-            const uint64_t kind = k == blocks - 1 ? 0 : 3; // the new last block ends the chain, the others are REF
-            ring->tags[tag].tag = (address << 32) | (kind << 28) | 0x80ull;
+            ring->tags[tag].tag = blockTag(k == blocks - 1 ? kRefe : kRef, ring, tag); // the new last block ends the chain
             tag = remainder(tag + 1, ring->blocks);
         }
-        ring->queued = wrapAdd(ring->queued, blocks);
+        ring->queued += blocks;
         if (ring->queued != 0)
         {
             if (added)
@@ -2200,7 +2199,7 @@ namespace mm
         if (globals::movieSoundOn != 0)
         {
             sdk::sceSdRemoteInit();
-            sdk::sceSdRemote(1, 0x8000, 0);
+            sdk::sceSdRemote(1, sound_driver::kInit, 0);
             Movie_AudioInit(globals::movieAudio, globals::movieAudioRing, 0xC000, 0x6000);
         }
         const int readRing = globals::movieReadRing.address;
