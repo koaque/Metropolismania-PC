@@ -255,7 +255,7 @@ namespace mm
         }
         const int32_t stage = scene->stage;
         sdk::sprintf(ptrTo(scene->text), globals::kBriefingTextMission, static_cast<uint32_t>(stage),
-                     globals::briefingStageTexts[remainder(stage - 1, 0x19)]);
+                     globals::briefingStageTexts[remainder(stage - 1, kStages)]);
         ++scene->briefingPhase;
         scene->briefingIndex = 0;
         scene->nextAnimation = 2;
@@ -298,7 +298,7 @@ namespace mm
         {
             const GuestPtr<char> number = frame.local<char>(0x2C);
             Text_FormatPadded(number, scene->stage, 3);
-            makeCaptionBox(scene, 0xD, 1);
+            makeCaptionBox(scene, 13, 1);
             TextBox_SetCharSize(scene->caption, screen::size(18), screen::size(13), screen::size(21), screen::size(20));
             TextBox_SetPos(scene->caption, screen::x(200), screen::y(100), screen::kFront);
             TextBox_SetText(scene->caption, globals::kStageTextStage, 0);
@@ -315,7 +315,7 @@ namespace mm
         if (scene->phase == 0)
         {
             const GuestPtr<char> name = frame.local<char>(0x20);
-            makeCaptionBox(scene, 0xD, 2);
+            makeCaptionBox(scene, 13, 2);
             TextBox_SetCharSize(scene->caption, screen::size(18), screen::size(13), screen::size(21), screen::size(20));
             TextBox_SetPos(scene->caption, screen::x(200), screen::y(100), screen::kFront);
             sdk::strcpy(name, globals::loadedSaveInfo);
@@ -339,7 +339,7 @@ namespace mm
         const auto fade = [&] { return scene->fade; };
         const auto text = [&] { return scene->caption; };
         const int32_t current = phase();
-        if (current == 0x12C)
+        if (current == 300)
         {
             scene->fade = fade() + 1;
             if (fade() > 128)
@@ -357,7 +357,7 @@ namespace mm
         }
         else if (current == 0)
         {
-            makeCaptionBox(scene, 0xD, 6);
+            makeCaptionBox(scene, 13, 6);
             TextBox_SetCharSize(text(), 0, screen::size(13), 0, screen::size(20));
             TextBox_SetPos(text(), screen::x(160), screen::y(50), screen::kFront);
             TextBox_SetText(text(), globals::kStageTextApproval, 0);
@@ -411,7 +411,7 @@ namespace mm
             SoundCmd_MidiOpen(music::kSlot, globals::telopBankSqName,
                               globals::telopBankHdName, globals::telopBankBdName,
                               0);
-            makeCaptionBox(scene, 0x11, 0x14);
+            makeCaptionBox(scene, 17, 20);
             TextBox_SetCharSize(text(), 0, screen::size(13), 0, screen::size(20));
             if (kind != 2)
                 TextBox_SetText(text(), globals::telopTexts[kind], 0);

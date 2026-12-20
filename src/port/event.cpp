@@ -28,6 +28,9 @@ namespace mm
             constexpr int kNotInPlay = 6, kNeverAgain = 7;
             constexpr int kCount = 8;
         }
+
+        // An event's object: its class and its Update slot, then the data that is cleared and saved.
+        constexpr int kEventHead = 8, kEventBytes = 0x1C, kTalkEventBytes = 0x7C;
     }
 
     // ---- the event manager
@@ -48,9 +51,9 @@ namespace mm
             sdk::memset(eventData(event), 0, dataSize);
             if (derived)
             {
-                // The talk event the script works with: the derived class (vtable kTalkEventVtable) with 0x60 more bytes cleared.
+                // The talk event the script works with: the derived class (vtable kTalkEventVtable) with its further bytes cleared.
                 event->vtable = globals::kTalkEventVtable;
-                sdk::memset(event.as<uint8_t>() + 0x24, 0, 96);
+                sdk::memset(event.as<uint8_t>() + (kEventHead + kEventBytes), 0, kTalkEventBytes - kEventBytes);
             }
             return event;
         }
@@ -78,9 +81,9 @@ namespace mm
                 at->member = 0;
             }
         }
-        events->talks[0] = newEventObject(0x84, true);
-        events->talks[1] = newEventObject(0x24, false);
-        events->talks[2] = newEventObject(0x24, false);
+        events->talks[0] = newEventObject(kEventHead + kTalkEventBytes, true);
+        events->talks[1] = newEventObject(kEventHead + kEventBytes, false);
+        events->talks[2] = newEventObject(kEventHead + kEventBytes, false);
         globals::eventTypesCopy = globals::eventTypes;
         const int32_t stage = globals::stageState->stage;
         if (stage >= 0)
@@ -1374,9 +1377,9 @@ namespace mm
     }
 
     // The data size of the event handler classes (vtable slot).
-    int EventData_DataSize() { return 0x1C; }
+    int EventData_DataSize() { return kEventBytes; }
 
-    int TalkEventData_DataSize() { return 0x7C; }
+    int TalkEventData_DataSize() { return kTalkEventBytes; }
 
     // ---- the actors
 

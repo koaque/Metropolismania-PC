@@ -552,7 +552,7 @@ namespace mm
     // time since the last one.
     namespace
     {
-        constexpr uint8_t kLately = 0x03, kToday = 0x0C, kLevel = 0xF0;
+        using namespace talk_status;
 
         uint32_t statusLevel(uint8_t status) { return status >> 4; }
         void setStatusLevel(uint8_t &status, uint32_t level) { status = (status & ~kLevel) | (level << 4); }
@@ -560,7 +560,7 @@ namespace mm
 
     GuestPtr<MemberStatus> TalkStatus_ctor(GuestPtr<MemberStatus> status)
     {
-        status->status = 0xE0; // level 14, low bits clear
+        status->status = kNew;
         return status;
     }
 
@@ -579,7 +579,7 @@ namespace mm
 
     uint32_t TalkStatus_TalksToday(GuestPtr<uint8_t> status) { return (*status & kToday) >> 2; }
 
-    int TalkStatus_LongApart(GuestPtr<uint8_t> status) { return statusLevel(*status) >= 14 ? 1 : 0; }
+    int TalkStatus_LongApart(GuestPtr<uint8_t> status) { return statusLevel(*status) >= kLongApart ? 1 : 0; }
 
     // Advances the low fields (each up to 2; the middle pair only from level 2), then the level starts over.
     void TalkStatus_RecordTalk(GuestPtr<uint8_t> status)
@@ -698,7 +698,7 @@ namespace mm
             }
         }
         const GuestPtr<uint8_t> status = (entries + worst).field(&MemberStatus::status);
-        *status = 0xE0;
+        *status = talk_status::kNew;
         return status;
     }
 

@@ -1262,10 +1262,10 @@ namespace mm
         return map;
     }
 
-    // A person starts with no character type and the friendship status byte at 0xE0.
+    // A person starts with no character type and the talk status of someone new.
     GuestPtr<MapPerson> MapPerson_ctor(GuestPtr<MapPerson> person)
     {
-        person->status = 0xE0;
+        person->status = talk_status::kNew;
         person->charType = char_type::kNone;
         return person;
     }

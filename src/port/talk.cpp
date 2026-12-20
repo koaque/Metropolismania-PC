@@ -26,6 +26,8 @@ namespace mm
             kCursorMoves = 2,
             kWaitsForAnswer = 3, // until the conversation is idle
         };
+
+        constexpr uint32_t kPersonViewBytes = 0x2A0; // a view of one person
     }
 
     // ---- the talk session
@@ -257,39 +259,39 @@ namespace mm
                     if (talk->person == kNoPerson)
                     {
                         if (isMyHome != 0)
-                            talk->view = lifetime::createSized(0x2A0, MyHome_ctor, talk->city, talk->building);
+                            talk->view = lifetime::createSized(sizeof(MyHomeView), MyHome_ctor, talk->city, talk->building);
                         else if (isNear)
-                            talk->view = lifetime::createSized(0x290, TalkBldgNear_ctor, talk->city, talk->building);
+                            talk->view = lifetime::createSized(sizeof(TalkFarView), TalkBldgNear_ctor, talk->city, talk->building);
                         else
-                            talk->view = lifetime::createSized(0x290, TalkBldgFar_ctor, talk->city, talk->building);
+                            talk->view = lifetime::createSized(sizeof(TalkFarView), TalkBldgFar_ctor, talk->city, talk->building);
                         talk->singleTarget = 0;
                     }
                     else
                     {
                         if (isNear)
-                            talk->view = lifetime::createSized(0x2A0, TalkOccupantNear_ctor, talk->city, talk->building, talk->person);
+                            talk->view = lifetime::createSized(kPersonViewBytes, TalkOccupantNear_ctor, talk->city, talk->building, talk->person);
                         else
-                            talk->view = lifetime::createSized(0x2A0, TalkOccupantFar_ctor, talk->city, talk->building, talk->person);
+                            talk->view = lifetime::createSized(kPersonViewBytes, TalkOccupantFar_ctor, talk->city, talk->building, talk->person);
                         talk->singleTarget = 1;
                     }
                 }
                 else
                 {
                     if (isNear)
-                        talk->view = lifetime::createSized(0x2A0, TalkPersonNear_ctor, talk->city, talk->person);
+                        talk->view = lifetime::createSized(kPersonViewBytes, TalkPersonNear_ctor, talk->city, talk->person);
                     else
-                        talk->view = lifetime::createSized(0x2A0, TalkPersonFar_ctor, talk->city, talk->person);
+                        talk->view = lifetime::createSized(kPersonViewBytes, TalkPersonFar_ctor, talk->city, talk->person);
                     talk->singleTarget = 1;
                 }
             }
             else if (talk->member == kWholeFamily)
             {
-                talk->view = lifetime::createSized(0x270, TalkPhoneFamily_ctor, talk->city, talk->family);
+                talk->view = lifetime::createSized(sizeof(TalkView), TalkPhoneFamily_ctor, talk->city, talk->family);
                 talk->singleTarget = 0;
             }
             else
             {
-                talk->view = lifetime::createSized(0x2A0, TalkPhoneMember_ctor, talk->city, talk->family, talk->member);
+                talk->view = lifetime::createSized(kPersonViewBytes, TalkPhoneMember_ctor, talk->city, talk->family, talk->member);
                 talk->singleTarget = 1;
             }
         }
@@ -597,8 +599,8 @@ namespace mm
         conv->base.base.state = widget_state::kIdle;
         const int32_t origin = conv->origin;
         const auto lowerLevel = [](GuestPtr<uint8_t> status) {
-            if (((*status >> 4) & 0xF) >= 14)
-                *status = (*status & 0x0F) | 0xD0;
+            if (((*status >> 4) & 0xF) >= talk_status::kLongApart)
+                *status = (*status & 0x0F) | (talk_status::kLongApart - 1) << 4;
         };
         const GuestPtr<CityScene> city = conv->city;
         if (conv->byFamily == 0)

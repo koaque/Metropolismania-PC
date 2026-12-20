@@ -14,6 +14,7 @@ namespace mm
     inline constexpr uint16_t kNoObject = 0x3F80;
     // No tile (MapPerson.walkTile, .previousTile, MapObject.roadLinks): one past the 128 x 128 tiles.
     inline constexpr uint16_t kNoTile = 0x4000;
+    inline constexpr int kStages = 25; // the missions
     inline constexpr int kWholeFamily = 6; // in place of a member (0 to 5)
 
     // The map is 128 by 128 tiles; a tile's number (MapObject.tile) is its column plus 128 for each row.
@@ -333,6 +334,15 @@ namespace mm
         inline constexpr int kClaimRising = 9, kClaimHigh = 10; // these two blink, the second faster
     }
 
+    // MemberStatus.status and MapPerson.status: how the player and someone have been talking (mm_TalkStatus_*).
+    namespace talk_status
+    {
+        inline constexpr uint8_t kLately = 0x03, kToday = 0x0C; // talks, two at most
+        inline constexpr uint8_t kLevel = 0xF0;                 // the time since the last one
+        inline constexpr int kLongApart = 14;                   // the level of someone not talked to yet, or not for long
+        inline constexpr uint8_t kNew = kLongApart << 4;
+    }
+
     // How far a claim's meter has come (mm_ClaimMeter_Level).
     namespace claim_level
     {
@@ -515,7 +525,7 @@ namespace mm
         inline constexpr uint32_t kZenMonksHome = 0xAC, kShadowMonksHome = 0xAD, kCrazyCult = 0xAE, kSpacemansHome = 0xAF,
                                   kStaffAccom = 0xB0, kCavemansHome = 0xB1, kBossHome = 0xB2, kStudentAccom = 0xB3,
                                   kStudioAppartmentB8 = 0xB8, kStudioAppartmentB9 = 0xB9, kAahn = 0xC3, kTailor = 0xE5, kSupermarket = 0xE7,
-                                  kNoodleShop = 0x100, kPoliceStation104 = 0x104, kPoliceStation105 = 0x105,
+                                  kFarmMachinery = 0x96, kNoodleShop = 0x100, kPoliceStation104 = 0x104, kPoliceStation105 = 0x105,
                                   kPrimarySchool = 0x10A, kUniversity = 0x10D, kPlayground = 0x113, kFirstSmallGoods = 0x115, kSmallGoods = 0x118;
     }
 

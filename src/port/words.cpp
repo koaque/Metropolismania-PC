@@ -1865,12 +1865,12 @@ namespace mm
         return ctx->result != 0 ? 1 : 0;
     }
 
-    // Whether the character likes the bag item: for a business of category kField it is the item 0x96 and the rule 0; else the
-    // item's id is in the character type's list of liked items.
+    // Whether the character likes the bag item. What the farm machinery firm sells is liked at fields that stand alone and
+    // nowhere else; anything else when the item's id is in the character type's list of liked items.
     int WordsFn_LikesBagItem(GuestPtr<WordsCtx> ctx)
     {
         const GuestPtr<BagSlot> bagSlot = ctx->bagSlot;
-        if (ctx->buildingA && bagSlot->group == 0x96)
+        if (ctx->buildingA && bagSlot->group == types::kFarmMachinery)
         {
             const GuestPtr<BuildingType> btype = typeOf(ctx->buildingA);
             if (btype->category != category::kField)

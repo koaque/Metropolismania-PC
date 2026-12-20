@@ -1126,7 +1126,7 @@ namespace mm
     void MenuWin_FillItems(GuestPtr<MenuWin> menuwin, GuestPtr<char> item)
     {
         const GuestPtr<ListMenu> list = menuwin->list;
-        ListMenu_AddItems(list, menuwin->wideList == 0 ? 0xD : 0xE, 1, list_letters::kNarrow, -2, 0, -1);
+        ListMenu_AddItems(list, menuwin->wideList == 0 ? 13 : 14, 1, list_letters::kNarrow, -2, 0, -1);
         ListMenu_SetItemText(menuwin->list, item, -1);
     }
 
@@ -1400,7 +1400,7 @@ namespace mm
         entry->keySet = mode & 0xFF;
         entry->blink = 0;
         if (maxLength > 24)
-            maxLength = 0x18;
+            maxLength = 24;
         entry->maxLength = maxLength;
         for (int i = 0; i < maxLength + 1; ++i)
             entry->name[i] = static_cast<char>(0);

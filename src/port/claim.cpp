@@ -22,15 +22,15 @@ namespace mm
         return (globals::claimData.get() + offset).as<ClaimSupply>();
     }
 
-    // The text of a claim's line: an item, or with bit 15 an item group. The texts (claimTexts) start with two tables of offsets into them.
+    // The text of a claim's line: an item, or with kClaimGroup an item group. The texts (claimTexts) start with two tables of offsets into them.
     GuestPtr<char> Claim_GetText(uint32_t claim)
     {
         const GuestPtr<uint16_t> texts = globals::claimTexts;
-        const GuestPtr<uint16_t> table = texts + texts[(claim & 0x8000) != 0 ? 1 : 0];
-        return texts.as<char>() + table[claim & 0xFFFF7FFFu];
+        const GuestPtr<uint16_t> table = texts + texts[(claim & kClaimGroup) != 0 ? 1 : 0];
+        return texts.as<char>() + table[claim & ~kClaimGroup];
     }
 
-    // Claim list `index` (CLAIM.BIN section B) and item group `index` (section D, from 0x8000; 0-ended ids).
+    // Claim list `index` (CLAIM.BIN section B) and item group `index` (section D, from kClaimGroup; 0-ended ids).
     GuestPtr<ClaimEntry> Claim_GetList(int index)
     {
         return (globals::claimData.get() + globals::claimListOffsets[index]).as<ClaimEntry>();
@@ -38,7 +38,7 @@ namespace mm
 
     GuestPtr<uint16_t> Claim_GetGroup(uint32_t index)
     {
-        return (globals::claimData.get() + globals::claimGroupOffsets[index & 0x7FFF]).as<uint16_t>();
+        return (globals::claimData.get() + globals::claimGroupOffsets[index & (kClaimGroup - 1)]).as<uint16_t>();
     }
 
     // The text of the item of entry `line` of claim list `claim`.
@@ -77,7 +77,7 @@ namespace mm
     }
 
     // Colour of a claim icon at a level: level 0 has a fixed colour; otherwise the icon's colour set picks
-    // two entries of the colour table (ids with bit 15 use the sets from 0x40 on).
+    // two entries of the colour table (item groups use the sets from 64 on).
     void ClaimIcon_GetColor(uint32_t icon, int level, GuestPtr<Vec4> colour)
     {
         if (level == 0)
@@ -85,7 +85,7 @@ namespace mm
             *colour = *globals::kClaimIconNoColour;
             return;
         }
-        const uint32_t id = (icon & 0x8000) ? (icon & 0x7FFF) + 0x40 : icon & 0xFFFF;
+        const uint32_t id = (icon & kClaimGroup) ? (icon & (kClaimGroup - 1)) + 64 : icon & 0xFFFF;
         const int set = globals::claimIconSets[id];
         *colour = globals::claimIconColours[level - 1 + set * 2];
     }
