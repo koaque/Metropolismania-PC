@@ -126,6 +126,18 @@ namespace mm::packet
                (uint64_t{t.csm & 1u} << 55) | (uint64_t{t.csa & 0x1Fu} << 56) | (uint64_t{t.cld & 7u} << 61);
     }
 
+    // PRIM: what is drawn, and how.
+    namespace prim
+    {
+        inline constexpr uint32_t kTriangleStrip = 4, kSprite = 6;
+        inline constexpr uint32_t kGouraud = 8, kTextured = 0x10, kBlended = 0x40, kPixelCoordinates = 0x100;
+    }
+
+    // TEST: nothing is drawn where the alpha is 0 or something lies in front; the depth alone is written, whatever is there.
+    inline constexpr uint32_t kTestUsual = 0x5000F, kTestDepthOnly = 0x32001;
+
+    inline constexpr uint32_t kGrey = 0x80808080; // RGBAQ: a texture in its own colours
+
     // The pixel formats the game's textures use (TEX0 PSM).
     inline constexpr uint32_t kPsmCt32 = 0x00u, kPsmT8 = 0x13u, kPsmT4 = 0x14u;
 

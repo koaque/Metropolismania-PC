@@ -39,7 +39,7 @@ namespace mm
         globals::gsDrawEnvTag[1] = 0xE;
         const int16_t wide = width;
         const int half = height / 2;
-        const int pages = ((half + 0x1F) / 32 + (height + 0x1F) / 32) << 6;
+        const int pages = ((half + 31) / 32 + (height + 31) / 32) * 64;
         sdk::sceGsSetDefDrawEnv(globals::gsDrawEnv, 0, wide, static_cast<int16_t>(pages), 0, 0);
         globals::gsDrawEnvTag[6] = 0; // the environment's third register value
         sdk::FlushCache(0);
@@ -68,6 +68,24 @@ namespace mm
 
     namespace
     {
+        constexpr int kDmaListWords = 0x4000; // a frame's list
+
+        // The DMA channel that feeds VIF1, and the controller's status register.
+        namespace vif1_dma
+        {
+            constexpr uint32_t kControl = 0x10009000u, kQuadwords = 0x10009020u, kTag = 0x10009030u;
+            constexpr uint32_t kStatus = 0x1000E010u;
+            constexpr uint32_t kStartChain = 0x145;
+        }
+
+        // The channel's next chain, with its end signal of the last one cleared.
+        void pointVif1At(uint32_t chain)
+        {
+            port::writeHardware32(vif1_dma::kQuadwords, 0);
+            port::writeHardware32(vif1_dma::kTag, dmaAddress(chain));
+            port::writeHardware32(vif1_dma::kStatus, 2);
+        }
+
         // Appends a DMA CALL tag to `target` to the current list when there is room (64 KB): the tag, then a
         // placeholder END tag in the next quadword, which the next append overwrites.
         void appendDmaCall(uint32_t target)
@@ -77,7 +95,7 @@ namespace mm
             int32_t used = ptr - base;
             if (used < 0)
                 used += 3;
-            if ((used >> 2) >= 0x4000)
+            if ((used >> 2) >= kDmaListWords)
                 return;
             putCallThenEnd(ptr, target);
             globals::dmaListPtr = ptr + 16;
@@ -90,14 +108,11 @@ namespace mm
     // GS path waited for, the channel started (CHCR 0x145) and the GS path waited for again; returns that last wait.
     int Dma_KickVif1Now(uint32_t address)
     {
-        constexpr uint32_t kQwc = 0x10009020u, kTadr = 0x10009030u, kChcr = 0x10009000u, kStat = 0x1000E010u;
         putCallThenEnd(globals::kDmaKickChain, dmaAddress(address));
         sdk::sceGsSyncPath(0, 0);
-        port::writeHardware32(kQwc, 0);
-        port::writeHardware32(kTadr, dmaAddress(globals::kDmaKickChain));
-        port::writeHardware32(kStat, 2);
+        pointVif1At(globals::kDmaKickChain);
         sdk::FlushCache(0);
-        port::writeHardware32(kChcr, 0x145);
+        port::writeHardware32(vif1_dma::kControl, vif1_dma::kStartChain);
         return sdk::sceGsSyncPath(0, 0);
     }
 
@@ -178,11 +193,11 @@ namespace mm
         {
             p = emitWords(p, {cnt(184), 0, vif::kFlush, vif::direct(184),
                               gif::last(183), gif::kOneRegister, gif::kAd, 0,
-                              0x5000F, 0, kGsTest1, 0,
+                              kTestUsual, 0, kGsTest1, 0,
                               0, 0, kGsTex1_1, 0,
                               blend::kMix, 0x50, kGsAlpha1, 0,
                               0x60808080, bitsOf(1.0f), kGsRgbaq, 0,
-                              0x56, 0, kGsPrim, 0});
+                              prim::kSprite | prim::kTextured | prim::kBlended, 0, kGsPrim, 0});
             for (uint32_t row = 0; row < 7; ++row)
                 for (uint32_t column = 0; column < 5; ++column)
                 {
@@ -196,7 +211,7 @@ namespace mm
                                       ((top + screen::size(32)) << 16) | (left + screen::size(128)), 0, kGsXyzf2, 0});
                 }
             p = emitWords(p, {0x60, 0, kGsTex1_1, 0,
-                              0x5000F, 0, kGsTest1, 0,
+                              kTestUsual, 0, kGsTest1, 0,
                               blend::kOver, 0x20, kGsAlpha1, 0,
                               kRet, 0, 0, 0});
         }
@@ -210,25 +225,21 @@ namespace mm
         globals::dmaListPtr = globals::dmaLists[index];
     }
 
-    // Ends the DMA list being built (a CALL of the GS defaults packet at 0x1B2760, then an END tag, unless it is already 0x4000
-    // words long) and starts it on the VIF1 channel: QWC cleared, the tag address set to the list start, the DMA status
+    // Ends the DMA list being built (a CALL of the GS defaults packet at 0x1B2760, then an END tag, unless it is already full) and starts it on the VIF1 channel: QWC cleared, the tag address set to the list start, the DMA status
     // bit 1 acknowledged and the channel started in chain mode (0x145) after the cache is flushed.
     void DmaList_KickFrame()
     {
-        constexpr uint32_t kQwc = 0x10009020u, kTadr = 0x10009030u, kChcr = 0x10009000u, kStat = 0x1000E010u;
         const uint32_t start = globals::dmaLists[globals::dmaListIndex];
         uint32_t cursor = globals::dmaListPtr;
-        if (static_cast<int32_t>(cursor - start) / 4 < 0x4000)
+        if (static_cast<int32_t>(cursor - start) / 4 < kDmaListWords)
         {
             putCallThenEnd(cursor, dmaAddress(globals::kGsDefaultsPacket));
-            cursor += 0x10;
+            cursor += 16;
             globals::dmaListPtr = cursor;
         }
         sdk::FlushCache(0);
         Extras_Run(); // enhancement (extras.h): a wider or longer view drawn on the side and undone; nothing when off
-        port::writeHardware32(kQwc, 0);
-        port::writeHardware32(kTadr, dmaAddress(start));
-        port::writeHardware32(kStat, 2);
+        pointVif1At(start);
         // MMPC_FRAME_STATS=1: every 2 seconds, frames drawn, the time the kick took (the runtime runs the whole VIF1 chain, VU1 and
         // GS submission inside this store), and how many frames came 33 ms, 50 ms or later after the one before.
         static const bool statsOn = [] {
@@ -237,7 +248,7 @@ namespace mm
         }();
         if (!statsOn)
         {
-            port::writeHardware32(kChcr, 0x145);
+            port::writeHardware32(vif1_dma::kControl, vif1_dma::kStartChain);
             return;
         }
         struct FrameStats
@@ -254,7 +265,7 @@ namespace mm
             (interval <= 0.0345 ? stats.within34 : interval <= 0.0512 ? stats.within51 : stats.later)++;
         }
         stats.lastKick = begin;
-        port::writeHardware32(kChcr, 0x145);
+        port::writeHardware32(vif1_dma::kControl, vif1_dma::kStartChain);
         const auto end = std::chrono::steady_clock::now();
         const double kick = std::chrono::duration<double>(end - begin).count();
         ++stats.frames;
@@ -303,7 +314,7 @@ namespace mm
         if (globals::dmaLists[0] == 0)
             for (int list = 0; list < 2; ++list)
             {
-                const GuestPtr<void> block = sdk::malloc(0x10010u);
+                const GuestPtr<void> block = sdk::malloc(4 * kDmaListWords + 16);
                 globals::dmaLists[list] = block.address;
             }
         if (!globals::packetBufBase)
@@ -330,7 +341,7 @@ namespace mm
         else
             globals::instanceLimit = sdk::fptosi(fromInt(globals::instanceLimit) - 12.0f * (load - 95.0f));
         const int limit = globals::instanceLimit;
-        globals::instanceLimit = limit < 0xFF ? 0xFF : (limit < 0x3A8 ? limit : 0x3A7);
+        globals::instanceLimit = limit < 255 ? 255 : (limit < 936 ? limit : 935);
     }
 
     // ---- textures
@@ -348,7 +359,7 @@ namespace mm
         if (file->paletteEntries != 0)
         {
             const bool small = file->bitsPerPixel == 4;
-            const uint32_t width = small ? 8 : 16, height = small ? 2 : 16, qwc = small ? 4 : 0x40;
+            const uint32_t width = small ? 8 : 16, height = small ? 2 : 16, qwc = small ? 4 : 64;
             p = emitWords(p, {cnt(5), 0, vif::kFlush, vif::direct(5),
                               3, gif::kOneRegister, gif::kAd, 0,
                               width, height, kGsTrxreg, 0,
@@ -360,7 +371,7 @@ namespace mm
         if (file->hasTexels != 0)
         {
             const uint32_t side = file->side;
-            const uint32_t psm = file->bitsPerPixel == 8 ? 0x13 : (file->bitsPerPixel == 4 ? 0x14 : 0);
+            const uint32_t psm = file->bitsPerPixel == 8 ? kPsmT8 : (file->bitsPerPixel == 4 ? kPsmT4 : kPsmCt32);
             p = emitWords(p, {cnt(2), 0, vif::kFlush, vif::direct(2),
                               gif::last(1), gif::kOneRegister, gif::kAd, 0,
                               side, side, kGsTrxreg, 0});
@@ -370,7 +381,7 @@ namespace mm
             else if (file->bitsPerPixel == 4)
                 words >>= 3;
             const uint32_t qwc = words >> 2;
-            for (int32_t done = 0; done < file->uploadSpan; done += 0x40)
+            for (int32_t done = 0; done < file->uploadSpan; done += 64)
             {
                 p = emitWords(p, {cnt(4), 0, 0, vif::direct(4),
                                   2, gif::kOneRegister, gif::kAd, 0,
@@ -464,7 +475,7 @@ namespace mm
         for (uint32_t i = 0; i < count; ++i, colour = colour + 4)
             if (colour[0] == colour[2] && colour[0] != colour[1] && colour[3] != 0)
             {
-                colour[3] = 0x80 - (colour[1] >> 1);
+                colour[3] = 128 - (colour[1] >> 1);
                 colour[1] = colour[0];
             }
     }
@@ -483,7 +494,7 @@ namespace mm
     {
         GuestPtr<uint32_t> p = sprite->packet;
         const GuestPtr<TexFileHeader> image = sprite->image;
-        uint32_t texelBase = 0x1E00;
+        uint32_t texelBase = texture_block::kUpload;
         uint32_t tileQwords = static_cast<int32_t>(static_cast<uint32_t>(image->tileWidth) * image->tileHeight) / 4;
         const int log2Width = Math_Log2(image->tileWidth);
         const int log2Height = Math_Log2(image->tileHeight);
@@ -505,14 +516,14 @@ namespace mm
                 4, gif::kOneRegister, gif::kAd, 0,
                 0, 0, kGsTrxpos, 0,
                 small ? 8u : 16, small ? 2u : 16, kGsTrxreg, 0, // the palette's size
-                0, destination(0x1E00, 1, kPsmCt32), kGsBitbltbuf, 0,
+                0, destination(texture_block::kUpload, 1, kPsmCt32), kGsBitbltbuf, 0,
                 0, 0, kGsTrxdir, 0, // host to local
                 gif::last(quarter), gif::kImage, 0, 0,
                 ref(entries >> 2), dmaAddress(palette), 0, vif::direct(quarter), // the entries
             });
             sprite->upload += 4 * entries;
             texelBase += quarter;
-            psm = small ? 0x14 : 0x13;
+            psm = small ? kPsmT4 : kPsmT8;
             tileQwords >>= small ? 3 : 2;
         }
         p = emitWords(p, {
@@ -520,13 +531,13 @@ namespace mm
             gif::last(3), gif::kOneRegister, gif::kAd, 0,
             image->tileWidth, image->tileHeight, kGsTrxreg, 0, // one tile
             5, 0, kGsClamp1, 0, // clamp
-            sprite->blend != 0 ? 0x56u : 0x16, 0, kGsPrim, 0, // textured sprite (blended)
+            prim::kSprite | prim::kTextured | (sprite->blend != 0 ? prim::kBlended : 0), 0, kGsPrim, 0,
         });
         sprite->upload += image->tilesAcross * (image->tileWords * sprite->frameY) * 4;
 
         const uint32_t bitblt = texelBase + (psm << 24) + (static_cast<uint32_t>(bufferWidth) << 16);
         const uint64_t tex0 = packTex0({.tbp0 = texelBase, .tbw = static_cast<uint32_t>(bufferWidth), .psm = psm, .tw = static_cast<uint32_t>(log2Width),
-                                        .th = static_cast<uint32_t>(log2Height), .tcc = 1, .cbp = 0x1E00, .cld = 2});
+                                        .th = static_cast<uint32_t>(log2Height), .tcc = 1, .cbp = texture_block::kUpload, .cld = 2});
         for (uint32_t row = sprite->frameY; row < sprite->clipHeight; ++row)
         {
             const uint32_t top = row * drawHeight;
@@ -549,12 +560,12 @@ namespace mm
                     cnt(8), 0, vif::kFlush, vif::direct(8),
                     gif::last(7), gif::kOneRegister, gif::kAd, 0,
                     0, 0, kGsTexflush, 0,
-                    0x80808080u, bitsOf(1.0f), kGsRgbaq, 0, // grey, Q 1
+                    kGrey, bitsOf(1.0f), kGsRgbaq, 0,
                     low(tex0), high(tex0), kGsTex0_1, 0,
                     0, 0, kGsSt, 0,
-                    ((y0 + 0x7900) << 16) | (x0 + 0x6C00), static_cast<uint32_t>(sprite->z), kGsXyz2, 0,
+                    ((y0 + screen::y(0)) << 16) | (x0 + screen::x(0)), static_cast<uint32_t>(sprite->z), kGsXyz2, 0,
                     bitsOf(1.0f), bitsOf(1.0f), kGsSt, 0,
-                    ((y1 + 0x7900) << 16) | (x1 + 0x6C00), static_cast<uint32_t>(sprite->z), kGsXyz2, 0,
+                    ((y1 + screen::y(0)) << 16) | (x1 + screen::x(0)), static_cast<uint32_t>(sprite->z), kGsXyz2, 0,
                 });
                 sprite->upload += image->tileWords * 4;
             }
@@ -1162,7 +1173,7 @@ namespace mm
 
     namespace
     {
-        constexpr int kMaxInstances = 0x708;
+        constexpr int kMaxInstances = 1800;
 
         // Fills the next instance slot with a matrix, draw mode and colour and queues it. The mode goes in the matrix's
         // last word, where the model programs read it: 0x1A3C80 fogs each vertex for any non-zero mode;
@@ -1482,7 +1493,7 @@ namespace mm
     void CityRender_InitParams(GuestPtr<CityMap> map)
     {
         putPassParams(map->groundParams, {128.0f, 128.0f, 128.0f, 128.0f}, 
-                      {.tbw = 2, .psm = kPsmT8, .tw = 6, .th = 6, .tcc = 1, .cbp = 0x2584, .cld = 2}, 0x3C);
+                      {.tbw = 2, .psm = kPsmT8, .tw = 6, .th = 6, .tcc = 1, .cbp = texture_block::kGroundPalette, .cld = 2}, 0x3C);
         putWords(map->groundParams.mask, {0, 0, 0, 1});
     }
 

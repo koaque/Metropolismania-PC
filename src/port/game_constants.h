@@ -43,6 +43,16 @@ namespace mm
         constexpr uint32_t xy(int pixel, int line) { return static_cast<uint32_t>(x(pixel)) | static_cast<uint32_t>(y(line)) << 16; }
     }
 
+    // Where the textures that stay lie in the GS's memory, in blocks of 256 bytes (mm_Title_LoadStep loads them): each sheet after its
+    // palette, a picture of 64 by 64 taking 16. What is drawn once is sent to kUpload first, palette and texels.
+    namespace texture_block
+    {
+        inline constexpr uint32_t kUpload = 0x1E00;
+        inline constexpr uint32_t kGroundPalette = 0x2584, kGround = 0x2588, kWaterPalette = 0x2788, kWater = 0x278C;
+        inline constexpr uint32_t kSpotPalette = 0x27A0, kSpot = 0x27A4, kSplashPalette = 0x27B4, kSplash = 0x27B8;
+        constexpr uint32_t picture(uint32_t sheet, uint32_t index) { return sheet + 16 * index; }
+    }
+
     // The note that plays a sound effect at its own pitch (middle C).
     inline constexpr int kOwnPitch = 60;
     inline constexpr int kFullVolume = 0x3FFF;

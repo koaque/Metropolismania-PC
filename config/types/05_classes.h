@@ -111,6 +111,16 @@ typedef struct A3DTrack A3DTrack;
 typedef struct A3DKey A3DKey;
 typedef struct DmaChainReader DmaChainReader;
 
+/* What a text box sends for one character (0x60 bytes of its packet, mm_TextBox_Build): the set-up of the transfer, then the
+   glyph from the font by reference. */
+struct TextBoxCell {
+    uint32_t setUp[20];        /* +0x00 */
+    uint32_t tag;              /* +0x50 a REF tag over 9 quadwords */
+    uint32_t glyph;            /* +0x54 its address in the font (mm_Font_GetGlyph) */
+    uint32_t vif[2];           /* +0x58 */
+};
+typedef struct TextBoxCell TextBoxCell;
+
 /* Text box (0x40 bytes), mm_TextBox_Init builds one. */
 struct TextBox {
     uint8_t unk_00[8];
@@ -125,7 +135,7 @@ struct TextBox {
     int32_t pitchY;            /* +0x28 */
     int32_t cursor;            /* +0x2C reset by mm_TextBox_SetText */
     uint32_t sprites;          /* +0x30 the cells' sprite data in the packet, 0x50 bytes each (mm_TextBox_Build) */
-    uint32_t cells;            /* +0x34 character cells, 0x60 bytes each, glyph pointer at +0x54 (mm_TextBox_AppendText) */
+    TextBoxCell *cells;        /* +0x34 the characters, columns by rows (mm_TextBox_AppendText) */
     int32_t columns;           /* +0x38 */
     int32_t rows;              /* +0x3C */
 };
@@ -229,12 +239,57 @@ struct Camera {
     float fogNear;             /* +0x308 */
     uint8_t unk_30C[4];
 };
+/* The sky's three DMA packets (mm_Sky_BuildPackets), a row of four words for each register they set; the first word of a row is what
+   mm_CityCamera_UpdateTimeOfDay changes. */
+struct SkyBands {
+    uint32_t tag[4];
+    uint32_t gifTag[4];
+    uint32_t prim[4];
+    uint32_t topColour[4];
+    uint32_t topLeft[4];
+    uint32_t topRight[4];
+    uint32_t lowColour[4];
+    uint32_t middleLeft[4];
+    uint32_t middleRight[4];
+    uint32_t bottomLeft[4];
+    uint32_t bottomRight[4];
+    uint32_t ret[4];
+};
+typedef struct SkyBands SkyBands;
+struct SkyPicture {
+    uint32_t tag[4];
+    uint32_t gifTag[4];
+    uint32_t colour[4];
+    uint32_t tex0[4];
+    uint32_t prim[4];
+    uint32_t st0[4];
+    uint32_t xy0[4];
+    uint32_t st1[4];
+    uint32_t xy1[4];
+    uint32_t ret[4];
+};
+typedef struct SkyPicture SkyPicture;
+struct SkyGlow {
+    uint32_t tag[4];
+    uint32_t gifTag[4];
+    uint32_t blend[4];
+    uint32_t colour[4];
+    uint32_t tex0[4];
+    uint32_t prim[4];
+    uint32_t st0[4];
+    uint32_t xy0[4];
+    uint32_t st1[4];
+    uint32_t xy1[4];
+    uint32_t usualBlend[4];
+    uint32_t ret[4];
+};
+typedef struct SkyGlow SkyGlow;
 /* City camera with the sky (0x540 bytes): a camera plus the zoom level and sky packets. */
 struct CityCamera {
     Camera base;
-    uint32_t skyBands[48];     /* +0x310 the sky's DMA packets (mm_Sky_BuildPackets, drawn by mm_Sky_Draw): the colour bands */
-    uint32_t skyPicture[40];   /* +0x3D0 the sky texture */
-    uint32_t skyGlow[48];      /* +0x470 the glow */
+    SkyBands skyBands;         /* +0x310 the sky's DMA packets (mm_Sky_BuildPackets, drawn by mm_Sky_Draw): the colour bands */
+    SkyPicture skyPicture;     /* +0x3D0 the sky texture */
+    SkyGlow skyGlow;           /* +0x470 the glow */
     int32_t zoomLevel;         /* +0x530 0..3, L1/R1 and L2/R2 */
     uint8_t unk_534[0xC];
 };

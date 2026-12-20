@@ -658,7 +658,7 @@ namespace mm
         sdk::sceGifPkAddGsAD(pk, kGsTex1_1, 0x60);
         const MovieTexture texture = movieTexture();
         sdk::sceGifPkAddGsAD(pk, kGsTex0_1, (static_cast<uint64_t>(texture.width) << 14) | static_cast<uint64_t>(static_cast<int64_t>(texture.base)) | 0xAA8000000ull);
-        sdk::sceGifPkAddGsAD(pk, kGsPrim, 0x116); // a textured sprite, UV coordinates
+        sdk::sceGifPkAddGsAD(pk, kGsPrim, prim::kSprite | prim::kTextured | prim::kPixelCoordinates);
         sdk::sceGifPkAddGsAD(pk, kGsUv, 0x80008);
         sdk::sceGifPkAddGsAD(pk, kGsXyz2, corner(left, top));
         sdk::sceGifPkAddGsAD(pk, kGsUv, static_cast<uint64_t>(static_cast<int64_t>(width * 16 + 8)) |
@@ -700,7 +700,7 @@ namespace mm
             cnt(3), 0, vif::kFlush, vif::direct(3),
             gif::last(2), gif::kOneRegister, gif::kAd, 0,
             0x4C00Au, 0x54, kGsClamp1, 0,
-            0x80808080u, bitsOf(1.0f), kGsRgbaq, 0,
+            kGrey, bitsOf(1.0f), kGsRgbaq, 0,
         });
         uint32_t cell = kHeader + 0x110;
         globals::movieSubtitleCells = cell;
@@ -1220,7 +1220,7 @@ namespace mm
         const int32_t alpha = (globals::movieFadeStep >> 4) & 0xFF;
         sdk::sceGifPkOpenGifTag(pk, port::Quad{frame->tag[0], frame->tag[1]});
         sdk::sceGifPkAddGsAD(pk, kGsAlpha1, 0x2000000044ull);
-        sdk::sceGifPkAddGsAD(pk, kGsPrim, 0x46); // a sprite, blended
+        sdk::sceGifPkAddGsAD(pk, kGsPrim, prim::kSprite | prim::kBlended);
         const uint64_t colour = globals::movieFadeColour[0] | (static_cast<uint64_t>(globals::movieFadeColour[1]) << 8) |
                                 (static_cast<uint64_t>(globals::movieFadeColour[2]) << 16);
         sdk::sceGifPkAddGsAD(pk, kGsRgbaq, (static_cast<uint64_t>(alpha) << 24) | colour | 0x100000000ull);
@@ -1960,7 +1960,7 @@ namespace mm
         const int32_t halfHeight = globals::movieScreenHeight / 2;
         const int32_t top = screenTop();
         sdk::sceGifPkOpenGifTag(pk, port::Quad{frame->tag[0], frame->tag[1]});
-        sdk::sceGifPkAddGsAD(pk, kGsPrim, 6); // a sprite
+        sdk::sceGifPkAddGsAD(pk, kGsPrim, prim::kSprite);
         sdk::sceGifPkAddGsAD(pk, kGsRgbaq, 0x100000000ull);
         sdk::sceGifPkAddGsAD(pk, kGsXyz2, corner(left, top));
         sdk::sceGifPkAddGsAD(pk, kGsXyz2, corner(left + width * 16, top + halfHeight * 16));

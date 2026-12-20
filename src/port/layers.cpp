@@ -66,11 +66,11 @@ namespace mm
     void WaterBottomLayer_InitParams(GuestPtr<WaterBottomLayer> layer)
     {
         putPassParams(layer->params, {128.0f, 128.0f, 128.0f, 128.0f}, 
-                      {.tbp0 = 0x2698, .tbw = 2, .psm = kPsmT8, .tw = 6, .th = 6, .tcc = 1, .cbp = 0x2584, .cld = 2}, 0x3C);
+                      {.tbp0 = texture_block::picture(texture_block::kGround, 17), .tbw = 2, .psm = kPsmT8, .tw = 6, .th = 6, .tcc = 1, .cbp = texture_block::kGroundPalette, .cld = 2}, 0x3C);
         putWords(layer->params.mask, {0x0, 0x0, 0x0, 0x20});
         putFloats(layer->extra, 0.6f, 0.08f, 0.0f, 0.0f);
         putWords(layer->lakeMask, {0x0, 0x0, 0x0, 0x40});
-        putTex0(layer->lakeTex0, {.tbp0 = 0x2708, .tbw = 2, .psm = kPsmT8, .tw = 6, .th = 6, .tcc = 1, .cbp = 0x2584, .cld = 2});
+        putTex0(layer->lakeTex0, {.tbp0 = texture_block::picture(texture_block::kGround, 24), .tbw = 2, .psm = kPsmT8, .tw = 6, .th = 6, .tcc = 1, .cbp = texture_block::kGroundPalette, .cld = 2});
     }
 
     namespace
@@ -273,7 +273,7 @@ namespace mm
     void LitRoadLayer_InitParams(GuestPtr<LitRoadLayer> layer)
     {
         putPassParams(layer->params, {128.0f, 128.0f, 128.0f, 128.0f}, 
-                      {.tbp0 = 0x27A4, .tbw = 2, .psm = kPsmT8, .tw = 6, .th = 6, .tcc = 1, .cbp = 0x27A0, .cld = 2}, 0x7C);
+                      {.tbp0 = texture_block::kSpot, .tbw = 2, .psm = kPsmT8, .tw = 6, .th = 6, .tcc = 1, .cbp = texture_block::kSpotPalette, .cld = 2}, 0x7C);
         putWords(layer->params.mask, {0, 0, 0, 0x10});
     }
 
@@ -508,7 +508,7 @@ namespace mm
         const int32_t tens = static_cast<int32_t>(15 * static_cast<uint32_t>(age - 1)) / 10;
         instance()->matrix[3].y = y;
         instance()->matrix[3].z = z;
-        int32_t fade = 0x40 - tens;
+        int32_t fade = 64 - tens;
         instance()->matrix[3].w = fromBits(0);
         if (fade < 0)
             fade = 0;
@@ -565,7 +565,7 @@ namespace mm
         for (int i = 0; i < 24; ++i)
             putFloats(layer->streaks[i], kStreaks[i][0], kStreaks[i][1], kStreaks[i][2], 1.0f);
         putPassParams(layer->ground, {128.0f, 128.0f, 128.0f, 128.0f}, 
-                      {.tbp0 = 0x27B8, .tbw = 2, .psm = kPsmT8, .tw = 6, .th = 6, .tcc = 1, .cbp = 0x27B4, .cld = 2}, 0x7C);
+                      {.tbp0 = texture_block::kSplash, .tbw = 2, .psm = kPsmT8, .tw = 6, .th = 6, .tcc = 1, .cbp = texture_block::kSplashPalette, .cld = 2}, 0x7C);
         putWords(layer->ground.mask, {0x0, 0x0, 0x0, 0x1});
         putFloats(layer->groundExtra, 0.0f, -0.01f, 0.0f, 1.0f);
     }
@@ -653,8 +653,8 @@ namespace mm
         int32_t cycle = ((globals::rainFrames >> 1) % 6) * 64;
         if (cycle < 0)
             cycle += 3;
-        const uint32_t picture = 0x27B8 + (cycle >> 2); // the six pictures lie 0x10 blocks apart
-        putTex0(layer->ground.tex0, {.tbp0 = picture, .tbw = 2, .psm = kPsmT8, .tw = 6, .th = 6, .tcc = 1, .cbp = 0x27B4, .cld = 2});
+        const uint32_t picture = texture_block::kSplash + (cycle >> 2); // six pictures
+        putTex0(layer->ground.tex0, {.tbp0 = picture, .tbw = 2, .psm = kPsmT8, .tw = 6, .th = 6, .tcc = 1, .cbp = texture_block::kSplashPalette, .cld = 2});
         Dma_AppendCall(layer->groundPackets[pass]);
         Dma_AppendCall(packet);
         Dma_AppendCall(layer->endPacket);
@@ -694,7 +694,7 @@ namespace mm
             at = emitWords(at, {
                 cnt(4), 0, vif::kFlush, vif::direct(4),
                 gif::last(3), gif::kOneRegister, gif::kAd, 0,
-                0x80808080u, bitsOf(1.0f), kGsRgbaq, 0,
+                kGrey, bitsOf(1.0f), kGsRgbaq, 0,
                 blend::kAdd, 0x30, kGsAlpha1, 0,
                 low(tex0), high(tex0), kGsTex0_1, 0,
                 kCall, globals::kVu1SnowProgram, 0, 0,
@@ -761,7 +761,7 @@ namespace mm
             flake.z = sdk::fmodf(randomScale(), 1.0f) - ps2f(0.5f);
         }
         putPassParams(layer->ground, {255.0f, 255.0f, 255.0f, 64.0f}, 
-                      {.tbp0 = 0x28F8, .tbw = 2, .psm = kPsmT8, .tw = 6, .th = 6, .tcc = 1, .cbp = 0x27B4, .cld = 2}, 0x6C);
+                      {.tbp0 = texture_block::picture(texture_block::kSplash, 20), .tbw = 2, .psm = kPsmT8, .tw = 6, .th = 6, .tcc = 1, .cbp = texture_block::kSplashPalette, .cld = 2}, 0x6C);
         layer->ground.mask[0] = 0x8;
         layer->groundExtra = Vec4{0.0f, -0.01f, 0.0f, 1.0f};
     }
@@ -785,7 +785,7 @@ namespace mm
         port::GuestFrameOf<Locals> frame;
         int32_t t;
         if (clock < clockTime(19))
-            t = clock < clockTime(5) + 1 ? clock : 0x4650;
+            t = clock < clockTime(5) + 1 ? clock : clockTime(5);
         else
             t = sdk::abs(clock - kSecondsPerDay);
         layer->flakesPerQuad = t / 1500 + 1;

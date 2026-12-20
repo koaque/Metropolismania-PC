@@ -482,7 +482,7 @@ namespace mm
     void Terrain_InitParams(GuestPtr<CityMap> map)
     {
         putFloats(map->sideColour, 128.0f, 128.0f, 128.0f, 128.0f);
-        putTex0(map->sideTex0, {.tbw = 2, .psm = kPsmT8, .tw = 6, .th = 6, .tcc = 1, .cbp = 0x2584, .cld = 2});
+        putTex0(map->sideTex0, {.tbw = 2, .psm = kPsmT8, .tw = 6, .th = 6, .tcc = 1, .cbp = texture_block::kGroundPalette, .cld = 2});
         putWords(map->sideOutputOffset, {0x6C, 0, 0, 0});
         putWords(map->sideGifTag, {0x8024, 0xA05DC000u, 0x24124126u, 0x41}); // 36 loops of 10
         putFloats(map->sideScale, 0.25f, 0.25f, 0, 0);
@@ -554,7 +554,7 @@ namespace mm
                 dst->w = fromBits(*w);
             map->terrainWrite.address += 16;
         };
-        const uint32_t w0 = globals::kTerrainQuadWord | ((texture - 1) * 64 / 4 + 0x2588);
+        const uint32_t w0 = globals::kTerrainQuadWord | (texture_block::picture(texture_block::kGround, texture - 1));
         const uint32_t w1 = globals::terrainCoordSets[coordSet] + 0x21;
         const uint32_t w2 = flags;
         put(a, &w0);
@@ -583,7 +583,7 @@ namespace mm
             const auto triangle = [&](const Vec4 &v0, const Vec4 &v1, uint32_t w1, const Vec4 &v2) {
                 if (map->sideVertices > kCliffVertices - 3)
                     return;
-                const uint32_t w[3] = {globals::kTerrainQuadWord | 0x2698, w1, 1};
+                const uint32_t w[3] = {globals::kTerrainQuadWord | texture_block::picture(texture_block::kGround, 17), w1, 1};
                 const Vec4 *v[3] = {&v0, &v1, &v2};
                 for (int i = 0; i < 3; ++i)
                 {

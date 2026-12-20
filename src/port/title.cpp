@@ -542,16 +542,16 @@ namespace mm
             nextStep();
             break;
         case 2:
-            loadImage(images + 0, globals::kPathGroundTex, 0x2588, 0x2584);
+            loadImage(images + 0, globals::kPathGroundTex, texture_block::kGround, texture_block::kGroundPalette);
             break;
         case 3:
-            loadImage(images + 1, globals::kPathWaterTex, 0x278C, 0x2788);
+            loadImage(images + 1, globals::kPathWaterTex, texture_block::kWater, texture_block::kWaterPalette);
             break;
         case 4:
-            loadImage(images + 2, globals::kPathSpotTex, 0x27A4, 0x27A0);
+            loadImage(images + 2, globals::kPathSpotTex, texture_block::kSpot, texture_block::kSpotPalette);
             break;
         case 5:
-            loadImage(images + 3, globals::kPathSplashTex, 0x27B8, 0x27B4);
+            loadImage(images + 3, globals::kPathSplashTex, texture_block::kSplash, texture_block::kSplashPalette);
             break;
         case 6:
         {

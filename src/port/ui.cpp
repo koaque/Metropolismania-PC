@@ -221,19 +221,13 @@ namespace mm
     // dropped; a word that ends exactly at the line's end drops the character after it; CR and LF end a line.
     void TextBox_AppendText(GuestPtr<TextBox> textbox, GuestPtr<char> text, int raw)
     {
-        // The cells of the packet (0x60 bytes each) from the glyph's register on: the second word is the glyph.
-        constexpr int32_t kCellWords = 0x60 / 4;
-        const auto cellAt = [&](int index) { return GuestPtr<uint32_t>{textbox->cells + 0x50} + kCellWords * index; };
         const auto capacity = [&] { return textbox->columns * textbox->rows; };
         const auto blankFrom = [&](int from, int to) {
-            GuestPtr<uint32_t> cell = cellAt(from);
-            for (int i = from; i < to; ++i, cell = cell + kCellWords)
-                cell[1] = globals::fontData.get().address;
+            for (int i = from; i < to; ++i)
+                textbox->cells[i].glyph = globals::fontData.get().address;
         };
-        GuestPtr<uint32_t> cell = cellAt(textbox->cursor);
         const auto put = [&](char c) {
-            cell[1] = Font_GetGlyph(static_cast<uint8_t>(c));
-            cell += kCellWords;
+            textbox->cells[textbox->cursor].glyph = Font_GetGlyph(static_cast<uint8_t>(c));
             ++textbox->cursor;
         };
         GuestPtr<char> read = text;
@@ -280,20 +274,12 @@ namespace mm
                     put(*read);
                     continue;
                 }
-                const int start = textbox->cursor;
-                const int fill = textbox->columns - remainder(start, textbox->columns);
-                int end = start + fill;
-                textbox->cursor = start;
-                if (end == -1)
-                    end = capacity();
-                blankFrom(start, end);
-                cell += kCellWords * fill;
+                const int fill = textbox->columns - remainder(textbox->cursor, textbox->columns);
+                blankFrom(textbox->cursor, textbox->cursor + fill);
                 textbox->cursor += fill;
             }
         }
-        const int last = textbox->cursor;
-        textbox->cursor = last;
-        blankFrom(last, capacity());
+        blankFrom(textbox->cursor, capacity());
     }
 
     void TextBox_Draw(GuestPtr<TextBox> textbox) { Dma_AppendCall(textbox->packet); }
@@ -310,9 +296,8 @@ namespace mm
     }
 
     // The box's DMA packet. With a palette (`clut`, 16 entries as 8 x 2) an image transfer of it to GS block 0x1E00
-    // comes first. Then come the glyph uploads: one transfer per cell of a 32 x 32 4-bit glyph to block 0x1E01 + 2
-    // per cell. Each cell's entry is 0x60 bytes, starting at `cells`; the glyph's address goes in at +0x54
-    // (mm_TextBox_AppendText). Then the draw: a texture flush, register 8, grey, and a packed GIF tag over the
+    // comes first. Then come the glyph uploads (`cells`): one transfer per cell of a 32 x 32 4-bit glyph to block 0x1E01 + 2
+    // per cell, whose glyph mm_TextBox_AppendText puts in. Then the draw: a texture flush, register 8, grey, and a packed GIF tag over the
     // cells (at `sprites`). Each cell is a TEX0 and two (ST, XYZ2) corners of a sprite, row by row at the pitches.
     void TextBox_Build(GuestPtr<TextBox> textbox, int clut)
     {
@@ -323,19 +308,19 @@ namespace mm
                               4, gif::kOneRegister, gif::kAd, 0,
                               0, 0, kGsTrxpos, 0,
                               8, 2, kGsTrxreg, 0,
-                              0, destination(0x1E00, 1, kPsmCt32), kGsBitbltbuf, 0,
+                              0, destination(texture_block::kUpload, 1, kPsmCt32), kGsBitbltbuf, 0,
                               0, 0, kGsTrxdir, 0,
                               gif::last(4), gif::kImage, 0, 0,
                               ref(4), dmaAddress(clut), 0, vif::direct(4)});
         p = emitWords(p, {cnt(2), 0, vif::kFlush, vif::direct(2),
                           gif::last(1), gif::kOneRegister, gif::kAd, 0,
                           0xC, 0x16, kGsTrxreg, 0});
-        textbox->cells = p.address;
+        textbox->cells = p.as<TextBoxCell>();
         for (int i = 0; i < cells; ++i)
         {
             emitWords(p, {cnt(4), 0, vif::kFlush, vif::direct(4),
                           2, gif::kOneRegister, gif::kAd, 0,
-                          0, destination(0x1E01 + 2 * i, 1, kPsmT4), kGsBitbltbuf, 0,
+                          0, destination(texture_block::kUpload + 1 + 2 * i, 1, kPsmT4), kGsBitbltbuf, 0,
                           0, 0, kGsTrxdir, 0,
                           gif::last(9), gif::kImage, 0, 0,
                           ref(9)}); // the glyph's address is put in with the text
@@ -348,7 +333,7 @@ namespace mm
                           3, gif::kOneRegister, gif::kAd, 0,
                           0, 0, kGsTexflush, 0,
                           0x4C00A, 0x54, kGsClamp1, 0,
-                          0x80808080u, bitsOf(1.0f), kGsRgbaq, 0,
+                          kGrey, bitsOf(1.0f), kGsRgbaq, 0,
                           static_cast<uint32_t>(cells), 0x500B4000, 0x52526, 0});
         textbox->sprites = p.address;
 
@@ -362,7 +347,7 @@ namespace mm
                 x = keepOnAxis(x, textbox->charWidth);
                 // The cell's glyph: 32 by 32, with the palette loaded above.
                 const uint32_t cell = column + row * textbox->columns;
-                const uint64_t tex0 = packTex0({.tbp0 = 0x1E01 + 2 * cell, .tbw = 1, .psm = kPsmT4, .tw = 5, .th = 5, .tcc = 1, .cbp = 0x1E00, .cld = 2});
+                const uint64_t tex0 = packTex0({.tbp0 = texture_block::kUpload + 1 + 2 * cell, .tbw = 1, .psm = kPsmT4, .tw = 5, .th = 5, .tcc = 1, .cbp = texture_block::kUpload, .cld = 2});
                 const uint32_t z = textbox->z;
                 p = emitWords(p, {low(tex0), high(tex0), kGsTex0_1, 0,
                                   0, 0, kGsPrim, 0,
@@ -440,9 +425,8 @@ namespace mm
         TextBox_Build(textbox, textbox->clut);
         textbox->cursor = 0;
         const int32_t count = textbox->columns * textbox->rows;
-        GuestPtr<uint32_t> cell{textbox->cells + 0x50};
-        for (int32_t i = 0; i < count; ++i, cell = cell + 0x60 / 4)
-            cell[1] = globals::fontData.get().address;
+        for (int32_t i = 0; i < count; ++i)
+            textbox->cells[i].glyph = globals::fontData.get().address;
         return textbox;
     }
 
@@ -765,11 +749,11 @@ namespace mm
         putWords(mask.dmaTag, {cnt(12), 0});
         putWords(mask.vifCodes, {vif::kFlush, vif::direct(12)});
         putWords(mask.gifTag, {gif::last(11), gif::kOneRegister, gif::kAd, 0});
-        putAd(mask.maskTest, 0x32001u, 0, kGsTest1);
-        putAd(mask.prim, 6, 0, kGsPrim);
+        putAd(mask.maskTest, kTestDepthOnly, 0, kGsTest1);
+        putAd(mask.prim, prim::kSprite, 0, kGsPrim);
         for (GsAdWrite &corner : mask.corners)
             putAd(corner, 0, 0xFFFFFFFFu, kGsXyzf2);          // Z 0xFFFFFF, the greatest
-        putAd(mask.drawTest, 0x5000Fu, 0, kGsTest1);
+        putAd(mask.drawTest, kTestUsual, 0, kGsTest1);
         putWords(mask.ret, {kRet, 0, 0, 0});
         ListMenu_Place(menu, x, y, depth);
         return menu;
@@ -1728,13 +1712,13 @@ namespace mm
     // 0x56), grey, TEX0 (PSMT4 128 x 128, CLUT at 0x1E00) and two (ST, XYZ2) corners.
     void Minimap_BuildPacket(GuestPtr<Minimap> minimap)
     {
-        constexpr uint64_t kTex0 = packTex0({.tbp0 = 0x1E01, .tbw = 2, .psm = kPsmT4, .tw = 7, .th = 7, .tcc = 1, .cbp = 0x1E00, .cld = 2});
+        constexpr uint64_t kTex0 = packTex0({.tbp0 = texture_block::kUpload + 1, .tbw = 2, .psm = kPsmT4, .tw = 7, .th = 7, .tcc = 1, .cbp = texture_block::kUpload, .cld = 2});
         emitWords(minimap.field(&Minimap::packet).as<uint32_t>(),
                   {cnt(6), 0, vif::kFlush, vif::direct(6),
                    4, gif::kOneRegister, gif::kAd, 0,
                    0, 0, kGsTrxpos, 0,
                    8, 2, kGsTrxreg, 0,
-                   0, destination(0x1E00, 1, kPsmCt32), kGsBitbltbuf, 0,
+                   0, destination(texture_block::kUpload, 1, kPsmCt32), kGsBitbltbuf, 0,
                    0, 0, kGsTrxdir, 0,
                    gif::last(4), gif::kImage, 0, 0,
                    ref(4), dmaAddress(globals::kMinimapUpload), 0, vif::direct(4),
@@ -1742,7 +1726,7 @@ namespace mm
                    4, gif::kOneRegister, gif::kAd, 0,
                    0, 0, kGsTrxpos, 0,
                    0x80, 0x80, kGsTrxreg, 0,
-                   0, destination(0x1E01, 2, kPsmT4), kGsBitbltbuf, 0,
+                   0, destination(texture_block::kUpload + 1, 2, kPsmT4), kGsBitbltbuf, 0,
                    0, 0, kGsTrxdir, 0,
                    gif::last(512), gif::kImage, 0, 0,
                    ref(512), dmaAddress(minimap.address), 0, vif::direct(512),
@@ -1751,13 +1735,13 @@ namespace mm
                    0, 0, kGsTexflush, 0,
                    cnt(8), 0, vif::kFlush, vif::direct(8),
                    gif::last(7), gif::kOneRegister, gif::kAd, 0,
-                   0x56, 0, kGsPrim, 0,
-                   0x80808080u, bitsOf(1.0f), kGsRgbaq, 0,
+                   prim::kSprite | prim::kTextured | prim::kBlended, 0, kGsPrim, 0,
+                   kGrey, bitsOf(1.0f), kGsRgbaq, 0,
                    low(kTex0), high(kTex0), kGsTex0_1, 0,
                    bitsOf(1.0f), bitsOf(1.0f), kGsSt, 0,
-                   0x812087A0u, 0x10, kGsXyz2, 0,
+                   screen::xy(442, 130), 16, kGsXyz2, 0,
                    0, 0, kGsSt, 0,
-                   0x85809060u, 0x10, kGsXyz2, 0,
+                   screen::xy(582, 200), 16, kGsXyz2, 0,
                    kRet, 0, 0, 0});
     }
 
@@ -1881,6 +1865,42 @@ namespace mm
         A3DObject_Draw(panel->alertModel);
     }
 
+    namespace
+    {
+        // The sprites of the panel's line, left to right: "Month" (two), its digits, "Year" (two), its digits, "WD:" (another picture in
+        // the holiday months), "Pop", its digits, "AR", its digits and the percent sign.
+        enum : int
+        {
+            kMonth = 2,
+            kYear = 6,
+            kDayKind = 8,
+            kPopulationLabel = 9,
+            kPopulation = 10,
+            kApproval = 15,
+            kPercent = 18,
+        };
+
+        // One of them as the table gives it (kStatusPanelSprites): two corners of the texture (floats' bits), then of the screen.
+        struct PanelSprite
+        {
+            uint32_t s0, t0, s1, t1;
+            uint32_t x0, y0, x1, y1;
+        };
+
+        // And as the packet has it: two corners, each a row for the texture's place and one for the screen's.
+        struct PanelSpriteRows
+        {
+            uint32_t st0[4], xy0[4], st1[4], xy1[4];
+        };
+
+        // Where sprite `i` is in the packet: after five rows of header, and the colours before the approval and the percent sign.
+        GuestPtr<PanelSpriteRows> panelRows(GuestPtr<StatusPanel> panel, int i)
+        {
+            const int rows = 5 + 4 * i + (i >= kApproval ? 1 : 0) + (i >= kPercent ? 1 : 0);
+            return (panel->panelPacket + 4 * rows).as<PanelSpriteRows>();
+        }
+    }
+
     // The status panel's packet at `packet` (kept in panelPacket): grey RGBAQ, TEX0 for its 256 x 128 8-bit texture
     // at block 0x3F7C (palette at 0x3FFC, CLUT load 1), PRIM textured sprite, then the table's 19 sprites at
     // depth 0xFFF000, with the colour set again before the 16th and 19th; a ret ends it. Returns the address
@@ -1890,36 +1910,25 @@ namespace mm
         panel->panelPacket = packet;
         const uint32_t width = Math_Log2(256), height = Math_Log2(128);
         const uint64_t tex0 = packTex0({.tbp0 = 0x3F7C, .tbw = 4, .psm = kPsmT8, .tw = width, .th = height, .tcc = 1, .cbp = 0x3FFC, .cld = 1});
-        const uint32_t header[20] = {
+        GuestPtr<uint32_t> p = emitWords(packet, {
             cnt(83), 0, vif::kFlush, vif::direct(83),
             gif::last(82), gif::kOneRegister, gif::kAd, 0,
-            0x80808080u, bitsOf(1.0f), kGsRgbaq, 0, // grey, Q 1
+            kGrey, bitsOf(1.0f), kGsRgbaq, 0,
             low(tex0), high(tex0), kGsTex0_1, 0,
-            0x16, 0, kGsPrim, 0, // textured sprite
-        };
-        GuestPtr<uint32_t> p = packet;
-        for (int32_t i = 0; i < 20; ++i)
-            p[i] = header[i];
-        p += 20;
-        const auto put = [&](uint32_t a, uint32_t b, uint32_t reg) {
-            p[0] = a;
-            p[1] = b;
-            p[2] = reg;
-            p[3] = 0;
-            p += 4;
-        };
-        for (uint32_t i = 0; i < 19; ++i)
+            prim::kSprite | prim::kTextured, 0, kGsPrim, 0,
+        });
+        constexpr uint32_t kDepth = 0xFFF000;
+        for (int i = 0; i <= kPercent; ++i)
         {
-            if (i == 15 || i == 18)
-                put(0x80808080u, bitsOf(1.0f), kGsRgbaq);
-            const GuestPtr<uint32_t> sprite = globals::kStatusPanelSprites + (8 * i);
-            put(sprite[0], sprite[1], kGsSt);
-            put(sprite[4] | sprite[5] << 16, 0x00FFF000u, kGsXyz2);
-            put(sprite[2], sprite[3], kGsSt);
-            put(sprite[6] | sprite[7] << 16, 0x00FFF000u, kGsXyz2);
+            if (i == kApproval || i == kPercent)
+                p = emitWords(p, {kGrey, bitsOf(1.0f), kGsRgbaq, 0});
+            const PanelSprite &sprite = globals::kStatusPanelSprites.as<PanelSprite>()[i];
+            p = emitWords(p, {sprite.s0, sprite.t0, kGsSt, 0,
+                              sprite.x0 | sprite.y0 << 16, kDepth, kGsXyz2, 0,
+                              sprite.s1, sprite.t1, kGsSt, 0,
+                              sprite.x1 | sprite.y1 << 16, kDepth, kGsXyz2, 0});
         }
-        put(kRet, 0, 0);
-        return p;
+        return emitWords(p, {kRet, 0, 0, 0});
     }
 
     // The status panel for one frame. The clock hand matrices of the panel model (model, at 0xD0 and 0x190 in its node table) turn
@@ -1961,92 +1970,57 @@ namespace mm
         sdk::sceVu0RotMatrixZ(ptrTo(minuteHand->local), globals::kIdentityMatrix,
                               (pi * fromInt(minuteSeconds)) / 1800.0f);
         hourHand->local[3].z = -0.01f; // -0.01, over the minute hand
-        // A word of the panel's packet, by its offset.
-        const auto quad = [&](uint32_t at) -> uint32_t & { return panel->panelPacket[at / 4]; };
-        // The two glyph floats of `digit` go to the quad words at `at` and at + 0x20.
-        const auto glyph = [&](uint32_t at, int digit) {
-            quad(at) = globals::kStatusPanelGlyphs[digit];
-            quad(at + 0x20) = globals::kStatusPanelGlyphs[digit + 1];
+        // Which part of the texture sprite `i` shows, from left to right (floats' bits).
+        const auto show = [&](int i, uint32_t left, uint32_t right) {
+            const GuestPtr<PanelSpriteRows> rows = panelRows(panel, i);
+            rows->st0[0] = left;
+            rows->st1[0] = right;
         };
-        const auto blank = [&](uint32_t at) {
-            quad(at) = globals::kStatusPanelGlyphs[10];
-            quad(at + 0x20) = globals::kStatusPanelGlyphs[11];
-        };
-        // Two words of the panel's sprite table (from word `from`) as one place word: the first plus `offset`, the second in the high
-        // half.
-        const auto place = [&](uint32_t at, int32_t from, uint32_t offset) {
-            quad(at) = (globals::kStatusPanelSprites[from] + offset) | (globals::kStatusPanelSprites[from + 1] << 16);
+        constexpr int kBlank = 10;
+        const auto showDigit = [&](int i, int digit) { show(i, globals::kStatusPanelGlyphs[digit], globals::kStatusPanelGlyphs[digit + 1]); };
+        // Puts sprite `i` where the table has sprite `at`, `offset` further right.
+        const auto place = [&](int i, int at, uint32_t offset) {
+            const GuestPtr<PanelSpriteRows> rows = panelRows(panel, i);
+            const PanelSprite &sprite = globals::kStatusPanelSprites.as<PanelSprite>()[at];
+            rows->xy0[0] = (sprite.x0 + offset) | sprite.y0 << 16;
+            rows->xy1[0] = (sprite.x1 + offset) | sprite.y1 << 16;
         };
         const auto digitAt = [&](uint32_t index) { return static_cast<int>(static_cast<int8_t>(frame->digits[index])); };
-        const int32_t month = city->monthCount % 12 + 1;
-        Text_SplitDigits(digits, month, 2);
-        if (month >= 10)
-        {
-            glyph(0xD0, digitAt(0));
-            glyph(0x110, digitAt(1));
-        }
-        else
-        {
-            glyph(0xD0, digitAt(1));
-            blank(0x110);
-        }
+        // Two digits; below ten the one digit stands first.
+        const auto showTwo = [&](int i, int32_t number) {
+            Text_SplitDigits(digits, number, 2);
+            showDigit(i, digitAt(number >= 10 ? 0 : 1));
+            showDigit(i + 1, number >= 10 ? digitAt(1) : kBlank);
+        };
+        showTwo(kMonth, city->monthCount % 12 + 1);
         const int32_t year = city->monthCount / 12 + 1;
-        Text_SplitDigits(digits, year, 2);
-        if (year >= 10)
-        {
-            glyph(0x1D0, digitAt(0));
-            glyph(0x210, digitAt(1));
-            place(0x260, 68, 0xC0);
-            place(0x280, 70, 0xC0);
-        }
-        else
-        {
-            glyph(0x1D0, digitAt(1));
-            blank(0x210);
-            place(0x260, 68, 0 - 0xC0);
-            place(0x280, 70, 0 - 0xC0);
-        }
+        showTwo(kYear, year);
+        place(kDayKind, kDayKind, year >= 10 ? screen::size(12) : -screen::size(12));
         if ((city->flags & city_flag::kHolidayMonth) == 0)
-        {
-            quad(0x250) = bitsOf(0.5625f);
-            quad(0x270) = bitsOf(0.65625f);
-        }
+            show(kDayKind, bitsOf(0.5625f), bitsOf(0.65625f));
         else
-        {
-            quad(0x250) = bitsOf(0.65625f);
-            quad(0x270) = bitsOf(0.75f);
-        }
+            show(kDayKind, bitsOf(0.65625f), bitsOf(0.75f));
         Text_SplitDigits(digits, city->map->population, 4);
-        glyph(0x2D0, digitAt(0));
-        glyph(0x310, digitAt(1));
-        glyph(0x350, digitAt(2));
-        glyph(0x390, digitAt(3));
-        if (digitAt(0) == 10)
+        for (int i = 0; i < 4; ++i)
+            showDigit(kPopulation + i, digitAt(i));
+        // With the first digit blank the label moves over it.
+        place(kPopulationLabel, digitAt(0) == kBlank ? kPopulation : kPopulationLabel, 0);
+        const int32_t approval = city->approval;
+        Text_SplitDigits(digits, std::abs(approval), 3);
+        uint32_t &approvalColour = *(panelRows(panel, kApproval).as<uint32_t>() - 4); // the row before its digits
+        if (approval < 0)
         {
-            place(0x2A0, 84, 0);
-            place(0x2C0, 86, 0);
-        }
-        else
-        {
-            place(0x2A0, 76, 0);
-            place(0x2C0, 78, 0);
-        }
-        const int32_t balance = city->approval;
-        Text_SplitDigits(digits, std::abs(balance), 3);
-        if (balance < 0)
-        {
-            quad(0x410) = 0x80B48C00u;
-            quad(0x420) = bitsOf(0.9375f);
-            quad(0x440) = bitsOf(1.0f);
+            approvalColour = 0x80B48C00u;
+            show(kApproval, bitsOf(0.9375f), bitsOf(1.0f)); // a minus sign
             frame->digits[0] = 0;
         }
         else
         {
-            quad(0x410) = balance < 50 ? 0x80808058u : (balance < 100 ? 0x80808080u : 0x808080C0u);
-            glyph(0x420, digitAt(0));
+            approvalColour = approval < 50 ? 0x80808058u : (approval < 100 ? 0x80808080u : 0x808080C0u);
+            showDigit(kApproval, digitAt(0));
         }
-        glyph(0x460, digitAt(1));
-        glyph(0x4A0, digitAt(2));
+        showDigit(kApproval + 1, digitAt(1));
+        showDigit(kApproval + 2, digitAt(2));
         if (panel->detail != 0)
         {
             ++panel->infoFrames;
@@ -2146,17 +2120,17 @@ namespace mm
             putWords(sprite.dmaTag, {cnt(8), 0});
             putWords(sprite.vifCodes, {vif::kFlush, vif::direct(8)});
             putWords(sprite.gifTag, {gif::last(7), gif::kOneRegister, gif::kAd, 0});
-            putAd(sprite.rgbaq, 0x80808080u, bitsOf(1.0f), kGsRgbaq);
+            putAd(sprite.rgbaq, kGrey, bitsOf(1.0f), kGsRgbaq);
             const uint32_t width = Math_Log2(128), height = Math_Log2(64);
             putAd(sprite.tex0,
                           packTex0({.tbp0 = 0x3E8A, .tbw = 2, .psm = kPsmT8, .tw = width, .th = height, .tcc = 1,
                                             .tfx = 0, .cbp = 0x3EAA, .cpsm = kPsmCt32, .csm = 0, .csa = 0, .cld = 1}),
                           kGsTex0_1);
-            putAd(sprite.prim, 0x16, 0, kGsPrim);
+            putAd(sprite.prim, prim::kSprite | prim::kTextured, 0, kGsPrim);
             putSt(sprite.stA, 0.0f, 0.0f);
-            putXyz(sprite.xyzA, 0x79006C00u, 0x0FFF0000u, kGsXyzf2);
+            putXyz(sprite.xyzA, screen::xy(0, 0), 0x0FFF0000u, kGsXyzf2);
             putSt(sprite.stB, 1.0f, 1.0f);
-            putXyz(sprite.xyzB, 0x80009400u, 0x0FFF0000u, kGsXyzf2);
+            putXyz(sprite.xyzB, screen::xy(640, 112), 0x0FFF0000u, kGsXyzf2);
             putWords(sprite.ret, {kRet, 0, 0, 0});
         }
         return cursor;

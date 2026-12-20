@@ -1785,7 +1785,7 @@ namespace mm::bot
                 std::string line;
                 for (int32_t column = 0; column < box->columns && column < 64; ++column)
                 {
-                    const uint32_t glyph = port::load<uint32_t>(box->cells + 0x60u * static_cast<uint32_t>(row * box->columns + column) + 0x54u);
+                    const uint32_t glyph = box->cells[row * box->columns + column].glyph;
                     const uint32_t ch = glyph >= font ? (glyph - font) / 0x90u : 0u;
                     line += ch >= 0x20u && ch < 0x7Fu ? static_cast<char>(ch) : ' ';
                 }

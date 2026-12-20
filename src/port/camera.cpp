@@ -345,12 +345,14 @@ namespace mm
         const uint32_t lowG = skyByte(globals::kSkyColourBySlotB, 1);
         const uint32_t lowB = skyByte(globals::kSkyColourBySlotB, 2);
         // The words of the sky's packets (mm_Sky_BuildPackets) that change each frame.
-        uint32_t *const bands = camera->skyBands, *const picture = camera->skyPicture, *const glow = camera->skyGlow;
+        SkyBands &bands = camera->skyBands;
+        SkyPicture &picture = camera->skyPicture;
+        SkyGlow &glow = camera->skyGlow;
         const auto putFloat = [](uint32_t &word, ps2f value) { word = std::bit_cast<uint32_t>(static_cast<float>(value)); };
         const uint32_t lowColour = lowR | lowG << 8 | lowB << 16 | 0x80000000u;
-        bands[12] = topR | topG << 8 | topB << 16 | 0x80000000u; // RGBAQ: the top colour
-        bands[24] = lowColour;                                   // RGBAQ: the low colour
-        Camera_SetFogColour(camera.as<Camera>(), bands[24]);
+        bands.topColour[0] = topR | topG << 8 | topB << 16 | 0x80000000u;
+        bands.lowColour[0] = lowColour;
+        Camera_SetFogColour(camera.as<Camera>(), bands.lowColour[0]);
 
         vf(4) = load(ptrTo(base.target));
         vf(5) = load(ptrTo(base.eye));
@@ -358,15 +360,12 @@ namespace mm
         store(view, vf(4));
         Vec3_Normalize(view, view);
         int horizon = 0 - static_cast<uint32_t>(sdk::fptosi(2048.0f * view->y));
-        if (horizon < -0x400)
-            horizon = -0x400;
-        else if (horizon >= 513)
-            horizon = 0x200;
+        horizon = std::clamp(horizon, -1024, 512);
         const uint32_t high = static_cast<uint32_t>(horizon) << 16;
-        bands[16] = high + 0x77006C00u; // XYZ2: the band edges, raised by the pitch
-        bands[20] = high + 0x77009400u;
-        bands[28] = high + 0x7E006C00u;
-        bands[32] = high + 0x7E009400u;
+        bands.topLeft[0] = high + screen::xy(0, -32); // the bands' edges, raised by the pitch
+        bands.topRight[0] = high + screen::xy(640, -32);
+        bands.middleLeft[0] = high + screen::xy(0, 80);
+        bands.middleRight[0] = high + screen::xy(640, 80);
 
         const int scroll = globals::timeOfDayFrames % 69120;
         const ps2f heading = sdk::atan2f(-view->x, -view->z);
@@ -376,22 +375,22 @@ namespace mm
         else if (angle <= -pi)
             angle += twoPi;
         const ps2f scrollUnits = toUnits * angle;
-        putFloat(picture[20], scrollUnits); // ST: the picture's left and right s, scrolled
-        putFloat(picture[28], one + scrollUnits);
+        putFloat(picture.st0[0], scrollUnits); // the picture's left and right s, scrolled
+        putFloat(picture.st1[0], one + scrollUnits);
         const uint32_t lift = static_cast<uint32_t>(sdk::fptosi(4096.0f * -view->y)) << 16;
-        picture[24] = lift + 0x70806A00u; // XYZ2: the corners, raised by the pitch
-        picture[32] = lift + 0x81009400u;
-        glow[28] = lift + 0x70806A00u;
-        glow[36] = lift + 0x81009400u;
-        picture[8] = lowColour; // RGBAQ: the picture blends into the low colour
+        picture.xy0[0] = lift + screen::xy(-32, -136); // the corners, raised by the pitch
+        picture.xy1[0] = lift + screen::xy(640, 128);
+        glow.xy0[0] = lift + screen::xy(-32, -136);
+        glow.xy1[0] = lift + screen::xy(640, 128);
+        picture.colour[0] = lowColour; // the picture blends into the low colour
         const ps2f turnUnits = toUnits * heading;
-        putFloat(glow[24], turnUnits); // ST: the glow turns with the view
-        putFloat(glow[32], one + turnUnits);
+        putFloat(glow.st0[0], turnUnits); // the glow turns with the view
+        putFloat(glow.st1[0], one + turnUnits);
         int shimmer = globals::timeOfDayFrames % 30;
         if (shimmer >= 15)
             shimmer = 30 - shimmer;
-        const uint32_t grey = 0xEA - (topB + static_cast<uint32_t>(shimmer) * 2);
-        glow[12] = grey << 24 | grey << 16 | grey << 8 | grey; // the glow's colour
+        const uint32_t grey = 234 - (topB + static_cast<uint32_t>(shimmer) * 2);
+        glow.colour[0] = grey << 24 | grey << 16 | grey << 8 | grey; // the glow's colour
     }
 
     // The city camera each frame (heights grow downwards). The projection is reset, then the pad steps the zoom level:
@@ -669,7 +668,7 @@ namespace mm
     // ---- the sky
 
     // The sky's three packets in the city camera, filled in each frame by mm_CityCamera_UpdateTimeOfDay: skyBands, a
-    // gouraud strip of two bands (colours in its fourth and seventh quadwords); skyPicture, a blended sprite of the 512 x 128
+    // gouraud strip of two bands; skyPicture, a blended sprite of the 512 x 128
     // 4-bit texture at block 0x3EAE (palette 0x3F2E); skyGlow, an additive sprite (ALPHA 0x48, fixed 0x30) of
     // the 256 x 128 texture at 0x3F2F (palette 0x3F6F), the usual blend (0x44) restored after it. The sprites'
     // ST and heights are rewritten later.
@@ -683,30 +682,30 @@ namespace mm
         const uint64_t skyTex = tex0(0x3EAE, 8, skyW, skyH, 0x3F2E);
         const int glowW = Math_Log2(256), glowH = Math_Log2(128);
         const uint64_t glowTex = tex0(0x3F2F, 4, glowW, glowH, 0x3F6F);
-        const uint32_t words[] = {
+        emitWords(camera.field(&CityCamera::skyBands).as<uint32_t>(), {
             // skyBands: the bands
             cnt(10), 0, vif::kFlush, vif::direct(10),
             gif::last(9), gif::kOneRegister, gif::kAd, 0,
-            0x0C, 0, kGsPrim, 0, // gouraud triangle strip
+            prim::kTriangleStrip | prim::kGouraud, 0, kGsPrim, 0,
             0x80800000u, bitsOf(1.0f), kGsRgbaq, 0, // the top colour
-            0x79006C00u, 1, kGsXyzf2, 0, // the heights from the view's pitch
-            0x79009400u, 1, kGsXyzf2, 0,
+            screen::xy(0, 0), 1, kGsXyzf2, 0, // the heights from the view's pitch
+            screen::xy(640, 0), 1, kGsXyzf2, 0,
             0x80000000u, bitsOf(1.0f), kGsRgbaq, 0, // the low colour
-            0x7E006C00u, 1, kGsXyzf2, 0,
-            0x7E009400u, 1, kGsXyzf2, 0,
-            0x87006C00u, 1, kGsXyzf2, 0,
-            0x87009400u, 1, kGsXyzf2, 0,
+            screen::xy(0, 80), 1, kGsXyzf2, 0,
+            screen::xy(640, 80), 1, kGsXyzf2, 0,
+            screen::xy(0, 224), 1, kGsXyzf2, 0,
+            screen::xy(640, 224), 1, kGsXyzf2, 0,
             kRet, 0, 0, 0,
             // skyPicture: the sky texture
             cnt(8), 0, vif::kFlush, vif::direct(8),
             gif::last(7), gif::kOneRegister, gif::kAd, 0,
             0x70808080u, bitsOf(1.0f), kGsRgbaq, 0,
             low(skyTex), high(skyTex), kGsTex0_1, 0,
-            0x56, 0, kGsPrim, 0, // blended textured sprite
+            prim::kSprite | prim::kTextured | prim::kBlended, 0, kGsPrim, 0,
             0, 0, kGsSt, 0, // the scroll
-            0x79006C00u, 1, kGsXyzf2, 0,
+            screen::xy(0, 0), 1, kGsXyzf2, 0,
             bitsOf(1.0f), bitsOf(1.0f), kGsSt, 0,
-            0x80009400u, 1, kGsXyzf2, 0,
+            screen::xy(640, 112), 1, kGsXyzf2, 0,
             kRet, 0, 0, 0,
             // skyGlow: the glow
             cnt(10), 0, vif::kFlush, vif::direct(10),
@@ -714,17 +713,14 @@ namespace mm
             blend::kAdd, 0x30, kGsAlpha1, 0, // additive, fixed 0x30
             0xFFFFFFFFu, bitsOf(1.0f), kGsRgbaq, 0,
             low(glowTex), high(glowTex), kGsTex0_1, 0,
-            0x56, 0, kGsPrim, 0,
+            prim::kSprite | prim::kTextured | prim::kBlended, 0, kGsPrim, 0,
             0, 0, kGsSt, 0, // the heading
-            0x79006C00u, 1, kGsXyzf2, 0,
+            screen::xy(0, 0), 1, kGsXyzf2, 0,
             bitsOf(1.0f), bitsOf(1.0f), kGsSt, 0,
-            0x80009400u, 1, kGsXyzf2, 0,
+            screen::xy(640, 112), 1, kGsXyzf2, 0,
             blend::kOver, 0x20, kGsAlpha1, 0, // the usual blend
             kRet, 0, 0, 0,
-        };
-        const GuestPtr<uint32_t> p = camera.field(&CityCamera::skyBands);
-        for (int32_t i = 0; i < static_cast<int32_t>(sizeof(words) / sizeof(words[0])); ++i)
-            p[i] = words[i];
+        });
     }
 
     // The three sky packets built into the city camera.
