@@ -684,26 +684,21 @@ namespace mm
         pages->pageEntries = rows;
     }
 
-    // The Town's Pages book for one frame. It slides in over 10 frames, opens, and after 25 frames makes the six text boxes (the
-    // three lines and the page numbers), builds the index, fills the page and puts the cursor on its row. Open, Triangle closes the
-    // book (the boxes and the index freed), Square goes back from a family page to the contents (a flip to the page and row it came
-    // from), Cross picks the entry under the cursor (a contents entry opens its first page, a family page entry closes the book
-    // with the family kept in chosenFamily; the last row, 10, closes it from the contents or goes back from a family page), and the
-    // d-pad moves the cursor or turns the page (direction in turnBack). Turning moves the time by 6; when its whole part is 60 the
-    // page changes and is filled. Closed, the city gets its update flags and the applicants panel back, and the talk with the
-    // family kept starts (a family type's home, or the family itself with the developers' unlock) or, with none, the city mode is
-    // popped. The cursor sprite (cursorX and cursorY) slides half the way to the row's place (the table at 0x1B1A70) a frame, and a
-    // flip plays the model out and back, the page changed at 23.
-    void TownPages_Update(GuestPtr<TownPages> pages, GuestPtr<CityScene> city)
+    namespace
     {
-        const auto placeX = [](int32_t row) { return globals::kTownPagesCursor[2 * row]; };
-        const auto placeY = [](int32_t row) { return globals::kTownPagesCursor[2 * row + 1]; };
-        const auto clearBoxes = [&]() {
+        // Where the cursor stands for a row (0 to 4 on the left page, 5 to 9 on the right, 10 the CLOSE button).
+        int32_t placeX(int32_t row) { return globals::kTownPagesCursor[2 * row]; }
+        int32_t placeY(int32_t row) { return globals::kTownPagesCursor[2 * row + 1]; }
+
+        void clearBoxes(GuestPtr<TownPages> pages)
+        {
             for (int i = 0; i < 6; ++i)
                 TextBox_SetText(pages->text[i], globals::kTownPagesEmptyText, 0);
-        };
-        // The book closes: the time 25, the boxes freed in their order, the index freed, sound 8.
-        const auto closeBook = [&]() {
+        }
+
+        // The book closes: the time 25, the boxes freed in their order, the index freed, its sound.
+        void closeBook(GuestPtr<TownPages> pages)
+        {
             pages->mode = kBookCloses;
             pages->openTime = 25.0f;
             for (const int i : {1, 0, 4, 3, 2, 5})
@@ -714,9 +709,11 @@ namespace mm
                 pages->index = null;
             }
             Sound_PlaySe(se::kClose, 0, kOwnPitch, 0.0f, 0.0f);
-        };
-        // The book model's matrix moved along the path between the points at 0x1B1A50 and 0x1B1A60 (the time over ten).
-        const auto slide = [&](ps2f time) {
+        }
+
+        // Moves the book along the way between the table's two points, in ten frames.
+        void slideBook(GuestPtr<TownPages> pages, ps2f time)
+        {
             const ps2f t = time / 10.0f;
             const ps2f rest = 1.0f - t;
             const auto lerp = [&](ps2f to, ps2f from) { return rest * from + t * to; };
@@ -724,35 +721,27 @@ namespace mm
             pages->bookMatrix[3].x = lerp(open->x, closed->x);
             pages->bookMatrix[3].y = lerp(open->y, closed->y);
             pages->bookMatrix[3].z = lerp(open->z, closed->z);
-        };
+        }
+
         // Goes back to the page and row the book came from (a flip).
-        const auto goBack = [&]() {
+        void goBack(GuestPtr<TownPages> pages)
+        {
             pages->targetPage = pages->savedPage;
             pages->targetRow = pages->savedRow;
             pages->mode = kFlipsTo;
             pages->openTime = 0.0f;
-            clearBoxes();
-        };
-        const uint32_t current = pages->mode;
-        if (current > kFlipsTo)
-            return;
-        switch (current)
-        {
-        case kBookStarts:
-            pages->openTime = 0.0f;
-            pages->mode = kBookOpens;
-            city->shown[city_part::kPeople] = 0;
-            city->shown[city_part::kCursor] = 0;
-            city->applicants->enabled = 0;
-            Sound_PlaySe(se::kOpen, 0, kOwnPitch, 0.0f, 0.0f);
-            return;
-        case kBookOpens:
+            clearBoxes(pages);
+        }
+
+        // The book slides in over 10 frames, opens, and after 25 frames makes the six text boxes (the three lines and the page numbers),
+        // builds the index, fills the page and puts the cursor on its row.
+        void openBook(GuestPtr<TownPages> pages)
         {
             const ps2f time = pages->openTime + 1.0f;
             pages->openTime = time;
             if (time <= 10.0f)
             {
-                slide(time);
+                slideBook(pages, time);
                 return;
             }
             A3D_Animate(pages->book, 0, 8.0f * (time - 10.0f));
@@ -782,15 +771,18 @@ namespace mm
             pages->row = row;
             pages->cursorX = placeX(pages->row);
             pages->cursorY = placeY(pages->row);
-            return;
         }
-        case kBookOpen:
+
+        // The book lies open. Triangle closes it, Square goes back from a family page to the contents, Cross picks the entry under the cursor
+        // (a contents entry opens its first page, a family page's closes the book with the family kept in chosenFamily; row 10 closes it from
+        // the contents or goes back from a family page), and the d-pad moves the cursor or turns the page.
+        void readBook(GuestPtr<TownPages> pages)
         {
             const uint32_t pad = Pad_Pressed(0);
             if ((pad & pad::kTriangle) != 0)
             {
                 pages->chosenFamily = 0;
-                closeBook();
+                closeBook(pages);
                 return;
             }
             const bool contents = pages->page < pages->contentsPages;
@@ -799,7 +791,7 @@ namespace mm
                 if (contents)
                     return;
                 Sound_PlaySe(se::kCancel, 0, kOwnPitch, 0.0f, 0.0f);
-                goBack();
+                goBack(pages);
                 return;
             }
             if ((pad & pad::kCross) != 0)
@@ -810,7 +802,7 @@ namespace mm
                     if (row == 10)
                     {
                         pages->chosenFamily = 0;
-                        closeBook();
+                        closeBook(pages);
                         return;
                     }
                     const int entry = TownPages_SelectedEntry(pages);
@@ -819,18 +811,18 @@ namespace mm
                     pages->targetPage = pages->index[entry].startPage;
                     pages->mode = kFlipsTo;
                     pages->openTime = 0.0f;
-                    clearBoxes();
+                    clearBoxes(pages);
                     Sound_PlaySe(se::kDecide, 0, kOwnPitch, 0.0f, 0.0f);
                     return;
                 }
                 Sound_PlaySe(se::kDecide, 0, kOwnPitch, 0.0f, 0.0f);
                 if (row == 10)
                 {
-                    goBack();
+                    goBack(pages);
                     return;
                 }
                 pages->chosenFamily = TownPages_SelectedEntry(pages);
-                closeBook();
+                closeBook(pages);
                 return;
             }
             const auto cursorSound = [](bool moved) {
@@ -889,9 +881,10 @@ namespace mm
                 cursorSound(before != pages->targetRow);
                 pages->mode = kCursorSlides;
             }
-            return;
         }
-        case kTurnsPage:
+
+        // A page turns, 6 a frame up to 120 or back to 0; at 60 the page changes and is filled.
+        void turnPage(GuestPtr<TownPages> pages)
         {
             const bool back = pages->turnBack != 0;
             const ps2f time = back ? pages->openTime - 6.0f : pages->openTime + 6.0f;
@@ -905,7 +898,7 @@ namespace mm
             const auto settle = [&](int direction) {
                 const int row = TownPages_ClampCursor(pages, pages->row, direction);
                 pages->targetRow = row;
-                pages->mode = row == pages->row ? 2 : 5;
+                pages->mode = row == pages->row ? kBookOpen : kCursorSlides;
             };
             if (back)
             {
@@ -920,9 +913,11 @@ namespace mm
                 pages->openTime = 0.0f;
                 settle(1);
             }
-            return;
         }
-        case kBookCloses:
+
+        // The book shuts and slides out. Then the city gets its people, cursor and applicants back, and the talk with the family kept starts (at
+        // home, or with the family itself under the developers' unlock) or, with none, the city mode is popped.
+        void shutBook(GuestPtr<TownPages> pages, GuestPtr<CityScene> city)
         {
             const ps2f time = pages->openTime - 1.0f;
             pages->openTime = time;
@@ -931,7 +926,7 @@ namespace mm
                 A3D_Animate(pages->book, 0, 4.0f * (time - 10.0f));
                 return;
             }
-            slide(time);
+            slideBook(pages, time);
             if (!(pages->openTime <= 0.0f))
                 return;
             city->shown[city_part::kPeople] = 1;
@@ -951,9 +946,10 @@ namespace mm
                 CityScene_StartTalk(city, 1, family, 6, 3);
             else
                 CityScene_StartTalk(city, 1, family, 6, 1);
-            return;
         }
-        case kCursorSlides:
+
+        // The cursor slides half the way to the row's place a frame.
+        void slideCursor(GuestPtr<TownPages> pages)
         {
             const int32_t row = pages->targetRow;
             const int32_t targetX = placeX(row);
@@ -980,9 +976,10 @@ namespace mm
                 pages->cursorY = placeY(pages->targetRow);
             else
                 pages->cursorY += stepY;
-            return;
         }
-        case kFlipsTo:
+
+        // A flip to targetPage plays the model out and back, the page changed at 23.
+        void flipPages(GuestPtr<TownPages> pages)
         {
             const ps2f time = pages->openTime;
             if (time <= 10.0f)
@@ -1008,10 +1005,29 @@ namespace mm
                 TownPages_FillPage(pages);
                 pages->mode = kCursorSlides;
             }
-            return;
         }
-        default:
+    }
+
+    // The Town's Pages book for one frame, by what it is doing.
+    void TownPages_Update(GuestPtr<TownPages> pages, GuestPtr<CityScene> city)
+    {
+        switch (static_cast<uint32_t>(pages->mode))
+        {
+        case kBookStarts:
+            pages->openTime = 0.0f;
+            pages->mode = kBookOpens;
+            city->shown[city_part::kPeople] = 0;
+            city->shown[city_part::kCursor] = 0;
+            city->applicants->enabled = 0;
+            Sound_PlaySe(se::kOpen, 0, kOwnPitch, 0.0f, 0.0f);
             return;
+        case kBookOpens: openBook(pages); return;
+        case kBookOpen: readBook(pages); return;
+        case kTurnsPage: turnPage(pages); return;
+        case kBookCloses: shutBook(pages, city); return;
+        case kCursorSlides: slideCursor(pages); return;
+        case kFlipsTo: flipPages(pages); return;
+        default: return;
         }
     }
 

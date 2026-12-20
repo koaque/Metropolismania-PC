@@ -12,6 +12,10 @@ namespace mm
 {
     namespace
     {
+        constexpr int32_t kPs2Card = 2;    // cardType, as the card library has it
+        constexpr int32_t kNotLooked = -4; // saveSlotFound: the slot has not been looked at yet
+        constexpr int32_t kSaveFileBytes = 944104;
+        constexpr int32_t kIconSysBytes = 964, kIconSysTitle = 192; // icon.sys, and where the save's title is in it
         constexpr int kIconBytes = 0x13968; // DATA\STATIC.ICO, the save's icon
     }
 
@@ -102,7 +106,7 @@ namespace mm
                 advance();
             break;
         case 2:
-            if (globals::cardType[portNumber] != 2)
+            if (globals::cardType[portNumber] != kPs2Card)
             {
                 mc->state = 0;
                 return 2;
@@ -134,7 +138,7 @@ namespace mm
                 globals::cardTypeChecked[0] = -1;
             if (globals::cardType[1] != globals::cardTypeChecked[1])
                 globals::cardTypeChecked[1] = -1;
-            if (globals::cardType[portNumber] != 2)
+            if (globals::cardType[portNumber] != kPs2Card)
             {
                 mc->state = 0;
                 return 2;
@@ -334,7 +338,7 @@ namespace mm
         }
         for (uint32_t slot = 0; slot < 16; ++slot)
         {
-            *globals::saveSlotFound(slot) = -4;
+            *globals::saveSlotFound(slot) = kNotLooked;
             globals::saveSlotTitle(slot)->text[0] = '\0';
         }
     }
@@ -374,7 +378,7 @@ namespace mm
     // A card is usable when it is a PS2 memory card (type 2) and its word at kCardFormatted is 0.
     int McManager_IsCardUsable(GuestPtr<McManager>, int card)
     {
-        if (globals::cardType[card] != 2)
+        if (globals::cardType[card] != kPs2Card)
             return 0;
         return globals::cardFormatted[card] != 0 ? 0 : 1;
     }
@@ -723,18 +727,45 @@ namespace mm
         return mc;
     }
 
-    // The memory card scan, one step a frame (scanState). 0 to 5: card info for both ports, asked a second time
-    // when a PS2 card is unformatted (a port reporting a new card is marked unchecked). 6: a port whose card
-    // is new or of another type forgets its 8 slots; if a port is unchecked and a PS2 card is in, the slot
-    // scan starts, else the types count as checked. 10 to 13: each port with a PS2 card goes to its root.
-    // 20 to 30: for the slot being filled (8 per port) the next directory entry whose name starts with the
-    // save folder prefix; in that folder the file of the same name must be 0xE67E8 bytes and icon.sys 0x3C4,
-    // and then the icon.sys title, the entry, the entry count and the folder name fill the slot. 50 to 52:
-    // back to the root. 100: the next slot, or once all 16 are done 200 and 201: card info again; when no
-    // card changed meanwhile the types count as checked, else it starts over at 2. A port without a PS2
-    // card or out of entries moves on to the next port's slots. Returns 0 when idle, 2 from opening a save
-    // folder until back at the root (states 23 to 99), else 1. The name check uses a 32-byte buffer at the
-    // original's sp + 0x20.
+    namespace
+    {
+        // The memory card scan (McManager.scanState).
+        enum : int32_t
+        {
+            kAsksCards = 0,      // both ports' card info; idle between two scans
+            kAsked = 1,
+            kCardsSeen = 2,      // a PS2 card without a format is asked for once more
+            kAsksAgain = 3,
+            kAskedAgain = 4,
+            kCardsSeenAgain = 5,
+            kComparesCards = 6,  // a new card, or one of another type, forgets its 8 slots; one not checked yet starts the slots' scan
+            kFirstToRoot = 10,
+            kFirstAtRoot = 11,
+            kSecondToRoot = 12,
+            kSecondAtRoot = 13,
+            kReadsEntry = 20,    // for the slot being filled, the next entry of its card's directory
+            kEntryRead = 21,     // one of ours begins with the save folder prefix
+            kEntersFolder = 22,
+            kOpensSave = 23,     // the file of the folder's name, for its size
+            kSeeksSaveEnd = 24,
+            kSaveSize = 25,
+            kOpensIcon = 26,     // icon.sys, for its size and then its title
+            kSeeksIconEnd = 27,
+            kIconSize = 28,
+            kReadsIcon = 29,
+            kFillsSlot = 30,     // the title, the entry, the number of entries and the folder's name
+            kFileCloses = 50,
+            kLeavesFolder = 51,
+            kFolderLeft = 52,
+            kNextSlot = 100,
+            kAsksLast = 200,     // all 16 done: the card info again, and from the start if a card changed meanwhile
+            kLastAsked = 201,
+        };
+    }
+
+    // The memory card scan, one step a frame. A port without a PS2 card, or out of entries, moves on to the next port's slots. Returns 0
+    // when idle, 2 from opening a save folder until back at the root, else 1. (The name check uses a 32-byte buffer at the original's
+    // sp + 0x20.)
     int McManagerUpdate(GuestPtr<McManager> mc)
     {
         port::GuestFrame<0x40> frame;
@@ -759,7 +790,7 @@ namespace mm
             for (uint32_t slot = 8 * port; slot < 8 * port + 8; ++slot)
                 globals::saveSlotTitle(slot)->text[0] = '\0';
             for (uint32_t slot = 8 * port; slot < 8 * port + 8; ++slot)
-                *globals::saveSlotFound(slot) = -4;
+                *globals::saveSlotFound(slot) = kNotLooked;
             checked[port] = -1;
         };
         const auto nextPort = [&] {
@@ -769,29 +800,29 @@ namespace mm
                 mc->dirIndex = 0;
                 return false;
             }
-            state = 100;
+            state = kNextSlot;
             mc->scanSlot = 16;
             return true;
         };
 
         switch (state)
         {
-        case 0:
-        case 3:
-        case 200:
+        case kAsksCards:
+        case kAsksAgain:
+        case kAsksLast:
             cardInfo();
             ++state;
             break;
-        case 1:
-        case 4:
-        case 11:
-        case 50:
+        case kAsked:
+        case kAskedAgain:
+        case kFirstAtRoot:
+        case kFileCloses:
             if (done())
                 ++state;
             break;
-        case 2:
-        case 5:
-            if ((type[0] == 2 && formatted[0] == 0) || (type[1] == 2 && formatted[1] == 0))
+        case kCardsSeen:
+        case kCardsSeenAgain:
+            if ((type[0] == kPs2Card && formatted[0] == 0) || (type[1] == kPs2Card && formatted[1] == 0))
             {
                 if (isNewCard(result[0]))
                     checked[0] = -1;
@@ -800,18 +831,18 @@ namespace mm
                 ++state;
             }
             else
-                state = 6;
+                state = kComparesCards;
             break;
-        case 6:
+        case kComparesCards:
             if (isNewCard(result[0]) || type[0] != checked[0])
                 forgetSlots(0);
             if (isNewCard(result[1]) || type[1] != checked[1])
                 forgetSlots(1);
             if (checked[0] != -1 && checked[1] != -1)
-                state = 0;
-            else if (type[0] == 2 || type[1] == 2)
+                state = kAsksCards;
+            else if (type[0] == kPs2Card || type[1] == kPs2Card)
             {
-                state = 10;
+                state = kFirstToRoot;
                 mc->scanSlot = 0;
                 mc->dirIndex = 0;
             }
@@ -819,33 +850,33 @@ namespace mm
             {
                 checked[0] = type[0];
                 checked[1] = type[1];
-                state = 0;
+                state = kAsksCards;
             }
             break;
-        case 10:
-            if (type[0] != 2)
+        case kFirstToRoot:
+            if (type[0] != kPs2Card)
             {
-                state = 12;
+                state = kSecondToRoot;
                 break;
             }
             mc->request = McQueue_Chdir(queue, 0, globals::kParentDirName, null, none);
             ++state;
             break;
-        case 12:
-            if (type[1] != 2)
+        case kSecondToRoot:
+            if (type[1] != kPs2Card)
             {
-                state = 20;
+                state = kReadsEntry;
                 break;
             }
             mc->request = McQueue_Chdir(queue, 1, globals::kParentDirName, null, none);
             ++state;
             break;
-        case 13:
+        case kSecondAtRoot:
             if (done())
-                state = 20;
+                state = kReadsEntry;
             break;
-        case 20:
-            if (type[cardPort()] == 2)
+        case kReadsEntry:
+            if (type[cardPort()] == kPs2Card)
             {
                 const int entry = mc->dirIndex;
                 mc->dirIndex = entry + 1;
@@ -860,11 +891,11 @@ namespace mm
             }
             else
             {
-                state = 100;
+                state = kNextSlot;
                 mc->scanSlot = 16;
             }
             break;
-        case 21:
+        case kEntryRead:
             if (!done())
                 break;
             if (globals::cardDirEntries <= 0)
@@ -880,48 +911,48 @@ namespace mm
             else
                 --state;
             break;
-        case 22:
+        case kEntersFolder:
             mc->request = McQueue_Chdir(queue, cardPort(), entryName, null, none);
             ++state;
             break;
-        case 23:
-        case 26:
+        case kOpensSave:
+        case kOpensIcon:
             if (!done())
                 break;
             if (lastResult() < 0)
-                state = 51;
+                state = kLeavesFolder;
             else
             {
-                const GuestPtr<char> file = state == 23 ? entryName : globals::kIconSysName;
+                const GuestPtr<char> file = state == kOpensSave ? entryName : globals::kIconSysName;
                 mc->request = McQueue_Open(queue, cardPort(), file, 1, ptrTo(mc->fd));
                 ++state;
             }
             break;
-        case 24:
-        case 27:
+        case kSeeksSaveEnd:
+        case kSeeksIconEnd:
             if (!done())
                 break;
             if (mc->fd < 0)
-                state = 51;
+                state = kLeavesFolder;
             else
             {
                 mc->request = McQueue_Seek(queue, mc->fd, 0, 2);
                 ++state;
             }
             break;
-        case 25:
+        case kSaveSize:
             if (!done())
                 break;
-            if (lastResult() == 0xE67E8)
+            if (lastResult() == kSaveFileBytes)
                 ++state;
             else
-                state = 50;
+                state = kFileCloses;
             mc->request = McQueue_Close(queue, mc->fd, none);
             break;
-        case 28:
+        case kIconSize:
             if (!done())
                 break;
-            if (lastResult() == 0x3C4)
+            if (lastResult() == kIconSysBytes)
             {
                 mc->request = McQueue_Seek(queue, mc->fd, 0, 0);
                 ++state;
@@ -929,22 +960,22 @@ namespace mm
             else
             {
                 mc->request = McQueue_Close(queue, mc->fd, none);
-                state = 50;
+                state = kFileCloses;
             }
             break;
-        case 29:
+        case kReadsIcon:
             if (!done())
                 break;
-            mc->request = McQueue_Read(queue, mc->fd, globals::iconSysBuffer, 0x3C4, none);
+            mc->request = McQueue_Read(queue, mc->fd, globals::iconSysBuffer, kIconSysBytes, none);
             ++state;
             break;
-        case 30:
+        case kFillsSlot:
             if (!done())
                 break;
             if (lastResult() >= 0)
             {
                 const auto slot = static_cast<uint32_t>(mc->scanSlot);
-                sdk::memcpy(globals::saveSlotTitle(slot), globals::iconSysBuffer + 0xC0, sizeof(SaveTitle));
+                sdk::memcpy(globals::saveSlotTitle(slot), globals::iconSysBuffer + kIconSysTitle, sizeof(SaveTitle));
                 const GuestPtr<CardDirEntry> entry = globals::saveSlotEntry(slot);
                 *entry = *globals::scanDirEntry();
                 *globals::saveSlotFound(slot) = globals::cardDirEntries;
@@ -952,44 +983,44 @@ namespace mm
                 ++mc->scanSlot;
             }
             mc->request = McQueue_Close(queue, mc->fd, none);
-            state = 50;
+            state = kFileCloses;
             break;
-        case 51:
+        case kLeavesFolder:
             mc->request = McQueue_Chdir(queue, cardPort(), globals::kParentDirName, null, none);
             ++state;
             break;
-        case 52:
+        case kFolderLeft:
             if (done())
-                state = 100;
+                state = kNextSlot;
             break;
-        case 100:
+        case kNextSlot:
             if (mc->scanSlot < 16)
-                state = 20;
+                state = kReadsEntry;
             else
             {
-                state = 200;
+                state = kAsksLast;
                 scanned[0] = type[0];
                 scanned[1] = type[1];
             }
             break;
-        case 201:
+        case kLastAsked:
             if (!done())
                 break;
             if (scanned[0] == type[0] && !isNewCard(result[0]) && scanned[1] == type[1] && !isNewCard(result[1]))
             {
-                state = 0;
+                state = kAsksCards;
                 checked[0] = type[0];
                 checked[1] = type[1];
             }
             else
-                state = 2;
+                state = kCardsSeen;
             break;
         default:
             break;
         }
-        if (state == 0)
+        if (state == kAsksCards)
             return 0;
-        return state < 23 || state >= 100 ? 1 : 2;
+        return state < kOpensSave || state >= kNextSlot ? 1 : 2;
     }
 
     namespace
@@ -1010,7 +1041,7 @@ namespace mm
             uint8_t unk_1C4[0x200];
         };
         static_assert(offsetof(IconSys, transparency) == 0xC && offsetof(IconSys, lightDirections) == 0x50 && offsetof(IconSys, ambient) == 0xB0 &&
-                      offsetof(IconSys, title) == 0xC0 && offsetof(IconSys, iconFiles) == 0x104 && sizeof(IconSys) == 0x3C4);
+                      offsetof(IconSys, title) == kIconSysTitle && offsetof(IconSys, iconFiles) == 0x104 && sizeof(IconSys) == kIconSysBytes);
     }
 
     // Writes icon.sys of a save folder on the memory card: the PS2 icon description (the "PS2D" header, the title split at the line

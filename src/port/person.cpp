@@ -1229,6 +1229,88 @@ namespace mm
                       sizeof(PersonUpdateFrame) == 0x140);
     }
 
+    namespace
+    {
+        // What the time brings: every ten minutes the counters, every hour the check against the building's schedule, then a new day and a
+        // new year of the talk status. On a new day people from school age up, in homes whose type has the flag, may fall ill for the day
+        // (a hospital in good weather, home in bad), more often in a month with a cold going round.
+        void newPeriods(GuestPtr<CharClass> cls, GuestPtr<CityScene> city, GuestPtr<MapPerson> person, uint32_t marks)
+        {
+            const GuestPtr<CityMap> map = city->map;
+            if ((marks & time_mark::kTenMinutes) != 0)
+                Person_TickCounters(cls, city, person);
+            if ((marks & time_mark::kHour) != 0)
+                Person_CheckBuilding(cls, city, person);
+            if ((marks & time_mark::kDay) != 0)
+            {
+                TalkStatus_NewDay(ptrTo(person->status));
+                const GuestPtr<MapObject> home = Map_GetRecord(map, person->home);
+                const GuestPtr<BuildingType> homeType = typeOf(home);
+                if ((homeType->flags & type_flag::kPeopleFallIll) != 0 && person->schedState >= 3)
+                {
+                    person->flags &= ~person_flag::kIllToday;
+                    const int roll = Random_TimerMix() & 0xFF;
+                    if (roll > ((city->flags & city_flag::kColdGoingRound) != 0 ? 200 : 230))
+                        person->flags |= person_flag::kIllToday;
+                }
+            }
+            if ((marks & time_mark::kYear) != 0)
+                TalkStatus_NewYear(ptrTo(person->status));
+        }
+
+        // A person with a car drives unless the trip from home or the target is short (under 9 tiles) or ends at a building that does not
+        // keep people inside: the family's car on this tile, without a driver, takes the person off the tile.
+        bool drivesOff(GuestPtr<CharClass> cls, GuestPtr<CityMap> map, GuestPtr<MapPerson> person, GuestPtr<MapObject> here, GuestPtr<MapObject> destination, int tile)
+        {
+            const GuestPtr<MapObject> homeObject = Map_GetRecord(map, person->home);
+            const GuestPtr<MapObject> targetObject = Map_GetRecord(map, person->target);
+            const GuestPtr<BuildingType> destinationType = typeOf(destination);
+            bool drive = true;
+            if (here->tile == homeObject->tile || here->tile == targetObject->tile)
+            {
+                const ps2f apart = Path_TileDistance(cls.address, destination->tile, here->tile);
+                if (apart < 9.0f || (destinationType->flags & type_flag::kPeopleInside) == 0)
+                    drive = false;
+            }
+            if (drive)
+            {
+                const GuestPtr<MapPerson> car = Map_FindVehicleOnTile(map, person->home, here->tile);
+                if (car && car->target == kNoPerson)
+                {
+                    car->inside = person->inside;
+                    car->target = person->index;
+                    person->flags |= person_flag::kAwayByCar;
+                    Map_UnlinkPersonFromTile(map, tile, person->index);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // A person off the tiles is kept within 63 of the middle and filed under the building it is in, or what is on the tile there.
+        void backOnTile(GuestPtr<CityMap> map, GuestPtr<MapPerson> person)
+        {
+            const ps2f edge = 63.0f;
+            const auto clampToEdge = [&](ps2f v) {
+                if (v < -edge)
+                    return -edge;
+                return v <= edge ? v : edge;
+            };
+            person->x = clampToEdge(person->x);
+            person->z = clampToEdge(person->z);
+            const int fileX = sdk::fptosi(64.0f + person->x);
+            const int fileZ = sdk::fptosi(64.0f - person->z);
+            const GuestPtr<MapObject> onTile = Map_GetTileObject(map, fileX, fileZ);
+            if (person->inside != kNoObject)
+            {
+                const GuestPtr<MapObject> building = Map_GetRecord(map, person->inside);
+                MapObj_AddPerson(map, building->tile == onTile->tile ? building->id : onTile->id, person->index);
+            }
+            else
+                MapObj_AddPerson(map, onTile->id, person->index);
+        }
+    }
+
     // One person's update. `marks` (time_mark) says which of the periodic jobs are due: every ten minutes the counters
     // (mm_Person_TickCounters), every hour the check against the building's schedule, then a new day and a new year of the talk status. A
     // new day clears the talks of the day from the talk status and, for a person from school age up (schedule state 3 and above) whose
@@ -1254,27 +1336,7 @@ namespace mm
         const GuestPtr<Vec4> playerMatrix = frame.at(&PersonUpdateFrame::playerMatrix);
         const ps2f centre = 64.0f;
 
-        if ((marks & time_mark::kTenMinutes) != 0)
-            Person_TickCounters(cls, city, person);
-        if ((marks & time_mark::kHour) != 0)
-            Person_CheckBuilding(cls, city, person);
-        if ((marks & time_mark::kDay) != 0)
-        {
-            TalkStatus_NewDay(ptrTo(person->status));
-            // A new day: people from school age up in homes whose type has flag 0x200 may fall ill (flag 0x10, schedule row
-            // 30: a hospital in good weather, home in bad), more often in a month with a cold going round (city flag 0x20).
-            const GuestPtr<MapObject> home = Map_GetRecord(map, person->home);
-            const GuestPtr<BuildingType> homeType = typeOf(home);
-            if ((homeType->flags & type_flag::kPeopleFallIll) != 0 && person->schedState >= 3)
-            {
-                person->flags &= ~person_flag::kIllToday;
-                const int roll = Random_TimerMix() & 0xFF;
-                if (roll > ((city->flags & city_flag::kColdGoingRound) != 0 ? 200 : 230))
-                    person->flags |= person_flag::kIllToday;
-            }
-        }
-        if ((marks & time_mark::kYear) != 0)
-            TalkStatus_NewYear(ptrTo(person->status));
+        newPeriods(cls, city, person, marks);
         if ((person->flags & person_flag::kAwayByCar) != 0)
             return;
 
@@ -1430,60 +1492,15 @@ namespace mm
                         else if ((static_cast<int32_t>(Random_Next()) & 7) == 3)
                             person->flags |= person_flag::kRuns;
                         person->destination = here->id;
-                        if ((person->flags & person_flag::kHasCar) != 0)
-                        {
-                            // A person with a car (flag 8) drives unless the trip from home or the target is short (under
-                            // 9 tiles) or ends at a building that does not keep people inside: the family's car on this
-                            // tile, without a driver, takes the person (flag 4) off the tile.
-                            const GuestPtr<MapObject> homeObject = Map_GetRecord(map, person->home);
-                            const GuestPtr<MapObject> targetObject = Map_GetRecord(map, person->target);
-                            const GuestPtr<BuildingType> destinationType = typeOf(destination);
-                            bool drive = true;
-                            if (here->tile == homeObject->tile || here->tile == targetObject->tile)
-                            {
-                                const ps2f apart = Path_TileDistance(cls.address, destination->tile, here->tile);
-                                if (apart < 9.0f || (destinationType->flags & type_flag::kPeopleInside) == 0)
-                                    drive = false;
-                            }
-                            if (drive)
-                            {
-                                const GuestPtr<MapPerson> car = Map_FindVehicleOnTile(map, person->home, here->tile);
-                                if (car && car->target == kNoPerson)
-                                {
-                                    car->inside = person->inside;
-                                    car->target = person->index;
-                                    person->flags |= person_flag::kAwayByCar;
-                                    Map_UnlinkPersonFromTile(map, tile, person->index);
-                                    return;
-                                }
-                            }
-                        }
+                        if ((person->flags & person_flag::kHasCar) != 0 && drivesOff(cls, map, person, here, destination, tile))
+                            return;
                     }
                 }
             }
         }
 
         if ((person->flags & person_flag::kOffTile) != 0)
-        {
-            const ps2f edge = 63.0f;
-            const auto clampToEdge = [&](ps2f v) {
-                if (v < -edge)
-                    return -edge;
-                return v <= edge ? v : edge;
-            };
-            person->x = clampToEdge(person->x);
-            person->z = clampToEdge(person->z);
-            const int fileX = sdk::fptosi(centre + person->x);
-            const int fileZ = sdk::fptosi(centre - person->z);
-            const GuestPtr<MapObject> onTile = Map_GetTileObject(map, fileX, fileZ);
-            if (person->inside != kNoObject)
-            {
-                const GuestPtr<MapObject> building = Map_GetRecord(map, person->inside);
-                MapObj_AddPerson(map, building->tile == onTile->tile ? building->id : onTile->id, person->index);
-            }
-            else
-                MapObj_AddPerson(map, onTile->id, person->index);
-        }
+            backOnTile(map, person);
         person->flags &= ~person_flag::kDrawn;
     }
 

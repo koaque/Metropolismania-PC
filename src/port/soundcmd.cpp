@@ -326,25 +326,188 @@ namespace mm
     PORT_FN(SoundCmd_SetLoadPause);
     PORT_FN(SoundCmd_CancelWavePlay);
 
-    // Sends the queued sound commands to the IOP driver, one per call and only while the RPC client is idle. The bits
-    // the driver's status block (SoundStatus at 0x20B7C0) reports in use, sequence slots (midiPlaying), wave voices
-    // (wavePlaying) and the tracks spoken voices use (speechTracks), leave the queued masks (the driver has taken those
-    // commands); with the queue empty the counters restart (and the masks clear, unless the driver reports itself
-    // busy). A command is a SoundCmd entry of the ring (the next to send is 0x1BDD48 and the next free 0x1BDD44): a sent
-    // one waits for the driver's reply word (0x20B800) and is then retired; a new one is copied (or, for the commands
-    // with names, built with the path prefixes of 0x1B9D50 to 0x1B9DB0 and ".." at 0x1B9D68) into the send buffer at
-    // 0x20B6C0 and called as RPC function 0x1001 to 0x3001 (command 0x17: function 2). None of the queue functions
-    // above writes commands 10 or 0x12 to 0x17; their arguments are read as words from +0x10. With 192 commands or more
-    // waiting, the ring is compacted to the commands that must not be lost (1, 2, 4, 5, 7, 9 to 0x10, 0x17 and 0x18) with
-    // a log line, and a second line says when it is still that full.
-    void SoundCmd_Flush()
+    namespace
     {
-        const auto waiting = [&]() {
+        constexpr int kRingFull = 192;
+
+        int waiting()
+        {
             int32_t count = globals::soundCmdIndex - globals::soundCmdSent;
             if (count < 0)
                 count += 256;
             return count;
-        };
+        }
+
+        // Copies a command, or for the commands with names builds it with the folders of the files, into the send buffer and calls the
+        // driver's function. None of the queue functions above writes commands 10 or 18 to 23; their arguments are read as words.
+        void sendCommand(GuestPtr<SoundCmd> cmd)
+        {
+            const GuestPtr<uint8_t> args = cmd.field(&SoundCmd::args);
+            const auto call = [&](int number) {
+                sdk::FlushCache(0);
+                sdk::FlushCache(0);
+                sdk::sceSifCallRpc(globals::soundRpcClient, number, 1, globals::soundRpcSend, 256, globals::soundRpcReply,
+                                   64, 0, 0);
+            };
+            const auto copyArguments = [&](uint32_t bytes, int number) {
+                sdk::memcpy(globals::soundRpcSend, args, bytes);
+                call(number);
+            };
+            const GuestPtr<WaveOpenRequest> wave = globals::soundRpcSend.as<WaveOpenRequest>();
+            const GuestPtr<MidiOpenRequest> midi = globals::soundRpcSend.as<MidiOpenRequest>();
+            // A track or a file and the request's id, from a SoundCmdPair: every request begins with them.
+            const auto sendPair = [&](int number) {
+                wave->target = cmd->pair.target;
+                wave->id = cmd->pair.id;
+                call(number);
+            };
+            // A path: the folder, the file's name, then ";1".
+            const auto path = [](char (&out)[0x40], GuestPtr<char> folder, GuestPtr<char> name) {
+                const GuestPtr<char> at = ptrTo(out);
+                sdk::strcpy(at, folder);
+                sdk::strcat(at, name);
+                sdk::strcat(at, globals::kSoundPathVersion);
+            };
+            switch (cmd->command)
+            {
+            case kWaveOpen:
+                path(wave->hdPath, globals::kSoundPathRoot, cmd->waveOpen.hdName);
+                path(wave->bdPath, globals::kSoundPathRoot, cmd->waveOpen.bdName);
+                wave->target = cmd->openFile;
+                wave->id = cmd->waveOpen.id;
+                wave->type = cmd->waveOpen.type;
+                call(driver_command::kWaveOpen);
+                break;
+            case kWaveClose:
+                sendPair(driver_command::kWaveClose);
+                break;
+            case kWavePlay:
+                copyArguments(10, driver_command::kWavePlay);
+                break;
+            case kWaveStop:
+                sendPair(driver_command::kWaveStop);
+                break;
+            case kWaveFade:
+                copyArguments(12, driver_command::kWaveFade);
+                break;
+            case kWaveSetVolume:
+                copyArguments(12, driver_command::kWaveSetVolume);
+                break;
+            case kWaveSetTrackVolume:
+                copyArguments(8, driver_command::kWaveSetTrackVolume);
+                break;
+            case kWaveSetPitch:
+                copyArguments(6, driver_command::kWaveSetPitch);
+                break;
+            case kMidiOpen:
+                path(midi->sqPath, globals::kSoundPathSq, cmd->midiOpen.sqName);
+                path(midi->hdPath, globals::kSoundPathHd, cmd->midiOpen.hdName);
+                path(midi->bdPath, globals::kSoundPathBd, cmd->midiOpen.bdName);
+                midi->target = cmd->openFile;
+                midi->unk_C4 = 0;
+                midi->id = cmd->midiOpen.id;
+                call(driver_command::kMidiOpen);
+                break;
+            case kSqOpen:
+                path(midi->sqPath, globals::kSoundPathSq, args.as<SqOpenArguments>()->sqName);
+                midi->hdPath[0] = static_cast<char>(args.as<SqOpenArguments>()->slot); // the byte after the one path
+                midi->id = args.as<SqOpenArguments>()->id;
+                call(driver_command::kSqOpen);
+                break;
+            case kMidiClose:
+                sendPair(driver_command::kMidiClose);
+                break;
+            case kMidiPlay:
+                copyArguments(6, driver_command::kMidiPlay);
+                break;
+            case kMidiStop:
+                sendPair(driver_command::kMidiStop);
+                break;
+            case kMidiFade:
+                copyArguments(8, driver_command::kMidiFade);
+                break;
+            case kMidiSetVolume:
+                copyArguments(8, driver_command::kMidiSetVolume);
+                break;
+            case kMidiSetTrackVolume:
+                copyArguments(8, driver_command::kMidiSetTrackVolume);
+                break;
+            case kMidiSetTempo:
+                copyArguments(6, driver_command::kMidiSetTempo);
+                break;
+            case kSetCheckId:
+                wave->id = *args.as<uint16_t>();
+                call(driver_command::kSetCheckId);
+                break;
+            case kVoiceFile:
+                copyArguments(3, driver_command::kVoiceFile);
+                break;
+            case kVoicePlay:
+                copyArguments(198, driver_command::kVoicePlay);
+                break;
+            case kCopyJointSpu:
+                copyArguments(6, driver_command::kCopyJointSpu);
+                break;
+            case kClearJointSpu:
+                copyArguments(6, driver_command::kClearJointSpu);
+                break;
+            case kCommand2:
+                globals::soundRpcSend[0] = args[0];
+                call(2);
+                break;
+            case kSetLoadPause:
+                globals::soundRpcSend[0] = cmd->loadPause;
+                call(driver_command::kSetLoadPause);
+                break;
+            default:
+                break;
+            }
+        }
+
+        // Opening, closing and stopping, fades, what music plays and how loud.
+        bool mustNotBeLost(uint32_t command)
+        {
+            return command == kWaveOpen || command == kWaveClose || command == kWaveStop || command == kWaveFade || command == kWaveSetTrackVolume ||
+                   (command >= kMidiOpen && command <= kMidiSetTrackVolume) || command == kCommand2 || command == kSetLoadPause;
+        }
+
+        // Closes the ring up to the commands that must not be lost, with a line in the log.
+        void dropUnimportant()
+        {
+            sdk::printf(globals::kSoundTextUrgentCut);
+            const int32_t start = globals::soundCmdSent;
+            int32_t read = start, write = start;
+            while (read != globals::soundCmdIndex)
+            {
+                const GuestPtr<SoundCmd> from = entryAt(read);
+                const uint32_t command = from->command;
+                if (mustNotBeLost(command))
+                {
+                    if (write != read)
+                        *entryAt(write) = *from;
+                    ++write;
+                    if (write > 255)
+                        write = 0;
+                }
+                ++read;
+                if (read > 255)
+                    read = 0;
+            }
+            int32_t kept = write - start;
+            if (kept < 0)
+                kept += 256;
+            globals::soundCmdIndex = write;
+            sdk::printf(globals::kSoundTextNumber, kept);
+        }
+    }
+
+    // Sends the queued sound commands to the IOP driver, one a call and only while the RPC client is idle. What the driver's status block
+    // reports in use, sequence slots (midiPlaying), wave voices (wavePlaying) and the tracks spoken voices use (speechTracks), leaves the
+    // queued masks: the driver has taken those commands. With the queue empty the counters restart (and the masks clear, unless the driver
+    // reports itself busy). A command that was sent waits for the driver's reply and is then retired. With 192 commands or more waiting
+    // the ring is thinned out, and a line in the log says when it is still that full.
+    void SoundCmd_Flush()
+    {
         sdk::FlushCache(0);
         const uint32_t slots = globals::soundSlotsQueued, voices = globals::soundVoicesQueued, speech = globals::soundSpeechQueued;
         const GuestPtr<SoundStatus> status{globals::soundStatus};
@@ -380,158 +543,13 @@ namespace mm
             }
             else
             {
-                const GuestPtr<uint8_t> args = cmd.field(&SoundCmd::args);
-                const auto call = [&](int number) {
-                    sdk::FlushCache(0);
-                    sdk::FlushCache(0);
-                    sdk::sceSifCallRpc(globals::soundRpcClient, number, 1, globals::soundRpcSend, 256, globals::soundRpcReply,
-                                       64, 0, 0);
-                };
-                const auto copyArguments = [&](uint32_t bytes, int number) {
-                    sdk::memcpy(globals::soundRpcSend, args, bytes);
-                    call(number);
-                };
-                const GuestPtr<WaveOpenRequest> wave = globals::soundRpcSend.as<WaveOpenRequest>();
-                const GuestPtr<MidiOpenRequest> midi = globals::soundRpcSend.as<MidiOpenRequest>();
-                // A track or a file and the request's id, from a SoundCmdPair: every request begins with them.
-                const auto sendPair = [&](int number) {
-                    wave->target = cmd->pair.target;
-                    wave->id = cmd->pair.id;
-                    call(number);
-                };
-                // A path: the folder, the file's name, then ";1".
-                const auto path = [](char (&out)[0x40], GuestPtr<char> folder, GuestPtr<char> name) {
-                    const GuestPtr<char> at = ptrTo(out);
-                    sdk::strcpy(at, folder);
-                    sdk::strcat(at, name);
-                    sdk::strcat(at, globals::kSoundPathVersion);
-                };
-                switch (cmd->command)
-                {
-                case kWaveOpen:
-                    path(wave->hdPath, globals::kSoundPathRoot, cmd->waveOpen.hdName);
-                    path(wave->bdPath, globals::kSoundPathRoot, cmd->waveOpen.bdName);
-                    wave->target = cmd->openFile;
-                    wave->id = cmd->waveOpen.id;
-                    wave->type = cmd->waveOpen.type;
-                    call(driver_command::kWaveOpen);
-                    break;
-                case kWaveClose:
-                    sendPair(driver_command::kWaveClose);
-                    break;
-                case kWavePlay:
-                    copyArguments(10, driver_command::kWavePlay);
-                    break;
-                case kWaveStop:
-                    sendPair(driver_command::kWaveStop);
-                    break;
-                case kWaveFade:
-                    copyArguments(12, driver_command::kWaveFade);
-                    break;
-                case kWaveSetVolume:
-                    copyArguments(12, driver_command::kWaveSetVolume);
-                    break;
-                case kWaveSetTrackVolume:
-                    copyArguments(8, driver_command::kWaveSetTrackVolume);
-                    break;
-                case kWaveSetPitch:
-                    copyArguments(6, driver_command::kWaveSetPitch);
-                    break;
-                case kMidiOpen:
-                    path(midi->sqPath, globals::kSoundPathSq, cmd->midiOpen.sqName);
-                    path(midi->hdPath, globals::kSoundPathHd, cmd->midiOpen.hdName);
-                    path(midi->bdPath, globals::kSoundPathBd, cmd->midiOpen.bdName);
-                    midi->target = cmd->openFile;
-                    midi->unk_C4 = 0;
-                    midi->id = cmd->midiOpen.id;
-                    call(driver_command::kMidiOpen);
-                    break;
-                case kSqOpen:
-                    path(midi->sqPath, globals::kSoundPathSq, args.as<SqOpenArguments>()->sqName);
-                    midi->hdPath[0] = static_cast<char>(args.as<SqOpenArguments>()->slot); // the byte after the one path
-                    midi->id = args.as<SqOpenArguments>()->id;
-                    call(driver_command::kSqOpen);
-                    break;
-                case kMidiClose:
-                    sendPair(driver_command::kMidiClose);
-                    break;
-                case kMidiPlay:
-                    copyArguments(6, driver_command::kMidiPlay);
-                    break;
-                case kMidiStop:
-                    sendPair(driver_command::kMidiStop);
-                    break;
-                case kMidiFade:
-                    copyArguments(8, driver_command::kMidiFade);
-                    break;
-                case kMidiSetVolume:
-                    copyArguments(8, driver_command::kMidiSetVolume);
-                    break;
-                case kMidiSetTrackVolume:
-                    copyArguments(8, driver_command::kMidiSetTrackVolume);
-                    break;
-                case kMidiSetTempo:
-                    copyArguments(6, driver_command::kMidiSetTempo);
-                    break;
-                case kSetCheckId:
-                    wave->id = *args.as<uint16_t>();
-                    call(driver_command::kSetCheckId);
-                    break;
-                case kVoiceFile:
-                    copyArguments(3, driver_command::kVoiceFile);
-                    break;
-                case kVoicePlay:
-                    copyArguments(198, driver_command::kVoicePlay);
-                    break;
-                case kCopyJointSpu:
-                    copyArguments(6, driver_command::kCopyJointSpu);
-                    break;
-                case kClearJointSpu:
-                    copyArguments(6, driver_command::kClearJointSpu);
-                    break;
-                case kCommand2:
-                    globals::soundRpcSend[0] = args[0];
-                    call(2);
-                    break;
-                case kSetLoadPause:
-                    globals::soundRpcSend[0] = cmd->loadPause;
-                    call(driver_command::kSetLoadPause);
-                    break;
-                default:
-                    break;
-                }
+                sendCommand(cmd);
                 entryAt(globals::soundCmdSent)->sent = 1;
             }
         }
-        if (waiting() >= 192)
-        {
-            sdk::printf(globals::kSoundTextUrgentCut);
-            const int32_t start = globals::soundCmdSent;
-            int32_t read = start, write = start;
-            while (read != globals::soundCmdIndex)
-            {
-                const GuestPtr<SoundCmd> from = entryAt(read);
-                const uint32_t command = from->command;
-                if (command == 1 || command == 2 || command - 4 < 2 || command == 0x18 || command == 7 || command - 9 < 8 ||
-                    command == 0x17)
-                {
-                    if (write != read)
-                        *entryAt(write) = *from;
-                    ++write;
-                    if (write > 255)
-                        write = 0;
-                }
-                ++read;
-                if (read > 255)
-                    read = 0;
-            }
-            int32_t kept = write - start;
-            if (kept < 0)
-                kept += 256;
-            globals::soundCmdIndex = write;
-            sdk::printf(globals::kSoundTextNumber, kept);
-        }
-        if (waiting() >= 192)
+        if (waiting() >= kRingFull)
+            dropUnimportant();
+        if (waiting() >= kRingFull)
             sdk::printf(globals::kSoundTextManyRequests);
     }
 

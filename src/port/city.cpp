@@ -7,6 +7,7 @@
 #include "render.h"
 #include "sdk.h"
 
+#include <algorithm>
 #include <cstddef>
 
 namespace mm
@@ -461,36 +462,18 @@ namespace mm
             moved = true;
             ++city->pendingApproval;
         }
-        int32_t rating = city->approval;
-        if (rating < -0x63)
-            rating = -99;
-        else if (rating >= 121)
-            rating = 120;
-        city->approval = rating;
+        city->approval = std::clamp<int32_t>(city->approval, -99, 120);
         if (moved)
             StatusPanel_Update(city->statusPanel, city);
     }
 
-    // One frame of the city scene: the building types are called with the clock, then the mode's update runs (the mode is modeStack[0]).
-    // Walking, Square (Circle not held) opens the laptop and Select the pause menu; otherwise the whole city is stepped, and with
-    // Circle held the pad picks the phone or the chalk (up, left), the applicants (down) or the Town's Pages (right, once owned);
-    // the developers' unlock adds button cheats. The applicants and the placing of a home answer with the mode to go to. Loading a
-    // game answers with its own result, the pause menu with 2 when it is done. Then the common part: approval, an event's overlay,
-    // notices, and the whole draw: sky, terrain, buildings, people, player, water and sky passes, minimap, phone, markers, the
-    // mode's window, applicants, cursor, status panel and fades. The answer is 1 when the scene ends (the city sound state reset and
-    // the member meters cleared), else 0.
-    uint32_t CityScene_Update(GuestPtr<CityScene> city)
+    namespace
     {
-        port::GuestFrame<0x50> frame;
-        const auto updateMap = [&]() { port::callGuest<int64_t>(city->map->vtable->tick, city->map, city); };
-        BldgType_CallAll(city->clock);
-        const int32_t mode = city->modeStack[0];
-        switch (mode)
-        {
-        case city_mode::kLoadGame:
-            DmaList_QueueClearScreen();
-            return CityScene_LoadGame(city);
-        case city_mode::kWalk:
+        void tickMap(GuestPtr<CityScene> city) { port::callGuest<int64_t>(city->map->vtable->tick, city->map, city); }
+
+        // Square (Circle not held) opens the laptop, Select the pause menu; otherwise the whole city goes on, and with Circle held the pad
+        // picks the phone or the chalk (up, left), the applicants (down) or the Town's Pages (right, once owned).
+        void walkAbout(GuestPtr<CityScene> city)
         {
             if ((Pad_Pressed(0) & pad::kSquare) != 0 && (Pad_Held(0) & pad::kCircle) == 0)
                 CityScene_PushMode(city, city_mode::kLaptop);
@@ -503,7 +486,7 @@ namespace mm
                 StatusPanel_Update(city->statusPanel, city);
                 Player_Update(city->player, city);
                 CityCamera_Update(city->cityCamera, city);
-                updateMap();
+                tickMap(city);
                 Applicants_Update(city->applicants, city);
                 WantsWin_Update(city->wants, city);
                 Event_Update(city->events, city);
@@ -521,24 +504,186 @@ namespace mm
                         CityScene_PushMode(city, city_mode::kTownPages);
                 }
             }
-            if ((globals::stageState->flags & stage_flag::kEveryoneFriend) != 0)
+        }
+
+        // Under the developers' unlock: Select and Start end the scene (with L2 the stage goes back one), Start with up or down changes the
+        // approval.
+        void developerButtons(GuestPtr<CityScene> city)
+        {
+            if ((Pad_Held(0) & (pad::kSelect | pad::kStart)) == (pad::kSelect | pad::kStart))
             {
-                if ((Pad_Held(0) & (pad::kSelect | pad::kStart)) == (pad::kSelect | pad::kStart))
+                if ((Pad_Held(0) & pad::kL2) != 0)
+                    --globals::stageState->stage;
+                city->flags |= city_flag::kSceneEnds;
+            }
+            if ((Pad_Held(0) & pad::kStart) != 0)
+            {
+                if ((Pad_Pressed(0) & pad::kUp) != 0)
+                    city->pendingApproval += 10;
+                if ((Pad_Pressed(0) & pad::kDown) != 0)
+                    city->pendingApproval -= 10;
+            }
+        }
+
+        // A new city until 6:14.
+        void firstMorning(GuestPtr<CityScene> city)
+        {
+            CityScene_TickClock(city);
+            if (city->clock >= clockTime(6, 14))
+            {
+                city->modeStack[0] = city_mode::kWalk;
+                Pad_ReleaseFocus(pad_focus::kFirstMorning);
+            }
+            StatusPanel_Update(city->statusPanel, city);
+            Player_Update(city->player, city);
+            CityCamera_Update(city->cityCamera, city);
+            tickMap(city);
+            Applicants_Update(city->applicants, city);
+            WantsWin_Update(city->wants, city);
+            PhoneCall_Update(city->phoneCalls, city);
+        }
+
+        // Sky, terrain, buildings, people, the player, the water and the weather, with a talk's two passes where they belong.
+        void drawWorld(GuestPtr<CityScene> city)
+        {
+            if (port::enhance::widescreen() != 1.0f) // enhancement: this frame is drawn with the wider view (enhance.h)
+                port::enhance::wideFrames().fetch_add(1, std::memory_order_relaxed);
+            DmaList_QueueClearZ();
+            Sky_Draw(city->cityCamera);
+            // enhancement (MMPC_WIDESCREEN): the renderer takes in the wider view through this camera's upload (enhance.h)
+            port::enhance::markFrameList(port::enhance::Span::WorldCamera);
+            Packet_Draw(ptrTo(city->cityCamera->base.packet));
+            const GuestPtr<CityCamera> camera = city->cityCamera;
+            const int zoom = CityCamera_GetZoomLevel(camera, city);
+            LightSet_UpdateByClock(city->lights, city->clock, city->weatherToday);
+            Terrain_Draw(city->map, ptrTo(camera->base.view), ptrTo(camera->base.eye), zoom, city->weatherToday, city->clock,
+                         city->waterLevel);
+            CityRender_DrawTerrain(city->map, city);
+            DmaList_QueueGsDefaults();
+            if (city->shown[city_part::kBuildings] != 0)
+            {
+                LightSet_SelectProgram(city->lights, 1);
+                CityRender_CollectObjects(city->map, city);
+            }
+            if (city->modeStack[0] == city_mode::kTalk)
+                callVirtual(city->talk, &WidgetVtable::draw, 0);
+            LightSet_SelectProgram(city->lights, 0);
+            Perf_AdaptDrawRange();
+            if (city->shown[city_part::kPeople] != 0)
+            {
+                CityRender_UpdatePeople(city->map, city);
+                Player_Draw(city->player, city);
+            }
+            if (city->modeStack[0] == city_mode::kTalk)
+                callVirtual(city->talk, &WidgetVtable::draw, 1);
+            CityRender_DrawWater(city->map, city);
+            const int32_t today = city->weatherToday;
+            if (today == weather::kRain)
+                CityRender_DrawWeather(city->map, city, 0, ptrTo(city->cityCamera->base.view));
+            else if (today == weather::kSnow)
+                CityRender_DrawWeather(city->map, city, 1, ptrTo(city->cityCamera->base.view));
+            CityRender_DrawPlacement(city->map, 0);
+            CityRender_DrawPlacement(city->map, 1);
+            CityRender_DrawClaimMet(city->map);
+            DmaList_QueueGsDefaults();
+            LightSet_SelectProgram(city->lights, 0);
+        }
+
+        // The minimap, the phone, the markers, the mode's window, the applicants, the cursor, the status panel and the notice.
+        void drawInterface(GuestPtr<CityScene> city)
+        {
+            port::enhance::markFrameList(port::enhance::Span::Hud); // enhancement (MMPC_WIDESCREEN): the HUD starts here
+            if (port::enhance::extrasOn()) // enhancement: the extras pass draws the rest of a wider or longer view (extras.cpp)
+                port::enhance::noteCityWorld(city.address);
+            Packet_Draw(ptrTo(city->camera->packet));
+            DmaList_QueueClearZ();
+            if (city->shown[city_part::kMinimap] != 0 && (globals::stageState->flags & stage_flag::kMinimap) != 0)
+                Minimap_Draw(city->minimap);
+            PhoneCall_Draw(city->phoneCalls);
+            Markers_Draw(city->markers);
+            switch (city->modeStack[0])
+            {
+            case city_mode::kLaptop:
+                Laptop_Draw(city->laptop);
+                break;
+            case city_mode::kTalk:
+                callVirtual(city->talk, &WidgetVtable::draw, 2);
+                break;
+            case city_mode::kTownPages:
+                TownPages_Draw(city->townPages);
+                break;
+            case city_mode::kNotebook:
+                WantsWin_Draw(city->wants);
+                break;
+            case city_mode::kBag:
+            case city_mode::kPlaceGoods:
+                BagMenu_Draw(city->bag);
+                break;
+            case city_mode::kPause:
+                PauseMenu_Draw(city->pauseMenu);
+                break;
+            default:
+                break;
+            }
+            Applicants_Draw(city->applicants);
+            if (city->shown[city_part::kCursor] != 0)
+                CityCursor_Draw(city->cursor);
+            StatusPanel_Draw(city->statusPanel);
+            if (city->overlay)
+                callVirtual(city->overlay, &PartyPopupVtable::draw, 2);
+            Notice_Draw(city->notice);
+        }
+
+        // A talk's overlay, the fade and its next step.
+        void drawFade(GuestPtr<CityScene> city)
+        {
+            if (city->talkOverlay != 0)
+            {
+                DmaList_QueueGsDefaults();
+                DmaList_QueueOtherOverlay();
+            }
+            if (city->fadeLevel != 0)
+                DmaList_QueueFade(city->fadeLevel, city->fadeOverAll);
+            const int32_t fade = city->fade;
+            if (fade != 0)
+            {
+                if (fade > 0)
                 {
-                    if ((Pad_Held(0) & pad::kL2) != 0)
-                        --globals::stageState->stage;
-                    city->flags |= city_flag::kSceneEnds;
+                    city->fade = fade - city->fadeSpeed;
+                    if (city->fade < 0)
+                        city->fade = 0;
+                    city->fadeLevel = city->fade;
                 }
-                if ((Pad_Held(0) & pad::kStart) != 0)
+                else
                 {
-                    if ((Pad_Pressed(0) & pad::kUp) != 0)
-                        city->pendingApproval += 10;
-                    if ((Pad_Pressed(0) & pad::kDown) != 0)
-                        city->pendingApproval -= 10;
+                    city->fade = fade + city->fadeSpeed;
+                    if (city->fade > 0)
+                        city->fade = 0;
+                    city->fadeLevel = city->fade + 128;
                 }
             }
-            break;
         }
+    }
+
+    // One frame of the city scene: the building types are called with the clock, then the mode's update runs (modeStack[0]), then the
+    // approval, an event's overlay and the notices, and everything is drawn. The applicants and the placing of a home answer with the mode
+    // to go to. Loading a game answers with its own result, the pause menu with 2 when it is done; else the answer is 1 when the scene ends
+    // (the city sound state reset and the member meters cleared) and 0 while it goes on.
+    uint32_t CityScene_Update(GuestPtr<CityScene> city)
+    {
+        port::GuestFrame<0x50> frame;
+        BldgType_CallAll(city->clock);
+        const int32_t mode = city->modeStack[0];
+        switch (mode)
+        {
+        case city_mode::kLoadGame:
+            DmaList_QueueClearScreen();
+            return CityScene_LoadGame(city);
+        case city_mode::kWalk:
+            walkAbout(city);
+            if ((globals::stageState->flags & stage_flag::kEveryoneFriend) != 0)
+                developerButtons(city);
+            break;
         case city_mode::kLaptop:
             Laptop_Update(city->laptop, city);
             StatusPanel_Update(city->statusPanel, city);
@@ -588,19 +733,7 @@ namespace mm
             BagMenu_Update(city->bag, city);
             break;
         case city_mode::kFirstMorning:
-            CityScene_TickClock(city);
-            if (city->clock >= clockTime(6, 14))
-            {
-                city->modeStack[0] = city_mode::kWalk;
-                Pad_ReleaseFocus(pad_focus::kFirstMorning);
-            }
-            StatusPanel_Update(city->statusPanel, city);
-            Player_Update(city->player, city);
-            CityCamera_Update(city->cityCamera, city);
-            updateMap();
-            Applicants_Update(city->applicants, city);
-            WantsWin_Update(city->wants, city);
-            PhoneCall_Update(city->phoneCalls, city);
+            firstMorning(city);
             break;
         default:
             break;
@@ -609,112 +742,9 @@ namespace mm
         if (city->overlay)
             callVirtual(city->overlay, &PartyPopupVtable::update, city);
         Notice_Tick(city->notice);
-        if (port::enhance::widescreen() != 1.0f) // enhancement: this frame is drawn with the wider view (enhance.h)
-            port::enhance::wideFrames().fetch_add(1, std::memory_order_relaxed);
-        DmaList_QueueClearZ();
-        Sky_Draw(city->cityCamera);
-        // enhancement (MMPC_WIDESCREEN): the renderer takes in the wider view through this camera's upload (enhance.h)
-        port::enhance::markFrameList(port::enhance::Span::WorldCamera);
-        Packet_Draw(ptrTo(city->cityCamera->base.packet));
-        const GuestPtr<CityCamera> camera = city->cityCamera;
-        const int zoom = CityCamera_GetZoomLevel(camera, city);
-        LightSet_UpdateByClock(city->lights, city->clock, city->weatherToday);
-        Terrain_Draw(city->map, ptrTo(camera->base.view), ptrTo(camera->base.eye), zoom, city->weatherToday, city->clock,
-                     city->waterLevel);
-        CityRender_DrawTerrain(city->map, city);
-        DmaList_QueueGsDefaults();
-        if (city->shown[city_part::kBuildings] != 0)
-        {
-            LightSet_SelectProgram(city->lights, 1);
-            CityRender_CollectObjects(city->map, city);
-        }
-        if (city->modeStack[0] == city_mode::kTalk)
-            callVirtual(city->talk, &WidgetVtable::draw, 0);
-        LightSet_SelectProgram(city->lights, 0);
-        Perf_AdaptDrawRange();
-        if (city->shown[city_part::kPeople] != 0)
-        {
-            CityRender_UpdatePeople(city->map, city);
-            Player_Draw(city->player, city);
-        }
-        if (city->modeStack[0] == city_mode::kTalk)
-            callVirtual(city->talk, &WidgetVtable::draw, 1);
-        CityRender_DrawWater(city->map, city);
-        const int32_t today = city->weatherToday;
-        if (today == weather::kRain)
-            CityRender_DrawWeather(city->map, city, 0, ptrTo(city->cityCamera->base.view));
-        else if (today == weather::kSnow)
-            CityRender_DrawWeather(city->map, city, 1, ptrTo(city->cityCamera->base.view));
-        CityRender_DrawPlacement(city->map, 0);
-        CityRender_DrawPlacement(city->map, 1);
-        CityRender_DrawClaimMet(city->map);
-        DmaList_QueueGsDefaults();
-        LightSet_SelectProgram(city->lights, 0);
-        port::enhance::markFrameList(port::enhance::Span::Hud); // enhancement (MMPC_WIDESCREEN): the HUD starts here
-        if (port::enhance::extrasOn()) // enhancement: the extras pass draws the rest of a wider or longer view (extras.cpp)
-            port::enhance::noteCityWorld(city.address);
-        Packet_Draw(ptrTo(city->camera->packet));
-        DmaList_QueueClearZ();
-        if (city->shown[city_part::kMinimap] != 0 && (globals::stageState->flags & stage_flag::kMinimap) != 0)
-            Minimap_Draw(city->minimap);
-        PhoneCall_Draw(city->phoneCalls);
-        Markers_Draw(city->markers);
-        switch (city->modeStack[0])
-        {
-        case city_mode::kLaptop:
-            Laptop_Draw(city->laptop);
-            break;
-        case city_mode::kTalk:
-            callVirtual(city->talk, &WidgetVtable::draw, 2);
-            break;
-        case city_mode::kTownPages:
-            TownPages_Draw(city->townPages);
-            break;
-        case city_mode::kNotebook:
-            WantsWin_Draw(city->wants);
-            break;
-        case city_mode::kBag:
-        case city_mode::kPlaceGoods:
-            BagMenu_Draw(city->bag);
-            break;
-        case city_mode::kPause:
-            PauseMenu_Draw(city->pauseMenu);
-            break;
-        default:
-            break;
-        }
-        Applicants_Draw(city->applicants);
-        if (city->shown[city_part::kCursor] != 0)
-            CityCursor_Draw(city->cursor);
-        StatusPanel_Draw(city->statusPanel);
-        if (city->overlay)
-            callVirtual(city->overlay, &PartyPopupVtable::draw, 2);
-        Notice_Draw(city->notice);
-        if (city->talkOverlay != 0)
-        {
-            DmaList_QueueGsDefaults();
-            DmaList_QueueOtherOverlay();
-        }
-        if (city->fadeLevel != 0)
-            DmaList_QueueFade(city->fadeLevel, city->fadeOverAll);
-        const int32_t fade = city->fade;
-        if (fade != 0)
-        {
-            if (fade > 0)
-            {
-                city->fade = fade - city->fadeSpeed;
-                if (city->fade < 0)
-                    city->fade = 0;
-                city->fadeLevel = city->fade;
-            }
-            else
-            {
-                city->fade = fade + city->fadeSpeed;
-                if (city->fade > 0)
-                    city->fade = 0;
-                city->fadeLevel = city->fade + 0x80;
-            }
-        }
+        drawWorld(city);
+        drawInterface(city);
+        drawFade(city);
         if ((city->flags & city_flag::kSceneEnds) == 0)
             return 0;
         Sound_SetCity(null);
@@ -722,24 +752,42 @@ namespace mm
         return 1;
     }
 
-    // Loading a saved game, one step a call (the step in the word at 0x1BDC68; its state words: the card index 0x1BDA78, a "start a new
-    // load" flag 0x1BDA7C, the wait texts 0x1BDC7C and 0x1BDC78, the sprite 0x1BDC80, the fade 0x1BDC84, a timer 0x1BDC70 and the
-    // file handle 0x1BDC74). 0 without the flag takes the pad, fades and turns the city sound to its state (mode 13); with it, clears
-    // the flag and makes the wait text, the sprite and a memory card manager (loadCard) and goes on to 1. 1 steps the manager and fades in,
-    // then by the card's state: 4 waits, 3 and a missing save go to 0x15, 2 shows the "no memory card" lines (0x14, a timer of 200
-    // frames); a save found whose time matches the chosen one resets the manager (step 2). 2 prepares the save folder (1 goes on, 2 to
-    // 0xA), 3 opens the file, 4 waits for it (an open that failed goes to 0xA), 5 reads every part of the city (the stage state, the
-    // 0x34 bytes from clock on, the camera, player, applicants, wants, families, map, bag, stamina, laptop and events) and closes the file,
-    // 6 unpacks the map's tiles when the file is closed, 7 and 8 check the folder and the result (a bad result goes to 0xA), 9 fades out
-    // (16 a frame) and then finishes the load: the city mode 1 and a fade in, the manager, sprite and text freed. 0xA gives up
-    // (0x15), 0x14 counts out the message, 0x15 shows the failure text and 0x16 answers (Cross retries from step 1, Triangle goes
-    // on to 0x17), 0x17 fades out and frees everything, 0x18 and 0x19 wait for the sound to be quiet (the answer 2). The result is 0
-    // while loading goes on, 2 when it ended without a load.
+    namespace
+    {
+        // Loading a saved game (loadGameState).
+        enum : int32_t
+        {
+            kStarts = 0,        // from the title: the wait text, the picture and a memory card manager; else the new city begins
+            kLooksForSave = 1,  // fades in, until the card shows the chosen save with the time it had
+            kChecksFolder = 2,
+            kOpensFile = 3,
+            kFileOpens = 4,
+            kReads = 5,         // every part of the city, in the order they were saved
+            kUnpacksTiles = 6,  // once the file is closed
+            kLeavesFolder = 7,
+            kChecksResult = 8,
+            kFinishes = 9,      // fades out, then the city begins
+            kReadFailed = 10,
+            kNoCard = 20,       // a message for 200 frames
+            kAsksAgain = 21,
+            kWaitsForAnswer = 22, // Cross looks for the save again, Triangle gives up
+            kGivesUp = 23,      // fades out, everything is freed
+            kSoundEnds = 24,
+            kDriverEnds = 25,
+        };
+
+        bool sameMinute(const CardTime &a, const CardTime &b)
+        {
+            return a.year == b.year && a.month == b.month && a.day == b.day && a.hour == b.hour && a.minute == b.minute;
+        }
+    }
+
+    // Loading a saved game, one step a call. Returns 0 while it goes on, 2 when it ended without a load.
     int CityScene_LoadGame(GuestPtr<CityScene> city)
     {
         if (globals::loadGameStarted == 0)
         {
-            globals::loadGameState = 0;
+            globals::loadGameState = kStarts;
             globals::loadGameStarted = 1;
         }
         const auto nextState = [&]() { ++globals::loadGameState; };
@@ -758,7 +806,7 @@ namespace mm
         bool draw = false;
         switch (globals::loadGameState)
         {
-        case 0:
+        case kStarts:
             if (globals::loadGameFromTitle == 0)
             {
                 city->modeStack[0] = city_mode::kFirstMorning;
@@ -782,35 +830,35 @@ namespace mm
                 const GuestPtr<McManager> manager = lifetime::create(McManager_ctor);
                 city->loadCard = manager;
                 McManager_ClearSlots(city->loadCard);
-                globals::loadGameFade = 0x80;
+                globals::loadGameFade = 128;
                 nextState();
                 draw = true;
             }
             break;
-        case 1:
+        case kLooksForSave:
         {
             McManagerUpdate(city->loadCard);
             if (globals::loadGameFade > 0)
             {
-                globals::loadGameFade -= 0x10;
+                globals::loadGameFade -= 16;
                 if (globals::loadGameFade < 0)
                     globals::loadGameFade = 0;
             }
             const int status = McManager_GetCardStatus(city->loadCard, globals::loadGameCard);
             draw = true;
-            if (status == 4)
+            if (status == card_status::kChecking)
                 break;
-            if (status == 3)
+            if (status == card_status::kUnformatted)
             {
-                globals::loadGameState = 0x15;
+                globals::loadGameState = kAsksAgain;
                 break;
             }
-            if (status == 2)
+            if (status == card_status::kNoCard)
             {
                 WaitText_Set(globals::kLoadTextNoCard);
                 WaitText_Append(globals::loadGameCard != 0 ? globals::kLoadTextSlot2 : globals::kLoadTextSlot1);
                 globals::loadGameTimer = 0;
-                globals::loadGameState = 0x14;
+                globals::loadGameState = kNoCard;
                 break;
             }
             const GuestPtr<CardDirEntry> loaded = globals::loadedSaveEntry();
@@ -818,13 +866,12 @@ namespace mm
                                                                     globals::loadGameCard);
             if (!entry)
             {
-                globals::loadGameState = 0x15;
+                globals::loadGameState = kAsksAgain;
                 break;
             }
-            const CardTime &now = entry->modified, &was = loaded->modified;
-            if (now.year != was.year || now.month != was.month || now.day != was.day || now.hour != was.hour || now.minute != was.minute)
+            if (!sameMinute(entry->modified, loaded->modified)) // another save has taken its place
             {
-                globals::loadGameState = 0x15;
+                globals::loadGameState = kAsksAgain;
                 break;
             }
             WaitText_Set(globals::kLoadTextLoading);
@@ -832,33 +879,33 @@ namespace mm
             nextState();
             break;
         }
-        case 2:
+        case kChecksFolder:
         {
             const int result = SaveFile_PrepareDir(city->loadCard, globals::loadGameCard,
                                                    ptrTo(globals::loadedSaveEntry()->name), 0);
             if (result == 1)
                 nextState();
             else if (result == 2)
-                globals::loadGameState = 0xA;
+                globals::loadGameState = kReadFailed;
             draw = true;
             break;
         }
-        case 3:
+        case kOpensFile:
             globals::loadGameHandle = SaveFile_Open(city->loadCard, 1);
             nextState();
             draw = true;
             break;
-        case 4:
+        case kFileOpens:
             if (SaveFile_IsDone(city->loadCard, globals::loadGameHandle) != 0)
             {
                 if (city->loadCard->fd < 0)
-                    globals::loadGameState = 0xA;
+                    globals::loadGameState = kReadFailed;
                 else
                     nextState();
             }
             draw = true;
             break;
-        case 5:
+        case kReads:
         {
             const GuestPtr<McManager> manager = city->loadCard;
             MapSave_AllocBuffer(city->map);
@@ -879,7 +926,7 @@ namespace mm
             draw = true;
             break;
         }
-        case 6:
+        case kUnpacksTiles:
             if (SaveFile_IsDone(city->loadCard, globals::loadGameHandle) != 0)
             {
                 MapSave_UnpackTiles(city->map);
@@ -887,21 +934,21 @@ namespace mm
             }
             draw = true;
             break;
-        case 7:
+        case kLeavesFolder:
         {
             const int result = SaveFile_PrepareDir(city->loadCard, globals::loadGameCard, globals::kLoadTextDots, 0);
             if (result == 1)
                 nextState();
             else if (result == 2)
-                globals::loadGameState = 0x15;
+                globals::loadGameState = kAsksAgain;
             draw = true;
             break;
         }
-        case 8:
+        case kChecksResult:
             if (SaveFile_IsDone(city->loadCard, globals::loadGameHandle) != 0)
             {
                 if (SaveFile_GetResult(city->loadCard, globals::loadGameHandle) != 0)
-                    globals::loadGameState = 0xA;
+                    globals::loadGameState = kReadFailed;
                 else
                 {
                     globals::loadGameFade = 0;
@@ -910,14 +957,14 @@ namespace mm
             }
             draw = true;
             break;
-        case 9:
-            globals::loadGameFade += 0x10;
+        case kFinishes:
+            globals::loadGameFade += 16;
             if (globals::loadGameFade <= 128)
             {
                 draw = true;
                 break;
             }
-            globals::loadGameState = 0;
+            globals::loadGameState = kStarts;
             Sound_SetCity(city);
             Event_InitForCity(city->events);
             city->modeStack[0] = city_mode::kWalk;
@@ -927,21 +974,21 @@ namespace mm
             lifetime::destroy(*globals::loadGameInfoText.ptr());
             WaitText_Delete();
             break;
-        case 0xA:
+        case kReadFailed:
         {
             const int result = SaveFile_PrepareDir(city->loadCard, globals::loadGameCard, globals::kLoadTextDots, 0);
             if (result != 0)
-                globals::loadGameState = 0x15;
+                globals::loadGameState = kAsksAgain;
             draw = true;
             break;
         }
-        case 0x14:
+        case kNoCard:
             ++globals::loadGameTimer;
             if (globals::loadGameTimer >= 201)
-                globals::loadGameState = 0x15;
+                globals::loadGameState = kAsksAgain;
             draw = true;
             break;
-        case 0x15:
+        case kAsksAgain:
             McManager_ClearSlots(city->loadCard);
             globals::loadGameRetryText = lifetime::newTextBox(18, 2, -1);
             TextBox_SetText(globals::loadGameRetryText, globals::kLoadTextRetry, 0);
@@ -950,7 +997,7 @@ namespace mm
             nextState();
             draw = true;
             break;
-        case 0x16:
+        case kWaitsForAnswer:
         {
             const uint32_t pad = Pad_Pressed(0);
             if (pad == pad::kCross)
@@ -958,7 +1005,7 @@ namespace mm
                 lifetime::destroy(*globals::loadGameRetryText.ptr());
                 Sound_PlaySe(se::kDecide, 0, kOwnPitch, 0.0f, 0.0f);
                 WaitText_Set(globals::kLoadTextChecking);
-                globals::loadGameState = 1;
+                globals::loadGameState = kLooksForSave;
                 draw = true;
             }
             else if (pad == pad::kTriangle)
@@ -970,8 +1017,8 @@ namespace mm
                 draw = true;
             break;
         }
-        case 0x17:
-            globals::loadGameFade += 0x10;
+        case kGivesUp:
+            globals::loadGameFade += 16;
             if (globals::loadGameFade <= 128)
             {
                 draw = true;
@@ -984,14 +1031,14 @@ namespace mm
             WaitText_Delete();
             nextState();
             break;
-        case 0x18:
+        case kSoundEnds:
             if (Sound_IsBusy() == 0)
                 nextState();
             break;
-        case 0x19:
+        case kDriverEnds:
             if (Sound_IsDriverBusy() == 0)
             {
-                globals::loadGameState = 0;
+                globals::loadGameState = kStarts;
                 return 2;
             }
             break;
