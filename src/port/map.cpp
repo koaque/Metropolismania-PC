@@ -77,8 +77,8 @@ namespace mm
         return tile < kMapTiles ? (map->tiles[tile].flags & tile_flag::kWalkable) : 0;
     }
 
-    // The side the tile's building faces, 0..3 (-z, +x, +z, -x as BldgType_FindEntrance numbers them), in flags 4
-    // (high bit) and 2 (low bit).
+    // The side the tile's building faces, 0..3 (-z, +x, +z, -x as BldgType_FindEntrance numbers them), in flags kFacingHigh
+    // and kFacingLow.
     int Map_GetTileFacing(GuestPtr<CityMap> map, int tile)
     {
         const uint16_t flags = map->tiles[tile].flags;
@@ -609,7 +609,7 @@ namespace mm
 
     namespace
     {
-        // The top object of each tile of a size x size area (the last in the tile list) gets or loses flag 1.
+        // The top object of each tile of a size x size area (the last in the tile list) gets or loses flag kHighlight.
         void markArea(GuestPtr<CityMap> map, int x, int z, int size, bool on)
         {
             for (int dz = 0; dz < size; ++dz)

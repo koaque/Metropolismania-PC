@@ -422,7 +422,7 @@ namespace mm
     // Starts a talk (mm_Talk_Start on the city's session): when it starts, the city's mode stack moves one place down
     // with mode kTalk (the talk) on top, and the applicants window is set to 2. 1 when it started, otherwise 0. `origin` is
     // how the talk began (talk_origin): the cursor, the town pages, an event actor at a person, or a phone call (also the town
-    // pages for a family without a home while stage flag 2 is set).
+    // pages for a family without a home while stage flag kEveryoneFriend is set).
     int CityScene_StartTalk(GuestPtr<CityScene> city, int byFamily, int target, int member, int origin)
     {
         if (Talk_Start(city->talk, byFamily, target, member, origin, city) == 0)

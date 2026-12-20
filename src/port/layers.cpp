@@ -61,8 +61,8 @@ namespace mm
     // The water bottom (layer B): its program draws each quad again with the corners' heights at 0.6 y + 0.08 (extra).
     // Heights grow downwards, so the copy lies above the ground only where that is deeper than 0.2: the sand or rock
     // covers the bottom and the low strip of shore, seen through the water. The first pass lays sand (GROUND.TEX part
-    // 17) over the quads with flag 0x20 (the sea), the second rock (part 24, lakeTex0) over those with 0x40 (the
-    // lakes).
+    // 17) over the quads of the sea (flag 0x20), the second rock (part 24, lakeTex0) over those of the
+    // lakes (0x40).
     void WaterBottomLayer_InitParams(GuestPtr<WaterBottomLayer> layer)
     {
         putPassParams(layer->params, {128.0f, 128.0f, 128.0f, 128.0f}, 
@@ -353,8 +353,8 @@ namespace mm
         });
     }
 
-    // The placement layer draws the highlighted rectangle: in mode 1 (pass 0) its three packets around the map's own
-    // for this frame; in mode 2 (pass 1) the placement marker, node 0 of the marker model (node 1 for a size 3
+    // The placement layer draws the highlighted rectangle: for kArea (pass 0) its three packets around the map's own
+    // for this frame; for kMarker (pass 1) the placement marker, node 0 of the marker model (node 1 for a size 3
     // building) put at the middle of the footprint at (rect.x0, rect.z0), 0.8 above the tile for the ground and for
     // each object stacked on it (heights grow downwards).
     void PlacementLayer_Draw(GuestPtr<PlacementLayer> layer, GuestPtr<uint32_t> packet, GuestPtr<CityMap> map, int pass)

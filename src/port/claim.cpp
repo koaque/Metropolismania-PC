@@ -587,7 +587,7 @@ namespace mm
     }
 
     // How a want stands: 2 when it no longer holds (the family left, the building's claim changed, or its
-    // meter is not above the low threshold), 1 when the building has flag 0x48 (the claim is met), 3 when the
+    // meter is not above the low threshold), 1 when the building has flag kClaimMet or kMeterMaxed, 3 when the
     // meter is above the high threshold and the family has not phoned yet, else 0.
     int Wants_CheckEntry(GuestPtr<WantsWin>, GuestPtr<CityScene> city, GuestPtr<uint16_t> entry)
     {

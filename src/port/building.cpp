@@ -22,7 +22,7 @@ namespace mm
         // Fills the type object `btype` from its record in the building data file (`record`) for type number `id`: the table, the
         // name, the sizes, the opening hours, the meshes, and the four people spots, each turned for the four views (through the
         // view matrices at buildingMatrices, keeping the record's heading). The first type made loads the shared file kPathPostNameBin and copies
-        // the shared models; later ones only count (buildingTypeInstances). A type with spots for any group of people also gets flag 0x800.
+        // the shared models; later ones only count (buildingTypeInstances). A type with spots for any group of people also gets flag kPeopleSpots.
         // BldgType_BaseCtor's frame.
         struct BaseCtorFrame
         {
@@ -497,10 +497,10 @@ namespace mm
     // from where the footprint sits in the 4-tile grid of road blocks, and kept as the tile's facing. The ground under
     // the footprint is levelled: lowered ground (above 0) to 0.1, raised ground onto a multiple of 0.5 (with fmodf),
     // and the geometry around it rebuilt when that changed it. Other parts take the main part's entrance tile. A built
-    // part (flag kBuilt) clears occupants from 23:00:01, between 6:00 and 7:00 drops flag kNewlyBuilt (newly built; minimap
-    // colour 5), and returns mm_BldgClaims_Evaluate's result; a part being built counts its work (variant) up from 7:00
-    // to 18:59, and at 24 it is built and new (flags 0x120) and the count starts again. Last, the minimap colour by the
-    // claim meter's level (2: 10, 1: 9, else 5). The original's frame is reserved whole: the side and the rectangle are
+    // part (flag kBuilt) clears occupants from 23:00:01, between 6:00 and 7:00 drops flag kNewlyBuilt (the minimap then shows
+    // kBuilding), and returns mm_BldgClaims_Evaluate's result; a part being built counts its work (variant) up from 7:00
+    // to 18:59, and at 24 it is built and new (kBuilt, kNewlyBuilt) and the count starts again. Last, the minimap colour by the
+    // claim meter's level (kClaimHigh, kClaimRising, else kBuilding). The original's frame is reserved whole: the side and the rectangle are
     // its slots.
     int Bldg_Tick(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj, int rise)
     {
@@ -590,7 +590,7 @@ namespace mm
 
     namespace
     {
-        // Collision against a building's mesh: the built collision mesh once built (flag 0x20), else the one of its
+        // Collision against a building's mesh: the built collision mesh once built (flag kBuilt), else the one of its
         // construction stage (variant >> 3); the mesh index is doubled.
         int collisionMesh(GuestPtr<BuildingType> btype, GuestPtr<MapObject> obj)
         {
@@ -762,7 +762,7 @@ namespace mm
     {
         GuestPtr<Vec4> facingMatrix(uint32_t facing) { return globals::buildingMatrices + (4 * facing); }
 
-        // The draw slots' instance colour: the claim icon tint while the city shows claims (flag 1), else untinted.
+        // The draw slots' instance colour: the claim icon tint while the city shows claims (kTintByClaim), else untinted.
         void buildingColour(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj, GuestPtr<Vec4> colour)
         {
             if ((city->flags & city_flag::kTintByClaim) != 0)
@@ -864,7 +864,7 @@ namespace mm
                 setLit(colour);
         }
 
-        // The highlight frame of a selected block (object flag 1), sized by the type.
+        // The highlight frame of a selected block (object flag kHighlight), sized by the type.
         void drawBlockHighlight(GuestPtr<BuildingType> btype, GuestPtr<MapObject> obj, GuestPtr<Vec4> matrix, GuestPtr<Vec4> colour, int mode)
         {
             if ((obj->flags & object_flag::kHighlight) != 0)
@@ -1912,7 +1912,7 @@ namespace mm
             link = kNoTile;
     }
 
-    // A road: with the city flag 8 off its people are drawn as in a building (BldgType_DrawPeople); with it on, the
+    // A road: with the city flag kFarewellParty off its people are drawn as in a building (BldgType_DrawPeople); with it on, the
     // residents that are neither class flag kVehicle nor person flag kWalking are gathered by person index (up to four are drawn)
     // and placed on the road by its shape (the corner table at kRoadShapeCorners, 4 slots a shape) in pose 8, each at its ground
     // height facing the table's way; the others are drawn as occupants.
@@ -2056,8 +2056,8 @@ namespace mm
 
     // Leveled ground: openSize (the side of the open square of leveled land from here) takes the smallest of the
     // neighbours' (x + 1, z), (x + 1, z + 1) and (x, z + 1) that are leveled ground at the same height (else 0), plus
-    // one while the object has no flag kHighlight. The ground settles (lowered ground to 0.05), and every waiting applicant
-    // (state 2) whose home would fit (its size within that word, CheckArea and Map_CanPlace) gets the area
+    // one while the object has no flag kHighlight. The ground settles (lowered ground to 0.05), and every applicant
+    // in state kWaiting whose home would fit (its size within that word, CheckArea and Map_CanPlace) gets the area
     // highlighted and its state kToBePlaced with this tile. The minimap shows it as leveled.
     int BldgLeveled_Tick(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj)
     {
@@ -2168,10 +2168,10 @@ namespace mm
 
     // Wasteland each tick. A marked one (weeds, look[4]) loses its mark unless both triangles of its tile face straight
     // up within 0.96 (normals towards -y, as y points down; VU0 cross products of the corner edges). The tile and its
-    // four neighbours under the water (deeper than waterLevel) are counted: all five plot colour 0 on the minimap, some
-    // 8. With none, dry land, a roll of 6..10 out of 32 by a straight road (mm_BldgWasteland_FindSpot) whose block is
-    // walkable or leveled ground (tile flags 0x10, 8) levels this tile (a type 3 object, leveled land), and the colour
-    // goes by the mark: 0 gives 1, 1, 3 and 7 up give 2, the others 6. Returns 0.
+    // four neighbours under the water (deeper than waterLevel) are counted: all five plot kWater on the minimap, some
+    // kShore. With none, dry land, a roll of 6..10 out of 32 by a straight road (mm_BldgWasteland_FindSpot) whose block is
+    // walkable or leveled ground (tile flags kWalkable, kLeveled) becomes leveled land, and the colour
+    // goes by the mark: kLand without one, kDarkWeeds for 1, 3 and 7 up, kWeeds for the others. Returns 0.
     int BldgWasteland_Tick(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj)
     {
         port::GuestFrame<0x120> frame;

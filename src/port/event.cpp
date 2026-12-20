@@ -60,7 +60,7 @@ namespace mm
     }
 
     // Clears the five event slots, creates the two talk events and the extra event object, and (from stage 0 on) moves the
-    // events the stage allows from the queue's level 6 to level 5.
+    // events the stage allows from the queue's bucket kNotInPlay to kWaitsForRank.
     GuestPtr<EventMgr> EventMgr_ctor(GuestPtr<EventMgr> events)
     {
         events->minute = 24 * 60; // none yet
@@ -359,8 +359,8 @@ namespace mm
         }
     }
 
-    // The talk event in slot `index` is cut short: its handler ends it, and it goes back to the waiting queue (level 3
-    // for a type with level 4) as it was.
+    // The talk event in slot `index` is cut short: its handler ends it, and it goes back to its bucket of the queue
+    // (kForPeople for a type of kWaitsDays) as it was.
     void Event_Abort(GuestPtr<EventMgr> events, GuestPtr<CityScene> city, int index)
     {
         const GuestPtr<GuestPtr<EventData>> cell = ptrTo(events->talks[index]);
@@ -368,14 +368,14 @@ namespace mm
         const GuestPtr<EventType> row = globals::eventType(talk->kind);
         endEventHandler(row, talk, city);
         uint32_t level = row->level;
-        if (level == 4)
-            level = 3;
+        if (level == bucket::kWaitsDays)
+            level = bucket::kForPeople;
         returnEvent(cell, level);
     }
 
     // The talk event in slot `index` finishes. Its type's wait goes into its days and says where it queues next: above
-    // 0 level 4, 0 its own level (3 for a type with level 4), -1 level 6, -2 level 7, any other value leaves the level
-    // register as the caller had it.
+    // 0 in kWaitsDays, 0 in its own bucket (kForPeople for a type of kWaitsDays), -1 in kNotInPlay, -2 in kNeverAgain; any
+    // other value leaves the level register as the caller had it.
     void Event_Finish(GuestPtr<EventMgr> events, GuestPtr<CityScene> city, int index)
     {
         const GuestPtr<GuestPtr<EventData>> cell = ptrTo(events->talks[index]);
@@ -386,17 +386,17 @@ namespace mm
         (*cell)->days = next;
         uint32_t level = port::guestS1();
         if (next > 0)
-            level = 4;
+            level = bucket::kWaitsDays;
         else if (next == 0)
         {
             level = row->level;
-            if (level == 4)
-                level = 3;
+            if (level == bucket::kWaitsDays)
+                level = bucket::kForPeople;
         }
         else if (next == -1)
-            level = 6;
+            level = bucket::kNotInPlay;
         else if (next == -2)
-            level = 7;
+            level = bucket::kNeverAgain;
         returnEvent(cell, level);
     }
 
@@ -430,8 +430,8 @@ namespace mm
         }
     }
 
-    // With no event running in the first talk slot, the first event waiting at level 3 whose condition holds for the
-    // person starts there; one that starts at level 3 also adds its claims and runs its Start slot. The result is
+    // With no event running in the first talk slot, the first event waiting in kForPeople whose condition holds for the
+    // person starts there; one whose type's level is kForPeople also adds its claims and runs its Start slot. The result is
     // the running event's type.
     uint8_t Event_TryStart(GuestPtr<EventMgr> events, GuestPtr<CityScene> city, GuestPtr<MapPerson> person)
     {
@@ -462,7 +462,7 @@ namespace mm
     }
 
     // A talk script starts an event for the person: with fewer than five events running and none of them waiting on the
-    // person's character type (the type's charTypes[0]), the first event waiting at level 2 whose condition holds
+    // person's character type (the type's charTypes[0]), the first event waiting in kForScripts whose condition holds
     // takes the first running slot (the others move up), with the person as actor A and the actor of the third talk event (talks[2]) as B.
     int Event_StartFromScript(GuestPtr<EventMgr> events, GuestPtr<CityScene> city, GuestPtr<MapPerson> person)
     {
@@ -581,11 +581,11 @@ namespace mm
 
     // Whether the event type at `type` (a queue entry) may start now, for the person (null for a script-less start).
     // The checks, in order, all on the type's record (EventType):
-    //   the start window against the minute counter (not for the levels 1 and 5), the population, the laptop modules,
-    //   and for a person: the character types (one for level 2, else four), the gender, the friendship band, the claim
+    //   the start window against the minute counter (not for the levels kFirstTalk and kWaitsForRank), the population, the laptop modules,
+    //   and for a person: the character types (one for level kForScripts, else four), the gender, the friendship band, the claim
     //   meter of the home, the home types, and where the person stands (place: 1 in its home, 2 in its
     //   target, 3 away from the building it is between, 4 outside its home at least 8 from its middle), then the
-    //   score tiers and the approval tier, and finally the handler's own Check slot (the handler of level 2 and of
+    //   score tiers and the approval tier, and finally the handler's own Check slot (the handler of level kForScripts and of
     //   types of group kGamesOwn pass the actor of the talk event 2 or 1, else the first).
     int64_t Event_CheckCondition(GuestPtr<EventMgr> events, GuestPtr<CityScene> city, GuestPtr<uint8_t> type, GuestPtr<MapPerson> person)
     {
@@ -867,7 +867,7 @@ namespace mm
                     startFromBucket(events, city, cellB, bucket::kSecondTalk);
             }
             // The first talk event: while it runs the same countdown; when free, one from the next bucket, else a
-            // postponed event with a timer of type level 4 takes it (the last in the list first).
+            // postponed event of the city's news (kNews) takes it (the last in the list first).
             const GuestPtr<EventData> talkA = *cellA;
             if (talkA->kind == 0)
             {
@@ -1398,7 +1398,7 @@ namespace mm
 
     namespace
     {
-        // A person who starts following someone takes flag 0x40 in rain and snow (weather 2 and 3) and loses it
+        // A person who starts following someone takes flag kUmbrella in rain and snow and loses it
         // otherwise.
         void weatherFlag(GuestPtr<CityScene> city, GuestPtr<MapPerson> person)
         {
@@ -1497,7 +1497,7 @@ namespace mm
     namespace
     {
         // Whether the actor may go into building `to`: always into the event's own building, the person's target or
-        // a building that does not count its people (type flag 0x40); otherwise as one more occupant when it must
+        // a building that does not count its people (without type flag kPeopleInside); otherwise as one more occupant when it must
         // arrive or there is room (the type's capacity).
         bool mayEnter(GuestPtr<CityScene> city, GuestPtr<ActorRef> actor, GuestPtr<MapPerson> person, uint16_t to, int arrive)
         {
