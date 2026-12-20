@@ -197,7 +197,7 @@ namespace mm
                 advance();
             break;
         case prepare_dir::kOpensIcon:
-            mc->request = McQueue_Open(queue, portNumber, globals::kStaticIcoName, 0x202,
+            mc->request = McQueue_Open(queue, portNumber, globals::kStaticIcoName, card_file::kCreate | card_file::kWrite,
                                        ptrTo(mc->fd));
             advance();
             [[fallthrough]];
@@ -952,7 +952,7 @@ namespace mm
             else
             {
                 const GuestPtr<char> file = state == kOpensSave ? entryName : globals::kIconSysName;
-                mc->request = McQueue_Open(queue, cardPort(), file, 1, ptrTo(mc->fd));
+                mc->request = McQueue_Open(queue, cardPort(), file, card_file::kRead, ptrTo(mc->fd));
                 ++state;
             }
             break;
@@ -1095,7 +1095,7 @@ namespace mm
         sdk::memcpy(ptrTo(icon->title), title, sizeof(IconSys::title));
         for (int file = 0; file < 3; ++file)
             sdk::strcpy(ptrTo(icon->iconFiles[file]), globals::kIconSysIconName);
-        const int opened = McQueue_Open(null, port, globals::kIconSysFileName, 0x203,
+        const int opened = McQueue_Open(null, port, globals::kIconSysFileName, card_file::kCreate | card_file::kRead | card_file::kWrite,
                                         globals::kIconSysFile);
         while (McQueue_IsDone(queue, opened) == 0)
         {

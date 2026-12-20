@@ -153,11 +153,18 @@ namespace mm
         }
     }
 
+    // How a bump and the ground that is there become one (heights grow downwards).
+    namespace bump_kind
+    {
+        constexpr int kAverage = 0, kShallower = 1, kDeeper = 2;
+        constexpr int kSteep = 3; // for one tile only, which keeps its height: the original then goes on as kAverage
+    }
+
     // Terrain generation: a round bump of strength `height` and reach `radius` at tile (x, z)'s centre. Each tile
-    // within the radius takes a pull: the height scaled by the fraction of the radius left (at most 3.2), or for mode 3
+    // within the radius takes a pull: the height scaled by the fraction of the radius left (at most 3.2), or for kSteep
     // the fourth power of that fraction cut to 0..1 after scaling by 4, and from then on, for every later tile too, the
-    // mode is 0. When the pull is larger in size than the tile's height (soft doubles), mode 0 averages the two, 1
-    // takes the smaller, 2 the larger, other modes leave the tile; every tile is then held to 3.2 at most (the
+    // mode is kAverage. When the pull is larger in size than the tile's height (soft doubles), the mode (bump_kind) says
+    // whether the tile takes their average, the smaller or the larger; every tile is then held to 3.2 at most (the
     // deepest), and with flag kSea a tile lowered below ground level (above 0) gets tile flag kSea (the sea). (The
     // original leaves a float in f0, which its callers do not read.)
     void TerrainGen_ApplyBump(GuestPtr<CityMap> map, int x, int z, int mode, uint32_t flags, ps2f height, ps2f radius)
@@ -193,7 +200,7 @@ namespace mm
                 if (!(d < radius))
                     continue;
                 ps2f pull;
-                if (mode != 3)
+                if (mode != bump_kind::kSteep)
                 {
                     pull = (height * (radius - d)) / radius;
                     if (!(pull <= cap))
@@ -209,7 +216,7 @@ namespace mm
                     else
                         t = ps2f(1.0f);
                     t *= t;
-                    mode = 0; // the original's register: every tile after the first one takes the plain formula and the average
+                    mode = bump_kind::kAverage; // the original's register: every tile after the first one takes the plain formula and the average
                     pull = height * (t * t);
                 }
                 MapTile &tile = tileAt(map, tx, tz);
@@ -217,15 +224,15 @@ namespace mm
                 const uint64_t pullSize = sdk::fabs(sdk::fptodp(pull));
                 if (sdk::fpLtdf2(tileSize, pullSize) == 0)
                     continue;
-                if (mode == 2)
+                if (mode == bump_kind::kDeeper)
                     tile.height = pull <= tile.height ? tile.height : pull;
-                else if (mode == 1)
+                else if (mode == bump_kind::kShallower)
                     tile.height = pull < tile.height ? pull : tile.height;
-                else if (mode == 0)
+                else if (mode == bump_kind::kAverage)
                     tile.height = (pull + tile.height) / 2.0f;
                 if (!(tile.height <= cap))
                     tile.height = cap;
-                if ((flags & 0x20) != 0 && !(tile.height <= 0.0f))
+                if ((flags & tile_flag::kSea) != 0 && !(tile.height <= 0.0f))
                     tile.flags |= tile_flag::kSea;
             }
         }
@@ -251,9 +258,9 @@ namespace mm
             const int dx = jitter();
             const int dz = jitter();
             const ps2f radius = base + wobble;
-            TerrainGen_ApplyBump(map, dx + (centreX + offsetX), dz + (centreZ + offsetZ), 2, flags, shrink * radius, radius);
+            TerrainGen_ApplyBump(map, dx + (centreX + offsetX), dz + (centreZ + offsetZ), bump_kind::kDeeper, flags, shrink * radius, radius);
         };
-        TerrainGen_ApplyBump(map, centreX, centreZ, 0, flags, base, 9.0f);
+        TerrainGen_ApplyBump(map, centreX, centreZ, bump_kind::kAverage, flags, base, 9.0f);
         int x = 7, y = 0, error = 7;
         do
         {
@@ -347,7 +354,7 @@ namespace mm
                 ps2f height = 1.4f * radius;
                 if (height < 3.2f)
                     height = ps2f(3.2f);
-                TerrainGen_ApplyBump(map, x, z, 3, 0, height, radius);
+                TerrainGen_ApplyBump(map, x, z, bump_kind::kSteep, 0, height, radius);
             };
             if (first)
             {

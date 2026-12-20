@@ -358,7 +358,7 @@ namespace mm
         city->trafficPhase = timer < 400 ? 0 : timer < 500 ? 1 : timer < 900 ? 2 : 3;
     }
 
-    // One call per frame of the save: state 0 opens the file (mode 0x203), 1 waits for it (an open that failed, a negative
+    // One call per frame of the save: state 0 opens the file (made if need be), 1 waits for it (an open that failed, a negative
     // descriptor, ends it with 2), 2 packs the map's tiles and starts the write, 3 waits for the write, frees the pack buffer
     // and ends with 1 (done) or 2 (the write failed). The other states do nothing. 0 while it is not finished.
     int CityScene_SaveStep(GuestPtr<CityScene> city, GuestPtr<McManager> mc)
@@ -372,7 +372,7 @@ namespace mm
         switch (globals::saveStepState)
         {
         case 0:
-            globals::saveStepRequest = SaveFile_Open(mc, 0x203);
+            globals::saveStepRequest = SaveFile_Open(mc, card_file::kCreate | card_file::kRead | card_file::kWrite);
             advance();
             return 0;
         case 1:
@@ -421,7 +421,7 @@ namespace mm
 
     // Starts a talk (mm_Talk_Start on the city's session): when it starts, the city's mode stack moves one place down
     // with mode kTalk (the talk) on top, and the applicants window is set to 2. 1 when it started, otherwise 0. `origin` is
-    // how the talk began: 0 the cursor, 1 the town pages, 2 an event actor at a person, 3 a phone call (or the town
+    // how the talk began (talk_origin): the cursor, the town pages, an event actor at a person, or a phone call (also the town
     // pages for a family without a home while stage flag 2 is set).
     int CityScene_StartTalk(GuestPtr<CityScene> city, int byFamily, int target, int member, int origin)
     {
@@ -892,7 +892,7 @@ namespace mm
             break;
         }
         case kOpensFile:
-            globals::loadGameHandle = SaveFile_Open(city->loadCard, 1);
+            globals::loadGameHandle = SaveFile_Open(city->loadCard, card_file::kRead);
             nextState();
             draw = true;
             break;

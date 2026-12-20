@@ -307,6 +307,22 @@ namespace mm
         inline constexpr int32_t kMenu = 7, kNameEntry = 8; // the conversation, while its menu or the name entry is open
     }
 
+    // The colours of the minimap (mm_Minimap_Plot), places in its palette.
+    namespace minimap_colour
+    {
+        inline constexpr int kWater = 0, kShore = 8; // a tile in the water with all four beside it, or only partly
+        inline constexpr int kLand = 1, kWeeds = 6, kDarkWeeds = 2;
+        inline constexpr int kRoad = 3, kLeveled = 4, kBuilding = 5;
+        inline constexpr int kGridLine = 7; // every 32nd row and column
+        inline constexpr int kClaimRising = 9, kClaimHigh = 10; // these two blink, the second faster
+    }
+
+    // How far a claim's meter has come (mm_ClaimMeter_Level).
+    namespace claim_level
+    {
+        inline constexpr int kLow = 0, kRising = 1, kHigh = 2;
+    }
+
     // How a talk began (mm_CityScene_StartTalk).
     namespace talk_origin
     {
@@ -414,6 +430,25 @@ namespace mm
         inline constexpr int kTalk = 0x13, kTalkOther = 0x3F; // a character typed in a message, the two voices
         inline constexpr int kPhoneRings = 0x27, kTearDown = 0x44, kAlien = 0x45, kThiefCaught = 0x46;
         inline constexpr int kTitleLogo = 0x4F, kCodeEntered = 0x50;
+    }
+
+    // What makes a sound (the group of mm_Se_Request and mm_Se_RequestForObject), and so where it is heard from.
+    namespace sound_from
+    {
+        inline constexpr uint32_t kPlain = 0, kPerson = 1, kBuilding = 2, kTile = 3;
+        inline constexpr uint32_t kNoPlace = 10; // a plain one with an owner of its own
+    }
+
+    // How a file on a memory card is opened (mm_McQueue_Open): the bits of the card library.
+    namespace card_file
+    {
+        inline constexpr int kRead = 1, kWrite = 2, kCreate = 0x200;
+    }
+
+    // What the ground shows while something is being placed (mm_Map_SetPlacementHighlight).
+    namespace placement_mark
+    {
+        inline constexpr int kNone = 0, kArea = 1, kMarker = 2;
     }
 
     // A memory card as the menus see it (mm_McManager_GetCardStatus).

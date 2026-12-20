@@ -849,8 +849,8 @@ namespace mm
             if (falls == 0)
                 continue;
             if ((btype->flags & type_flag::kField) == 0)
-                Se_RequestForObject(map->objects[scan].tile, 3, se::kTearDown, 0, 1, 10);
-            Minimap_Plot(city->minimap, map->objects[scan].tile, btype->size, 4, 0);
+                Se_RequestForObject(map->objects[scan].tile, sound_from::kTile, se::kTearDown, 0, 1, 10);
+            Minimap_Plot(city->minimap, map->objects[scan].tile, btype->size, minimap_colour::kLeveled, 0);
             port::callGuest<void>(map->vtable->clearObject, map, map->objects[scan].id);
             const uint32_t tile = map->objects[scan].tile;
             Map_PlaceRubbleArea(map, xOf(tile), zOf(tile), btype->size, city);

@@ -15,6 +15,21 @@
 
 namespace mm
 {
+    namespace
+    {
+        // The queue's buckets: where an event type waits (EventType.level is the one it starts from).
+        namespace bucket
+        {
+            constexpr int kSecondTalk = 0, kFirstTalk = 1; // taken as soon as that talk event is free
+            constexpr int kForScripts = 2;                 // a talk script asks for one
+            constexpr int kForPeople = 3;                  // brought up in a person's talk
+            constexpr int kWaitsDays = 4;
+            constexpr int kWaitsForRank = 5;               // until the city has grown enough
+            constexpr int kNotInPlay = 6, kNeverAgain = 7;
+            constexpr int kCount = 8;
+        }
+    }
+
     // ---- the event manager
 
     namespace
@@ -71,7 +86,7 @@ namespace mm
         if (stage >= 0)
         {
             if (stage == 0)
-                EventList_MoveAll(globals::eventQueue, 7, 6);
+                EventList_MoveAll(globals::eventQueue, bucket::kNeverAgain, bucket::kNotInPlay);
             // The test for the move: the event table, then a mask with the bit of the stage (7 at most). The original
             // keeps it in eight bytes of its frame.
             port::GuestLocal<uint64_t> context;
@@ -79,7 +94,7 @@ namespace mm
             test->types = globals::eventTypes;
             const int32_t shift = globals::stageState->stage < 8 ? globals::stageState->stage : 7;
             test->mask = static_cast<uint8_t>(1u << (shift & 0x1F));
-            EventList_MoveByMask(globals::eventQueue, 6, 5, test);
+            EventList_MoveByMask(globals::eventQueue, bucket::kNotInPlay, bucket::kWaitsForRank, test);
         }
         return events;
     }
@@ -97,7 +112,7 @@ namespace mm
     void EventMgr_RequeueFirst(GuestPtr<EventMgr> events)
     {
         const GuestPtr<EventSlot> slots = events.field(&EventMgr::slots);
-        EventQueue_InsertByPriority(globals::eventQueue, slots.as<EventQueueEntry>(), 2, 0);
+        EventQueue_InsertByPriority(globals::eventQueue, slots.as<EventQueueEntry>(), bucket::kForScripts, 0);
         sdk::memmove(slots, slots + 1, 4 * sizeof(EventSlot));
         sdk::memset(slots + 4, 0, sizeof(EventSlot));
     }
@@ -109,17 +124,17 @@ namespace mm
         if (events)
         {
             const GuestPtr<EventQueue> queue = globals::eventQueue;
-            for (int level = 5; level >= 0; --level)
-                EventList_MoveAll(queue, level, 6);
+            for (int level = bucket::kWaitsForRank; level >= 0; --level)
+                EventList_MoveAll(queue, level, bucket::kNotInPlay);
             const GuestPtr<EventSlot> slots = events.field(&EventMgr::slots), slotsEnd = slots + 5;
             for (GuestPtr<EventSlot> slot = slots; slot->kind != 0 && slot < slotsEnd; ++slot)
-                EventQueue_InsertByPriority(queue, slot.as<EventQueueEntry>(), 6, 0);
+                EventQueue_InsertByPriority(queue, slot.as<EventQueueEntry>(), bucket::kNotInPlay, 0);
             for (int i = 0; i < 2; ++i)
             {
                 const GuestPtr<GuestPtr<EventData>> talkAt = ptrTo(events->talks[i]);
                 const GuestPtr<EventData> talk = *talkAt;
                 if (talk->kind != 0)
-                    EventQueue_InsertByPriority(queue, ptrTo(talk->kind).as<EventQueueEntry>(), 6, 0);
+                    EventQueue_InsertByPriority(queue, ptrTo(talk->kind).as<EventQueueEntry>(), bucket::kNotInPlay, 0);
                 sdk::operator_delete(*talkAt);
             }
             sdk::operator_delete(events->talks[2]);
@@ -420,16 +435,16 @@ namespace mm
         if (events->talks[0]->kind == 0)
         {
             const GuestPtr<EventQueue> queue = globals::eventQueue;
-            const GuestPtr<EventQueueEntry> end = bucketBegin(queue, 4);
-            for (GuestPtr<EventQueueEntry> entry = bucketBegin(queue, 3); entry < end; ++entry)
+            const GuestPtr<EventQueueEntry> end = bucketBegin(queue, bucket::kWaitsDays);
+            for (GuestPtr<EventQueueEntry> entry = bucketBegin(queue, bucket::kForPeople); entry < end; ++entry)
             {
                 if (Event_CheckCondition(events, city, entry.field(&EventQueueEntry::type), person) == 0)
                     continue;
                 fillEvent(events->talks[0], entry, person);
-                EventQueue_RemoveAt(queue, 3, entry);
+                EventQueue_RemoveAt(queue, bucket::kForPeople, entry);
                 const GuestPtr<EventData> talk = events->talks[0];
                 const GuestPtr<EventType> row = globals::eventType(talk->kind);
-                if (row->level == 3)
+                if (row->level == bucket::kForPeople)
                 {
                     const uint32_t claimList = row->claimList;
                     if (claimList != 0)
@@ -459,8 +474,8 @@ namespace mm
             if (person->charType == types[slot->kind].charTypes[0])
                 return 0;
         const GuestPtr<EventQueue> queue = globals::eventQueue;
-        GuestPtr<EventQueueEntry> entry = bucketBegin(queue, 2);
-        const GuestPtr<EventQueueEntry> end = bucketBegin(queue, 3);
+        GuestPtr<EventQueueEntry> entry = bucketBegin(queue, bucket::kForScripts);
+        const GuestPtr<EventQueueEntry> end = bucketBegin(queue, bucket::kForPeople);
         if (entry == end)
             return 0;
         do
@@ -479,7 +494,7 @@ namespace mm
                 events->slots[0].memberB = other->actor.member;
                 const GuestPtr<EventData> talk = events->talks[2];
                 sdk::memset(eventData(talk), 0, eventSize(talk));
-                EventQueue_RemoveAt(queue, 2, entry);
+                EventQueue_RemoveAt(queue, bucket::kForScripts, entry);
                 return 1;
             }
             ++entry;
@@ -495,7 +510,7 @@ namespace mm
     }
 
     // An event id (the position in the event list of the loaded EVENT.BIN) is triggered from outside (a script, a talk):
-    // the waiting entries of that id in bucket 5 are tried; the first whose condition holds takes the talk slot (1 for
+    // the waiting entries of that id in kWaitsForRank are tried; the first whose condition holds takes the talk slot (1 for
     // id 6, else 0) when that is free or its event has a higher priority value (it is aborted for slot 1, else finished
     // first), runs its Start slot and the call returns 1.
     int Event_Trigger(GuestPtr<EventMgr> events, int16_t id, GuestPtr<CityScene> city, GuestPtr<MapPerson> person)
@@ -515,8 +530,8 @@ namespace mm
             } while (at < listEnd);
         }
         const GuestPtr<EventQueue> queue = globals::eventQueue;
-        GuestPtr<EventQueueEntry> entry = bucketBegin(queue, 5);
-        const GuestPtr<EventQueueEntry> end = bucketBegin(queue, 6);
+        GuestPtr<EventQueueEntry> entry = bucketBegin(queue, bucket::kWaitsForRank);
+        const GuestPtr<EventQueueEntry> end = bucketBegin(queue, bucket::kNotInPlay);
         if (!(entry < end))
             return 0;
         const GuestPtr<GuestPtr<EventData>> cell = ptrTo(events->talks[index]);
@@ -546,7 +561,7 @@ namespace mm
                 if (start)
                 {
                     fillEvent(*cell, entry, person);
-                    EventQueue_RemoveAt(queue, 5, entry);
+                    EventQueue_RemoveAt(queue, bucket::kWaitsForRank, entry);
                     const GuestPtr<EventType> row = globals::eventType((*cell)->kind);
                     const uint32_t claimList = row->claimList;
                     if (claimList != 0)
@@ -604,7 +619,7 @@ namespace mm
         {
             if (row->charTypes[0] != 0)
             {
-                const uint32_t listed = level == 2 ? 1 : 4;
+                const uint32_t listed = level == bucket::kForScripts ? 1 : 4;
                 bool found = false;
                 for (uint32_t i = 0; i < listed && row->charTypes[i] != 0; ++i)
                     if (row->charTypes[i] == person->charType)
@@ -698,7 +713,7 @@ namespace mm
         const uint32_t handler = row->handler;
         if (handler == 0)
             return 1;
-        const uint32_t which = level == 2 ? 2 : row->group == event_group::kGamesOwn ? 1 : 0;
+        const uint32_t which = level == bucket::kForScripts ? 2 : row->group == event_group::kGamesOwn ? 1 : 0;
         const uint32_t check = eventHandler(handler)->check;
         if (check == 0)
             return 1;
@@ -775,7 +790,7 @@ namespace mm
             {
                 const uint8_t running = talkKind(cellA);
                 if (running == 0 || (types + running)->group != event_group::kFarewellParty)
-                    startFromBucket(events, city, cellB, 0);
+                    startFromBucket(events, city, cellB, bucket::kSecondTalk);
             }
         }
         else
@@ -788,32 +803,32 @@ namespace mm
                 const auto mask = [&] { return 1u << ((events->rank - 1) & 0x1F); };
                 outOfRank->types = types;
                 outOfRank->ranks = mask();
-                for (int bucket = 0; bucket < 4; ++bucket)
-                    EventList_MoveOutOfRank(queue, bucket, 6, outOfRank);
-                EventList_MoveOutOfRank(queue, 4, 6, outOfRank);
-                for (int to = 0; to < 3; ++to)
+                for (int from = 0; from < bucket::kWaitsDays; ++from)
+                    EventList_MoveOutOfRank(queue, from, bucket::kNotInPlay, outOfRank);
+                EventList_MoveOutOfRank(queue, bucket::kWaitsDays, bucket::kNotInPlay, outOfRank);
+                for (int to = 0; to < bucket::kForPeople; ++to)
                 {
                     inRankLevel->types = types;
                     inRankLevel->ranks = mask();
                     inRankLevel->rankLevel = to;
-                    EventList_MoveInRankLevel(queue, 5, to, inRankLevel);
+                    EventList_MoveInRankLevel(queue, bucket::kWaitsForRank, to, inRankLevel);
                 }
                 inRank->types = types;
                 inRank->ranks = mask();
-                EventList_MoveInRank(queue, 5, 3, inRank);
+                EventList_MoveInRank(queue, bucket::kWaitsForRank, bucket::kForPeople, inRank);
             }
-            // The entries waiting in bucket 4 count their wait down.
-            for (GuestPtr<EventQueueEntry> entry = bucketBegin(queue, 4); entry != bucketBegin(queue, 5); ++entry)
+            // The entries in kWaitsDays count their wait down.
+            for (GuestPtr<EventQueueEntry> entry = bucketBegin(queue, bucket::kWaitsDays); entry != bucketBegin(queue, bucket::kWaitsForRank); ++entry)
                 --entry->wait;
-            for (int to = 0; to < 3; ++to)
+            for (int to = 0; to < bucket::kForPeople; ++to)
             {
                 dueLevel->types = globals::eventTypes;
                 dueLevel->level = to;
-                EventList_MoveDueLevel(queue, 4, to, dueLevel);
+                EventList_MoveDueLevel(queue, bucket::kWaitsDays, to, dueLevel);
             }
             due->types = globals::eventTypes;
-            EventList_MoveDue(queue, 4, 3, due);
-            // The postponed events (the running list) count down and return to bucket 4 when they run out.
+            EventList_MoveDue(queue, bucket::kWaitsDays, bucket::kForPeople, due);
+            // The postponed events (the running list) count down and return to kWaitsDays when they run out.
             const GuestPtr<EventSlot> slotsEnd = events.field(&EventMgr::slots) + 5;
             for (GuestPtr<EventSlot> slot = events.field(&EventMgr::slots); slot->kind != 0 && slot < slotsEnd;)
             {
@@ -825,7 +840,7 @@ namespace mm
                     continue;
                 }
                 slot->stage = globals::eventType(slot->kind)->wait;
-                EventQueue_InsertByPriority(queue, slot.as<EventQueueEntry>(), 4, 0);
+                EventQueue_InsertByPriority(queue, slot.as<EventQueueEntry>(), bucket::kWaitsDays, 0);
                 dropSlot(events, slot);
             }
             // The second talk event: while it runs its days count down (and finish it at 0); when free, one may start.
@@ -846,14 +861,14 @@ namespace mm
             {
                 const uint8_t running = talkKind(cellA);
                 if (running == 0 || (types + running)->group != event_group::kFarewellParty)
-                    startFromBucket(events, city, cellB, 0);
+                    startFromBucket(events, city, cellB, bucket::kSecondTalk);
             }
             // The first talk event: while it runs the same countdown; when free, one from the next bucket, else a
             // postponed event with a timer of type level 4 takes it (the last in the list first).
             const GuestPtr<EventData> talkA = *cellA;
             if (talkA->kind == 0)
             {
-                if (!startFromBucket(events, city, cellA, 1))
+                if (!startFromBucket(events, city, cellA, bucket::kFirstTalk))
                 {
                     const GuestPtr<EventData> now = *cellA;
                     if (now->kind == 0)
@@ -931,8 +946,8 @@ namespace mm
         const GuestPtr<EventQueue> queue = globals::eventQueue;
         const GuestPtr<EventType> types = globals::eventTypes, tableEnd = types + globals::eventTypeCount;
         const auto talkAt = [&](uint32_t i) { return events->talks[i]; };
-        const auto queueStart = [&] { return bucketBegin(queue, 0); };
-        const auto queueEnd = [&] { return bucketBegin(queue, 8); };
+        const auto queueStart = [&] { return bucketBegin(queue, bucket::kSecondTalk); };
+        const auto queueEnd = [&] { return bucketBegin(queue, bucket::kCount); };
         const GuestPtr<EventSlot> slots = events.field(&EventMgr::slots), slotsEnd = slots + 5;
         GuestPtr<uint16_t> saved = globals::eventTypeIds.as<uint16_t>();
         GuestPtr<EventType> record = types;
@@ -963,8 +978,8 @@ namespace mm
                 else
                 {
                     level = record->level;
-                    if (level == 4)
-                        level = 3;
+                    if (level == bucket::kWaitsDays)
+                        level = bucket::kForPeople;
                 }
                 const GuestPtr<EventQueueEntry> entry = frame.local<EventQueueEntry>(0x8C);
                 entry->type = index;
@@ -1005,13 +1020,13 @@ namespace mm
                     removed = true;
                     break;
                 }
-                for (int bucket = 0; !removed && bucket < 8; ++bucket)
+                for (int from = 0; !removed && from < bucket::kCount; ++from)
                 {
-                    const GuestPtr<EventQueueEntry> end = bucketBegin(queue, bucket + 1);
-                    for (GuestPtr<EventQueueEntry> at = bucketBegin(queue, bucket); at < end; ++at)
+                    const GuestPtr<EventQueueEntry> end = bucketBegin(queue, from + 1);
+                    for (GuestPtr<EventQueueEntry> at = bucketBegin(queue, from); at < end; ++at)
                         if (at->type == index)
                         {
-                            EventQueue_RemoveAt(queue, bucket, at);
+                            EventQueue_RemoveAt(queue, from, at);
                             removed = true;
                             break;
                         }
@@ -1058,7 +1073,7 @@ namespace mm
     }
 
     // Reads DATA\BIN\EVENT.BIN (0x4C-byte records) into a new array, keeps each type's id, creates the event queue and
-    // queues every type after the first in bucket 6 by its priority, with its wait.
+    // queues every type after the first in kNotInPlay by its priority, with its wait.
     void Event_LoadTypes()
     {
         port::GuestLocal<GameFile> file;
@@ -1101,7 +1116,7 @@ namespace mm
             {
                 ++entry->type;
                 entry->wait = record->wait;
-                EventQueue_InsertByPriority(globals::eventQueue, entry, 6, 0);
+                EventQueue_InsertByPriority(globals::eventQueue, entry, bucket::kNotInPlay, 0);
             }
         }
         File_dtor(file, -1);
@@ -1584,12 +1599,12 @@ namespace mm
         if (globals::padFocusOwner != 0)
             return 0;
         if (actor->person == kNoPerson)
-            return CityScene_StartTalk(city, 1, actor->family, actor->member, 3);
+            return CityScene_StartTalk(city, 1, actor->family, actor->member, talk_origin::kPhoneCall);
         const GuestPtr<MapPerson> person = city->map->people + actor->person;
         const GuestPtr<MapObject> object = Map_FindPersonObjectOnTile(city->map, person->index, tileOf(person));
         if (!object)
             return 0;
-        return CityScene_StartTalk(city, 0, object->id, person->index, 2);
+        return CityScene_StartTalk(city, 0, object->id, person->index, talk_origin::kEventActor);
     }
 
     // The same inside a building with others there: the talk starts at the building of the second ActorRef, and the first is the one
@@ -1598,7 +1613,7 @@ namespace mm
     {
         if (globals::padFocusOwner != 0)
             return 0;
-        if (CityScene_StartTalk(city, 0, at->object, kNoPerson, 0) == 0)
+        if (CityScene_StartTalk(city, 0, at->object, kNoPerson, talk_origin::kCursor) == 0)
             return 0;
         CityScene_TalkSelectPerson(city, speaker->family, speaker->member);
         return 1;

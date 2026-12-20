@@ -296,7 +296,7 @@ namespace mm
     // Building layer: whether a tile lies in the layer's active rectangle.
     int PlacementLayer_InTileRect(GuestPtr<PlacementLayer> layer, int x, int z)
     {
-        if (layer->rectActive != 1)
+        if (layer->rectActive != placement_mark::kArea)
             return 0;
         return x >= layer->rect.x0 && x <= layer->rect.x1 && z >= layer->rect.z0 && z <= layer->rect.z1;
     }
@@ -359,13 +359,13 @@ namespace mm
     // each object stacked on it (heights grow downwards).
     void PlacementLayer_Draw(GuestPtr<PlacementLayer> layer, GuestPtr<uint32_t> packet, GuestPtr<CityMap> map, int pass)
     {
-        if (layer->rectActive == 1 && pass == 0)
+        if (layer->rectActive == placement_mark::kArea && pass == 0)
         {
             Dma_AppendCall(layer->highlightPacket);
             Dma_AppendCall(packet);
             Dma_AppendCall(layer->endPacket);
         }
-        else if (layer->rectActive == 2 && pass == 1)
+        else if (layer->rectActive == placement_mark::kMarker && pass == 1)
         {
             ps2f height = Map_GetHeightAt(map, layer->rect.x0, layer->rect.z0) - 0.8f;
             GuestPtr<MapObject> obj = Map_GetTileObject(map, layer->rect.x0, layer->rect.z0);
@@ -386,8 +386,7 @@ namespace mm
         }
     }
 
-    // The placement highlight: its fill colour, its rectangle (x0, z0, x1, z1) and its mode (1 the highlight, 2 the
-    // marker).
+    // The placement highlight: its fill colour, its rectangle (x0, z0, x1, z1) and its mode (placement_mark).
     void PlacementLayer_Set(GuestPtr<PlacementLayer> layer, int mode, GuestPtr<TileRect> rect, GuestPtr<Vec4> colour)
     {
         layer->fillColour = *colour;

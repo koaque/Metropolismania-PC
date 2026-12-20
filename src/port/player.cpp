@@ -631,7 +631,7 @@ namespace mm
         frame->footprint = TileRect{x0, z0, x + after, z + after};
         const int canPlace = Map_CanPlace(city->map, 0, typeIndex, x0, z0);
         frame->colour = canPlace == 1 ? kCanPlace : kCannotPlace;
-        Map_SetPlacementHighlight(city->map, 1, frame.at(&PlaceItemFrame::footprint), frame.at(&PlaceItemFrame::colour));
+        Map_SetPlacementHighlight(city->map, placement_mark::kArea, frame.at(&PlaceItemFrame::footprint), frame.at(&PlaceItemFrame::colour));
         if (padPressed(pad::kCross))
         {
             if (canPlace == 1)
@@ -692,19 +692,19 @@ namespace mm
         if (placeable == 1)
         {
             frame->colour = kCanPlace;
-            Map_SetPlacementHighlight(city->map, 1, rect, colour);
+            Map_SetPlacementHighlight(city->map, placement_mark::kArea, rect, colour);
         }
         else if (placeable == 2)
-            Map_SetPlacementHighlight(city->map, 2, rect, colour);
+            Map_SetPlacementHighlight(city->map, placement_mark::kMarker, rect, colour);
         else
         {
             placeable = Placement_FindSpot(player, city, family, typeIndex, x, z, before, rect);
             if (placeable != 0)
-                Map_SetPlacementHighlight(city->map, 2, rect, colour);
+                Map_SetPlacementHighlight(city->map, placement_mark::kMarker, rect, colour);
             else
             {
                 frame->colour = kCannotPlace;
-                Map_SetPlacementHighlight(city->map, 1, rect, colour);
+                Map_SetPlacementHighlight(city->map, placement_mark::kArea, rect, colour);
             }
         }
         if (padPressed(pad::kCross))
@@ -759,7 +759,7 @@ namespace mm
         {
             const GuestPtr<Vec4> move = frame.at(&PlayerUpdateFrame::move);
             const auto showHighlight = [&]() {
-                Map_SetPlacementHighlight(city->map, 0, frame.at(&PlayerUpdateFrame::idleRect), frame.at(&PlayerUpdateFrame::idleColour));
+                Map_SetPlacementHighlight(city->map, placement_mark::kNone, frame.at(&PlayerUpdateFrame::idleRect), frame.at(&PlayerUpdateFrame::idleColour));
             };
             switch (player->mode)
             {

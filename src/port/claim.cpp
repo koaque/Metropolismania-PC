@@ -105,7 +105,7 @@ namespace mm
         }
         ClaimIcon_GetColor(Claim_GetList(btype->claimB)[obj->claimSlot].id, level, colour);
         ps2f scale;
-        if (level == 1)
+        if (level == claim_level::kRising)
         {
             const int phase = globals::frameCounter % 60;
             scale = fromInt(phase < 31 ? phase + 70 : 130 - phase) / 100.0f;
@@ -375,8 +375,8 @@ namespace mm
             obj->claimMeter = 0;
             ++city->paydayScore;
             obj->variant = 1; // starts the count shown with the claim met
-            Se_RequestForObject(obj->tile, 3, se::kClaimMet, 0, 1, 40);
-            Minimap_Plot(city->minimap, obj->tile, btype->size, 5, 0);
+            Se_RequestForObject(obj->tile, sound_from::kTile, se::kClaimMet, 0, 1, 40);
+            Minimap_Plot(city->minimap, obj->tile, btype->size, minimap_colour::kBuilding, 0);
         }
     }
 

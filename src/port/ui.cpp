@@ -1657,7 +1657,7 @@ namespace mm
 
     // ---- the minimap
 
-    // The laptop minimap: its frame and map models (minimapFrameModel, minimapModel), every cell set to colour 1 (both
+    // The laptop minimap: its frame and map models (minimapFrameModel, minimapModel), every cell land (both
     // nibbles), and the packet of the map image built.
     GuestPtr<Minimap> Minimap_ctor(GuestPtr<Minimap> minimap)
     {
@@ -1669,13 +1669,13 @@ namespace mm
         minimap->frameModel->matrix[3].z = 2.2f;
         minimap->blink = 0;
         for (uint8_t &cell : minimap->cells)
-            cell = 0x11;
+            cell = minimap_colour::kLand << 4 | minimap_colour::kLand;
         Minimap_BuildPacket(minimap);
         return minimap;
     }
 
     // Marks a size x size block from `tile` on the minimap: one nibble per tile, two tiles per byte (even x
-    // in the high nibble). Every 32nd row and column stays a grid line (colour 7, high nibbles only). With
+    // in the high nibble). Every 32nd row and column stays a grid line (high nibbles only). With
     // `keepHigher` set, a tile only takes a colour above the one it has.
     void Minimap_Plot(GuestPtr<Minimap> minimap, uint32_t tile, int size, int colour, int keepHigher)
     {
@@ -1691,7 +1691,7 @@ namespace mm
                 if ((x & 1) == 0)
                 {
                     if ((x & 0x1F) == 0 || (z & 0x1F) == 0)
-                        cell = (cell & 0x0F) | 0x70;
+                        cell = (cell & 0x0F) | minimap_colour::kGridLine << 4;
                     else if (keepHigher == 0 || (cell & 0xF0) < colour << 4)
                         cell = (cell & 0x0F) | (colour << 4);
                 }
@@ -2321,7 +2321,7 @@ namespace mm
             else if (Player_GetMode(player()) == player_mode::kExpulsionOrder)
                 CityCursor_SelectTile(cursor, cursor->target, city);
             else
-                CityScene_StartTalk(city, 0, cursor->target, kNoPerson, 0);
+                CityScene_StartTalk(city, 0, cursor->target, kNoPerson, talk_origin::kCursor);
             return;
         }
         if (Player_GetMode(player()) == player_mode::kExpulsionOrder)
@@ -2330,7 +2330,7 @@ namespace mm
         const uint32_t person = cursor->target;
         const GuestPtr<MapPerson> record = map->people + person;
         const GuestPtr<MapObject> object = Map_FindPersonObjectOnTile(map, person, tileOf(record));
-        CityScene_StartTalk(city, 0, object->id, cursor->target, 0);
+        CityScene_StartTalk(city, 0, object->id, cursor->target, talk_origin::kCursor);
     }
 
     // The info window of the city cursor: the view for this frame's parity (frameParity & 1) has its five line frames
@@ -2531,7 +2531,7 @@ namespace mm
             const GuestPtr<BuildingType> type = typeOf(record);
             if ((type->flags & type_flag::kField) == 0)
                 playSound(se::kTearDown);
-            Minimap_Plot(city->minimap, record->tile, type->size, 4, 0);
+            Minimap_Plot(city->minimap, record->tile, type->size, minimap_colour::kLeveled, 0);
             const uint32_t tile = record->tile;
             const int size = type->size;
             CityScene_AddApproval(city, -20);

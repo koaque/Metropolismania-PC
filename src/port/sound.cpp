@@ -495,11 +495,11 @@ namespace mm
         if ((flags & sound_flag::kOwned) == 0)
         {
             port::setGuestV0(0);
-            return Se_Request(0, 0, sound, 0, 0, pitch, note, 0, angle, distance);
+            return Se_Request(0, sound_from::kPlain, sound, 0, 0, pitch, note, 0, angle, distance);
         }
         const uint16_t owner = takeSoundOwner();
         port::setGuestV0(owner + 1);
-        const int result = Se_Request(owner, 0, sound, 0, 0, pitch, note, 0, angle, distance);
+        const int result = Se_Request(owner, sound_from::kPlain, sound, 0, 0, pitch, note, 0, angle, distance);
         return result;
     }
 
@@ -802,11 +802,11 @@ namespace mm
         {
             if ((globals::seSound(sound)->flags & sound_flag::kOwned) == 0)
             {
-                Se_Request(0, 0, sound, 0, 0, pitch, kOwnPitch, 0, 0.0f, 0.0f);
+                Se_Request(0, sound_from::kPlain, sound, 0, 0, pitch, kOwnPitch, 0, 0.0f, 0.0f);
                 return;
             }
             const uint16_t owner = takeSoundOwner();
-            Se_Request(owner, 0, sound, 0, 0, pitch, kOwnPitch, 0, 0.0f, 0.0f);
+            Se_Request(owner, sound_from::kPlain, sound, 0, 0, pitch, kOwnPitch, 0, 0.0f, 0.0f);
         }
 
         // Group B has one volume: the mean of left and right plus the offset, kept within 1..0x3FFF.
@@ -1099,10 +1099,10 @@ namespace mm
             if ((cls->flags & class_flag::kVehicle) == 0 || person->target == kNoPerson)
                 continue;
             const uint16_t pitch = (person->speed / 40) * 200;
-            Se_Request(obj->id, 1, se::kEngine, 0, 0, pitch, kOwnPitch, 5, angle, distance);
+            Se_Request(obj->id, sound_from::kPerson, se::kEngine, 0, 0, pitch, kOwnPitch, 5, angle, distance);
             if (horn != 0 && (Random_TimerMix() & 3) == 0)
             {
-                Se_Request(obj->id, 1, se::kHorn, 0, 0, 0, kOwnPitch, 0, angle, distance);
+                Se_Request(obj->id, sound_from::kPerson, se::kHorn, 0, 0, 0, kOwnPitch, 0, angle, distance);
                 horn = 0;
             }
         }
@@ -1234,11 +1234,11 @@ namespace mm
         }
     }
 
-    // Asks for a sound by what makes it. `group` says how `object` is read: 1 a person (the sound is at the person), 2 a
-    // building object (the type's own sound when `sound` is kNoSound; at the footprint's middle), 3 a map tile, 10 a plain
-    // effect without a place (owned by a running counter that wraps at 0xFF), anything else a plain request too (group 0,
-    // owner `object`). Group 10 and the others skip sound kNoSound; groups 1 to 3 do nothing while the owner already has a
-    // request this frame (group in bits 20 to 23 of the owner key). Placed sounds get their bearing and distance from
+    // Asks for a sound by what makes it. `group` (sound_from) says how `object` is read: a person (the sound is at the
+    // person), a building object (the type's own sound when `sound` is kNoSound; at the footprint's middle), a map tile, or
+    // kNoPlace, a plain effect owned by a running counter that wraps at 0xFF; anything else is a plain request too (owner
+    // `object`). The plain ones skip sound kNoSound; the others do nothing while the owner already has a request this frame
+    // (group in bits 20 to 23 of the owner key). Placed sounds get their bearing and distance from
     // the listener (VU0), the distance cut to 15.5 from 16 up when `clampFar` is set; `cooldown` goes to the requests
     // (mm_Se_Request). Without a city nothing happens.
     void Se_RequestForObject(uint32_t object, uint32_t group, uint32_t sound, int pitch, int clampFar, int cooldown)
@@ -1268,16 +1268,16 @@ namespace mm
             Se_Request(owner, placedGroup, placedSound, 0, cooldown,
                        pitch, kOwnPitch, 0, b.cosine, distance);
         };
-        if (group == 10)
+        if (group == sound_from::kNoPlace)
         {
             if ((sound & sound_state::kSound) != kNoSound)
             {
                 const uint16_t next = takeSoundOwner();
-                Se_Request(next, 0, sound, 0, cooldown, pitch,
+                Se_Request(next, sound_from::kPlain, sound, 0, cooldown, pitch,
                            kOwnPitch, 0, 0.0f, 0.0f);
             }
         }
-        else if (group == 3)
+        else if (group == sound_from::kTile)
         {
             if (alreadyRequested())
                 return;
@@ -1285,9 +1285,9 @@ namespace mm
             const ps2f x = 0.5f + worldX(xOf(tile));
             const ps2f z = worldZ(zOf(tile)) - 0.5f;
             const ps2f y = Map_GetTileHeightWord(city->map, tile);
-            place(3, sound, soundPosition(x, y, z));
+            place(sound_from::kTile, sound, soundPosition(x, y, z));
         }
-        else if (group == 2)
+        else if (group == sound_from::kBuilding)
         {
             const GuestPtr<MapObject> obj = Map_GetRecord(city->map, object & 0xFFFF);
             const GuestPtr<BuildingType> btype = typeOf(obj);
@@ -1299,17 +1299,17 @@ namespace mm
             const ps2f x = worldX(xOf(obj->tile)) + size / 2.0f;
             const ps2f z = worldZ(zOf(obj->tile)) - size / 2.0f;
             const ps2f y = Map_GetTileHeightWord(city->map, obj->tile);
-            place(2, sound, soundPosition(x, y, z));
+            place(sound_from::kBuilding, sound, soundPosition(x, y, z));
         }
-        else if (group == 1)
+        else if (group == sound_from::kPerson)
         {
             if (alreadyRequested())
                 return;
             const GuestPtr<MapPerson> person = city->map->people + (object & 0xFFFF);
-            place(1, sound, soundPosition(person->x, person->y, person->z));
+            place(sound_from::kPerson, sound, soundPosition(person->x, person->y, person->z));
         }
         else if ((sound & sound_state::kSound) != kNoSound)
-            Se_Request(owner, 0, sound, 0, cooldown, pitch,
+            Se_Request(owner, sound_from::kPlain, sound, 0, cooldown, pitch,
                        kOwnPitch, 0, 0.0f, 0.0f);
     }
 
@@ -1401,7 +1401,7 @@ namespace mm
                     const ps2f z = worldZ(zOf(obj->tile)) - size / 2.0f;
                     const ps2f y = Map_GetTileHeightWord(city->map, obj->tile);
                     const Bearing b = bearing(soundPosition(x, y, z), listener + 1, listener + 3);
-                    Se_Request(obj->id, 2, state, (state & sound_state::kLate) != 0 ? 1 : 0, 0, 0, kOwnPitch, 5,
+                    Se_Request(obj->id, sound_from::kBuilding, state, (state & sound_state::kLate) != 0 ? 1 : 0, 0, 0, kOwnPitch, 5,
                                b.cosine, b.distance - size / 2.0f);
                 }
 
@@ -1435,7 +1435,7 @@ namespace mm
                         const __m128 position = soundPosition(x, y, z);
                         const Bearing b = terrain == 0x1C || terrain == 0x1D ? bearing(position, listener, listener + 2)
                                                                              : bearing(position, listener + 1, listener + 3);
-                        Se_Request(cx / 2 + (cz / 2 << 6), 3, terrain, 0, 0, 0,
+                        Se_Request(cx / 2 + (cz / 2 << 6), sound_from::kTile, terrain, 0, 0, 0,
                                    kOwnPitch, 5, b.cosine, b.distance);
                     }
                 }
@@ -1485,14 +1485,14 @@ namespace mm
                 distance = fromInt((clock - clockTime(18)) / 650);
         }
         if (distance <= 16.0f)
-            Se_Request(0, 0, se::kRain, 0, 0, 0, kOwnPitch, 5, 0.0f, distance);
+            Se_Request(0, sound_from::kPlain, se::kRain, 0, 0, 0, kOwnPitch, 5, 0.0f, distance);
         const int months = globals::soundCity->monthCount;
         const int month = months % 12 + 1;
         if (month < 7 || month >= 9)
             return;
         const int offset = (months % 60) * 60;
         if (clock == offset + 46800 || clock == offset + 54000)
-            Se_Request(0, 0, se::kSummerAfternoon, 0, 0, 0, kOwnPitch, 0, 0.0f, 0.0f);
+            Se_Request(0, sound_from::kPlain, se::kSummerAfternoon, 0, 0, 0, kOwnPitch, 0, 0.0f, 0.0f);
     }
 
     // The ambience sound for a map position (0xFF: none). Ground under the water (deeper than waterLevel: heights grow
@@ -1853,11 +1853,11 @@ namespace mm
         }
         if ((globals::seSound(sound)->flags & sound_flag::kOwned) == 0)
         {
-            Se_Request(0, 0, sound, 0, 0, pitch, kOwnPitch, 0, 0.0f, 0.0f);
+            Se_Request(0, sound_from::kPlain, sound, 0, 0, pitch, kOwnPitch, 0, 0.0f, 0.0f);
             return;
         }
         const uint16_t owner = takeSoundOwner();
-        Se_Request(owner, 0, sound, 0, 0, pitch, kOwnPitch, 0, 0.0f, 0.0f);
+        Se_Request(owner, sound_from::kPlain, sound, 0, 0, pitch, kOwnPitch, 0, 0.0f, 0.0f);
     }
 
     PORT_FN(Se_PlayMessageSound);

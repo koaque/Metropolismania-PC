@@ -918,11 +918,11 @@ namespace mm
             }
             const GuestPtr<MapObject> home = Map_FindFamilyHome(city->map, family);
             if (home)
-                CityScene_StartTalk(city, 0, home->id, kNoPerson, 1);
+                CityScene_StartTalk(city, 0, home->id, kNoPerson, talk_origin::kTownPages);
             else if ((globals::stageState->flags & stage_flag::kEveryoneFriend) != 0)
-                CityScene_StartTalk(city, 1, family, 6, 3);
+                CityScene_StartTalk(city, 1, family, kWholeFamily, talk_origin::kPhoneCall);
             else
-                CityScene_StartTalk(city, 1, family, 6, 1);
+                CityScene_StartTalk(city, 1, family, kWholeFamily, talk_origin::kTownPages);
         }
 
         // The cursor slides half the way to the row's place a frame.

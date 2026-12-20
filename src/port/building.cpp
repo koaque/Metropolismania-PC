@@ -565,7 +565,7 @@ namespace mm
             if ((flags & object_flag::kNewlyBuilt) != 0 && city->clock < clockTime(7) && city->clock >= clockTime(6))
             {
                 obj->flags = flags & ~object_flag::kNewlyBuilt;
-                Minimap_Plot(city->minimap, obj->tile, btype->size, 5, 0);
+                Minimap_Plot(city->minimap, obj->tile, btype->size, minimap_colour::kBuilding, 0);
             }
             result = BldgClaims_Evaluate(btype, city, obj, rise);
         }
@@ -579,12 +579,12 @@ namespace mm
             }
         }
         const int meter = ClaimMeter_Level(obj->claimMeter);
-        if (meter == 2)
-            Minimap_Plot(city->minimap, obj->tile, btype->size, 10, 0);
-        else if (meter == 1)
-            Minimap_Plot(city->minimap, obj->tile, btype->size, 9, 1);
+        if (meter == claim_level::kHigh)
+            Minimap_Plot(city->minimap, obj->tile, btype->size, minimap_colour::kClaimHigh, 0);
+        else if (meter == claim_level::kRising)
+            Minimap_Plot(city->minimap, obj->tile, btype->size, minimap_colour::kClaimRising, 1);
         else
-            Minimap_Plot(city->minimap, obj->tile, btype->size, 5, 1);
+            Minimap_Plot(city->minimap, obj->tile, btype->size, minimap_colour::kBuilding, 1);
         return result;
     }
 
@@ -1267,7 +1267,7 @@ namespace mm
     }
 
     // Small goods: the facing from the entrance search, and for a type with flag kLeveled the ground under it settles
-    // (lowered ground to 0.1) and the area around it is rebuilt; then the minimap shows it (colour 1).
+    // (lowered ground to 0.1) and the area around it is rebuilt; then the minimap shows it as land.
     int BldgSmallGoods_Tick(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj)
     {
         port::GuestFrame<0x90> frame;
@@ -1290,7 +1290,7 @@ namespace mm
                 Map_UpdateAreaGeometry(city->map, rect);
             }
         }
-        Minimap_Plot(city->minimap, obj->tile, btype->size, 1, 0);
+        Minimap_Plot(city->minimap, obj->tile, btype->size, minimap_colour::kLand, 0);
         return 0;
     }
 
@@ -1588,7 +1588,7 @@ namespace mm
                 break;
             }
         }
-        Minimap_Plot(city->minimap, obj->tile, btype->size, 1, 0);
+        Minimap_Plot(city->minimap, obj->tile, btype->size, minimap_colour::kLand, 0);
         return meter < -49 ? 1 : 0;
     }
 
@@ -1896,7 +1896,7 @@ namespace mm
         default:
             break;
         }
-        Minimap_Plot(city->minimap, obj->tile, btype->size, 3, 0);
+        Minimap_Plot(city->minimap, obj->tile, btype->size, minimap_colour::kRoad, 0);
         return 0;
     }
 
@@ -2058,7 +2058,7 @@ namespace mm
     // neighbours' (x + 1, z), (x + 1, z + 1) and (x, z + 1) that are leveled ground at the same height (else 0), plus
     // one while the object has no flag kHighlight. The ground settles (lowered ground to 0.05), and every waiting applicant
     // (state 2) whose home would fit (its size within that word, CheckArea and Map_CanPlace) gets the area
-    // highlighted and its state kToBePlaced with this tile. The minimap shows it (colour 4).
+    // highlighted and its state kToBePlaced with this tile. The minimap shows it as leveled.
     int BldgLeveled_Tick(GuestPtr<BuildingType> btype, GuestPtr<CityScene> city, GuestPtr<MapObject> obj)
     {
         port::GuestFrame<0xC0> frame; // the original's frame; the applicant cursor sits at +0xBC
@@ -2096,7 +2096,7 @@ namespace mm
             applicant->state = applicant_state::kToBePlaced;
             applicant->tile = obj->tile;
         }
-        Minimap_Plot(city->minimap, obj->tile, btype->size, 4, 0);
+        Minimap_Plot(city->minimap, obj->tile, btype->size, minimap_colour::kLeveled, 0);
         return 0;
     }
 
@@ -2228,10 +2228,10 @@ namespace mm
         count(Map_GetHeightAt(city->map, x - 1, z));
         count(Map_GetHeightAt(city->map, x, z + 1));
         count(Map_GetHeightAt(city->map, x, z - 1));
-        int colour = 0;
+        int colour = minimap_colour::kWater;
         if (wet != 5)
         {
-            colour = 8;
+            colour = minimap_colour::kShore;
             if (wet == 0)
             {
                 const int roll = Random_Next() & 0x1F;
@@ -2244,7 +2244,8 @@ namespace mm
                         Map_PlaceObject(city->map, 0, 3, x, z, city);
                 }
                 const uint8_t mark = obj->look[4];
-                colour = mark == 1 || mark == 3 || mark >= 7 ? 2 : (mark != 0 ? 6 : 1);
+                colour = mark == 1 || mark == 3 || mark >= 7 ? minimap_colour::kDarkWeeds
+                                                           : (mark != 0 ? minimap_colour::kWeeds : minimap_colour::kLand);
             }
         }
         Minimap_Plot(city->minimap, obj->tile, btype->size, colour, 0);

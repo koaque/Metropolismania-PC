@@ -2609,12 +2609,20 @@ namespace mm
 
     PORT_FN(Words_LoadForWants);
 
+    // Who may supply the want.
+    enum : int
+    {
+        kOfFamily = 0,
+        kOfMember = 1,    // an acquaintance of the member
+        kOfAnyMember = 2, // an acquaintance of anyone in the family
+    };
+
     // The common body of the three "supplies a want" scripts. The want the wants window offers at the chosen index (the context's
     // wantIndex) gives the script's other person and building (B) and the claims the building supplies: a single value of the building
-    // type's claim section B entry, or the list of section D when the value has bit 15 set. Mode 0 (a family) asks whether the home
-    // type of family A claims one of them. Modes 1 (an acquaintance of member A) and 2 (of any member of the family) look through the
+    // type's claim section B entry, or the list of section D when the value has bit 15 set. Mode kOfFamily asks whether the home
+    // type of family A claims one of them. The other two (the acquaintances of member A, or of all the family) look through the
     // acquaintances (up to 16 families each) that can apply to the city for one whose home type claims one: it becomes the result
-    // and, in mode 1, person A's introduction (introduces); mode 2 also notes the member (memberIndex). 1 on a match, else 0.
+    // and, for kOfMember, person A's introduction (introduces); kOfAnyMember also notes the member (memberIndex). 1 on a match, else 0.
     int WordsFn_SuppliesWantBody(GuestPtr<WordsCtx> ctx, int mode)
     {
         // The want's answers sit here in another order than WantCursor's.
@@ -2654,11 +2662,11 @@ namespace mm
             ctx->buildingTypeB = ctx->buildingB->type;
             break;
         }
-        if (mode == 0)
+        if (mode == kOfFamily)
             return Family_CanApply(ctx->familyA, ctx->city) != 0 && suppliesOneOf(claims, ctx->familyA) ? 1 : 0;
         const GuestPtr<Family> family = Family_Get(ctx->familyA, 0);
         const GuestPtr<FamilyMember> members = family.field(&Family::members);
-        const int32_t first = mode == 2 ? 0 : ctx->memberA, end = mode == 2 ? family->memberCount : first + 1;
+        const int32_t first = mode == kOfAnyMember ? 0 : ctx->memberA, end = mode == kOfAnyMember ? family->memberCount : first + 1;
         for (int32_t member = first; member < end; ++member)
         {
             const GuestPtr<uint16_t> list = (members + member).field(&FamilyMember::acquaintances);
@@ -2666,10 +2674,10 @@ namespace mm
             {
                 if (Family_CanApply(*at, ctx->city) == 0 || !suppliesOneOf(claims, *at))
                     continue;
-                if (ctx->personA && mode == 1)
+                if (ctx->personA && mode == kOfMember)
                     ctx->personA->introduces = *at;
                 ctx->result = *at;
-                if (mode == 2)
+                if (mode == kOfAnyMember)
                     ctx->memberIndex = static_cast<uint16_t>(member);
                 return 1;
             }
@@ -2680,9 +2688,9 @@ namespace mm
     PORT_FN(WordsFn_SuppliesWantBody);
 
     // The scripts that share the body: any acquaintance of the family, an acquaintance of the member, the family itself.
-    int WordsFn_AnyAcquaintanceSuppliesWant(GuestPtr<WordsCtx> ctx) { return WordsFn_SuppliesWantBody(ctx, 2); }
-    int WordsFn_AcquaintanceSuppliesWant(GuestPtr<WordsCtx> ctx) { return WordsFn_SuppliesWantBody(ctx, 1); }
-    int WordsFn_FamilySuppliesWant(GuestPtr<WordsCtx> ctx) { return WordsFn_SuppliesWantBody(ctx, 0); }
+    int WordsFn_AnyAcquaintanceSuppliesWant(GuestPtr<WordsCtx> ctx) { return WordsFn_SuppliesWantBody(ctx, kOfAnyMember); }
+    int WordsFn_AcquaintanceSuppliesWant(GuestPtr<WordsCtx> ctx) { return WordsFn_SuppliesWantBody(ctx, kOfMember); }
+    int WordsFn_FamilySuppliesWant(GuestPtr<WordsCtx> ctx) { return WordsFn_SuppliesWantBody(ctx, kOfFamily); }
 
     PORT_FN(WordsFn_AnyAcquaintanceSuppliesWant);
     PORT_FN(WordsFn_AcquaintanceSuppliesWant);
