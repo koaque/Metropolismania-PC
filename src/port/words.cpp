@@ -1875,7 +1875,7 @@ namespace mm
             const GuestPtr<BuildingType> btype = typeOf(ctx->buildingA);
             if (btype->category != category::kField)
                 return 0;
-            return btype->rule == 0 ? 1 : 0;
+            return btype->rule == stack_rule::kAlone ? 1 : 0;
         }
         const uint32_t item = globals::goodsAt(bagSlot->group, bagSlot->index)->name;
         uint32_t charType;

@@ -315,7 +315,7 @@ namespace mm
                 if (port::callGuest<int64_t>(accepts, btype, obj, type, map, tx, tz) == 0)
                     return 0;
             }
-        if (type == 2 || type == 3)
+        if (type == types::kWasteland || type == types::kLeveledLand)
             return 1;
         if (Map_GetTileHeightWord(map, tile) <= 0.5f)
             return 1;
@@ -1378,13 +1378,13 @@ namespace mm
         return cells < (kObjectSlots - map->objectCount) + objects;
     }
 
-    // Placement rule (the type's rule) for stacking: the tile's top object must be built (0x20), not
-    // highlighted (1), of a type with the same rule, and the stack below the type's limit - 1.
+    // Placement rule (the type's rule) for stacking: the tile's top object must be built, not
+    // highlighted, of a type with the same rule, and the stack below the type's limit - 1.
     int Placement_CheckTypeRule(GuestPtr<CityMap> map, int type, int tile)
     {
         const GuestPtr<BuildingType> btype = globals::buildingType(type);
         const int8_t rule = btype->rule;
-        if (rule == 0 || (map->tiles[tile].flags & tile_flag::kCorner) == 0)
+        if (rule == stack_rule::kAlone || (map->tiles[tile].flags & tile_flag::kCorner) == 0)
             return 0;
         uint16_t top = map->tiles[tile].firstObject;
         if (top == kNoObject)

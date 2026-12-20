@@ -321,13 +321,8 @@ namespace mm
             break;
         case 8:
         {
-            const GuestPtr<ListMenu> menu = pause->mainMenu;
             TextBox_SetText(pause->message, globals::kPauseEmptyText, 0);
-            ListMenu_ClearItem(menu, -1);
-            ListMenu_Place(menu, 260, 60, screen::kMenu);
-            ListMenu_SetItemText(menu, globals::kPauseTextResume, -1);
-            ListMenu_SetItemText(menu, globals::kPauseTextSave, -1);
-            ListMenu_SetItemText(menu, globals::kPauseTextQuit, -1);
+            showMainItems(pause);
             McManager_ClearSlots(pause->mc);
             pause->state = kMainList;
             break;

@@ -122,7 +122,7 @@ namespace mm
     // more frames empties the box. 4: done. With `noPolling` set, step 0 waits and step 2 only takes Cross.
     int TitleScene_MemoryCardCheck(GuestPtr<TitleScene> scene, int noPolling)
     {
-        const auto fine = [](int status) { return status == 0 || status == 3; };
+        const auto fine = [](int status) { return status == card_status::kReady || status == card_status::kUnformatted; };
         switch (scene->pressStep)
         {
         case 0:
@@ -143,7 +143,7 @@ namespace mm
             return 0;
         case 1:
             TextBox_SetText(scene->hintText, globals::kCardTextHeading, 0);
-            if (globals::cardStatus0 == 2 && globals::cardStatus1 == 2)
+            if (globals::cardStatus0 == card_status::kNoCard && globals::cardStatus1 == card_status::kNoCard)
                 TextBox_AppendText(scene->hintText, globals::kCardTextNoCard, 0);
             else
             {
@@ -176,7 +176,7 @@ namespace mm
                     --scene->pressStep;
                 }
             }
-            if (Pad_Pressed(0) == pad::kCross) // cross
+            if (Pad_Pressed(0) == pad::kCross)
             {
                 playSound(se::kDecide);
                 ++scene->pressStep;

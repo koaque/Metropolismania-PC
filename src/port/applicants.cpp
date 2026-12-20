@@ -128,10 +128,10 @@ namespace mm
             sdk::sprintf(globals::applicantText, globals::kApplicantTextName,
                          port::guest(family->members[0].givenName), port::guest(family->members[0].surname));
         const GuestPtr<char> card{globals::applicantText};
-        card[0x19] = 0;
+        card[25] = 0;
         int length = sdk::strlen(globals::applicantText);
-        sdk::memset(globals::applicantText + length, 0x20, 0x1E - length);
-        card[0x1E] = 0;
+        sdk::memset(globals::applicantText + length, ' ', 30 - length);
+        card[30] = 0;
         if (official)
             sdk::strcat(globals::applicantText, globals::kApplicantTextUnknown);
         else
@@ -141,12 +141,12 @@ namespace mm
                      globals::kApplicantTextDate, month, year, port::guest(type->name));
         switch (type->rule)
         {
-        case 4:
+        case stack_rule::kFlats:
             sdk::strcat(globals::applicantText, globals::kApplicantTextUnit);
             break;
-        case 3:
-        case 2:
-        case 1:
+        case stack_rule::kOfficesC:
+        case stack_rule::kOfficesB:
+        case stack_rule::kOfficesA:
             sdk::strcat(globals::applicantText, globals::kApplicantTextBuilding);
             break;
         default:
@@ -158,11 +158,11 @@ namespace mm
         const GuestPtr<uint16_t> texts = globals::claimTexts;
         const uint32_t claim = applicants->claims[applicants->top];
         sdk::memcpy(line, texts.as<uint8_t>() + (texts + texts[2])[claim], 26);
-        card[base + 0x1A] = 0;
+        card[base + 26] = 0;
         const int total = sdk::strlen(globals::applicantText);
-        sdk::memset(globals::applicantText + total, 0x20, base + 0x1E - total);
-        card[base + 0x1E] = 0;
-        sdk::sprintf(line + 0x1E, globals::kApplicantTextMetres, size);
+        sdk::memset(globals::applicantText + total, ' ', base + 30 - total);
+        card[base + 30] = 0;
+        sdk::sprintf(line + 30, globals::kApplicantTextMetres, size);
         const uint32_t state = static_cast<uint16_t>(entry->state);
         applicants->stateColour = state < 8 ? globals::applicantStateColours[state] : 0;
         TextBox_SetText(applicants->cardText, globals::applicantText, 0);
@@ -633,9 +633,9 @@ namespace mm
                 const int type = Family_GetTypeIndex(entry->family);
                 const GuestPtr<BuildingType> record = globals::buildingType(type);
                 const uint8_t sort = record->rule;
-                if (sort == 4)
+                if (sort == stack_rule::kFlats)
                     Notice_Show(city->notice, notice_text::kStackUnits);
-                else if (sort == 0)
+                else if (sort == stack_rule::kAlone)
                     Notice_Show(city->notice, (record->flags & type_flag::kPort) != 0 ? notice_text::kOnTheCoast : notice_text::kPickPlace);
                 else
                     Notice_Show(city->notice, notice_text::kMoveTogether);

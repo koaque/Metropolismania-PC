@@ -410,6 +410,14 @@ namespace mm
         inline constexpr int kChecking = 4;
     }
 
+    // BuildingType.rule (STRTYPE.BIN): what may stand on what. Only types of the same rule are stacked on one tile.
+    namespace stack_rule
+    {
+        inline constexpr uint8_t kAlone = 0;
+        inline constexpr uint8_t kOfficesA = 1, kOfficesB = 2, kOfficesC = 3; // small firms that share an office building; nothing has the third
+        inline constexpr uint8_t kFlats = 4;
+    }
+
     // BuildingRecord.typeClass (STRTYPE.BIN): the class a building type is made as (mm_BldgType_Create).
     namespace building_class
     {
