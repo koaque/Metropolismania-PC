@@ -21,17 +21,24 @@ namespace mm
 
     namespace
     {
-        GuestPtr<FileRequest> requestAt(int32_t index)
+        // FileRequest.op
+        enum : int32_t
         {
-            return globals::fileRequests + index;
-        }
+            kFree = 0,
+            kOpen = 1, // issued by File_Open, only its end is waited for
+            kClose = 2,
+            kSeek = 3,
+            kRead = 4,
+        };
+
+        GuestPtr<FileRequest> requestAt(int32_t index) { return globals::fileRequests + index; }
 
         // Moves the tail on past a request just filled in, wrapping at 64, and counts it.
         int32_t finishRequest()
         {
             int32_t tail = globals::fileQueueTail + 1;
             globals::fileQueueTail = tail;
-            if (tail >= 64)
+            if (tail >= kRequestSlots)
             {
                 tail = 0;
                 globals::fileQueueTail = 0;
@@ -40,14 +47,15 @@ namespace mm
             return tail;
         }
 
-        // What the synchronous calls start with: pump the queue until it is empty, telling the sound driver the disc is busy
-        // while it does. The original calls atanf(1.0) between pumps, as a pause (a checkpoint here: the processor goes to the other threads).
-        void drainQueue()
+        // Pumps the queue until `done` says so, and unless `quiet` tells the sound driver that the disc is busy while it does. The original
+        // calls atanf(1.0) between pumps, as a pause (a checkpoint here: the processor goes to the other threads).
+        template <typename Done>
+        void pumpUntil(Done done, bool quiet)
         {
             bool busy = false;
-            while (globals::fileQueueHead != globals::fileQueueTail)
+            while (!done())
             {
-                if (!busy)
+                if (!busy && !quiet)
                 {
                     SoundCmd_SetLoadPause(1);
                     SoundCmd_Flush();
@@ -59,6 +67,11 @@ namespace mm
             if (busy)
                 SoundCmd_SetLoadPause(0);
         }
+
+        bool queueEmpty() { return globals::fileQueueHead == globals::fileQueueTail; }
+
+        // What the synchronous calls start with.
+        void drainQueue() { pumpUntil(queueEmpty, false); }
     }
 
     // Seeks (synchronously, after the queue is empty) or queues a seek; returns the position, or the queue tail.
@@ -77,7 +90,7 @@ namespace mm
             return result;
         }
         const GuestPtr<FileRequest> request = requestAt(globals::fileQueueTail);
-        request->op = 3;
+        request->op = kSeek;
         request->state = 0;
         request->readyMode = readyMode;
         request->fd = file->fd;
@@ -104,7 +117,7 @@ namespace mm
             return result;
         }
         const GuestPtr<FileRequest> request = requestAt(globals::fileQueueTail);
-        request->op = 4;
+        request->op = kRead;
         request->state = 0;
         request->readyMode = readyMode;
         request->fd = file->fd;
@@ -127,7 +140,7 @@ namespace mm
         if (file->fd < 0)
             return 0;
         const GuestPtr<FileRequest> request = requestAt(globals::fileQueueTail);
-        request->op = 2;
+        request->op = kClose;
         request->state = 0;
         request->readyMode = 0;
         request->fd = file->fd;
@@ -152,7 +165,7 @@ namespace mm
         if (file->async != 0)
         {
             const GuestPtr<FileRequest> request = requestAt(globals::fileQueueTail);
-            request->op = 1;
+            request->op = kOpen;
             request->state = 1;
             request->readyMode = 0;
             request->fd = file->fd;
@@ -161,7 +174,7 @@ namespace mm
         return file->fd;
     }
 
-    // Opens a1, reads the whole file into a new block and closes it; the size goes to *a2 when given. Returns the block.
+    // Opens the file, reads all of it into a new block and closes it; the size goes to *size when given. Returns the block.
     GuestPtr<void> File_LoadWhole(GuestPtr<GameFile> file, GuestPtr<char> path, GuestPtr<int32_t> size)
     {
         file->fd = File_Open(file, path);
@@ -197,64 +210,24 @@ namespace mm
     // Empties the disc request queue.
     void FileQueue_Init()
     {
-        for (uint32_t i = 0; i < 64; ++i)
-            (globals::fileRequests + i)->op = 0;
+        for (uint32_t i = 0; i < kRequestSlots; ++i)
+            requestAt(i)->op = kFree;
         globals::fileQueueTail = 0;
         globals::fileQueueHead = 0;
         globals::fileQueueCount = 0;
     }
 
-    // Pumps the queue until request a1 is no longer in it (a2 nonzero: without telling the sound driver). No caller uses
+    // Pumps the queue until `request` is done (`quiet`: without telling the sound driver). No caller uses
     // a result; the original leaves whatever its last call did in v0.
     void FileQueue_WaitFor(GuestPtr<GameFile>, int request, int quiet)
     {
-        bool busy = false;
-        for (;;)
-        {
-            // FileQueue_IsDone's walk: empty, or the request is between the head and the tail.
-            bool done = globals::fileQueueHead == globals::fileQueueTail;
-            for (int32_t at = globals::fileQueueHead; !done && at != globals::fileQueueTail;)
-            {
-                if (at == request)
-                {
-                    done = true;
-                    break;
-                }
-                if (--at < 0)
-                    at = 0x3F;
-            }
-            if (done)
-                break;
-            if (!busy && quiet == 0)
-            {
-                SoundCmd_SetLoadPause(1);
-                SoundCmd_Flush();
-                busy = true;
-            }
-            FileQueue_Pump();
-            port::checkpoint();
-        }
-        if (busy)
-            SoundCmd_SetLoadPause(0);
+        pumpUntil([&] { return requestDone(globals::fileQueueHead, globals::fileQueueTail, request) != 0; }, quiet != 0);
     }
 
-    // Pumps the queue until it is empty (a0 nonzero: without telling the sound driver). No caller uses a result.
+    // Pumps the queue until it is empty (`quiet`: without telling the sound driver). No caller uses a result.
     void FileQueue_WaitAll(int quiet)
     {
-        bool busy = false;
-        while (globals::fileQueueHead != globals::fileQueueTail)
-        {
-            if (!busy && quiet == 0)
-            {
-                SoundCmd_SetLoadPause(1);
-                SoundCmd_Flush();
-                busy = true;
-            }
-            FileQueue_Pump();
-            port::checkpoint();
-        }
-        if (busy)
-            SoundCmd_SetLoadPause(0);
+        pumpUntil(queueEmpty, quiet != 0);
     }
 
     // Runs the request at the head of the queue one step: when the disc is ready, issues it (read, seek or close; an open
@@ -266,7 +239,7 @@ namespace mm
         if (head == globals::fileQueueTail)
             return v0;
         const GuestPtr<FileRequest> request = requestAt(head);
-        if (request->op == 0)
+        if (request->op == kFree)
             return v0;
         if (request->state == 0)
         {
@@ -275,21 +248,21 @@ namespace mm
                 return ready;
             v0 = 2;
             const int32_t op = request->op;
-            if (op == 4)
+            if (op == kRead)
             {
                 do
                 {
                     v0 = sdk::sceRead(request->fd, GuestPtr<void>{static_cast<uint32_t>(request->buffer)}, request->bytes);
                 } while (v0 < 0);
             }
-            else if (op == 3)
+            else if (op == kSeek)
             {
                 do
                 {
                     v0 = sdk::sceLseek(request->fd, request->offset, request->whence);
                 } while (v0 < 0);
             }
-            else if (op == 2)
+            else if (op == kClose)
             {
                 int attempts = 10;
                 bool failed = true;
@@ -304,15 +277,15 @@ namespace mm
             return v0;
         }
         v0 = sdk::sceIoctl(request->fd, 1, globals::fileQueueIoctl.ptr());
-        if (request->op == 2 || v0 >= 0)
+        if (request->op == kClose || v0 >= 0)
         {
             if (globals::fileQueueIoctl == 0)
             {
                 request->state = 0;
-                request->op = 0;
+                request->op = kFree;
                 int32_t next = globals::fileQueueHead + 1;
                 globals::fileQueueHead = next;
-                if (next >= 64)
+                if (next >= kRequestSlots)
                     globals::fileQueueHead = 0;
                 --globals::fileQueueCount;
             }
@@ -355,11 +328,12 @@ namespace mm
         return 1;
     }
 
-    // Checks the heap can hold the game's largest allocation: allocates and frees 0x17E5D70 bytes.
+    // Checks the heap can hold the game's largest allocation: allocates and frees it.
     int Heap_Probe()
     {
-        sdk::free(sdk::malloc(0x17E5D70u));
-        return 0x17E5D70;
+        constexpr int kLargestBlock = 25058672;
+        sdk::free(sdk::malloc(kLargestBlock));
+        return kLargestBlock;
     }
 
     PORT_FN(File_ctor);

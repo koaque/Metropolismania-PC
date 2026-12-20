@@ -13,8 +13,6 @@
 
 namespace mm
 {
-    using packet::addressOf;
-
     namespace
     {
         GuestPtr<MyHomeView> home(GuestPtr<TalkView> view) { return view.as<MyHomeView>(); }
@@ -99,7 +97,7 @@ namespace mm
         uint32_t viewObject(GuestPtr<TalkView> view) { return view->targetObject; }
     }
 
-    // The top objects before the home entrance get or lose flag 0x80.
+    // The top objects before the home entrance are hidden, or shown again.
     void MyHome_MarkEntrance(GuestPtr<TalkView> view, int set)
     {
         struct Locals
@@ -139,8 +137,8 @@ namespace mm
         Widget_Close(view.as<Widget>());
     }
 
-    // Pass 1, while open (state 3): the light packets and, for a built home (flag 0x20), its model node (the type
-    // node + 0x19) placed by the object matrix (w set to 1) and drawn.
+    // Pass 1, while open (state 3): the light packets and, for a built home, its model node (of the second
+    // half) placed by the object matrix (w set to 1) and drawn.
     void MyHome_Draw(GuestPtr<TalkView> view, int pass)
     {
         if (pass != 1 || view->base.state != widget_state::kActive)
@@ -151,7 +149,7 @@ namespace mm
             return;
         const GuestPtr<BuildingType> type = typeOf(home);
         const GuestPtr<A3DObject> model = view->buildingModel;
-        const int node = type->modelNode + 0x19;
+        const int node = type->modelNode + 25;
         const GuestPtr<Vec4> matrix = worldMatrix(modelNode(model, node));
         MapObj_GetMatrix(viewCity(view)->map, viewObject(view), matrix);
         matrix[3].w = fromBits(1); // the matrix is up to date
@@ -332,11 +330,10 @@ namespace mm
                       offsetof(ActiveFrame, turn) == 0x50 && sizeof(ActiveFrame) == 0x90);
     }
 
-    // Walking with the pad: Triangle forwards and Cross backwards (0.04 a frame along z), Circle and Square turn by
-    // 0.02 (wrapping at plus and minus pi), the two bumpers tilt the view (limits -0.05 and 0.1), the other pad bits
-    // step sideways by 0.04. The move is turned by the facing and added to the position, the walls and floor push
-    // back, the position stays at least 0.5 above the building's base, and the camera looks from the position
-    // at the point 0.1 ahead. A home that is not walkable (flag 0x20 of its object clear) just keeps its camera.
+    // Walking about at home: up and down walk (0.04 a frame), left and right turn by 0.02 (wrapping at plus and minus pi), the right stick
+    // tilts the view up and down (limits -0.05 and 0.1) and steps sideways by 0.04. The move is turned by the facing and added to the
+    // position, the walls and floor push back, the position stays at least 0.5 above the building's base, and the camera looks from the
+    // position at the point 0.1 ahead. A home that is not built yet just keeps its camera.
     void MyHome_Active(GuestPtr<TalkView> talkView)
     {
         using namespace vu0;
@@ -401,7 +398,7 @@ namespace mm
         city->talkOverlay = 0;
     }
 
-    // My Home: opening marks the entrance once the step ends (if the home is built, flag 0x20); closing also
+    // My Home: opening marks the entrance once the step ends (if the home is built); closing also
     // shows the buildings again.
     void MyHome_Opening(GuestPtr<TalkView> view)
     {

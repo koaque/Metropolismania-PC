@@ -54,8 +54,6 @@ namespace mm
         };
     }
 
-    using packet::addressOf;
-
     // ---- the laptop
 
     GuestPtr<Laptop> Laptop_ctor(GuestPtr<Laptop> laptop)

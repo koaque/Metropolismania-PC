@@ -17,8 +17,6 @@ namespace mm
         constexpr int kPackedTileBytes = kMapTiles * 6; // the save's tiles, three halfwords each
     }
 
-    using packet::addressOf;
-
     // ---- the map
 
     // Everyone goes home: each person leaves the building lists of the tile they stand on and stands at the middle of

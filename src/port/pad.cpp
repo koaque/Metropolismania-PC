@@ -9,22 +9,24 @@ namespace mm
 {
     namespace
     {
+        constexpr uint32_t kBufferBytes = 32; // what the pad library fills for a port
+
         uint32_t withoutFocus(uint32_t buttons, int owner)
         {
             const int32_t focus = globals::padFocusOwner;
-            return focus != 0 && focus != owner ? buttons & ~globals::padFocusMask : buttons;
+            return focus != pad_focus::kNobody && focus != owner ? buttons & ~globals::padFocusMask : buttons;
         }
     }
 
     uint32_t Pad_Pressed(int owner) { return withoutFocus(globals::padPressed, owner); }
     uint32_t Pad_Held(int owner) { return withoutFocus(globals::padHeld, owner); }
 
-    // Drops the focus if `owner` holds it (-1: whoever holds it).
+    // Drops the focus if `owner` holds it (kAnyone: whoever holds it).
     void Pad_ReleaseFocus(int owner)
     {
-        if (owner == -1 || globals::padFocusOwner == owner)
+        if (owner == pad_focus::kAnyone || globals::padFocusOwner == owner)
         {
-            globals::padFocusOwner = 0;
+            globals::padFocusOwner = pad_focus::kNobody;
             globals::padFocusMask = 0;
         }
     }
@@ -54,13 +56,13 @@ namespace mm
         return globals::padRepeat;
     }
 
-    // Consumes a Cross press (0x40): it disappears from this frame's buttons and stays out of the held ones
+    // Consumes a Cross press: it disappears from this frame's buttons and stays out of the held ones
     // until it is released, so the next screen does not see it again.
     void Pad_SwallowCross()
     {
         globals::padSwallowCross = 1;
-        globals::padHeld &= ~0x40u;
-        globals::padPressed &= ~0x40u;
+        globals::padHeld &= ~pad::kCross;
+        globals::padPressed &= ~pad::kCross;
     }
 
     // The port's pad buffer once the pad is ready (state 100), else 0.
@@ -69,7 +71,7 @@ namespace mm
         const uint32_t index = padPort;
         if (globals::padPortStates[index] != 100)
             return 0;
-        return globals::kPadBuffers.address + 0x20 * index;
+        return globals::kPadBuffers.address + kBufferBytes * index;
     }
 
     PORT_FN(Pad_SwallowCross);
@@ -82,7 +84,7 @@ namespace mm
     // Takes the pad focus for `owner` (buttons in `mask` hidden from others) unless someone holds it.
     void Pad_TakeFocus(int owner, int mask)
     {
-        if (globals::padFocusOwner != 0)
+        if (globals::padFocusOwner != pad_focus::kNobody)
             return;
         globals::padFocusOwner = owner;
         globals::padFocusMask = mask;
@@ -125,7 +127,7 @@ namespace mm
             globals::padLastFrame[port] = 0;
             globals::padFault[port] = 0;
             globals::padUnused[port] = 0;
-            sdk::scePadPortOpen(port, 0, globals::kPadPortBuffers.as<uint8_t>() + 0x100 * port);
+            sdk::scePadPortOpen(port, 0, globals::kPadPortBuffers.as<uint8_t>() + 256 * port);
         }
         sdk::sceGsSyncPath(0, 0);
     }
@@ -226,7 +228,7 @@ namespace mm
                 if (status == 6 || status == 2)
                 {
                     state = Ready;
-                    sdk::scePadRead(port, 0, globals::kPadBuffers.as<uint8_t>() + 0x20 * port);
+                    sdk::scePadRead(port, 0, globals::kPadBuffers.as<uint8_t>() + kBufferBytes * port);
                     const int32_t last = globals::padLastFrame[port];
                     if (last != 0 && globals::padFrame[port] != last)
                     {
@@ -245,9 +247,8 @@ namespace mm
 
     // Once a frame: polls the pads and builds the button words from the first one's buffer. The two button bytes (+2, +3) are
     // active low and are turned round; on an analog pad (mode 7 in the high nibble of +1) each stick axis (+4..+7) beyond a
-    // quarter of its travel either way adds a button bit (right stick: left 0x800000, right 0x200000, up 0x100000, down
-    // 0x400000; left stick: left 0x8000, right 0x2000, up 0x1000, down 0x4000). The newly pressed buttons are those not held
-    // the frame before; Cross (0x40) is kept out of both while it is being swallowed (mm_Pad_SwallowCross) and the swallow ends
+    // quarter of its travel either way counts as a button (the left stick as the direction buttons). The newly pressed buttons are those not held
+    // the frame before; Cross is kept out of both while it is being swallowed (mm_Pad_SwallowCross) and the swallow ends
     // when Cross is let go. The result is the buffer's address (0 when the pad is not ready).
     int Pad_Update()
     {
@@ -268,19 +269,19 @@ namespace mm
                     else if (value >= 193)
                         held |= high;
                 };
-                axis(4, 0x800000u, 0x200000u);
-                axis(5, 0x100000u, 0x400000u);
-                axis(6, 0x8000, 0x2000);
-                axis(7, 0x1000, 0x4000);
+                axis(4, pad::kRightStickLeft, pad::kRightStickRight);
+                axis(5, pad::kRightStickUp, pad::kRightStickDown);
+                axis(6, pad::kLeft, pad::kRight);
+                axis(7, pad::kUp, pad::kDown);
             }
         }
         globals::padHeld = held;
         globals::padPressed = held & ~globals::padHeldBefore;
         globals::padHeldBefore = held;
-        if ((held & 0x40) == 0)
+        if ((held & pad::kCross) == 0)
             globals::padSwallowCross = 0;
         if (globals::padSwallowCross != 0)
-            globals::padHeld &= ~0x40u;
+            globals::padHeld &= ~pad::kCross;
         return data;
     }
 

@@ -18,7 +18,7 @@ namespace mm
     {
         int slot = request - 1;
         if (slot < 0)
-            slot = 63;
+            slot = kRequestSlots - 1;
         return (globals::mcRequests + slot)->result;
     }
 
@@ -58,7 +58,7 @@ namespace mm
                 slot->args[i++] = arg;
             slot->result = result;
             const int32_t next = tail + 1;
-            globals::mcQueueTail = next > 63 ? 0 : next;
+            globals::mcQueueTail = next >= kRequestSlots ? 0 : next;
             return globals::mcQueueTail;
         }
     }
@@ -107,7 +107,7 @@ namespace mm
     void McQueue_Init()
     {
         sdk::sceMcInit();
-        for (int32_t slot = 0; slot < 64; ++slot)
+        for (int32_t slot = 0; slot < kRequestSlots; ++slot)
             (globals::mcRequests + slot)->command = kFree;
         globals::mcQueueTail = 0;
         globals::mcQueueHead = 0;
@@ -184,7 +184,7 @@ namespace mm
             slot->state = 0;
             slot->command = kFree;
             ++globals::mcQueueHead;
-            if (globals::mcQueueHead >= 64)
+            if (globals::mcQueueHead >= kRequestSlots)
                 globals::mcQueueHead = 0;
         }
     }

@@ -16,8 +16,6 @@
 
 namespace mm
 {
-    using packet::addressOf;
-
     // ---- the talk session
 
     GuestPtr<TalkSession> Talk_ctor(GuestPtr<TalkSession> talk)

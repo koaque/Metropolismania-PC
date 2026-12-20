@@ -59,38 +59,38 @@ namespace mm
     // on to the next file, and after the third the whole load counts as done.
     void CityAssets_LoadMyHome()
     {
-        const int32_t state = globals::myHomeLoadState;
+        const int32_t state = globals::assetLoadStep;
         if (state == 2)
         {
-            ++globals::myHomeLoadIndex;
-            if (globals::myHomeLoadIndex < 3)
+            ++globals::assetLoadIndex;
+            if (globals::assetLoadIndex < 3)
             {
-                globals::myHomeLoadState = 0;
+                globals::assetLoadStep = 0;
             }
             else
             {
-                globals::myHomeLoadState = 0;
-                globals::myHomeLoadIndex = 0;
-                ++globals::myHomeLoadsDone;
+                globals::assetLoadStep = 0;
+                globals::assetLoadIndex = 0;
+                ++globals::assetLoadsDone;
             }
         }
         else if (state == 1)
         {
-            if (FileQueue_IsDone(globals::myHomeFile, globals::myHomeRequest) != 0)
-                ++globals::myHomeLoadState;
+            if (FileQueue_IsDone(globals::assetLoadFile, globals::assetLoadRequest) != 0)
+                ++globals::assetLoadStep;
         }
         else if (state == 0)
         {
-            const int32_t index = globals::myHomeLoadIndex;
+            const int32_t index = globals::assetLoadIndex;
             const GuestPtr<void> block = sdk::malloc(globals::myHomeSizes[index]);
-            globals::myHomeBlocks[globals::myHomeLoadIndex] = block;
-            const GuestPtr<GameFile> file = globals::myHomeFile;
+            globals::myHomeBlocks[globals::assetLoadIndex] = block;
+            const GuestPtr<GameFile> file = globals::assetLoadFile;
             File_Open(file, globals::kMyHomePaths + index * 32);
-            const int32_t current = globals::myHomeLoadIndex;
+            const int32_t current = globals::assetLoadIndex;
             File_Read(file, globals::myHomeBlocks[current], 1, globals::myHomeSizes[current], 0);
-            globals::myHomeRequest = File_Close(file);
-            ++globals::myHomeLoadState;
-            ++globals::myHomeReads;
+            globals::assetLoadRequest = File_Close(file);
+            ++globals::assetLoadStep;
+            ++globals::assetLoadCount;
         }
     }
 
@@ -200,7 +200,7 @@ namespace mm
         case 2:
         {
             const int result = CharPartModel_LoadAsync(globals::assetLoadModel, globals::assetLoadFile,
-                                                       globals::assetLoadIndex == 0x52 ? 1 : 0);
+                                                       globals::assetLoadIndex == 82 ? 1 : 0);
             if (result == 1)
             {
                 globals::charParts[globals::assetLoadIndex] = globals::assetLoadModel.get();
@@ -249,7 +249,7 @@ namespace mm
 
     PORT_FN(CityAssets_LoadObjects);
 
-    // The state machine over the asset loads, one step per call (the count of loads done is in myHomeLoadsDone): 0 makes the shared file
+    // The state machine over the asset loads, one step per call (the count of loads done is in assetLoadsDone): 0 makes the shared file
     // object (0x8000) and clears the part table (83 words), 1 characters, 2 objects, 3 character objects, 4 the MYHOME files,
     // 5 deletes the file object. Gives 1 while there is more to do, 0 after the last.
     int CityAssets_LoadStep()

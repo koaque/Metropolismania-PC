@@ -258,20 +258,13 @@ namespace mm::globals
     inline constexpr GuestPtr<uint32_t> familyUsedAt{0x001F2AE0u};
     inline constexpr GuestPtr<int32_t> familyRequests{0x001F2EE0u};
     inline constexpr GuestVar<GuestPtr<GameFile>> familyFile{0x001BDA94u};        // the GameFile of FAMILY.BIN (asynchronous)
-    // The MYHOME model files loaded a step per call (mm_CityAssets_LoadMyHome): step, file index, loads finished, the file,
-    // the request that closes it, reads started; the blocks, their sizes and the three paths (0x20 bytes each).
-    inline constexpr GuestVar<int32_t> myHomeLoadsDone{0x001BDB40u};
-    inline constexpr GuestVar<int32_t> myHomeLoadState{0x001BDB44u};
-    inline constexpr GuestVar<int32_t> myHomeLoadIndex{0x001BDB48u};
-    inline constexpr GuestVar<GuestPtr<GameFile>> myHomeFile{0x001BDB4Cu};
-    inline constexpr GuestVar<int32_t> myHomeRequest{0x001BDB50u};
-    inline constexpr GuestVar<int32_t> myHomeReads{0x001BDB54u};
+    // The three MYHOME model files (mm_CityAssets_LoadMyHome): their blocks, sizes and paths (32 characters each).
     inline constexpr GuestPtr<GuestPtr<void>> myHomeBlocks{0x001F3CE0u};
     inline constexpr GuestPtr<uint32_t> myHomeSizes{0x001B0B80u};
     inline constexpr GuestPtr<char> kMyHomePaths{0x001B0B20u};
-    // The whole asset load (mm_CityAssets_LoadStep) shares those words: which load is running (myHomeLoadsDone: 0 file object, 1
-    // characters, 2 objects, 3 character objects, 4 the MYHOME files, 5 close), then for the model list loads the step, the model
-    // number, the shared file, its request and the models made so far, and the model being loaded by the character load.
+    // The asset load (mm_CityAssets_LoadStep), a step a call: which load is running (assetLoadsDone: 0 file object, 1
+    // characters, 2 objects, 3 character objects, 4 the MYHOME files, 5 close), then that load's step, the
+    // number of its model or file, the shared file, its request and how many were made so far, and the model the character load is at.
     inline constexpr GuestVar<int32_t> assetLoadsDone{0x001BDB40u};
     inline constexpr GuestVar<int32_t> assetLoadStep{0x001BDB44u};
     inline constexpr GuestVar<int32_t> assetLoadIndex{0x001BDB48u};

@@ -68,7 +68,7 @@ namespace mm
         sdk::FlushCache(0);
         port::writeHardware32(kTimer0Mode, 0x82);
         PadInit();
-        globals::padFocusOwner = 0;
+        globals::padFocusOwner = pad_focus::kNobody;
         globals::padFocusMask = 0;
         globals::padRepeatTimer = 0;
         Font_Load();
@@ -113,11 +113,8 @@ namespace mm
 
     namespace
     {
-
         // The App's virtual functions: slot +8 starts it, slot +0xC runs a frame.
-        constexpr uint32_t kSlotStart = 0x8u;
-
-        constexpr uint32_t kSlotFrame = 0xCu;
+        constexpr uint32_t kSlotStart = 8, kSlotFrame = 12;
 
         // The count of a timer as a float the way the compiler converts an unsigned word: a word with the top bit set is halved
         // (keeping the low bit so it rounds right), converted and doubled.
