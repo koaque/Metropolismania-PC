@@ -38,6 +38,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import filecmp
+import hashlib
 import json
 import os
 import re
@@ -939,6 +940,126 @@ def play_card() -> Path:
     return path if path.is_absolute() else (SETTINGS_FILE.parent / path).resolve()
 
 
+PACKAGE = ROOT / "dist" / "Metropolismania PC"
+
+
+def pe_imports(path: Path) -> set[str]:
+    """The DLLs a Windows program or library names in its import table, lower case."""
+    import struct
+
+    data = path.read_bytes()
+    pe = struct.unpack_from("<I", data, 0x3C)[0]
+    sections, optional = struct.unpack_from("<H", data, pe + 6)[0], struct.unpack_from("<H", data, pe + 20)[0]
+    table = [struct.unpack_from("<4I", data, pe + 24 + optional + 40 * i + 8) for i in range(sections)]
+
+    def at(rva: int) -> int:
+        for size, start, raw_size, raw in table:
+            if start <= rva < start + max(size, raw_size):
+                return raw + rva - start
+        raise ValueError(f"{path}: address {rva:#x} is in no section")
+
+    names = set()
+    entry = struct.unpack_from("<I", data, pe + 24 + 112 + 8)[0]  # PE32+: the second data directory
+    while entry:
+        name = struct.unpack_from("<I", data, at(entry) + 12)[0]
+        if name == 0:
+            break
+        start = at(name)
+        names.add(data[start:data.index(b"\0", start)].decode("ascii").lower())
+        entry += 20
+    return names
+
+
+def cmd_package(args: argparse.Namespace) -> None:
+    """A folder that runs on a PC without the build tools: dist/Metropolismania PC/ from the play build, with the launcher as
+    "Metropolismania PC.exe", the libraries the two programs need, the licences, and nothing of the game: the launcher asks
+    for the player's own disc image. --zip packs it. Publishing it is a separate decision."""
+    import zipfile
+
+    if not WINDOWS:
+        sys.exit("package makes the Windows folder; on Linux build from source (docs/BUILDING.md)")
+    built = tool("ps2EntryRunner", play=True).parent
+    runner, launcher = built / "ps2EntryRunner.exe", built / "launcher.exe"
+    if not runner.exists() or not launcher.exists():
+        sys.exit("the play build is missing; run: pipeline.py build --play")
+    if PACKAGE.exists():
+        if (PACKAGE / "original").exists():
+            sys.exit(f"{PACKAGE} has been played from (it holds original/, with saves): move it away first")
+        shutil.rmtree(PACKAGE)
+    PACKAGE.mkdir(parents=True)
+    shutil.copy2(runner, PACKAGE / runner.name)
+    shutil.copy2(launcher, PACKAGE / "Metropolismania PC.exe")
+
+    # the libraries: what the two programs import, and what those import, from the build's folder or the compiler's redistributables
+    redist = sorted(Path(msvc_env()["VCINSTALLDIR"]).glob("Redist/MSVC/*/x64/Microsoft.VC*.CRT"))
+    folders = [built, *redist[-1:]]
+    todo, taken = pe_imports(runner) | pe_imports(launcher), {}
+    while todo:
+        name = todo.pop()
+        source = next((f / name for f in folders if (f / name).exists()), None)
+        if name in taken or source is None:
+            if source is None and re.match(r"(vcruntime|msvcp|av|sw|jxl|web|libwebp|brotli)", name):
+                sys.exit(f"{name} is needed and was not found")
+            continue  # already there, or Windows' own
+        taken[name] = source
+        todo |= pe_imports(source)
+    for name, source in sorted(taken.items()):
+        shutil.copy2(source, PACKAGE / source.name)
+
+    shutil.copy2(built / "gamecontrollerdb.txt", PACKAGE)
+    (PACKAGE / "config").mkdir()
+    shutil.copy2(ROOT / "config/default_settings.ini", PACKAGE / "config")
+    licences = PACKAGE / "licenses"
+    licences.mkdir()
+    shutil.copy2(ROOT / "LICENSE", licences / "Metropolismania PC (GPL-3.0).txt")
+    deps = BUILD_PLAY / "_deps"
+    for name, source in (("SDL3 (zlib)", deps / "sdl3-src/LICENSE.txt"), ("Dear ImGui (MIT)", deps / "imgui-src/LICENSE.txt"),
+                         ("miniz (MIT)", deps / "miniz-src/LICENSE")):
+        shutil.copy2(source, licences / f"{name}.txt")
+    smaa = (ROOT / "src/render/shaders/smaa.hlsli").read_text(encoding="utf-8")
+    (licences / "SMAA (MIT).txt").write_text(smaa[:smaa.index("*/") + 2] + "\n", encoding="utf-8", newline="\n")
+    for source in sorted((ROOT / "tools/package_licenses").glob("*.txt")):
+        shutil.copy2(source, licences)
+    commit = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    (PACKAGE / "README.txt").write_text(PACKAGE_README.format(commit=commit), encoding="utf-8", newline="\r\n")
+
+    # nothing of the game may be in it: no file of the disc by name or by content
+    if ORIGINAL.is_dir():
+        disc = {p for p in ORIGINAL.rglob("*") if p.is_file() and not p.relative_to(ORIGINAL).parts[0].startswith("mc")}
+        names, hashes = {p.name.lower() for p in disc}, {hashlib.sha256(p.read_bytes()).digest() for p in disc}
+        for p in PACKAGE.rglob("*"):
+            if p.is_file() and (p.name.lower() in names or hashlib.sha256(p.read_bytes()).digest() in hashes):
+                sys.exit(f"{p} is a file of the disc: the package must not hold any")
+    files = [p for p in sorted(PACKAGE.rglob("*")) if p.is_file()]
+    log(f"{PACKAGE}: {len(files)} files, {sum(p.stat().st_size for p in files) / 1e6:.0f} MB, {len(taken)} libraries, no game files")
+    if args.zip:
+        archive = PACKAGE.with_name(f"Metropolismania-PC-{commit[:7]}.zip")
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+            for p in files:
+                z.write(p, p.relative_to(PACKAGE.parent))
+        log(f"{archive}: {archive.stat().st_size / 1e6:.0f} MB")
+
+
+PACKAGE_README = """Metropolismania PC
+https://github.com/koaque/Metropolismania-PC (source of this build: commit {commit})
+
+You need your own Metropolismania disc, the North American release (SLUS-20377), as a disc image:
+a .cue with its .bin, or an .iso. No game files are included.
+
+1. Put this folder somewhere you can write to (not Program Files).
+2. Start "Metropolismania PC.exe" and choose your disc image. It copies the game's files into
+   the folder "original" (about 500 MB). This is needed once.
+3. Press Launch.
+
+Saves are in original\\mc0. Settings are in settings.ini, which the launcher edits.
+Windows 10 (version 1903) or later, a 64-bit processor with AVX2, and a graphics card with
+Direct3D 12 or Vulkan.
+
+The program is free software under the GNU GPL v3. The licenses folder has its licence and those
+of the libraries it uses.
+"""
+
+
 def cmd_play(args: argparse.Namespace) -> None:
     """Play: the game in a window with no time limit, set up by settings.ini in the repository (written with the defaults
     the first time). The log goes to logs/; the window's own log lines are not shown. The saves are in original/mc0; a copy
@@ -1242,6 +1363,9 @@ def main() -> int:
     p.add_argument("--shot-every", type=float, default=45.0)
     p.add_argument("--env", action="append", help="extra environment variable KEY=VALUE (repeatable)")
     p.set_defaults(func=cmd_vu1_capture)
+    p = sub.add_parser("package", help="a ready-to-run folder from the play build, without game files (dist/)")
+    p.add_argument("--zip", action="store_true", help="also pack it as a zip")
+    p.set_defaults(func=cmd_package)
     p = sub.add_parser("vu1-test", help="replay work/vu1_aot/records through the VU1 interpreter and compare")
     p.add_argument("--repeat", type=int, default=20, help="runs of every record (only the first is compared), for a steadier speed figure")
     p.add_argument("--aot", choices=["run", "timing", "fuzz"],

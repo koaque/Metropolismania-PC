@@ -59,7 +59,7 @@ Progress per subsystem is tracked in [docs/PORT_STATUS.md](docs/PORT_STATUS.md).
 | View distance | Opt-in with the native renderer (`view_distance = 2` in settings.ini): the city drawn farther than the PS2 draws it, with the fog moved out as far. What the longer view adds is drawn with the game's own drawing code and then undone, so the town runs exactly as on the PS2: its memory stays the same, byte for byte, with the setting on and off ([details](docs/RENDERER.md#view-distance-and-the-extras-pass-n6)) |
 | High refresh rate | Opt-in with the native renderer (`high_refresh = on` in settings.ini): on a display of 90 Hz or more, each game frame is preceded by an in-between picture with the camera, the people and the cars halfway from the frame before, while the game itself keeps the PS2's 59.94 Hz ([details](docs/RENDERER.md#high-refresh)) |
 | Mouse, keyboard and controllers | Mouse look in the city (`mouse_look` in settings.ini; by default while the right button is held): sideways turns the player and the camera behind them, up and down swing the camera over the player, the wheel zooms. With the mouse still, the game runs exactly as without it. Xbox, PlayStation, Switch and other controllers work as they are and can be plugged in while playing; keys and controller buttons can be rebound for every PS2 button ([details](docs/SETTINGS.md)) |
-| Launcher | An optional window (`launcher.exe`, built beside the game) that edits settings.ini, binds keys and controller buttons by pressing them, and starts the game; `save_folder` puts the memory card folder anywhere ([details](docs/SETTINGS.md)) |
+| Launcher | An optional window (`launcher.exe`, built beside the game) that edits settings.ini, binds keys and controller buttons by pressing them, and starts the game; it also sets the game up from the player's own disc image, and `save_folder` puts the memory card folder anywhere ([details](docs/SETTINGS.md)) |
 | Linux | The play build compiles with gcc and with clang, checked by the CI on every push ([docs/BUILDING.md](docs/BUILDING.md)); not played on Linux yet |
 
 ## How it works
@@ -112,6 +112,10 @@ python tools/pipeline.py stage --play-only               # src/port + src/overri
 python tools/pipeline.py build --play                    # build/play: the game and its launcher
 python tools/pipeline.py play                            # play, with the settings in settings.ini
 ```
+
+`python tools/pipeline.py package --zip` then makes a folder that runs on a PC without the build tools (`dist/`): the game,
+its launcher as `Metropolismania PC.exe`, the libraries and their licences, and no game files. On first start the launcher
+asks for the player's own disc image (.cue, .bin or .iso) and copies the game's files from it.
 
 ### To work on the port
 
@@ -256,7 +260,7 @@ This is a fan preservation project. It is not affiliated with or endorsed by Ind
 | 描画距離 | ネイティブレンダラーでオプトイン(settings.ini の `view_distance = 2`)。街をPS2より遠くまで描画し、霧も同じだけ遠ざけます。増えた範囲はゲーム自身の描画コードで描いてから元に戻すので、街の動きはPS2とまったく同じです。設定のオンとオフでメモリはバイト単位で同じままです([詳細](docs/RENDERER.md#view-distance-and-the-extras-pass-n6)) |
 | 高リフレッシュレート | ネイティブレンダラーでオプトイン(settings.ini の `high_refresh = on`)。90 Hz以上のディスプレイでは、ゲームの各フレームの前に、カメラ、人、車を前のフレームとの中間に置いた中間フレームを表示します。ゲーム自体はPS2の59.94 Hzのままです([詳細](docs/RENDERER.md#high-refresh)) |
 | マウス、キーボード、コントローラー | 街でのマウスによる視点操作(settings.ini の `mouse_look`、既定では右ボタンを押している間)。左右でプレイヤーと後ろのカメラが向きを変え、上下でカメラがプレイヤーの上を回り、ホイールでズームします。マウスを動かさなければ、ゲームはマウスなしのときとまったく同じに動きます。Xbox、PlayStation、Switchなどのコントローラーはそのまま使え、プレイ中の抜き差しもできます。PS2の各ボタンのキーとコントローラーのボタンは変更できます([詳細](docs/SETTINGS.md)) |
-| ランチャー | 任意で使えるウィンドウ(ゲームと一緒にビルドされる `launcher.exe`)。settings.ini を編集し、キーやコントローラーのボタンを押して割り当て、ゲームを起動します。`save_folder` でメモリーカードのフォルダを好きな場所に置けます([詳細](docs/SETTINGS.md)) |
+| ランチャー | 任意で使えるウィンドウ(ゲームと一緒にビルドされる `launcher.exe`)。settings.ini を編集し、キーやコントローラーのボタンを押して割り当て、ゲームを起動します。プレイヤー自身のディスクイメージからゲームを使える状態にもでき、`save_folder` でメモリーカードのフォルダを好きな場所に置けます([詳細](docs/SETTINGS.md)) |
 | Linux | プレイビルドはgccとclangでコンパイルでき、プッシュのたびにCIで確認しています([docs/BUILDING.md](docs/BUILDING.md))。Linuxでのプレイはまだ確認していません |
 
 ### 仕組み
@@ -309,6 +313,8 @@ python tools/pipeline.py stage --play-only               # src/port + src/overri
 python tools/pipeline.py build --play                    # build/play: the game and its launcher
 python tools/pipeline.py play                            # play, with the settings in settings.ini
 ```
+
+続けて `python tools/pipeline.py package --zip` を実行すると、ビルドツールのないPCでも動くフォルダ(`dist/`)ができます。ゲーム、`Metropolismania PC.exe` という名前のランチャー、ライブラリとそのライセンスが入り、ゲームのファイルは含みません。初回起動時にランチャーがプレイヤー自身のディスクイメージ(.cue、.bin、.iso)を求め、そこからゲームのファイルをコピーします。
 
 ### 移植版の開発には
 

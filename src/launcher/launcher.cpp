@@ -1,7 +1,9 @@
 // The launcher (plan Z-D1): an optional window that edits settings.ini and starts the game. The game still starts without
 // it (`pipeline.py play`, or the runner on its own). SDL3 and Dear ImGui on SDL's GPU API, the libraries the runtime builds.
 //
-// It finds the repository from its own folder (the nearest folder above it with tools/pipeline.py), or from --root <dir>.
+// It finds the repository from its own folder (the nearest folder above it with tools/pipeline.py), or from --root <dir>; in
+// a packaged folder (`pipeline.py package`) its own folder is the root. Without the game's files in original/ it asks for the
+// player's disc image and puts them there (disc.h); --import <image> does the same without a window.
 // settings.ini keeps its comments, its order and the lines the launcher has no control for: a changed key's value is
 // replaced on its line (a commented-out default line is taken back in), a new key goes under its section. Launch starts
 // ps2EntryRunner beside the launcher the way `pipeline.py play` does: the card copied to original/mc0-backups/<date-time>
@@ -14,6 +16,7 @@
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_sdlgpu3.h"
 
+#include "disc.h"
 #include "runtime/ps2_host_pads.h"
 
 #include <algorithm>
@@ -424,7 +427,44 @@ namespace launcher
         std::string gameLogName;
 
         std::mutex folderMutex;
-        std::optional<std::string> pickedFolder;
+        std::optional<std::string> pickedFolder, pickedDisc;
+        DiscImport discImport;
+
+        bool discReady() const
+        {
+            std::error_code error;
+            return fs::exists(root / "original" / "SLUS_203.77", error);
+        }
+        void chooseDisc(SDL_Window *window)
+        {
+            static const SDL_DialogFileFilter kImages[] = {{"Disc images", "cue;bin;iso"}};
+            SDL_ShowOpenFileDialog(
+                [](void *user, const char *const *list, int) {
+                    auto *self = static_cast<App *>(user);
+                    if (list != nullptr && list[0] != nullptr)
+                    {
+                        std::lock_guard<std::mutex> lock(self->folderMutex);
+                        self->pickedDisc = list[0];
+                    }
+                },
+                this, window, kImages, 1, nullptr, false);
+        }
+        void pollDisc()
+        {
+            std::optional<std::string> image;
+            {
+                std::lock_guard<std::mutex> lock(folderMutex);
+                image.swap(pickedDisc);
+            }
+            if (image && !discImport.running())
+            {
+                setStatus("");
+                discImport.start(*image, root / "original");
+            }
+            std::string error;
+            if (discImport.finished(error))
+                setStatus(error.empty() ? "Ready to play" : error);
+        }
 
         fs::path gameExe() const
         {
@@ -522,7 +562,7 @@ namespace launcher
             }
             if (!fs::exists(elf))
             {
-                setStatus("No original/SLUS_203.77: extract your disc first (pipeline.py extract)");
+                setStatus("The game's files are missing: choose your disc image");
                 return;
             }
             backUpCard();
@@ -852,7 +892,7 @@ namespace launcher
         }
     }
 
-    void frame(App &app)
+    void frame(App &app, SDL_Window *window)
     {
         const ImGuiViewport *view = ImGui::GetMainViewport();
         ImGui::SetNextWindowPos(view->WorkPos);
@@ -883,10 +923,25 @@ namespace launcher
 
         ImGui::Spacing();
         const bool running = app.game != nullptr;
-        ImGui::BeginDisabled(running);
-        if (filledButton(running ? "Running" : "Launch", kAccent, kAccentHover, ImVec2(140, 0)))
-            app.launch();
-        ImGui::EndDisabled();
+        if (app.discImport.running())
+        {
+            if (filledButton("Stop", kDanger, kDangerHover, ImVec2(140, 0)))
+                app.discImport.cancel();
+            ImGui::SameLine();
+            ImGui::ProgressBar(app.discImport.progress(), ImVec2(200, 0));
+        }
+        else if (!running && !app.discReady())
+        {
+            if (filledButton("Choose disc image", kAccent, kAccentHover, ImVec2(180, 0)))
+                app.chooseDisc(window);
+        }
+        else
+        {
+            ImGui::BeginDisabled(running);
+            if (filledButton(running ? "Running" : "Launch", kAccent, kAccentHover, ImVec2(140, 0)))
+                app.launch();
+            ImGui::EndDisabled();
+        }
         ImGui::SameLine();
         ImGui::BeginDisabled(!app.dirty);
         if (filledButton("Save", kSecondary, kSecondaryHover, ImVec2(100, 0)))
@@ -1037,6 +1092,18 @@ int main(int argc, char **argv)
             const fs::path exeDir = base != nullptr ? fs::path(base) : fs::current_path();
             return selfTest(findRoot(argc, argv, exeDir), fs::absolute(argv[i + 1]));
         }
+    for (int i = 1; i + 1 < argc; ++i)
+        if (std::string(argv[i]) == "--import")
+        {
+            const char *base = SDL_GetBasePath();
+            DiscImport import;
+            import.start(argv[i + 1], findRoot(argc, argv, base != nullptr ? fs::path(base) : fs::current_path()) / "original");
+            std::string error;
+            while (!import.finished(error))
+                SDL_Delay(20);
+            std::printf("%s\n", error.empty() ? "The disc's files are in place." : error.c_str());
+            return error.empty() ? 0 : 1;
+        }
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD))
     {
         SDL_Log("SDL_Init: %s", SDL_GetError());
@@ -1048,6 +1115,8 @@ int main(int argc, char **argv)
     app.root = findRoot(argc, argv, app.exeDir);
     app.settingsPath = app.root / "settings.ini";
     app.loadSettings();
+    if (!app.discReady())
+        app.setStatus("Needs your own Metropolismania disc (USA), as a .cue, .bin or .iso");
     ps2x::host::pads::loadLayouts((app.root / "gamecontrollerdb.txt").string().c_str());
 
     const float scale = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
@@ -1122,6 +1191,7 @@ int main(int argc, char **argv)
             }
         }
         app.pollGame();
+        app.pollDisc();
         if (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED)
         {
             SDL_Delay(30);
@@ -1130,7 +1200,7 @@ int main(int argc, char **argv)
         ImGui_ImplSDLGPU3_NewFrame();
         ImGui_ImplSDL3_NewFrame();
         ImGui::NewFrame();
-        frame(app);
+        frame(app, window);
         ImGui::Render();
         ImDrawData *draw = ImGui::GetDrawData();
         SDL_GPUCommandBuffer *commands = SDL_AcquireGPUCommandBuffer(device);

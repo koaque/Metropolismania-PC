@@ -1,0 +1,44 @@
+UTF-8 as the code page of ps2EntryRunner and of a game's launcher (an application manifest, Windows 10 1903 and later), so the
+narrow paths the runtime and the launcher pass around (the ELF's path, the settings file, the memory card folder) work in a
+folder whose name is in any language.
+
+diff --git a/ps2xRuntime/CMakeLists.txt b/ps2xRuntime/CMakeLists.txt
+index 4865183..0e28bcf 100644
+--- a/ps2xRuntime/CMakeLists.txt
++++ b/ps2xRuntime/CMakeLists.txt
+@@ -548,6 +548,11 @@ endif()
+ 
+ ps2x_stage_ffmpeg_runtime_dlls(ps2EntryRunner)
+ 
++# UTF-8 as the process's code page, so a game in a folder with a name in any language is found.
++if(MSVC)
++    target_sources(ps2EntryRunner PRIVATE utf8.manifest)
++endif()
++
+ # The community's gamepad layouts (zlib licence, pinned), read beside the program by runtime/ps2_host_pads.h: controllers
+ # SDL's own list does not know.
+ if(NOT PS2X_IS_VITA AND NOT PS2X_IS_ANDROID)
+@@ -572,6 +577,9 @@ if(PS2X_GAME_LAUNCHER_DIR AND TARGET imgui)
+     add_executable(ps2xLauncher WIN32 ${PS2X_LAUNCHER_SOURCES})
+     target_link_libraries(ps2xLauncher PRIVATE imgui)
+     target_include_directories(ps2xLauncher PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include) # runtime/ps2_host_pads.h
++    if(MSVC)
++        target_sources(ps2xLauncher PRIVATE utf8.manifest)
++    endif()
+     set_target_properties(ps2xLauncher PROPERTIES OUTPUT_NAME launcher)
+ endif()
+ 
+diff --git a/ps2xRuntime/utf8.manifest b/ps2xRuntime/utf8.manifest
+new file mode 100644
+index 0000000..bddb2d9
+--- /dev/null
++++ b/ps2xRuntime/utf8.manifest
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
++<assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
++  <application xmlns="urn:schemas-microsoft-com:asm.v3">
++    <windowsSettings>
++      <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>
++    </windowsSettings>
++  </application>
++</assembly>
