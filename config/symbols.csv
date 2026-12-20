@@ -1734,7 +1734,7 @@ address,name,kind,source
 0x0017F850,mm_WordsFn_IsBirthdayMonth,func,manual
 0x0017F8D0,mm_WordsFn_WorksAtHome,func,manual
 0x0017F970,mm_WordsFn_MemberRole,func,manual
-0x0017FA30,mm_WordsFn_HomeTypeFlag100,func,manual
+0x0017FA30,mm_WordsFn_AreRelatives,func,manual
 0x0017FA90,mm_WordsFn_BuildingCategory,func,manual
 0x0017FB00,mm_WordsFn_PersonHeading,func,manual
 0x0017FBC0,mm_WordsFn_PersonWhere,func,manual

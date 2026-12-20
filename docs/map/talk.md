@@ -324,7 +324,7 @@ friendship changed. A is the person talked to.
 | `0x0017F850` | `int mm_WordsFn_IsBirthdayMonth(WordsCtx *ctx)` | 124 | no | #11 cond: (family + member) mod 12 equals the month |
 | `0x0017F8D0` | `int mm_WordsFn_WorksAtHome(WordsCtx *ctx)` | 152 | no | #10 cond: the target of person A (or B): 0 none, 1 a building other than home, else whether the type of building A (or B) has flag 0x20 (an entrance) |
 | `0x0017F970` | `int mm_WordsFn_MemberRole(WordsCtx *ctx)` | 184 | yes | #9 cond: 0..5 from the member's role and the flag bit 0: roles 2 gives 4/5, role 1 gives 3, role 0 gives 2, the others 0/1 |
-| `0x0017FA30` | `int mm_WordsFn_HomeTypeFlag100(WordsCtx *ctx)` | 88 | no | #8 cond: the family's home type has flag 0x100 |
+| `0x0017FA30` | `int mm_WordsFn_AreRelatives(WordsCtx *ctx)` | 88 | no | #8 cond: the family's people are relatives |
 | `0x0017FA90` | `uint8_t mm_WordsFn_BuildingCategory(WordsCtx *ctx)` | 100 | yes | #7 cond: category of the subject's building type |
 | `0x0017FB00` | `int mm_WordsFn_PersonHeading(WordsCtx *ctx)` | 180 | no | #6 cond: person's destination: 0 work, 1 home, 2 other building, 3 none |
 | `0x0017FBC0` | `int mm_WordsFn_PersonWhere(WordsCtx *ctx)` | 180 | no | #5 cond: person's current building: 0 home, 1 work, 2 other building, 3 outside |

@@ -215,6 +215,7 @@ namespace mm
         inline constexpr uint16_t kEntrance = 0x20;
         inline constexpr uint16_t kPeopleInside = 0x40; // keeps its people inside (MapObject.occupants)
         inline constexpr uint16_t kField = 0x80;
+        inline constexpr uint16_t kOneFamily = 0x100;  // its people are relatives (homes, fields, small shops), elsewhere workmates
         inline constexpr uint16_t kPeopleFallIll = 0x200;
         inline constexpr uint16_t kOwnSchedule = 0x400; // the whole family keeps the type's schedule (schedule::kHomeType)
         inline constexpr uint16_t kPeopleSpots = 0x800; // draws its people at BuildingType.groupSpots

@@ -1080,7 +1080,7 @@ inline constexpr uint32_t WordsFn_PersonIll = 0x0017F820u;
 inline constexpr uint32_t WordsFn_IsBirthdayMonth = 0x0017F850u;
 inline constexpr uint32_t WordsFn_WorksAtHome = 0x0017F8D0u;
 inline constexpr uint32_t WordsFn_MemberRole = 0x0017F970u;
-inline constexpr uint32_t WordsFn_HomeTypeFlag100 = 0x0017FA30u;
+inline constexpr uint32_t WordsFn_AreRelatives = 0x0017FA30u;
 inline constexpr uint32_t WordsFn_BuildingCategory = 0x0017FA90u;
 inline constexpr uint32_t WordsFn_PersonHeading = 0x0017FB00u;
 inline constexpr uint32_t WordsFn_PersonWhere = 0x0017FBC0u;
@@ -3384,6 +3384,7 @@ inline constexpr GameFunction kGameFunctions[] = {
     {"WordsFn_AnyAcquaintanceSuppliesWant", addr::WordsFn_AnyAcquaintanceSuppliesWant},
     {"WordsFn_ApplicantCountTier", addr::WordsFn_ApplicantCountTier},
     {"WordsFn_ApprovalTier", addr::WordsFn_ApprovalTier},
+    {"WordsFn_AreRelatives", addr::WordsFn_AreRelatives},
     {"WordsFn_BeforeSix", addr::WordsFn_BeforeSix},
     {"WordsFn_BuildingCategory", addr::WordsFn_BuildingCategory},
     {"WordsFn_BuildingClaim", addr::WordsFn_BuildingClaim},
@@ -3433,7 +3434,6 @@ inline constexpr GameFunction kGameFunctions[] = {
     {"WordsFn_HasWantForPerson", addr::WordsFn_HasWantForPerson},
     {"WordsFn_HolidayMonth", addr::WordsFn_HolidayMonth},
     {"WordsFn_HomeIsPoliceStation", addr::WordsFn_HomeIsPoliceStation},
-    {"WordsFn_HomeTypeFlag100", addr::WordsFn_HomeTypeFlag100},
     {"WordsFn_InviteFamily", addr::WordsFn_InviteFamily},
     {"WordsFn_InviteIntroduced", addr::WordsFn_InviteIntroduced},
     {"WordsFn_IsApplicant", addr::WordsFn_IsApplicant},
@@ -4750,7 +4750,7 @@ int WordsFn_PersonIll(GuestPtr<WordsCtx> ctx);
 int WordsFn_IsBirthdayMonth(GuestPtr<WordsCtx> ctx);
 int WordsFn_WorksAtHome(GuestPtr<WordsCtx> ctx);
 int WordsFn_MemberRole(GuestPtr<WordsCtx> ctx);
-int WordsFn_HomeTypeFlag100(GuestPtr<WordsCtx> ctx);
+int WordsFn_AreRelatives(GuestPtr<WordsCtx> ctx);
 uint8_t WordsFn_BuildingCategory(GuestPtr<WordsCtx> ctx);
 int WordsFn_PersonHeading(GuestPtr<WordsCtx> ctx);
 int WordsFn_PersonWhere(GuestPtr<WordsCtx> ctx);

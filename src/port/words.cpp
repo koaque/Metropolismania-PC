@@ -211,7 +211,7 @@ namespace mm
         return Family_MeterAgrees(who.family, who.member, ctx->city->approval);
     }
 
-    // Whether building A (or B) was built since the last morning (object flag 0x100, dropped between 6:00 and 7:00).
+    // Whether building A (or B) was built since the last morning (object flag kNewlyBuilt, dropped between 6:00 and 7:00).
     int WordsFn_BuildingNew(GuestPtr<WordsCtx> ctx) { return (buildingByArg(ctx)->flags & object_flag::kNewlyBuilt) != 0 ? 1 : 0; }
     int WordsFn_BuildingNeedPartlyMet(GuestPtr<WordsCtx> ctx) { return (buildingByArg(ctx)->flags & object_flag::kNeedPartlyMet) != 0 ? 1 : 0; }
 
@@ -337,10 +337,11 @@ namespace mm
         return count < 200 ? 3 : 4;
     }
 
-    int WordsFn_HomeTypeFlag100(GuestPtr<WordsCtx> ctx)
+    // Whether the people of family A (or B, with an argument) are relatives: a script says "my family member", else "my workmate".
+    int WordsFn_AreRelatives(GuestPtr<WordsCtx> ctx)
     {
         const uint16_t family = ctx->arg != 0 ? ctx->familyB : ctx->familyA;
-        return (typeAt(Family_GetTypeIndex(family))->flags & 0x100u) != 0 ? 1 : 0;
+        return (typeAt(Family_GetTypeIndex(family))->flags & type_flag::kOneFamily) != 0 ? 1 : 0;
     }
 
     // Whether family A's home is a police station (one of two types; always 0 with an argument).
@@ -1128,7 +1129,7 @@ namespace mm
     PORT_FN(WordsFn_SystemEventNumber);
     PORT_FN(WordsFn_TimeOfDay);
     PORT_FN(WordsFn_FamilyCountTier);
-    PORT_FN(WordsFn_HomeTypeFlag100);
+    PORT_FN(WordsFn_AreRelatives);
     PORT_FN(WordsFn_HomeIsPoliceStation);
     PORT_FN(WordsFn_BuildingClaim);
     PORT_FN(WordsFn_TalksToday);

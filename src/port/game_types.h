@@ -1913,8 +1913,8 @@ struct BuildingType {
                                   bottom layer B), 2 walkable (the road: tile flag 0x10), 8 families move in (offices,
                                   businesses, ports, housing), 0x10 a port (the 22 port types: only on lowered ground;
                                   drawn, collided and talked to 2.5 higher, at ground level over its dug block), 0x20 an
-                                  entrance, 0x40 people inside, 0x80 a field, 0x100 (only the talk scripts test it,
-                                  mm_WordsFn_HomeTypeFlag100),
+                                  entrance, 0x40 people inside, 0x80 a field, 0x100 its people are one family,
+                                  elsewhere workmates (mm_WordsFn_AreRelatives),
                                   0x200 its people may fall ill (mm_Person_Update), 0x400 its families
                                   keep the type's own schedule (mm_Schedule_Evaluate), 0x800 draws its people at groupSpots,
                                   0x1000 another mesh while closed, 0x2000 closed in the holiday

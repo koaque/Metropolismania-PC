@@ -394,7 +394,7 @@ PCSX2からセーブデータをコピーするには `python tools/mc_extract.p
 
 ## Summary, FAQ and search keywords
 
-Last updated: 2026-12-19.
+Last updated: 2026-12-20.
 
 **At a glance**
 

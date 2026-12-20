@@ -1794,7 +1794,7 @@ address,name,size,origin,subsystem,status,blocking,callers,callees,notes
 0x0017F850,mm_WordsFn_IsBirthdayMonth,124,game,talk,verified,no,0,0,#11 cond: (family + member) mod 12 equals the month
 0x0017F8D0,mm_WordsFn_WorksAtHome,152,game,talk,verified,no,0,0,"#10 cond: the target of person A (or B): 0 none, 1 a building other than home, else whether the type of building A (or B) has flag 0x20 (an entrance)"
 0x0017F970,mm_WordsFn_MemberRole,184,game,talk,verified,yes,0,1,"#9 cond: 0..5 from the member's role and the flag bit 0: roles 2 gives 4/5, role 1 gives 3, role 0 gives 2, the others 0/1"
-0x0017FA30,mm_WordsFn_HomeTypeFlag100,88,game,talk,verified,no,0,1,#8 cond: the family's home type has flag 0x100
+0x0017FA30,mm_WordsFn_AreRelatives,88,game,talk,verified,no,0,1,#8 cond: the family's people are relatives
 0x0017FA90,mm_WordsFn_BuildingCategory,100,game,talk,verified,yes,0,1,#7 cond: category of the subject's building type
 0x0017FB00,mm_WordsFn_PersonHeading,180,game,talk,verified,no,0,1,"#6 cond: person's destination: 0 work, 1 home, 2 other building, 3 none"
 0x0017FBC0,mm_WordsFn_PersonWhere,180,game,talk,verified,no,0,1,"#5 cond: person's current building: 0 home, 1 work, 2 other building, 3 outside"
