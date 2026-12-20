@@ -4,6 +4,7 @@
 #include "chance.h"
 #include "game_functions.h"
 #include "game_globals.h"
+#include "places.h"
 #include "render.h"
 #include "sdk.h"
 #include "vu0.h"
@@ -316,7 +317,7 @@ namespace mm
         const uint64_t swayBase = sdk::dpmul(0x3FD5604189374BC7ull, sdk::fptodp(fromInt(wobbleB)));
         const ps2f swayScale = sdk::dptofp(sdk::dpadd(swayBase, sdk::fptodp(0.1f * wobbleF)));
         const ps2f reach = 1.5f + widthF;
-        const ps2f pi = ps2f(3.1415927f), twoPi = ps2f(6.2831855f), mapHalf = ps2f(64.0f);
+        const ps2f pi = ps2f(3.1415927f), twoPi = ps2f(6.2831855f);
         ps2f phase(0.0f);
         bool first = true;
         int x = 0, z = 0; // kept between steps for an `edge` outside 0 to 3
@@ -332,8 +333,8 @@ namespace mm
             applyMatrix(turnB, moved, moved);
             addVectors(position, position, moved);
             const ps2f across = sdk::dptofp(sdk::fabs(sdk::fptodp(sdk::cosf(phase))));
-            const int tileX = sdk::fptosi(mapHalf + position->x);
-            const int tileZ = sdk::fptosi(mapHalf + position->z);
+            const int tileX = columnAt(position->x);
+            const int tileZ = columnAt(position->z);
             switch (edge)
             {
             case 3: x = kMapSize - tileZ; z = tileX; break;
@@ -769,9 +770,9 @@ namespace mm
         applyMatrix(inverse, offset, offset);
         offset->x += camera->x;
         offset->z += camera->z;
-        const ps2f mapHalf = ps2f(64.0f), half = ps2f(0.5f), one = ps2f(1.0f);
-        const int tileX = sdk::fptosi(mapHalf + offset->x);
-        const int tileZ = sdk::fptosi(mapHalf - offset->z);
+        const ps2f half = ps2f(0.5f), one = ps2f(1.0f);
+        const int tileX = columnAt(offset->x);
+        const int tileZ = rowAt(offset->z);
         const int left = tileX - reach, top = tileZ - reach, right = tileX + reach, bottom = tileZ + reach;
         const ps2f startX = worldX(left) - half;
         // The distance buckets: a chain of 150 empty nodes.

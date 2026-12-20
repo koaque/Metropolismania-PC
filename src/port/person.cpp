@@ -5,6 +5,7 @@
 #include "game_globals.h"
 #include "lifetime.h"
 #include "people.h"
+#include "places.h"
 #include "render.h"
 #include "sdk.h"
 #include "vu0.h"
@@ -406,8 +407,8 @@ namespace mm
         person->z += moved->z;
         if ((person->flags & person_flag::kOffTile) == 0)
         {
-            const int x = sdk::fptosi(64.0f + person->x);
-            const int z = sdk::fptosi(64.0f - person->z);
+            const int x = columnAt(person->x);
+            const int z = rowAt(person->z);
             if (tile != tileOf(x, z))
                 Map_UnlinkPersonFromTile(city->map, tile, person->index);
         }
@@ -421,7 +422,7 @@ namespace mm
         // goal's y, so only x follows.
         void walkGoal(GuestPtr<CityScene> city, GuestPtr<MapPerson> person, GuestPtr<MapObject> obj, GuestPtr<Vec4> goal, GuestPtr<Vec4> playerMatrix)
         {
-            const ps2f centre = 64.0f, two = 2.0f;
+            const ps2f two = 2.0f;
             const GuestPtr<MapObject> target = Map_GetTileFirstObject(city->map, person->walkTile);
             const ps2f size = fromInt(typeOf(target)->size);
             goal->w = 1.0f;
@@ -449,8 +450,8 @@ namespace mm
                     fx = followed.x;
                     fz = followed.z;
                 }
-                const int tileZ = sdk::fptosi(centre - fz);
-                const int tileX = sdk::fptosi(centre + fx);
+                const int tileZ = rowAt(fz);
+                const int tileX = columnAt(fx);
                 if (Map_GetTileObject(city->map, tileX, tileZ)->tile == obj->tile)
                 {
                     goal->x = fx;
@@ -566,7 +567,7 @@ namespace mm
         const GuestPtr<Vec4> goal = frame.local<Vec4>(0x80), here = frame.local<Vec4>(0x90), way = frame.local<Vec4>(0xA0),
                              playerMatrix = frame.local<Vec4>(0xB0);
         const GuestPtr<Vec4> turn = frame.local<Vec4>(0xF0), moved = frame.local<Vec4>(0x130), distance = frame.local<Vec4>(0x140);
-        const ps2f centre = 64.0f, two = 2.0f;
+        const ps2f two = 2.0f;
 
         walkGoal(city, person, obj, goal, playerMatrix);
         here->w = 1.0f;
@@ -590,8 +591,8 @@ namespace mm
         person->z += moved->z;
         if ((person->flags & person_flag::kOffTile) != 0)
             return;
-        const int tileX = sdk::fptosi(centre + person->x);
-        const int tileZ = sdk::fptosi(centre - person->z);
+        const int tileX = columnAt(person->x);
+        const int tileZ = rowAt(person->z);
         if (tile != static_cast<uint32_t>(tileOf(tileX, tileZ)))
             Map_UnlinkPersonFromTile(city->map, tile, person->index);
     }
@@ -790,8 +791,8 @@ namespace mm
         const int size = typeOf(obj)->size;
         const int x0 = xOf(obj->tile) - range, z0 = zOf(obj->tile) - range;
         const int x1 = range + (xOf(obj->tile) + size), z1 = range + (zOf(obj->tile) + size);
-        const int z = sdk::fptosi(64.0f - person->z);
-        const int x = sdk::fptosi(64.0f + person->x);
+        const int z = rowAt(person->z);
+        const int x = columnAt(person->x);
         if (x < x0 || x >= x1 || z < z0 || z >= z1)
             return 1;
         const GuestPtr<MapObject> on = Map_FindPersonObjectOnTile(city->map, person->index, tileOf(x, z));
@@ -909,8 +910,8 @@ namespace mm
     // building.
     int16_t Person_ChooseDestination(GuestPtr<CityScene> city, GuestPtr<MapPerson> person, GuestPtr<uint32_t> activity, int exclude)
     {
-        const int x = sdk::fptosi(64.0f + person->x);
-        const int z = sdk::fptosi(64.0f - person->z);
+        const int x = columnAt(person->x);
+        const int z = rowAt(person->z);
         uint32_t destination = kNoObject;
         const int32_t timer = port::readHardware32(kTimer0Count);
         if ((person->flags & person_flag::kLeads) != 0)
@@ -1291,8 +1292,8 @@ namespace mm
             };
             person->x = clampToEdge(person->x);
             person->z = clampToEdge(person->z);
-            const int fileX = sdk::fptosi(64.0f + person->x);
-            const int fileZ = sdk::fptosi(64.0f - person->z);
+            const int fileX = columnAt(person->x);
+            const int fileZ = rowAt(person->z);
             const GuestPtr<MapObject> onTile = Map_GetTileObject(map, fileX, fileZ);
             if (person->inside != kNoObject)
             {
@@ -1327,14 +1328,13 @@ namespace mm
         port::GuestFrameOf<PersonUpdateFrame> frame;
         const GuestPtr<CityMap> map = city->map;
         const GuestPtr<Vec4> playerMatrix = frame.at(&PersonUpdateFrame::playerMatrix);
-        const ps2f centre = 64.0f;
 
         newPeriods(cls, city, person, marks);
         if ((person->flags & person_flag::kAwayByCar) != 0)
             return;
 
-        const int tileX = sdk::fptosi(centre + person->x);
-        const int tileZ = sdk::fptosi(centre - person->z);
+        const int tileX = columnAt(person->x);
+        const int tileZ = rowAt(person->z);
         const int tile = tileOf(tileX, tileZ);
 
         // Where the person it follows is: the player (its matrix position kept within 62 of the middle) when it follows no one.
@@ -1383,8 +1383,8 @@ namespace mm
                 {
                     ps2f fx, fz;
                     followedPosition(fx, fz);
-                    const int targetZ = sdk::fptosi(centre - fz);
-                    const int targetX = sdk::fptosi(centre + fx);
+                    const int targetZ = rowAt(fz);
+                    const int targetX = columnAt(fx);
                     if (Map_GetTileObject(map, targetX, targetZ)->tile == here->tile)
                         walk = !(distanceTo(fx, fz, frame.at(&PersonUpdateFrame::stay)) < 0.5f);
                 }
@@ -1434,8 +1434,8 @@ namespace mm
             {
                 ps2f fx, fz;
                 followedPosition(fx, fz);
-                const int targetX = sdk::fptosi(centre + fx);
-                const int targetZ = sdk::fptosi(centre - fz);
+                const int targetX = columnAt(fx);
+                const int targetZ = rowAt(fz);
                 person->inside = Map_GetTileObject(map, targetX, targetZ)->id;
             }
             else if ((globals::frameCounter & 0x3F) == (person->index & 0x3F) && person->cooldown == 0)

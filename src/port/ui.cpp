@@ -502,7 +502,7 @@ namespace mm
         msgwin->base.vtable = globals::kMsgWinVtable;
         msgwin->text = lifetime::newTextBox(18, 4, -2);
         TextBox_SetPos(msgwin->text, screen::x(100), screen::y(148), screen::kFront);
-        msgwin->arrowPacket = lifetime::create(Frame_ctor, 20, 540, 186, 24, 12, 0x10000000u);
+        msgwin->arrowPacket = lifetime::create(Frame_ctor, 20, 540, 186, 24, 12, screen::kFrame);
         msgwin->model = globals::talkSceneModel;
         return msgwin;
     }
@@ -742,7 +742,7 @@ namespace mm
         menu->canCancel = 1;
         menu->canSelect = 1;
         menu->scrollStep = 0;
-        const GuestPtr<Frame> frame = lifetime::create(Frame_ctor, 30, 0, 0, 24, 12, 0x10000000u);
+        const GuestPtr<Frame> frame = lifetime::create(Frame_ctor, 30, 0, 0, 24, 12, screen::kFrame);
         menu->cursorFrame = frame;
         for (ListMenuItem &item : menu->items)
             item = {};
@@ -1106,7 +1106,7 @@ namespace mm
         Widget_Open(menuwin.as<Widget>());
         if (menuId == talk_code::kGoods)
         {
-            const GuestPtr<ListMenu> list = lifetime::create(ListMenu_ctor, count, 12, 310, 180, 138, 0xFF0000);
+            const GuestPtr<ListMenu> list = lifetime::create(ListMenu_ctor, count, 12, 310, 180, 138, screen::kMenu);
             menuwin->list = list;
             menuwin->size = count;
             menuwin->wideList = 1;
@@ -1115,7 +1115,7 @@ namespace mm
         if (count >= 5)
             count = 4;
         menuwin->size = count;
-        const GuestPtr<ListMenu> list = lifetime::create(ListMenu_ctor, menuwin->size, 12, 285, 200, 138, 0xFF0000);
+        const GuestPtr<ListMenu> list = lifetime::create(ListMenu_ctor, menuwin->size, 12, 285, 200, 138, screen::kMenu);
         menuwin->list = list;
         if (menuId != talk_code::kQuestions && menuId != talk_code::kFood)
             menuwin->list->canCancel = 0;

@@ -59,7 +59,7 @@ namespace mm
         void showMainItems(GuestPtr<PauseMenu> pause)
         {
             ListMenu_ClearItem(pause->mainMenu, -1);
-            ListMenu_Place(pause->mainMenu, 260, 60, 0xFF0000);
+            ListMenu_Place(pause->mainMenu, 260, 60, screen::kMenu);
             ListMenu_SetItemText(pause->mainMenu, globals::kPauseTextResume, -1);
             ListMenu_SetItemText(pause->mainMenu, globals::kPauseTextSave, -1);
             ListMenu_SetItemText(pause->mainMenu, globals::kPauseTextQuit, -1);
@@ -208,7 +208,7 @@ namespace mm
     {
         const auto list = [&] { return pause->slotMenu; };
         ListMenu_ClearItem(list(), -1);
-        ListMenu_Place(list(), 88, 49, 0xFF0000);
+        ListMenu_Place(list(), 88, 49, screen::kMenu);
         pause->itemsListed = 0;
         TextBox_SetText(pause->message, globals::kPauseEmptyText, 0);
         Pad_SwallowCross();
@@ -324,7 +324,7 @@ namespace mm
             const GuestPtr<ListMenu> menu = pause->mainMenu;
             TextBox_SetText(pause->message, globals::kPauseEmptyText, 0);
             ListMenu_ClearItem(menu, -1);
-            ListMenu_Place(menu, 260, 60, 0xFF0000);
+            ListMenu_Place(menu, 260, 60, screen::kMenu);
             ListMenu_SetItemText(menu, globals::kPauseTextResume, -1);
             ListMenu_SetItemText(menu, globals::kPauseTextSave, -1);
             ListMenu_SetItemText(menu, globals::kPauseTextQuit, -1);
@@ -510,7 +510,7 @@ namespace mm
             if (McManager_IsCardUsable(pause->mc, pause->cardPort) != 0)
             {
                 ListMenu_ClearItem(pause->mainMenu, -1);
-                ListMenu_Place(pause->mainMenu, 280, 140, 0xFF0000);
+                ListMenu_Place(pause->mainMenu, 280, 140, screen::kMenu);
                 ListMenu_SetItemText(pause->mainMenu, globals::kPauseTextYes, -1);
                 ListMenu_SetItemText(pause->mainMenu, globals::kPauseTextNo, -1);
                 pause->waitFrames = 0;
@@ -536,7 +536,7 @@ namespace mm
             TextBox_AppendText(pause->message, globals::kPauseTextOverwrite, 0);
             ListMenu_ClearItem(pause->mainMenu, -1);
             ListMenu_ScrollTo(pause->mainMenu, 0);
-            ListMenu_Place(pause->mainMenu, 280, 140, 0xFF0000);
+            ListMenu_Place(pause->mainMenu, 280, 140, screen::kMenu);
             ListMenu_SetItemText(pause->mainMenu, globals::kPauseTextYes, -1);
             ListMenu_SetItemText(pause->mainMenu, globals::kPauseTextNo, -1);
             pause->pendingChoice = choice;
@@ -577,10 +577,10 @@ namespace mm
         {
         case kStarts:
         {
-            pause->mainMenu = lifetime::create(ListMenu_ctor, 3, 16, 250, 240, 60, 0xFF0000);
+            pause->mainMenu = lifetime::create(ListMenu_ctor, 3, 16, 250, 240, 60, screen::kMenu);
             for (int i = 0; i < 3; ++i)
                 ListMenu_AddItems(pause->mainMenu, 10, 1, 1, -1, 0, -1);
-            pause->slotMenu = lifetime::create(ListMenu_ctor, 3, 44, 540, 420, 60, 0xFF0000);
+            pause->slotMenu = lifetime::create(ListMenu_ctor, 3, 44, 540, 420, 60, screen::kMenu);
             for (int i = 0; i < 16; ++i)
                 ListMenu_AddItems(pause->slotMenu, 19, 3, 0, -1, 0, -1);
             pause->mc = lifetime::create(McManager_ctor);
@@ -617,7 +617,7 @@ namespace mm
                 TextBox_SetCharSize(pause->message, 0, screen::size(13), 0, screen::size(14));
                 TextBox_SetText(pause->message, globals::kPauseTextQuitSure, 0);
                 ListMenu_ClearItem(pause->mainMenu, -1);
-                ListMenu_Place(pause->mainMenu, 280, 80, 0xFF0000);
+                ListMenu_Place(pause->mainMenu, 280, 80, screen::kMenu);
                 ListMenu_SetItemText(pause->mainMenu, globals::kPauseTextYes, -1);
                 ListMenu_SetItemText(pause->mainMenu, globals::kPauseTextNo, -1);
                 ListMenu_ScrollTo(pause->mainMenu, 1);

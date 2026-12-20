@@ -2,6 +2,7 @@
 
 #include "game_functions.h"
 #include "game_globals.h"
+#include "places.h"
 #include "sdk.h"
 #include "vu0.h"
 
@@ -1260,7 +1261,6 @@ namespace mm
             Se_Request(owner, placedGroup, placedSound, 0, cooldown,
                        pitch, kOwnPitch, 0, b.cosine, distance);
         };
-        const ps2f centre = 64.0f;
         if (group == 10)
         {
             if ((sound & sound_state::kSound) != kNoSound)
@@ -1373,7 +1373,7 @@ namespace mm
         }
 
         const GuestPtr<Vec4> listener{globals::listener};
-        const ps2f half = 0.5f, centre = 64.0f;
+        const ps2f half = 0.5f;
         uint16_t built = 0;
         for (int dz = z0; dz <= z1; dz += 2)
             for (int dx = x0; dx <= x1; dx += 2)
@@ -1622,10 +1622,10 @@ namespace mm
         const ps2f centre = 64.0f, half = 0.5f, step = 12.0f;
         const auto clampTile = [](int tile) { return tile < 0 ? 0 : tile >= kMapSize ? kMapSize - 1 : tile; };
         const auto toFloat = [](int value) { return fromInt(value); };
-        globals::listenerTileX = sdk::fptosi(centre + listener[0].x);
-        globals::listenerTileZ = sdk::fptosi(centre - listener[0].z);
-        const int targetX = sdk::fptosi(centre + target->x);
-        const int targetZ = sdk::fptosi(centre - target->z);
+        globals::listenerTileX = columnAt(listener[0].x);
+        globals::listenerTileZ = rowAt(listener[0].z);
+        const int targetX = columnAt(target->x);
+        const int targetZ = rowAt(target->z);
         listener[0].x = half + (toFloat(clampTile(globals::listenerTileX)) - centre);
         listener[0].z = (toFloat(128 - clampTile(globals::listenerTileZ)) - centre) - half;
         target->x = half + (toFloat(clampTile(targetX)) - centre);

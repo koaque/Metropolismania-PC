@@ -483,7 +483,7 @@ namespace mm
             DmaList_QueueClearZ();
             if (scene->picture)
                 TexSprite_Draw(scene->picture);
-            TextBox_SetPos(text(), screen::x(120), 0x8700 - scene->scroll, 0xFF0000);
+            TextBox_SetPos(text(), screen::x(120), 0x8700 - scene->scroll, screen::kMenu);
             TextBox_Draw(text());
             DmaList_QueueClearZ();
             DmaList_QueueFade(scene->fade, 0);

@@ -4,6 +4,7 @@
 
 #include "game_functions.h"
 #include "game_globals.h"
+#include "places.h"
 #include "sdk.h"
 
 namespace mm
@@ -11,8 +12,8 @@ namespace mm
     // The tile a person stands on, from the position (z converted first, as the original does).
     inline uint32_t tileOf(GuestPtr<MapPerson> person)
     {
-        const int z = sdk::fptosi(64.0f - person->z);
-        const int x = sdk::fptosi(64.0f + person->x);
+        const int z = rowAt(person->z);
+        const int x = columnAt(person->x);
         return static_cast<uint16_t>(tileOf(x, z));
     }
 

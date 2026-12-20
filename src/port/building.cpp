@@ -5,6 +5,7 @@
 
 #include "game_functions.h"
 #include "game_globals.h"
+#include "places.h"
 #include "render.h"
 #include "sdk.h"
 #include "vu0.h"
@@ -245,8 +246,8 @@ namespace mm
     // fetches a fifth tile, from past the end of its offset table, and never looks at it.)
     void BldgType_PersonLight(GuestPtr<BuildingType> btype, GuestPtr<Vec4> colour, GuestPtr<MapPerson> person, GuestPtr<CityScene> city)
     {
-        const int x = sdk::fptosi(64.0f + person->x);
-        const int z = sdk::fptosi(64.0f - person->z);
+        const int x = columnAt(person->x);
+        const int z = rowAt(person->z);
         GuestPtr<MapObject> obj = Map_GetTileObject(city->map, x, z);
         const int tile = obj->tile;
         const int size = btype->size;
@@ -2182,7 +2183,7 @@ namespace mm
         {
             using namespace vu0;
             Map_GetTileVertex(city->map, obj->tile, corners);
-            const ps2f half = 0.5f, centre = 64.0f;
+            const ps2f half = 0.5f;
             const ps2f cx = half + worldX(x);
             const ps2f cz = worldZ(z) - half;
             const ps2f left = cx - half, right = half + cx, near = half + cz, far = cz - half;

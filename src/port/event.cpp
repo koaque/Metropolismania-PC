@@ -6,6 +6,7 @@
 #include "game_globals.h"
 #include "lifetime.h"
 #include "people.h"
+#include "places.h"
 #include "render.h"
 #include "sdk.h"
 #include "vu0.h"
@@ -1466,8 +1467,8 @@ namespace mm
                 const GuestPtr<MapObject> at = Map_GetTileFirstObject(city->map, shop->entranceTile);
                 const int size = typeOf(at)->size;
                 const int x0 = xOf(at->tile), z0 = zOf(at->tile);
-                const int z = sdk::fptosi(64.0f - person->z);
-                const int x = sdk::fptosi(64.0f + person->x);
+                const int z = rowAt(person->z);
+                const int x = columnAt(person->x);
                 if (!(x >= x0 - 5 && x < x0 + size + 5 && z >= z0 - 5 && z < z0 + size + 5))
                     return 1;
             }
@@ -1563,8 +1564,8 @@ namespace mm
                 const GuestPtr<MapObject> at = Map_GetTileFirstObject(city->map, shop->entranceTile);
                 const int size = typeOf(at)->size;
                 const int x0 = xOf(at->tile), z0 = zOf(at->tile);
-                const int z = sdk::fptosi(64.0f - person->z);
-                const int x = sdk::fptosi(64.0f + person->x);
+                const int z = rowAt(person->z);
+                const int x = columnAt(person->x);
                 if (x >= x0 - 5 && x < x0 + size + 5 && z >= z0 - 5 && z < z0 + size + 5)
                     continue;
                 person->inside = at->id;

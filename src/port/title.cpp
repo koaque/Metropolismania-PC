@@ -73,7 +73,7 @@ namespace mm
         Stage_ctor(scene);
         scene->afterGame = afterGame;
         Stage_Reset();
-        const GuestPtr<ListMenu> list = lifetime::create(ListMenu_ctor, 3, 48, 450, 420, 60, 0xFF0000);
+        const GuestPtr<ListMenu> list = lifetime::create(ListMenu_ctor, 3, 48, 450, 420, 60, screen::kMenu);
         scene->loadMenu = list;
         for (int i = 0; i < 16; ++i)
             ListMenu_AddItems(scene->loadMenu, 19, 3, 0, -1, 0, -1);
@@ -1251,7 +1251,7 @@ namespace mm
         {
             scene->savesListed = 0;
             ListMenu_ClearItem(scene->loadMenu, -1);
-            ListMenu_Place(scene->loadMenu, 98, 44, 0xFF0000);
+            ListMenu_Place(scene->loadMenu, 98, 44, screen::kMenu);
             ++scene->pressStep;
         }
         else if (step != 1 && step != 2)

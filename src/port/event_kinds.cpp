@@ -14,6 +14,7 @@
 #include "interface.h"
 #include "lifetime.h"
 #include "people.h"
+#include "places.h"
 #include "render.h"
 #include "sdk.h"
 #include "stage_state.h"
@@ -866,8 +867,8 @@ namespace mm
             if (Person_IsOnOpenTile(city, child) == 0 || !(Player_DistanceToPerson(city, child) <= 1.0f))
                 break;
             const GuestPtr<MapPerson> person = city->map->people + child->person;
-            const int z = sdk::fptosi(64.0f - person->z);
-            const int x = sdk::fptosi(64.0f + person->x);
+            const int z = rowAt(person->z);
+            const int x = columnAt(person->x);
             const GuestPtr<MapObject> target = EvAlien_FindRestaurantAt(city, x, z);
             if (!target || EvActor_StartTalk(city, child) == 0)
                 break;
@@ -919,8 +920,8 @@ namespace mm
             port::GuestFrameOf<Locals> frame;
             Building_GetFootprint(Map_GetRecord(city->map, ev->actors[alien_cast::kSchool].object), 1, frame.at(&Locals::goal));
             const GuestPtr<MapPerson> person = city->map->people + child->person;
-            const int z = sdk::fptosi(64.0f - person->z);
-            const int x = sdk::fptosi(64.0f + person->x);
+            const int z = rowAt(person->z);
+            const int x = columnAt(person->x);
             if (holds(frame->goal, x, z) && EvActor_StartTalk(city, child) != 0)
                 advance();
             break;
@@ -2091,8 +2092,8 @@ namespace mm
                 break;
             }
             Player_GetMatrix(city->player, frame.at(&Locals::playerMatrix));
-            const int z = sdk::fptosi(64.0f - frame->playerMatrix[3].z);
-            const int x = sdk::fptosi(64.0f + frame->playerMatrix[3].x);
+            const int z = rowAt(frame->playerMatrix[3].z);
+            const int x = columnAt(frame->playerMatrix[3].x);
             const GuestPtr<MapObject> under = Map_GetTileObject(city->map, x, z);
             if (under->type != types::kRoad)
                 break;
@@ -3587,8 +3588,8 @@ namespace mm
         if (category < 6 || category >= 11 || shop->id == person->home || shop->id == person->target || (shop->flags & object_flag::kMeterMaxed) != 0)
             return 0;
         Building_GetFootprint(shop, 5, frame.at(&Locals::shop));
-        const int z = sdk::fptosi(64.0f - person->z);
-        const int x = sdk::fptosi(64.0f + person->x);
+        const int z = rowAt(person->z);
+        const int x = columnAt(person->x);
         if (holds(frame->shop, x, z))
             return 0;
         actorAt(data, together_cast::kShop)->object = shop->id;

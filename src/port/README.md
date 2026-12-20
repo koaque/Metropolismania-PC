@@ -11,7 +11,7 @@ matches its original exactly on the differential tests.
 |---|---|
 | `guest.h` | Guest memory access (`port::host`, `port::load`, `port::store`), `mm::GuestPtr<T>` (a 32-bit game pointer, `null` for none), `mm::GuestVar<T>` (a global variable of the game) and `mm::ps2f` (a float with the PS2 FPU's arithmetic) |
 | `abi.h` | `PORT_FN(Name)` and `port::callGuest`: the calling convention between ported and recompiled code; `port::GuestLocal<T>` for a local a guest function gets a pointer to |
-| `vu0.h` | VU0 macro mode for ported code: the context's registers and the runtime's vector operations |
+| `vu0.h` | VU0 macro mode for ported code: the context's registers and the runtime's vector operations, and the sequences the compiler wrote out in line (`distanceBetween`, `unitVector`, `dotProduct`, `applyMatrix`) |
 | `sdk.h` | Sony SDK routines game code calls (libc, libm, libvu0, the compiler's float conversion, the I/O libraries) with typed pointers: the native versions of `platform/`, or the runtime library's handlers through `port::callGuest` |
 | `port.h`, `port.cpp` | The registry of ported functions and `port::install` (called by the override module) |
 | `difftest.h`, `difftest.cpp` | Capture and replay of differential tests |
@@ -21,7 +21,9 @@ matches its original exactly on the differential tests.
 | `game_constants.h` | Names for the numbers the game's data and state use: pad buttons, the flag bits of tiles, objects, people and building types, building types and categories, schedules and activities, the city's and the player's modes, goods, the memory card's status; a tile's column, row and number; places on the screen in pixels |
 | `lifetime.h`, `virtuals.h`, `request_queue.h` | The game's `new` and `delete` (`lifetime::create`, `destroy`, `destroyVirtual`), virtual calls (`callVirtual(view, &WidgetVtable::update)`), and the ring the disc and memory card requests wait in |
 | `render.h` | Helpers of the render code: the words of the DMA packets by name (`cnt(2)`, `vif::direct(2)`, `gif::last(1)`, `kGsAlpha1`), TEX0 from its fields, the VU1 parameter blocks, the `.A3D` node lookups and layer A's instances |
-| `people.h`, `talk_view.h` | What several files ask about a person on the map; the step, cameras and end that the talk views and the view into a home share |
+| `people.h`, `places.h`, `talk_view.h` | What several files ask about a person on the map; the tile under a place; the step, cameras and end that the talk views and the view into a home share |
+| `interface.h`, `chance.h`, `stage_state.h`, `event_data.h` | What the windows and menus do alike (`playSound(se::kOpen)`, `showCity`); a random number below a count; the money and the payday; what an event's data is and how long |
+| `sound_driver_commands.h` | The functions of the sound driver by number, for the game that calls them (`soundcmd.cpp`) and the driver that answers (`iop/yysound.cpp`) |
 | `app.cpp` | The application roots: `Main`, `MainLoop` (the frame loop), `GameUpdate` (the scene state machine) and `App_ctor` (the machine's bring-up) |
 | `platform/*.cpp` | The platform layer (plan P7): the SDK and C++ runtime functions the port calls, one file per library (`libc.cpp`, `mwrt.cpp`, `crt0.cpp`, ...), written from what they do and proven against the recompiled functions by the difftest. Their prototypes are in `config/platform_signatures.txt` (names `sdk_<name>`; code labels Ghidra has no function for keep `mm_`), and `PORT_FN` registers them like any other port |
 | the files below | The game. A class lives in one file, and inside it the functions are grouped by class |

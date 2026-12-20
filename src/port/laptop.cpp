@@ -504,7 +504,7 @@ namespace mm
     // (kTownPagesClosed), nothing loaded yet.
     GuestPtr<TownPages> TownPages_Init(GuestPtr<TownPages> pages)
     {
-        const GuestPtr<Frame> frame = lifetime::create(Frame_ctor, 30, 100, 100, 24, 12, 0x10000000u);
+        const GuestPtr<Frame> frame = lifetime::create(Frame_ctor, 30, 100, 100, 24, 12, screen::kFrame);
         pages->cursorFrame = frame;
         pages->book = globals::townPagesModel;
         pages->mode = 0;

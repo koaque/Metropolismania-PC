@@ -5,6 +5,7 @@
 #include "game_functions.h"
 #include "game_globals.h"
 #include "interface.h"
+#include "places.h"
 #include "render.h"
 #include "sdk.h"
 #include "vu0.h"
@@ -117,8 +118,8 @@ namespace mm
             variant = 4;
             if (player->position.y < city->waterLevel)
             {
-                const int z = sdk::fptosi(64.0f - player->position.z);
-                const int x = sdk::fptosi(64.0f + player->position.x);
+                const int z = rowAt(player->position.z);
+                const int x = columnAt(player->position.x);
                 const GuestPtr<MapObject> obj = Map_GetTileObject(city->map, x, z);
                 const uint16_t type = obj->type;
                 const uint8_t kind = obj->entranceTile;
@@ -220,8 +221,8 @@ namespace mm
             else
             {
                 const GuestPtr<MapPerson> person = city->map->people + player->target;
-                const int tx = sdk::fptosi(64.0f + person->x);
-                const int tz = sdk::fptosi(64.0f - person->z);
+                const int tx = columnAt(person->x);
+                const int tz = rowAt(person->z);
                 const GuestPtr<MapObject> obj = Map_FindPersonObjectOnTile(city->map, person->index, tileOf(tx, tz) & 0xFFFF);
                 if (!obj || (typeOf(obj)->flags & type_flag::kPeopleInside) != 0)
                     dropTarget();
@@ -257,16 +258,16 @@ namespace mm
         *step = *globals::kPickStep;
         Math_MulMatVecVu0(step, turn, step);
         *walk = *player.field(&Player::position);
-        const int endX = sdk::fptosi(64.0f + to->x);
-        const int endZ = sdk::fptosi(64.0f - to->z);
+        const int endX = columnAt(to->x);
+        const int endZ = rowAt(to->z);
 
         GuestPtr<MapObject> last = null;
         for (;;)
         {
             walk->x += step->x;
             walk->z += step->z;
-            const int tx = sdk::fptosi(64.0f + walk->x);
-            const int tz = sdk::fptosi(64.0f - walk->z);
+            const int tx = columnAt(walk->x);
+            const int tz = rowAt(walk->z);
             if (tx < 0 || tx >= kMapSize || tz < 0 || tz >= kMapSize || (tx == endX && tz == endZ))
                 break;
             const GuestPtr<MapObject> obj = Map_GetTileObject(city->map, tx, tz);
@@ -338,8 +339,8 @@ namespace mm
             const ps2f centre = 64.0f, half = 0.5f;
             const auto toFloat = [](int v) { return fromInt(v); };
             const ps2f x = player->position.x;
-            const ps2f targetX = (half + (toFloat(sdk::fptosi(centre + x) | 1) - centre)) - half;
-            const int column = sdk::fptosi(centre - player->position.z) | 1;
+            const ps2f targetX = (half + (toFloat(columnAt(x) | 1) - centre)) - half;
+            const int column = rowAt(player->position.z) | 1;
             const ps2f targetZ = half + ((toFloat(128 - column) - centre) - half);
             const ps2f speed = player->moveSpeed;
             const ps2f dx = x - targetX;
@@ -500,8 +501,8 @@ namespace mm
         const int x0 = xOf(building->tile), z0 = zOf(building->tile), x1 = x0 + size, z1 = z0 + size;
         const GuestPtr<Vec4> matrix = frame.local<Vec4>(0x60);
         Player_GetMatrix(city->player, matrix);
-        const int px = sdk::fptosi(64.0f + matrix[3].x);
-        const int pz = sdk::fptosi(64.0f - matrix[3].z);
+        const int px = columnAt(matrix[3].x);
+        const int pz = rowAt(matrix[3].z);
         if (px >= x0 && px < x1 && pz >= z0 && pz < z1)
             return 0;
         int distance = x0 - px;
@@ -897,8 +898,8 @@ namespace mm
             player->moveSpeed = base;
             player->moveSpeed = 0.04f + base / 140.0f;
         }
-        const int tileX = sdk::fptosi(64.0f + player->position.x);
-        const int tileZ = sdk::fptosi(64.0f - player->position.z);
+        const int tileX = columnAt(player->position.x);
+        const int tileZ = rowAt(player->position.z);
         moveByMode(player, city, frame, tileX, tileZ);
         if (!(0.0f == move->x) || !(0.0f == move->z) || player->jumpSpeed < 0.0f)
             Stamina_Tick(city->stamina, city);
@@ -945,8 +946,8 @@ namespace mm
         template <typename Visit>
         bool eachObjectNear(GuestPtr<CityMap> map, GuestPtr<ps2f> position, GuestPtr<uint16_t> list, GuestPtr<Vec4> matrix, GuestPtr<uint32_t> part, Visit visit)
         {
-            const int tileX = sdk::fptosi(64.0f + position[0]);
-            const int tileZ = sdk::fptosi(64.0f - position[2]);
+            const int tileX = columnAt(position[0]);
+            const int tileZ = rowAt(position[2]);
             int count = 0;
             for (int dz = -1; dz < 2; ++dz)
             {

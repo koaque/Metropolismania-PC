@@ -713,7 +713,7 @@ namespace mm
         card->model = globals::talkSceneModel;
         card->lowerText = newBox(9, 6);
         card->upperText = newBox(14, 2);
-        const GuestPtr<Frame> frame = lifetime::create(Frame_ctor, 0, 0, 0, 24, 12, 0x10000000u);
+        const GuestPtr<Frame> frame = lifetime::create(Frame_ctor, 0, 0, 0, 24, 12, screen::kFrame);
         card->frame = frame;
         return card;
     }
@@ -1439,9 +1439,9 @@ namespace mm
         for (uint32_t i = 0; i < 4; ++i)
         {
             view->nameBoxes[i] = lifetime::create(TextBox_Init, 12, 1, -1);
-            view->frames[i] = lifetime::create(Frame_ctor, 0, 0, 0, 24, 12, 0x10000000u);
+            view->frames[i] = lifetime::create(Frame_ctor, 0, 0, 0, 24, 12, screen::kFrame);
         }
-        view->cursorFrame = lifetime::create(Frame_ctor, 51, 100, 100, 24, 12, 0x10000000u);
+        view->cursorFrame = lifetime::create(Frame_ctor, 51, 100, 100, 24, 12, screen::kFrame);
         view->awayModel = globals::awayModel;
         view->rowX = -0.3f;
         view->idleTime = 0.0f;

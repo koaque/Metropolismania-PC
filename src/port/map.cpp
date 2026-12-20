@@ -4,6 +4,7 @@
 #include "game_globals.h"
 #include "lifetime.h"
 #include "people.h"
+#include "places.h"
 #include "render.h"
 #include "sdk.h"
 
@@ -31,8 +32,8 @@ namespace mm
             if (person->charType == char_type::kNone)
                 continue;
             const uint16_t index = person->index;
-            const int z = sdk::fptosi(64.0f - person->z);
-            const int x = sdk::fptosi(64.0f + person->x);
+            const int z = rowAt(person->z);
+            const int x = columnAt(person->x);
             GuestPtr<MapObject> obj = Map_GetTileFirstObject(map, tileOf(x, z));
             while (People_UnlinkFromList(map, ptrTo(obj->firstPerson), index) == 0 && obj->nextOnTile != kNoObject)
                 obj = map->objects + obj->nextOnTile;
@@ -150,8 +151,8 @@ namespace mm
         port::GuestLocal<Vec4> a;
         ps2f pz = z + 0.001f;
         ps2f px = x + 0.001f;
-        int ix = sdk::fptosi(64.0f + px);
-        int iz = sdk::fptosi(64.0f - pz);
+        int ix = columnAt(px);
+        int iz = rowAt(pz);
         if (ix < 0)
         {
             px = -64.0f;
@@ -1176,8 +1177,8 @@ namespace mm
                 continue;
             }
 
-            const int z = sdk::fptosi(64.0f - person.z);
-            const int x = sdk::fptosi(64.0f + person.x);
+            const int z = rowAt(person.z);
+            const int x = columnAt(person.x);
             for (GuestPtr<MapObject> obj = Map_GetTileFirstObject(map, tileOf(x, z));; obj = map->objects + obj->nextOnTile)
                 if (People_UnlinkFromList(map, ptrTo(obj->firstPerson), i) != 0 ||
                     obj->nextOnTile == kNoObject)

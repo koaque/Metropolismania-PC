@@ -419,7 +419,7 @@ namespace mm
             if (bag->slide < 120.0f)
                 break;
             bag->state = kOpen;
-            const GuestPtr<ListMenu> list = lifetime::create(ListMenu_ctor, 6, 16, 295, 90, 60, 0xFF0000);
+            const GuestPtr<ListMenu> list = lifetime::create(ListMenu_ctor, 6, 16, 295, 90, 60, screen::kMenu);
             bag->list = list;
             bag->list->canSelect = 0;
             bag->list->canCancel = 0;
@@ -427,16 +427,16 @@ namespace mm
                 ListMenu_AddItems(bag->list, 12, 1, 0, -1, 0, -1);
             BagMenu_RefreshList(bag);
             bag->nameText = lifetime::newTextBox(7, 8, -1);
-            TextBox_SetPos(bag->nameText, screen::x(420), screen::y(50), 0xFF0000);
-            bag->frames[0] = lifetime::create(Frame_ctor, 20, 420, 144, 24, 12, 0xFF0000u);
-            bag->frames[2] = lifetime::create(Frame_ctor, 21, 420, 156, 24, 12, 0xFF0000u);
-            bag->frames[1] = lifetime::create(Frame_ctor, 23, 420, 168, 24, 12, 0xFF0000u);
+            TextBox_SetPos(bag->nameText, screen::x(420), screen::y(50), screen::kMenu);
+            bag->frames[0] = lifetime::create(Frame_ctor, 20, 420, 144, 24, 12, screen::kMenu);
+            bag->frames[2] = lifetime::create(Frame_ctor, 21, 420, 156, 24, 12, screen::kMenu);
+            bag->frames[1] = lifetime::create(Frame_ctor, 23, 420, 168, 24, 12, screen::kMenu);
             bag->labels[0] = lifetime::newTextBox(4, 1, -1);
             bag->labels[1] = lifetime::newTextBox(4, 1, -1);
             bag->labels[2] = lifetime::newTextBox(4, 1, -1);
-            TextBox_SetPos(bag->labels[0], screen::x(450), screen::y(144), 0xFF0000);
-            TextBox_SetPos(bag->labels[2], screen::x(450), screen::y(156), 0xFF0000);
-            TextBox_SetPos(bag->labels[1], screen::x(450), screen::y(168), 0xFF0000);
+            TextBox_SetPos(bag->labels[0], screen::x(450), screen::y(144), screen::kMenu);
+            TextBox_SetPos(bag->labels[2], screen::x(450), screen::y(156), screen::kMenu);
+            TextBox_SetPos(bag->labels[1], screen::x(450), screen::y(168), screen::kMenu);
             TextBox_SetText(bag->labels[0], globals::kBagTextSetUp, 0);
             TextBox_SetText(bag->labels[1], globals::kBagTextClose, 0);
             TextBox_SetText(bag->labels[2], globals::kBagTextDiscard, 0);

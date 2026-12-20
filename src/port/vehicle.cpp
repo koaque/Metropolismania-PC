@@ -3,6 +3,7 @@
 
 #include "game_functions.h"
 #include "game_globals.h"
+#include "places.h"
 #include "render.h"
 #include "sdk.h"
 #include "vu0.h"
@@ -96,7 +97,6 @@ namespace mm
             {
                 const GuestPtr<MapObject> target = Map_GetTileFirstObject(city->map, vehicle->walkTile);
                 const ps2f size = fromInt(typeOf(target)->size);
-                const ps2f centre = 64.0f;
                 goal->w = 1.0f;
                 goal->z = worldZ(zOf(vehicle->walkTile)) - size / 2.0f;
                 goal->y = 0.0f;
@@ -184,8 +184,8 @@ namespace mm
             vehicle->z += step->z;
             if ((vehicle->flags & person_flag::kOffTile) != 0)
                 return;
-            const int tileX = sdk::fptosi(64.0f + vehicle->x);
-            const int tileZ = sdk::fptosi(64.0f - vehicle->z);
+            const int tileX = columnAt(vehicle->x);
+            const int tileZ = rowAt(vehicle->z);
             if (tile != static_cast<uint32_t>(tileOf(tileX, tileZ)))
                 Map_UnlinkPersonFromTile(city->map, tile, vehicle->index);
         }
@@ -386,8 +386,8 @@ namespace mm
             if (Schedule_GetBuildingActivity(city, driver) != driver->activity)
                 vehicle->walkTile = Map_GetRecord(city->map, vehicle->inside)->tile;
         }
-        const int x = sdk::fptosi(64.0f + vehicle->x);
-        const int z = sdk::fptosi(64.0f - vehicle->z);
+        const int x = columnAt(vehicle->x);
+        const int z = rowAt(vehicle->z);
         const int tile = tileOf(x, z);
         const auto carryDriver = [&]() {
             const GuestPtr<MapPerson> driver = city->map->people + vehicle->target;
@@ -443,8 +443,8 @@ namespace mm
         }
         if ((vehicle->flags & person_flag::kOffTile) != 0)
         {
-            const int cx = sdk::fptosi(64.0f + vehicle->x);
-            const int cz = sdk::fptosi(64.0f - vehicle->z);
+            const int cx = columnAt(vehicle->x);
+            const int cz = rowAt(vehicle->z);
             const GuestPtr<MapObject> under = Map_GetTileObject(city->map, cx, cz);
             if (vehicle->inside != kNoObject)
             {

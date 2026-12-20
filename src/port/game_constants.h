@@ -38,7 +38,8 @@ namespace mm
         constexpr int x(int pixel) { return (pixel + 0x6C0) * 16; }
         constexpr int y(int line) { return (line + 0x790) * 16; }
         constexpr int size(int pixels) { return pixels * 16; }
-        inline constexpr int kFront = -0x100000; // the depth of texts and frames that lie over everything
+        // Depths: menus and their texts, frames over them, and what lies over everything.
+        inline constexpr int kMenu = 0xFF0000, kFrame = 0x10000000, kFront = -0x100000;
         // A vertex's XY word (the GS's XYZ registers).
         constexpr uint32_t xy(int pixel, int line) { return static_cast<uint32_t>(x(pixel)) | static_cast<uint32_t>(y(line)) << 16; }
     }

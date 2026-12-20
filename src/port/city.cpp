@@ -820,7 +820,7 @@ namespace mm
                 globals::loadGameFromTitle = 0;
                 globals::loadGameInfoText = lifetime::newTextBox(20, 3, -2);
                 TextBox_SetText(globals::loadGameInfoText, globals::loadedSaveInfo, 0);
-                TextBox_SetPos(globals::loadGameInfoText, screen::x(90), screen::y(50), 0xFF0000);
+                TextBox_SetPos(globals::loadGameInfoText, screen::x(90), screen::y(50), screen::kMenu);
                 TextBox_SetCharSize(globals::loadGameInfoText, 0, screen::size(11), 0, screen::size(14));
                 globals::loadGameRetryText = null;
                 WaitText_Create(globals::kLoadTextLoading);
@@ -993,7 +993,7 @@ namespace mm
             McManager_ClearSlots(city->loadCard);
             globals::loadGameRetryText = lifetime::newTextBox(18, 2, -1);
             TextBox_SetText(globals::loadGameRetryText, globals::kLoadTextRetry, 0);
-            TextBox_SetPos(globals::loadGameRetryText, screen::x(130), screen::y(140), 0xFF0000);
+            TextBox_SetPos(globals::loadGameRetryText, screen::x(130), screen::y(140), screen::kMenu);
             WaitText_Set(globals::kLoadTextFailed);
             nextState();
             draw = true;
