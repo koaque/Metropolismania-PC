@@ -373,7 +373,7 @@ namespace mm
             obj->claimMeter = 0;
             ++city->paydayScore;
             obj->variant = 1; // starts the count shown with the claim met
-            Se_RequestForObject(obj->tile, 3, 0x1B, 0, 1, 40);
+            Se_RequestForObject(obj->tile, 3, se::kClaimMet, 0, 1, 40);
             Minimap_Plot(city->minimap, obj->tile, btype->size, 5, 0);
         }
     }
@@ -868,16 +868,16 @@ namespace mm
             {
                 wants->state = kReading;
                 wants->texts[0] = lifetime::newTextBox(8, 10, -2);
-                TextBox_SetPos(box(0), screen::x(100), screen::y(78), -0x100000);
+                TextBox_SetPos(box(0), screen::x(100), screen::y(78), screen::kFront);
                 TextBox_SetCharSize(box(0), 0, 0, screen::size(11), 0);
                 wants->texts[1] = lifetime::newTextBox(8, 10, -2);
-                TextBox_SetPos(box(1), screen::x(358), screen::y(78), -0x100000);
+                TextBox_SetPos(box(1), screen::x(358), screen::y(78), screen::kFront);
                 TextBox_SetCharSize(box(1), 0, 0, screen::size(11), 0);
                 wants->texts[2] = lifetime::newTextBox(4, 1, -2);
-                TextBox_SetPos(box(2), screen::x(160), screen::y(180), -0x100000);
+                TextBox_SetPos(box(2), screen::x(160), screen::y(180), screen::kFront);
                 TextBox_SetCharSize(box(2), 0, screen::size(9), 0, screen::size(10));
                 wants->texts[3] = lifetime::newTextBox(4, 1, -2);
-                TextBox_SetPos(box(3), screen::x(404), screen::y(180), -0x100000);
+                TextBox_SetPos(box(3), screen::x(404), screen::y(180), screen::kFront);
                 TextBox_SetCharSize(box(3), 0, screen::size(9), 0, screen::size(10));
                 fillPage(frame.at(&Locals::opened));
             }

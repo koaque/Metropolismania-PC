@@ -101,7 +101,7 @@ namespace mm
         McManager_ClearSlots(pause->mc);
         pause->waitFrames = 0;
         ListMenu_ClearItem(pause->mainMenu, -1);
-        TextBox_SetPos(pause->message, screen::x(140), screen::y(80), -0x100000);
+        TextBox_SetPos(pause->message, screen::x(140), screen::y(80), screen::kFront);
         TextBox_SetCharSize(pause->message, 0, screen::size(13), 0, screen::size(14));
         pause->cardMessage = message;
         const auto set = [&](GuestPtr<char> text) { TextBox_SetText(pause->message, text, 0); };
@@ -128,7 +128,7 @@ namespace mm
         case kSlot1Full:
         case kSlot2Full:
         case kBothFull:
-            TextBox_SetPos(pause->message, screen::x(100), screen::y(80), -0x100000);
+            TextBox_SetPos(pause->message, screen::x(100), screen::y(80), screen::kFront);
             set(globals::kPauseTextCardInSlot);
             append(message == kSlot1Full ? globals::kPauseTextSlot1 : message == kSlot2Full ? globals::kPauseTextSlot2 : globals::kPauseTextPlural);
             append(globals::kPauseTextNoSpace); // "does not have enough space to save"
@@ -225,7 +225,7 @@ namespace mm
             PauseMenu_Reset(pause);
             Pad_ReleaseFocus(pad_focus::kPanel);
             TextBox_SetText(message, globals::kPauseEmptyText, 0);
-            TextBox_SetPos(message, screen::x(160), screen::y(80), -0x100000);
+            TextBox_SetPos(message, screen::x(160), screen::y(80), screen::kFront);
             pause->state = kPicksSlot;
             return;
         }
@@ -233,10 +233,10 @@ namespace mm
         pause->waitFrames = 0;
         pause->blink = 0;
         ListMenu_ClearItem(pause->mainMenu, -1);
-        TextBox_SetPos(message, screen::x(160), screen::y(60), -0x100000);
+        TextBox_SetPos(message, screen::x(160), screen::y(60), screen::kFront);
         TextBox_SetCharSize(message, 0, screen::size(13), 0, screen::size(14));
         TextBox_SetText(message, globals::kPauseEmptyText, 0);
-        TextBox_SetPos(message, screen::x(160), screen::y(80), -0x100000);
+        TextBox_SetPos(message, screen::x(160), screen::y(80), screen::kFront);
         pause->state = kSaves;
     }
 
@@ -365,7 +365,7 @@ namespace mm
             {
             case card_status::kChecking:
                 ListMenu_ClearItem(pause->mainMenu, -1);
-                TextBox_SetPos(pause->message, screen::x(160), screen::y(80), -0x100000);
+                TextBox_SetPos(pause->message, screen::x(160), screen::y(80), screen::kFront);
                 TextBox_SetCharSize(pause->message, 0, screen::size(13), 0, screen::size(14));
                 TextBox_SetText(pause->message, globals::kPauseTextChecking, 0);
                 return;
@@ -399,7 +399,7 @@ namespace mm
                 pause->waitFrames = 0;
                 pause->blink = 0;
                 ListMenu_ClearItem(pause->mainMenu, -1);
-                TextBox_SetPos(pause->message, screen::x(160), screen::y(60), -0x100000);
+                TextBox_SetPos(pause->message, screen::x(160), screen::y(60), screen::kFront);
                 TextBox_SetCharSize(pause->message, 0, screen::size(13), 0, screen::size(14));
                 pause->state = kSaves;
                 return;
@@ -410,7 +410,7 @@ namespace mm
             pause->blink = blink;
             if ((blink & 0xF) != 0)
                 return;
-            TextBox_SetPos(pause->message, screen::x(160), screen::y(60), -0x100000);
+            TextBox_SetPos(pause->message, screen::x(160), screen::y(60), screen::kFront);
             TextBox_SetText(pause->message,
                             (blink & 0x10) != 0 ? globals::kPauseTextFormatting : globals::kPauseTextDoNotRemove,
                             0);
@@ -440,7 +440,7 @@ namespace mm
         const int second = McManager_GetCardStatus(pause->mc, 1);
         if (first == card_status::kChecking || second == card_status::kChecking)
         {
-            TextBox_SetPos(pause->message, screen::x(160), screen::y(80), -0x100000);
+            TextBox_SetPos(pause->message, screen::x(160), screen::y(80), screen::kFront);
             TextBox_SetCharSize(pause->message, 0, screen::size(13), 0, screen::size(14));
             TextBox_SetText(pause->message, globals::kPauseTextChecking, 0);
             ListMenu_ClearItem(pause->slotMenu, -1);
@@ -509,7 +509,7 @@ namespace mm
                 TextBox_AppendText(pause->message,
                                    pause->cardPort != 0 ? globals::kPauseTextDigit2 : globals::kPauseTextDigit1, 0);
                 TextBox_AppendText(pause->message, globals::kPauseTextNeedsFormat, 0);
-                TextBox_SetPos(pause->message, screen::x(110), screen::y(60), -0x100000);
+                TextBox_SetPos(pause->message, screen::x(110), screen::y(60), screen::kFront);
                 TextBox_SetCharSize(pause->message, 0, screen::size(13), 0, screen::size(14));
                 pause->blink = 0;
                 pause->state = kFormats;
@@ -520,7 +520,7 @@ namespace mm
                 pause->waitFrames = 0;
                 pause->blink = 0;
                 ListMenu_ClearItem(pause->mainMenu, -1);
-                TextBox_SetPos(pause->message, screen::x(160), screen::y(60), -0x100000);
+                TextBox_SetPos(pause->message, screen::x(160), screen::y(60), screen::kFront);
                 TextBox_SetCharSize(pause->message, 0, screen::size(13), 0, screen::size(14));
                 pause->state = kSaves;
             }
@@ -528,7 +528,7 @@ namespace mm
         else
         {
             pause->saveSlot = McManager_GetSaveFolder(pause->mc, choice, pause.field(&PauseMenu::cardPort));
-            TextBox_SetPos(pause->message, screen::x(92), screen::y(50), -0x100000);
+            TextBox_SetPos(pause->message, screen::x(92), screen::y(50), screen::kFront);
             TextBox_SetText(pause->message, (ptrTo(pause->slotTexts) + choice).as<char>(), 0);
             TextBox_AppendText(pause->message, globals::kPauseTextOverwrite, 0);
             ListMenu_ClearItem(pause->mainMenu, -1);
@@ -637,7 +637,7 @@ namespace mm
             const int32_t choice = frame->mainChoice;
             if (choice == kQuit)
             {
-                TextBox_SetPos(pause->message, screen::x(100), screen::y(60), -0x100000);
+                TextBox_SetPos(pause->message, screen::x(100), screen::y(60), screen::kFront);
                 TextBox_SetCharSize(pause->message, 0, screen::size(13), 0, screen::size(14));
                 TextBox_SetText(pause->message, globals::kPauseTextQuitSure, 0);
                 ListMenu_ClearItem(pause->mainMenu, -1);
@@ -661,7 +661,7 @@ namespace mm
         case kChecksCards:
             ListMenu_ClearItem(pause->mainMenu, -1);
             TextBox_SetText(pause->message, globals::kPauseTextChecking, 0);
-            TextBox_SetPos(pause->message, screen::x(160), screen::y(80), -0x100000);
+            TextBox_SetPos(pause->message, screen::x(160), screen::y(80), screen::kFront);
             TextBox_SetCharSize(pause->message, 0, screen::size(13), 0, screen::size(14));
             if (McManagerUpdate(pause->mc) == 0)
             {

@@ -113,7 +113,6 @@ namespace mm
 
     namespace
     {
-        constexpr uint32_t kTimer0Count = 0x10000000u;
 
         // The App's virtual functions: slot +8 starts it, slot +0xC runs a frame.
         constexpr uint32_t kSlotStart = 0x8u;

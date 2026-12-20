@@ -729,8 +729,8 @@ namespace mm
         card->member = member;
         card->slot = slot;
         const int column = globals::kTalkCardColumns[card->slot]; // the card's screen column by slot
-        TextBox_SetPos(card->upperText, screen::x(column), screen::y(48), -0x100000);
-        TextBox_SetPos(card->lowerText, screen::x(column), screen::y(70), -0x100000);
+        TextBox_SetPos(card->upperText, screen::x(column), screen::y(48), screen::kFront);
+        TextBox_SetPos(card->lowerText, screen::x(column), screen::y(70), screen::kFront);
         Frame_SetRect(card->frame, column + 0xB0, 69, 24, 12);
         if (card->person == kNoPerson)
         {
@@ -930,7 +930,7 @@ namespace mm
         money->shown = amount;
         money->model = globals::talkSceneModel;
         money->text = lifetime::create(TextBox_Init, 8, 1, -2);
-        TextBox_SetPos(money->text, screen::x(324), screen::y(202), -0x100000);
+        TextBox_SetPos(money->text, screen::x(324), screen::y(202), screen::kFront);
         TextBox_SetCharSize(money->text, 0, 0, screen::size(11), 0);
         return money;
     }
@@ -1733,7 +1733,7 @@ namespace mm
                 if (!(posX() < cullEdge) && drawn < 4)
                 {
                     if (view->choosing == 0)
-                        drawLabel(record, member % 2 == 0 ? 0xAA : 0xBA, -0x100000, view->family, member);
+                        drawLabel(record, member % 2 == 0 ? 170 : 186, screen::kFront, view->family, member);
                     ++drawn;
                     ++member;
                 }

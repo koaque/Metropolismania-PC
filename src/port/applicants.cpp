@@ -39,7 +39,7 @@ namespace mm
         applicants->vtable = globals::kApplicantsBaseVtable;
         applicants->cardShown = 0;
         applicants->cardText = lifetime::newTextBox(18, 4, -2);
-        TextBox_SetPos(applicants->cardText, screen::x(220), screen::y(120), -0x100000);
+        TextBox_SetPos(applicants->cardText, screen::x(220), screen::y(120), screen::kFront);
         applicants->frameModel = globals::applicantFrameModel;
         applicants->cardModel = globals::applicantCardModel;
         applicants->frameMatrix = ptrTo(applicants->frameModel->matrix);
@@ -274,7 +274,7 @@ namespace mm
         const int charHeight = 0xB0 - scaled(16.0f, depth);
         const int pitchX = 0xB0 - scaled(14.7f, depth);
         const int pitchY = 0xC0 - scaled(16.3f, depth);
-        TextBox_SetPosAndSize(applicants->cardText, left, top, charWidth, charHeight, pitchX, pitchY, -0x100000);
+        TextBox_SetPosAndSize(applicants->cardText, left, top, charWidth, charHeight, pitchX, pitchY, screen::kFront);
     }
 
     // Removes entry `index`, moving the later ones up, and frees the last slot.
@@ -293,7 +293,7 @@ namespace mm
     {
         applicants->count = 0;
         applicants->shownCount = 0;
-        for (int i = 0; i < 32; ++i)
+        for (int i = 0; i < kMaxApplicants; ++i)
         {
             applicants->entries[i].state = 0;
             applicants->entries[i].index = i;
@@ -315,7 +315,7 @@ namespace mm
             const int width3 = 0xB0 - sdk::fptosi(14.7f * scale);
             const int width4 = 0xC0 - sdk::fptosi(16.3f * scale);
             TextBox_SetPosAndSize(applicants->cardText, (x + 0x77E + xOffset) * 16,
-                                  ((y + 0x7D6) - yOffset) * 16, width1, width2, width3, width4, -0x100000);
+                                  ((y + 0x7D6) - yOffset) * 16, width1, width2, width3, width4, screen::kFront);
         }
     }
 
@@ -421,7 +421,7 @@ namespace mm
     int Applicants_Add(GuestPtr<Applicants> applicants, int family, int month, uint16_t state)
     {
         const int32_t index = applicants->count;
-        if (index >= 32)
+        if (index >= kMaxApplicants)
             return 0;
         const GuestPtr<Family> record = Family_Get(family, 0);
         const GuestPtr<ApplicantEntry> entry = ptrTo(applicants->entries[index]);
@@ -464,7 +464,7 @@ namespace mm
             if (tick() >= 5)
             {
                 int active = 0;
-                for (uint32_t i = 0; i < 32; ++i)
+                for (uint32_t i = 0; i < kMaxApplicants; ++i)
                 {
                     const uint32_t state = applicants->entries[i].state;
                     if (state >= applicant_state::kWaiting && state <= applicant_state::kBuilding)
@@ -558,7 +558,7 @@ namespace mm
                 Applicants_AssignToBuilding(applicants, city, applicants->assignIndex);
                 const int32_t next = applicants->assignIndex + 1;
                 applicants->assignIndex = next;
-                if (next >= 32)
+                if (next >= kMaxApplicants)
                     applicants->assignIndex = 0;
             }
             if (result == city_mode::kApplicants)

@@ -299,7 +299,7 @@ namespace mm
             Text_FormatPadded(number, scene->stage, 3);
             makeCaptionBox(scene, 0xD, 1);
             TextBox_SetCharSize(scene->caption, screen::size(18), screen::size(13), screen::size(21), screen::size(20));
-            TextBox_SetPos(scene->caption, screen::x(200), screen::y(100), -0x100000);
+            TextBox_SetPos(scene->caption, screen::x(200), screen::y(100), screen::kFront);
             TextBox_SetText(scene->caption, globals::kStageTextStage, 0);
             TextBox_AppendText(scene->caption, number, 0);
             nextCaptionPhase(scene);
@@ -316,7 +316,7 @@ namespace mm
             const GuestPtr<char> name = frame.local<char>(0x20);
             makeCaptionBox(scene, 0xD, 2);
             TextBox_SetCharSize(scene->caption, screen::size(18), screen::size(13), screen::size(21), screen::size(20));
-            TextBox_SetPos(scene->caption, screen::x(200), screen::y(100), -0x100000);
+            TextBox_SetPos(scene->caption, screen::x(200), screen::y(100), screen::kFront);
             sdk::strcpy(name, globals::loadedSaveInfo);
             if (const GuestPtr<char> lineBreak = sdk::strchr(name, '\n'))
                 *lineBreak = 0;
@@ -358,7 +358,7 @@ namespace mm
         {
             makeCaptionBox(scene, 0xD, 6);
             TextBox_SetCharSize(text(), 0, screen::size(13), 0, screen::size(20));
-            TextBox_SetPos(text(), screen::x(160), screen::y(50), -0x100000);
+            TextBox_SetPos(text(), screen::x(160), screen::y(50), screen::kFront);
             TextBox_SetText(text(), globals::kStageTextApproval, 0);
             for (uint32_t i = 0; i < 4; ++i)
             {
@@ -798,7 +798,7 @@ namespace mm
     // Loading screen positions are in pixels; the text box takes GS units (offset 0x6C0, 0x790, 4 fraction bits).
     void LoadingScreen_SetTextPos(GuestPtr<LoadingScreen> loading, int x, int y)
     {
-        TextBox_SetPos(loading->text, screen::x(x), screen::y(y), -0x100000);
+        TextBox_SetPos(loading->text, screen::x(x), screen::y(y), screen::kFront);
     }
 
     void LoadingScreen_SetSpritePos(GuestPtr<LoadingScreen> loading, int x, int y, int z)

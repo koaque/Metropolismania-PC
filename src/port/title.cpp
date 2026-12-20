@@ -39,6 +39,9 @@ namespace mm
             kChoseSoundTest = 10,
         };
 
+        // The depths of the title's sprites.
+        constexpr int kBehind = 0x3E00, kInFront = 0x3F00;
+
         // What Title_DrawCommon draws besides the fade: the even number fades in, the odd one (| 1) out.
         enum : int32_t
         {
@@ -94,7 +97,7 @@ namespace mm
         scene->layers = -1;
         scene->loadStep = 1;
         scene->messageBox = lifetime::newTextBox(21, 12, -1);
-        TextBox_SetPos(scene->messageBox, screen::x(110), screen::y(50), -0x100000);
+        TextBox_SetPos(scene->messageBox, screen::x(110), screen::y(50), screen::kFront);
         scene->logoSound = 0;
         scene->showHint = 0;
         scene->effect = 0;
@@ -104,8 +107,8 @@ namespace mm
         scene->tempo = 0;
         scene->codeStep = 0;
         scene->hintText = lifetime::newTextBox(30, 15, -1);
-        TextBox_SetPos(scene->hintText, screen::x(140), screen::y(30), -0x100000);
-        scene->unk_AE = 0x3C;
+        TextBox_SetPos(scene->hintText, screen::x(140), screen::y(30), screen::kFront);
+        scene->unk_AE = 60;
         scene->previewModel = null;
         return scene;
     }
@@ -231,7 +234,7 @@ namespace mm
         {
             const GuestPtr<char> path = logo == 1 ? globals::kPathMfUsTex : (logo == 0 ? globals::kPathNatsumeTex : globals::kPathLogoTex);
             scene->logoSprite = lifetime::create(TexSprite_Load, path, 0);
-            TexSprite_SetPosScale(scene->logoSprite, 0, 0, 0x3E00, 1.0f, 1.0f);
+            TexSprite_SetPosScale(scene->logoSprite, 0, 0, kBehind, 1.0f, 1.0f);
             ++scene->pressStep;
         }
         return 0;
@@ -566,19 +569,19 @@ namespace mm
             nextStep();
             break;
         case 8:
-            place(loadSprite(scene->titleSprite, globals::kPathTitleTex), 0, 0, 0x3E00);
+            place(loadSprite(scene->titleSprite, globals::kPathTitleTex), 0, 0, kBehind);
             nextStep();
             break;
         case 9:
-            place(loadSprite(scene->logoLetters[0], globals::kPathTwinkleTex), 0, 0, 0x3F00);
+            place(loadSprite(scene->logoLetters[0], globals::kPathTwinkleTex), 0, 0, kInFront);
             nextStep();
             break;
         case 10:
-            place(loadSprite(scene->logoLetters[1], globals::kPathTwinkleTex), 0, 0, 0x3F00);
+            place(loadSprite(scene->logoLetters[1], globals::kPathTwinkleTex), 0, 0, kInFront);
             nextStep();
             break;
         case 11:
-            place(loadSprite(scene->logoLetters[2], globals::kPathTwinkleTex), 0, 0, 0x3F00);
+            place(loadSprite(scene->logoLetters[2], globals::kPathTwinkleTex), 0, 0, kInFront);
             nextStep();
             break;
         case 12:
@@ -593,18 +596,18 @@ namespace mm
         {
             scene->loading = lifetime::create(LoadingScreen_ctor, globals::kPathLoadingTex, 1);
             const GuestPtr<LoadingScreen> screen = scene->loading;
-            LoadingScreen_SetSpritePos(screen, 340, 360, 0x3F00);
+            LoadingScreen_SetSpritePos(screen, 340, 360, kInFront);
             LoadingScreen_SetTextPos(screen, 264, 50);
             scene->loading->showText = 1;
             nextStep();
             break;
         }
         case 15:
-            place(loadSprite(scene->loadingFrame, globals::kPathGaugeOffTex), 0x40, 0x154, 1);
+            place(loadSprite(scene->loadingFrame, globals::kPathGaugeOffTex), 64, 340, 1);
             nextStep();
             break;
         case 16:
-            place(loadSprite(scene->loadingBar, globals::kPathGaugeOnTex), 0x40, 0x154, 1);
+            place(loadSprite(scene->loadingBar, globals::kPathGaugeOnTex), 64, 340, 1);
             scene->waitFrames = 100;
             break;
         case 100:
@@ -696,7 +699,7 @@ namespace mm
         if (scene->layers != layers)
         {
             scene->layers = layers;
-            scene->fade = (scene->layers & 1) == 0 ? -0x80 : 0;
+            scene->fade = (scene->layers & 1) == 0 ? -128 : 0;
         }
         int step = 4;
         switch (scene->layers)
@@ -747,7 +750,7 @@ namespace mm
         }
         if (fade < 64)
             return 0;
-        return fade < step + 0x40 ? 2 : 0;
+        return fade < step + 64 ? 2 : 0;
     }
 
     // The title screen waiting for input. The first frame sets up the "[SELECT]SoundTest" hint and the idle
@@ -898,7 +901,7 @@ namespace mm
                 x += 2;
                 y += 2;
             }
-            TexSprite_SetPosScale(scene->logoLetters[i], x, y, 0x3F00, scale, scale);
+            TexSprite_SetPosScale(scene->logoLetters[i], x, y, kInFront, scale, scale);
             TexSprite_Draw(scene->logoLetters[i]);
         }
         return 0;
@@ -929,20 +932,20 @@ namespace mm
         const int dy = sdk::fptosi(small->y);
         if (scene->choiceCount == 1)
         {
-            TexSprite_SetPosScale(scene->choices[0], dx + 0xBE, dy + 0x154, 0x3F00, 1.0f, 1.0f);
+            TexSprite_SetPosScale(scene->choices[0], dx + 190, dy + 340, kInFront, 1.0f, 1.0f);
             TexSprite_Draw(scene->choices[0]);
         }
         else if (scene->choice == 0)
         {
-            TexSprite_SetPosScale(scene->choices[0], dx + 0xBE, dy + 0x13C, 0x3F00, 1.0f, 1.0f);
-            TexSprite_SetPosScale(scene->choices[1], 240, 376, 0x3F00, 0.6f, 0.6f);
+            TexSprite_SetPosScale(scene->choices[0], dx + 190, dy + 316, kInFront, 1.0f, 1.0f);
+            TexSprite_SetPosScale(scene->choices[1], 240, 376, kInFront, 0.6f, 0.6f);
             TexSprite_Draw(scene->choices[0]);
             TexSprite_Draw(scene->choices[1]);
         }
         else
         {
-            TexSprite_SetPosScale(scene->choices[0], 240, 326, 0x3F00, 0.6f, 0.6f);
-            TexSprite_SetPosScale(scene->choices[1], dx + 0xBE, dy + 0x168, 0x3F00, 1.0f, 1.0f);
+            TexSprite_SetPosScale(scene->choices[0], 240, 326, kInFront, 0.6f, 0.6f);
+            TexSprite_SetPosScale(scene->choices[1], dx + 190, dy + 360, kInFront, 1.0f, 1.0f);
             TexSprite_Draw(scene->choices[0]);
             TexSprite_Draw(scene->choices[1]);
         }
@@ -1033,20 +1036,20 @@ namespace mm
         const int dy = dx / 2;
         if (scene->choiceCount == 1 && scene->choice == 0)
         {
-            TexSprite_SetPosScale(scene->choices[0], dx + 0xBE, dy + 0x154, 0x3F00, scale, scale);
+            TexSprite_SetPosScale(scene->choices[0], dx + 190, dy + 340, kInFront, scale, scale);
             TexSprite_Draw(scene->choices[0]);
         }
         else if (scene->choice == 0)
         {
-            TexSprite_SetPosScale(scene->choices[0], dx + 0xBE, dy + 0x13C, 0x3F00, scale, scale);
-            TexSprite_SetPosScale(scene->choices[1], 240, 376, 0x3F00, 0.6f, 0.6f);
+            TexSprite_SetPosScale(scene->choices[0], dx + 190, dy + 316, kInFront, scale, scale);
+            TexSprite_SetPosScale(scene->choices[1], 240, 376, kInFront, 0.6f, 0.6f);
             TexSprite_Draw(scene->choices[0]);
             TexSprite_Draw(scene->choices[1]);
         }
         else
         {
-            TexSprite_SetPosScale(scene->choices[0], 240, 326, 0x3F00, 0.6f, 0.6f);
-            TexSprite_SetPosScale(scene->choices[1], dx + 0xBE, dy + 0x168, 0x3F00, scale, scale);
+            TexSprite_SetPosScale(scene->choices[0], 240, 326, kInFront, 0.6f, 0.6f);
+            TexSprite_SetPosScale(scene->choices[1], dx + 190, dy + 360, kInFront, scale, scale);
             TexSprite_Draw(scene->choices[0]);
             TexSprite_Draw(scene->choices[1]);
         }
@@ -1258,7 +1261,7 @@ namespace mm
         const int second = McManager_GetCardStatus(scene->mc, 1);
         if (first == card_status::kChecking || second == card_status::kChecking)
         {
-            TextBox_SetPos(scene->messageBox, screen::x(160), screen::y(100), -0x100000);
+            TextBox_SetPos(scene->messageBox, screen::x(160), screen::y(100), screen::kFront);
             TextBox_SetCharSize(scene->messageBox, 0, screen::size(13), 0, screen::size(14));
             TextBox_SetText(scene->messageBox, globals::kLoadMenuTextChecking, 0);
             TextBox_Draw(scene->messageBox);
@@ -1286,7 +1289,7 @@ namespace mm
         {
             if (scene->introFrame == 0)
                 ListMenu_ClearItem(scene->loadMenu, -1);
-            TextBox_SetPos(scene->messageBox, screen::x(150), screen::y(100), -0x100000);
+            TextBox_SetPos(scene->messageBox, screen::x(150), screen::y(100), screen::kFront);
             TextBox_SetCharSize(scene->messageBox, 0, screen::size(13), 0, screen::size(14));
             TextBox_SetText(scene->messageBox, globals::kLoadMenuTextNoSave, 0);
             TextBox_Draw(scene->messageBox);

@@ -898,7 +898,7 @@ namespace mm
         const int x = sdk::fptosi(64.0f + person->x);
         const int z = sdk::fptosi(64.0f - person->z);
         uint32_t destination = kNoObject;
-        const int32_t timer = port::readHardware32(0x10000000u);
+        const int32_t timer = port::readHardware32(kTimer0Count);
         if ((person->flags & person_flag::kLeads) != 0)
         {
             person->flags &= ~person_flag::kLeads;
@@ -971,7 +971,7 @@ namespace mm
         {
             // The original reads timer 0 again here (0x15EBE0, in a delay slot, so whatever the flag) and indexes the table
             // with that second count, not the one read at the top.
-            const int32_t again = port::readHardware32(0x10000000u);
+            const int32_t again = port::readHardware32(kTimer0Count);
             const int list = (person->flags & person_flag::kCultRecruit) != 0
                                  ? tile_list::kCult
                                  : globals::scheduleDestinations[8 * person->schedState + static_cast<uint32_t>(again & 7)];
@@ -1122,14 +1122,14 @@ namespace mm
         const int umbrella = animation == 6 ? 0 : animation == 5 ? 1 : 4;
         const int claimed = homeClaimed(city, person);
         const uint32_t activity = Schedule_GetActivity(city, person);
-        const int shifted = (activity & 0x80) != 0 ? 1 : 0;
+        const int shifted = (activity & building_activity::kShifted) != 0 ? 1 : 0;
         const int cult = (person->flags & person_flag::kCultRecruit) != 0 ? 1 : 0;
         A3D_AnimateCharacter(model, animation, fromInt(animFrame));
         A3DObject_UpdateMatrices(model);
         if (animation != 5 && Family_GetFriendship(person->family, person->member) >= 48)
             Person_TurnToPlayer(cls, city, person);
         Instance_DrawModelEx(model, colour, mode, claimed,
-                             activity & 0x7F, shifted, cult, umbrella);
+                             activity & building_activity::kKind, shifted, cult, umbrella);
     }
 
     // The same with a pose already chosen: the class's part and the schedule byte are those of the person, or (with none) of the
@@ -1179,14 +1179,14 @@ namespace mm
                 *mesh = *mesh == 2 ? 3 : 2;
             }
         }
-        const int shifted = (activity & 0x80) != 0 ? 1 : 0;
+        const int shifted = (activity & building_activity::kShifted) != 0 ? 1 : 0;
         const int cult = person && (person->flags & person_flag::kCultRecruit) != 0 ? 1 : 0;
         if (!withinDrawBudget(model))
             return;
         A3D_AnimateCharacter(model, *mesh, *phase);
         A3DObject_UpdateMatrices(model);
         Instance_DrawModelEx(model, colour, 0, frame->claimed,
-                             activity & 0x7F, shifted, cult, 4);
+                             activity & building_activity::kKind, shifted, cult, 4);
     }
 
     namespace

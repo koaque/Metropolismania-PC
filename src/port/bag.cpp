@@ -356,7 +356,7 @@ namespace mm
             const uint32_t previous = bag->outfit;
             bag->outfit = record->value;
             Bag_RemoveSlot(bag, slot);
-            Bag_AddItem(bag, previous == 0 ? 5 : 0xE5, previous == 0 ? 0 : previous - 1, globals::stageState->stage,
+            Bag_AddItem(bag, previous == 0 ? types::kMyHome : types::kTailor, previous == 0 ? 0 : previous - 1, globals::stageState->stage,
                         city->monthCount, 0, 0xFF, 0);
             BagMenu_RefreshList(bag);
             break;

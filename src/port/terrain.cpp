@@ -464,12 +464,12 @@ namespace mm
                         TerrainGen_ScatterObjects(map, x, z, kind, 4.0f);
                     }
             }
-        for (int i = 1, p = 0x10; i < 8; ++i, p += 0x10)
+        for (int p = 16; p < kMapSize; p += 16)
         {
-            Map_CreateObject(map, 0, 0xB, 2, p);
-            Map_CreateObject(map, 0, 0xB, 125, p);
-            Map_CreateObject(map, 0, 0xB, p, 2);
-            Map_CreateObject(map, 0, 0xB, p, 0x7D);
+            Map_CreateObject(map, 0, types::kKeepOut, 2, p);
+            Map_CreateObject(map, 0, types::kKeepOut, 125, p);
+            Map_CreateObject(map, 0, types::kKeepOut, p, 2);
+            Map_CreateObject(map, 0, types::kKeepOut, p, 125);
         }
         for (int z = 0; z < kMapSize; ++z)
             for (int x = 0; x < kMapSize; ++x)

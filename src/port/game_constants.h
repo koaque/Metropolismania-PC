@@ -38,12 +38,31 @@ namespace mm
         constexpr int x(int pixel) { return (pixel + 0x6C0) * 16; }
         constexpr int y(int line) { return (line + 0x790) * 16; }
         constexpr int size(int pixels) { return pixels * 16; }
+        inline constexpr int kFront = -0x100000; // the depth of texts and frames that lie over everything
         // A vertex's XY word (the GS's XYZ registers).
         constexpr uint32_t xy(int pixel, int line) { return static_cast<uint32_t>(x(pixel)) | static_cast<uint32_t>(y(line)) << 16; }
     }
 
     // The note that plays a sound effect at its own pitch (middle C).
     inline constexpr int kOwnPitch = 60;
+    inline constexpr int kFullVolume = 0x3FFF;
+
+    // The EE's timer 0: the frame loop restarts it every frame, and what it reads in between serves as chance.
+    inline constexpr uint32_t kTimer0Count = 0x10000000u;
+
+    inline constexpr int kMaxApplicants = 32;
+
+    // Two of the font's own characters, the marks of a text cut short.
+    namespace glyph
+    {
+        inline constexpr uint8_t kTwoDots = 0xC4, kThreeDots = 0xCD;
+    }
+
+    // What people do in a building (BuildingType.activity): the kind, and whether its hours are shifted.
+    namespace building_activity
+    {
+        inline constexpr uint32_t kKind = 0x7F, kShifted = 0x80;
+    }
 
     // Pad buttons (mm_Pad_Pressed, mm_Pad_Held, mm_Pad_GetRepeat). The left stick pushed past a quarter of its travel counts as
     // the direction buttons; the right stick has bits of its own (mm_Pad_Update).
@@ -79,6 +98,12 @@ namespace mm
     namespace city_part
     {
         inline constexpr int kBuildings = 0, kPeople = 1, kCursor = 2, kMinimap = 3; // the player is one of the people
+    }
+
+    // The events the code starts itself (EventType.id, mm_Event_Trigger).
+    namespace event_id
+    {
+        inline constexpr int16_t kNoRetreat = 0x106, kManInTheLimelight = 0x206;
     }
 
     // The notices by number (mm_Notice_Show).
@@ -331,6 +356,8 @@ namespace mm
         inline constexpr int kLaptopOpens = 0xA, kLaptopShuts = 0xB, kLaptopTurns = 0xC;
         inline constexpr int kEat = 0xE, kThrowAway = 0xF, kTakeOut = 0x10;               // the bag
         inline constexpr int kPoorPayday = 0x11, kBuy = 0x12, kNewFriend = 0x14, kNewNote = 0x15, kGoodPayday = 0x16, kNewApplicant = 0x17;
+        inline constexpr int kEngine = 0x18, kHorn = 0x1A, kClaimMet = 0x1B, kRain = 0x36; // in the city
+        inline constexpr int kSummerAfternoon = 0x37; // July and August, after 13:00 and 15:00
         inline constexpr int kPhoneRings = 0x27, kTearDown = 0x44, kAlien = 0x45, kThiefCaught = 0x46;
         inline constexpr int kTitleLogo = 0x4F, kCodeEntered = 0x50;
     }
@@ -369,11 +396,12 @@ namespace mm
     // Building types (STRTYPE.BIN record numbers) that the code names.
     namespace types
     {
-        inline constexpr uint32_t kNone = 0, kOutside = 1, kWasteland = 2, kLeveledLand = 3, kRoad = 4, kRubbleHeap = 10;
+        inline constexpr uint32_t kNone = 0, kOutside = 1, kWasteland = 2, kLeveledLand = 3, kRoad = 4, kMyHome = 5;
+        inline constexpr uint32_t kProhibited = 9, kRubbleHeap = 10, kKeepOut = 11; // the map's edge, what was torn down, the hoardings
         inline constexpr uint32_t kPublishingFirm = 0x28, kNewspaperCompany = 0x29, kTvStation = 0x2C;
         inline constexpr uint32_t kZenMonksHome = 0xAC, kShadowMonksHome = 0xAD, kCrazyCult = 0xAE, kSpacemansHome = 0xAF,
                                   kStaffAccom = 0xB0, kCavemansHome = 0xB1, kBossHome = 0xB2, kStudentAccom = 0xB3,
-                                  kStudioAppartmentB8 = 0xB8, kStudioAppartmentB9 = 0xB9, kAahn = 0xC3, kSupermarket = 0xE7,
+                                  kStudioAppartmentB8 = 0xB8, kStudioAppartmentB9 = 0xB9, kAahn = 0xC3, kTailor = 0xE5, kSupermarket = 0xE7,
                                   kNoodleShop = 0x100, kPoliceStation104 = 0x104, kPoliceStation105 = 0x105,
                                   kPrimarySchool = 0x10A, kUniversity = 0x10D, kPlayground = 0x113, kSmallGoods = 0x118;
     }

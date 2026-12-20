@@ -1120,7 +1120,7 @@ namespace mm
     }
 
     // The title text of an event slot: the event type's title, or with a second family in the slot (familyB) the title followed
-    // by that member's name, cut to fit 24 characters and ended with a 0xC4 byte when it is cut. Built at 0x1C5990.
+    // by that member's name, cut to fit 24 characters and ended with two dots when it is cut. Built at 0x1C5990.
     GuestPtr<char> Event_FormatText(GuestPtr<EventMgr> events, int slot)
     {
         const GuestPtr<EventSlot> entry = ptrTo(events->slots[slot]);
@@ -1138,10 +1138,10 @@ namespace mm
             sdk::strcpy(globals::eventTextBuffer + length, name);
         else
         {
-            sdk::memcpy(globals::eventTextBuffer + length, name, 0x17 - length);
+            sdk::memcpy(globals::eventTextBuffer + length, name, 23 - length);
             const GuestPtr<uint8_t> text = globals::eventTextBuffer.as<uint8_t>();
-            text[0x17] = 0xC4;
-            text[0x18] = 0;
+            text[23] = glyph::kTwoDots;
+            text[24] = 0;
         }
         return globals::eventTextBuffer;
     }

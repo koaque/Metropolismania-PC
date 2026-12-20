@@ -367,7 +367,7 @@ namespace mm
             return adoption->specialists[0].familyType == 0 ? 1 : 0;
         case 5:
         {
-            int32_t room = 0x20 - city->applicants->count;
+            int32_t room = kMaxApplicants - city->applicants->count;
             for (GuestPtr<ClaimSpecialist> specialist = ptrTo(adoption->specialists[1]); room >= 0; ++specialist, --room)
                 if (specialist->claim == 0)
                     return 0;
@@ -1632,7 +1632,7 @@ namespace mm
             apply(cult_cast::kRouran);
             return 0;
         case 2:
-            return 0x20 - city->applicants->count >= 3 ? 1 : 0;
+            return kMaxApplicants - city->applicants->count >= 3 ? 1 : 0;
         case 3:
             apply(cult_cast::kUru);
             apply(cult_cast::kMenphis);
@@ -1832,7 +1832,7 @@ namespace mm
             const int32_t sum = static_cast<uint32_t>(stage->money) + static_cast<uint32_t>(delta);
             stage->money = sum;
             if (sum < 0)
-                stage->money = delta > 0 ? 0x7FFFFFFF : 0;
+                stage->money = delta > 0 ? INT32_MAX : 0;
         }
     }
 
@@ -2544,7 +2544,7 @@ namespace mm
             const int32_t salary = stage->salary;
             stage->money += salary;
             if (stage->money < 0)
-                stage->money = salary > 0 ? 0x7FFFFFFF : 0;
+                stage->money = salary > 0 ? INT32_MAX : 0;
             city->paydayScore = 0;
             globals::familiesLeftSincePayday = 0;
             globals::familiesJoinedSincePayday = 0;
@@ -3256,7 +3256,7 @@ namespace mm
             const int32_t salary = stage->salary;
             stage->money += salary;
             if (stage->money < 0)
-                stage->money = salary > 0 ? 0x7FFFFFFF : 0;
+                stage->money = salary > 0 ? INT32_MAX : 0;
             city->paydayScore = 0;
             globals::familiesLeftSincePayday = 0;
             globals::familiesJoinedSincePayday = 0;

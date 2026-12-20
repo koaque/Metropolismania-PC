@@ -134,7 +134,7 @@ namespace mm
                 const int tile = tileOf(tx, tz);
                 do
                     port::callGuest<void>(map->vtable->clearObject, map, map->tiles[tile].firstObject);
-                while (map->objects[map->tiles[tile].firstObject].type != 2);
+                while (map->objects[map->tiles[tile].firstObject].type != types::kWasteland);
             }
     }
 
@@ -487,7 +487,7 @@ namespace mm
         for (int tries = 0;;)
         {
             object = map->nextId;
-            if (map->objects[object].type == 0)
+            if (map->objects[object].type == types::kNone)
                 break;
             ++tries;
             ++map->nextId;
@@ -702,7 +702,7 @@ namespace mm
             map->objectsChanged = 1;
         People_RemoveChain(map, ptrTo(map->objects[object].firstPerson));
         MapPeople_RemoveForObject(map, object);
-        if (map->objects[object].type == 2)
+        if (map->objects[object].type == types::kWasteland)
             return;
         Map_RemoveObjectFromTile(map, tile, object);
         const uint16_t first = map->tiles[tile].firstObject;
@@ -805,18 +805,18 @@ namespace mm
         map->bigCategory5Count = 0;
         map->tileLists = lifetime::create(TileLists_Clear);
         map->objects = lifetime::newArray<MapObject>(addr::MapObject_ctor, kObjectSlots);
-        MapObj_Init(map, 0, 1, 0, 0x4000);
+        MapObj_Init(map, 0, types::kOutside, 0, kNoTile);
         for (int z = 2; z < 126; ++z)
             for (int x = 2; x < 126; ++x)
                 Map_CreateObject(map, 0, 2, x, z);
         for (int z = 0; z < 126; z += 2)
-            Map_CreateObject(map, 0, 9, 0, z);
+            Map_CreateObject(map, 0, types::kProhibited, 0, z);
         for (int z = 0; z < 126; z += 2)
-            Map_CreateObject(map, 0, 9, 126, z);
+            Map_CreateObject(map, 0, types::kProhibited, 126, z);
         for (int x = 2; x < 126; x += 2)
-            Map_CreateObject(map, 0, 9, x, 0);
+            Map_CreateObject(map, 0, types::kProhibited, x, 0);
         for (int x = 0; x < kMapSize; x += 2)
-            Map_CreateObject(map, 0, 9, x, 0x7E);
+            Map_CreateObject(map, 0, types::kProhibited, x, 126);
         return map;
     }
 
@@ -852,7 +852,7 @@ namespace mm
             if (falls == 0)
                 continue;
             if ((btype->flags & type_flag::kField) == 0)
-                Se_RequestForObject(map->objects[scan].tile, 3, 0x44, 0, 1, 10);
+                Se_RequestForObject(map->objects[scan].tile, 3, se::kTearDown, 0, 1, 10);
             Minimap_Plot(city->minimap, map->objects[scan].tile, btype->size, 4, 0);
             port::callGuest<void>(map->vtable->clearObject, map, map->objects[scan].id);
             const uint32_t tile = map->objects[scan].tile;
@@ -938,7 +938,7 @@ namespace mm
     // 0 when 0x3F81 tries find none.
     int MapObj_FindFreeSlot(GuestPtr<CityMap> map)
     {
-        for (int tries = 0; map->objects[map->nextId].type != 0;)
+        for (int tries = 0; map->objects[map->nextId].type != types::kNone;)
         {
             ++map->nextId;
             if (++tries >= 0x3F81)

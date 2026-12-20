@@ -515,7 +515,7 @@ namespace mm
         Widget_ctor(msgwin.as<Widget>());
         msgwin->base.vtable = globals::kMsgWinVtable;
         msgwin->text = lifetime::newTextBox(18, 4, -2);
-        TextBox_SetPos(msgwin->text, screen::x(100), screen::y(148), -0x100000);
+        TextBox_SetPos(msgwin->text, screen::x(100), screen::y(148), screen::kFront);
         msgwin->arrowPacket = lifetime::create(Frame_ctor, 20, 540, 186, 24, 12, 0x10000000u);
         msgwin->model = globals::talkSceneModel;
         return msgwin;
@@ -570,6 +570,11 @@ namespace mm
         TextBox_Draw(msgwin->text);
     }
 
+    namespace
+    {
+        constexpr int kLineLength = 36; // columns of a message; four lines show
+    }
+
     // Starts the next text (in state 3): copied in, typing from its start up to the first delimiter (0x1B5A78);
     // with four lines shown the oldest scrolls away. Returns 1, or 0 in other states.
     int MsgWin_NextLine(GuestPtr<MsgWin> msgwin, GuestPtr<char> text)
@@ -581,11 +586,11 @@ namespace mm
         msgwin->readAt = ptrTo(msgwin->source);
         const int length = sdk::strcspn(msgwin->readAt, globals::kMsgWinWordBreaks);
         msgwin->wordEnd = msgwin->readAt + length;
-        if ((msgwin->writeAt - ptrTo(msgwin->lines)) / 36 >= 4)
+        if ((msgwin->writeAt - ptrTo(msgwin->lines)) / kLineLength >= 4)
         {
-            sdk::memmove(ptrTo(msgwin->lines), ptrTo(msgwin->lines) + 0x24, 109);
+            sdk::memmove(ptrTo(msgwin->lines), ptrTo(msgwin->lines) + kLineLength, 3 * kLineLength + 1);
             TextBox_SetText(msgwin->text, ptrTo(msgwin->lines), 1);
-            msgwin->writeAt -= 36;
+            msgwin->writeAt -= kLineLength;
         }
         msgwin->typeDelay = 4;
         return 1;
@@ -656,11 +661,11 @@ namespace mm
         {
             msgwin->bracketed = 0;
             msgwin->base.state = widget_state::kActive;
-            const int32_t column = (msgwin->writeAt - lines) % 36;
+            const int32_t column = (msgwin->writeAt - lines) % kLineLength;
             if (column != 0)
             {
-                const int32_t pad = 0x24 - column;
-                sdk::memset(msgwin->writeAt, 0x20, pad);
+                const int32_t pad = kLineLength - column;
+                sdk::memset(msgwin->writeAt, ' ', pad);
                 msgwin->writeAt += pad;
             }
             msgwin->exactFit = 0;
@@ -668,15 +673,15 @@ namespace mm
         else
         {
             int word = sdk::strcspn(cursor + 1, globals::kMsgWinWordBreaks) + 1;
-            if (word > 35)
-                word = 0x23;
+            if (word > kLineLength - 1)
+                word = kLineLength - 1;
             if (msgwin->exactFit == 0)
             {
                 const char c = *msgwin->readAt;
-                const int32_t room = 0x24 - (msgwin->writeAt - lines) % 36;
+                const int32_t room = kLineLength - (msgwin->writeAt - lines) % kLineLength;
                 if (c == '\n' || c == '\r' || room - word < 0)
                 {
-                    sdk::memset(msgwin->writeAt, 0x20, room);
+                    sdk::memset(msgwin->writeAt, ' ', room);
                     newLine = true;
                     msgwin->writeAt += room;
                 }
@@ -696,11 +701,11 @@ namespace mm
         }
         ++msgwin->readAt;
         *msgwin->writeAt = 0;
-        if (newLine && (msgwin->writeAt - lines) / 36 > 3 && *msgwin->readAt != 0)
+        if (newLine && (msgwin->writeAt - lines) / kLineLength > 3 && *msgwin->readAt != 0)
         {
-            sdk::memmove(lines, ptrTo(msgwin->lines) + 0x24, 109);
+            sdk::memmove(lines, ptrTo(msgwin->lines) + kLineLength, 3 * kLineLength + 1);
             TextBox_SetText(msgwin->text, lines, 1);
-            msgwin->writeAt -= 0x24;
+            msgwin->writeAt -= kLineLength;
         }
         else
             TextBox_AppendText(msgwin->text, typed, 1);
@@ -851,7 +856,7 @@ namespace mm
             TextBox_SetPos(listItem(menu, i)->text, screen::x(menu->x), screen::y(y + centre), menu->depth);
             TextBox_Draw(listItem(menu, i)->text);
         }
-        Frame_SetRect(menu->cursorFrame, menu->x - 0x20, (menu->itemHeight - 12) / 2 + menu->y + menu->cursorY, 24, 12);
+        Frame_SetRect(menu->cursorFrame, menu->x - 32, (menu->itemHeight - 12) / 2 + menu->y + menu->cursorY, 24, 12);
         Dma_AppendCall(menu->cursorFrame);
         DmaList_QueueClearZ();
     }
@@ -1517,7 +1522,7 @@ namespace mm
             entry->blink = 0;
             click(0);
         };
-        if ((repeat & 0x1000) != 0)
+        if ((repeat & pad::kUp) != 0)
         {
             if (entry->row != 0)
             {
@@ -1534,7 +1539,7 @@ namespace mm
                 click(0);
             }
         }
-        else if ((repeat & 0x4000) != 0)
+        else if ((repeat & pad::kDown) != 0)
         {
             if (entry->row + 1 < entry->rows)
             {
@@ -1569,7 +1574,7 @@ namespace mm
             click(0);
             moved = true;
         }
-        else if ((repeat & 0x2000) != 0)
+        else if ((repeat & pad::kRight) != 0)
         {
             entry->blink = 0;
             ++entry->column;
@@ -1811,7 +1816,7 @@ namespace mm
             panel.as<uint32_t>()[i] = words[i];
         const auto box = [&](GuestPtr<TextBox> &text, int columns, int rows, int x, int y) {
             text = lifetime::newTextBox(columns, rows, -2);
-            TextBox_SetPos(text, x, y, -0x100000);
+            TextBox_SetPos(text, x, y, screen::kFront);
             TextBox_SetCharSize(text, 0, 0, screen::size(11), 0);
         };
         box(panel->text[0], 12, 8, screen::x(340), screen::y(60));
@@ -1947,7 +1952,7 @@ namespace mm
         int32_t minuteSeconds = seconds % 3600;
         if (hour + 6 >= 12)
             hour -= 12;
-        if (minuteSeconds + 0x708 >= 3600)
+        if (minuteSeconds + 1800 >= 3600)
             minuteSeconds -= kSecondsPerHour;
         const GuestPtr<A3DNode> hourHand = modelNode(panel->model, 1), minuteHand = modelNode(panel->model, 2);
         const ps2f pi = ps2f(3.1415927f);
@@ -2181,9 +2186,9 @@ namespace mm
         }
         else if (cursor->mode != kPointing)
         {
-            DmaList_QueueFade(0x40, 0);
+            DmaList_QueueFade(64, 0);
             const int top = cursor->frameY - cursor->frameStep * 16;
-            Frame_SetCorners(view->fadeFrame, cursor->frameX, top, cursor->frameX + 0x180, top + 0xC0);
+            Frame_SetCorners(view->fadeFrame, cursor->frameX, top, cursor->frameX + screen::size(24), top + screen::size(12));
             Dma_AppendCall(view->fadeFrame);
         }
     }
@@ -2232,7 +2237,7 @@ namespace mm
         int y = screen::size(lineY);
         for (int i = 0; i < cursor->lineCount; ++i)
         {
-            TextBox_SetPos(lineText[i], column - screen::size(64), y, -0x100000);
+            TextBox_SetPos(lineText[i], column - screen::size(64), y, screen::kFront);
             Frame_SetCorners(lineFrames[i], column - screen::size(88), y, column - screen::size(64), y + screen::size(12));
             y -= screen::size(12);
         }
@@ -2292,7 +2297,7 @@ namespace mm
     {
         if ((Map_GetRecord(city->map, object)->flags & object_flag::kInEvent) != 0)
         {
-            Event_Trigger(city->events, 0x106, city, null);
+            Event_Trigger(city->events, event_id::kNoRetreat, city, null);
             return;
         }
         cursor->picked = object;

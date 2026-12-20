@@ -141,7 +141,7 @@ namespace mm
         int day = city->monthCount;
         if (city->clock < clockTime(5))
             --day;
-        int pos = (day + globals::stageState->stage * 5 + 0x4D) % 0x1000;
+        int pos = (day + globals::stageState->stage * 5 + 77) % 0x1000;
         for (int sound = 0; sound < 11; ++sound)
             for (int variant = 0; variant < 6; ++variant)
             {
@@ -201,7 +201,7 @@ namespace mm
         if ((slot->flags & 1) != 0)
         {
             const int16_t offset = slot->volumeOffset;
-            const auto clamp = [](int volume) { return volume < 1 ? 1 : (volume > 0x3FFF ? 0x3FFF : volume); };
+            const auto clamp = [](int volume) { return volume < 1 ? 1 : (volume > kFullVolume ? kFullVolume : volume); };
             const int left = clamp(slot->volumeLeft + offset);
             const int right = clamp(slot->volumeRight + offset);
             SoundCmd_WaveSetVolume(voice, left, right, 0);
@@ -247,6 +247,8 @@ namespace mm
     // of the commands still waiting in the command ring merged in (words 1, 2 and 6).
     namespace
     {
+        constexpr int kFadeOut = 0x800; // the steps a voice goes down by when it is stopped
+
         void refreshStatusView()
         {
             sdk::memcpy(globals::soundStatusView, globals::soundStatus, 64);
@@ -293,7 +295,7 @@ namespace mm
             SoundCmd_MidiFade(music::kVoice, 0, 200, 0);
             globals::bgmState = mood;
         }
-        const bool sequenceOver = (status->midiPlaying & 0x8000) != 0;
+        const bool sequenceOver = (status->midiPlaying & 1u << music::kVoice) != 0;
         if (globals::bgmStarted != 0)
         {
             if (sequenceOver)
@@ -374,7 +376,7 @@ namespace mm
         int32_t requestVolume(uint32_t level, uint32_t attenuation, int32_t percent)
         {
             const int32_t scaled = static_cast<int32_t>((level - attenuation) * static_cast<uint32_t>(percent)) / 100;
-            return scaled < 1 ? 1 : scaled >= 0x4000 ? 0x3FFF : scaled;
+            return scaled < 1 ? 1 : scaled > kFullVolume ? kFullVolume : scaled;
         }
     }
 
@@ -421,11 +423,11 @@ namespace mm
             const uint8_t tableVolume = globals::seSound(request.sound)->volume;
             const int32_t percent = tableVolume != 0 ? tableVolume : 100;
             const uint32_t panShare = static_cast<uint32_t>(pan) * low * 416;
-            uint32_t left = 0x3FFF, right = 0x3FFF;
+            uint32_t left = kFullVolume, right = kFullVolume;
             if (pan < 0)
-                right = 0x3FFF + panShare;
+                right = kFullVolume + panShare;
             if (pan > 0)
-                left = 0x3FFF - panShare;
+                left = kFullVolume - panShare;
             const uint32_t attenuation = (low * 1984) & 0xFFFF;
             request.volumeLeft = requestVolume(left, attenuation, percent);
             request.volumeRight = requestVolume(right, attenuation, percent);
@@ -670,7 +672,7 @@ namespace mm
             }
             if ((voice.voiceParam & voice_param::kOwned) != 0)
                 continue;
-            SoundCmd_WaveFade(static_cast<uint8_t>(index), 0, 0, 0x800, 0x800, 0);
+            SoundCmd_WaveFade(static_cast<uint8_t>(index), 0, 0, kFadeOut, kFadeOut, 0);
             voice.sound = kNoSound;
         }
         for (int index = 0; index < kGroupB; ++index)
@@ -794,7 +796,7 @@ namespace mm
         {
             const int32_t sum = static_cast<uint32_t>(voice.volumeLeft) + static_cast<uint32_t>(voice.volumeRight);
             const int32_t volume = sum / 2 + voice.volumeOffset;
-            SoundCmd_MidiSetVolume(static_cast<uint8_t>(index), volume < 1 ? 1 : (volume >= 0x4000 ? 0x3FFF : volume), 0);
+            SoundCmd_MidiSetVolume(static_cast<uint8_t>(index), volume < 1 ? 1 : (volume > kFullVolume ? kFullVolume : volume), 0);
         }
 
         // Group A sends changed volume and pitch while the voice sounds.
@@ -807,7 +809,7 @@ namespace mm
             case script_op::kEnd:
                 if ((voice.voiceParam & voice_param::kOwned) != 0)
                 {
-                    SoundCmd_WaveFade(id, 0, 0, 0x800, 0x800, 0);
+                    SoundCmd_WaveFade(id, 0, 0, kFadeOut, kFadeOut, 0);
                     voice.sound = kNoSound;
                 }
                 return;
@@ -824,7 +826,7 @@ namespace mm
                     ++voice.scriptStep;
                 return;
             case script_op::kStop:
-                SoundCmd_WaveFade(id, 0, 0, 0x800, 0x800, 0);
+                SoundCmd_WaveFade(id, 0, 0, kFadeOut, kFadeOut, 0);
                 voice.sound = kNoSound;
                 return;
             case script_op::kWait:
@@ -853,7 +855,7 @@ namespace mm
                 }
                 break;
             case script_op::kStopAndGoOn:
-                SoundCmd_WaveFade(id, 0, 0, 0x800, 0x800, 0);
+                SoundCmd_WaveFade(id, 0, 0, kFadeOut, kFadeOut, 0);
                 ++voice.scriptStep;
                 return;
             case script_op::kLouder:
@@ -1079,10 +1081,10 @@ namespace mm
             if ((cls->flags & class_flag::kVehicle) == 0 || person->target == kNoPerson)
                 continue;
             const uint16_t pitch = (person->speed / 40) * 200;
-            Se_Request(obj->id, 1, 0x18, 0, 0, pitch, kOwnPitch, 5, angle, distance);
+            Se_Request(obj->id, 1, se::kEngine, 0, 0, pitch, kOwnPitch, 5, angle, distance);
             if (horn != 0 && (Random_TimerMix() & 3) == 0)
             {
-                Se_Request(obj->id, 1, 0x1A, 0, 0, 0, kOwnPitch, 0, angle, distance);
+                Se_Request(obj->id, 1, se::kHorn, 0, 0, 0, kOwnPitch, 0, angle, distance);
                 horn = 0;
             }
         }
@@ -1126,7 +1128,7 @@ namespace mm
         const uint32_t late = (state + sound_state::kLate) & 0xFFFF;
         const auto onTheHour = [&] { return clock % kSecondsPerHour < 601 ? state : late; };
         const auto inWindow = [&](GuestPtr<MapObject> staggerBy) {
-            return (state | Se_InTimeWindow(staggerBy, 0x708, 300)) & 0xFFFF;
+            return (state | Se_InTimeWindow(staggerBy, 1800, 300)) & 0xFFFF;
         };
         switch (globals::kSoundTable[sound].schedule)
         {
@@ -1405,7 +1407,7 @@ namespace mm
                         kind = globals::ambienceKinds[shape];
                     if (kind == 0)
                     {
-                        if (obj->type == types::kWasteland || obj->type == 3 || obj->type == 4)
+                        if (obj->type == types::kWasteland || obj->type == types::kLeveledLand || obj->type == types::kRoad)
                             kind = 2;
                         if ((btype->flags & type_flag::kField) != 0)
                             kind = 3;
@@ -1475,14 +1477,14 @@ namespace mm
                 distance = fromInt((clock - clockTime(18)) / 650);
         }
         if (distance <= 16.0f)
-            Se_Request(0, 0, 0x36, 0, 0, 0, kOwnPitch, 5, 0.0f, distance);
+            Se_Request(0, 0, se::kRain, 0, 0, 0, kOwnPitch, 5, 0.0f, distance);
         const int months = globals::soundCity->monthCount;
         const int month = months % 12 + 1;
         if (month < 7 || month >= 9)
             return;
         const int offset = (months % 60) * 60;
         if (clock == offset + 46800 || clock == offset + 54000)
-            Se_Request(0, 0, 0x37, 0, 0, 0, kOwnPitch, 0, 0.0f, 0.0f);
+            Se_Request(0, 0, se::kSummerAfternoon, 0, 0, 0, kOwnPitch, 0, 0.0f, 0.0f);
     }
 
     // The ambience sound for a map position (0xFF: none). Ground under the water (deeper than waterLevel: heights grow
@@ -1744,7 +1746,7 @@ namespace mm
             const GuestPtr<SeVoice> slot = globals::seVoice(voice);
             if (slot->sound != id)
                 continue;
-            SoundCmd_WaveFade(voice, 0, 0, 0x800, 0x800, 0);
+            SoundCmd_WaveFade(voice, 0, 0, kFadeOut, kFadeOut, 0);
             slot->sound = kNoSound;
         }
         for (uint32_t voice = 0; voice < 15; ++voice)

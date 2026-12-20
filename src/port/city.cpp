@@ -322,7 +322,7 @@ namespace mm
                 if (city->approval >= 118)
                     city->flags = flags | city_flag::kPopular;
                 else if (city->approval >= 100)
-                    Event_Trigger(city->events, 0x206, city, null);
+                    Event_Trigger(city->events, event_id::kManInTheLimelight, city, null);
             }
             globals::popularityTicks = 0;
         }

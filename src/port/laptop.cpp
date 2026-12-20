@@ -14,6 +14,9 @@ namespace mm
 {
     namespace
     {
+        // The sound test: the volume it starts with, and how far the pitch goes either way.
+        constexpr int kTestVolume = 0x27FF, kPitchLimit = 0x4000;
+
         // Laptop.state
         enum : int32_t
         {
@@ -207,7 +210,7 @@ namespace mm
         };
         static_assert(offsetof(Locals, selected) == 0x70 && offsetof(Locals, other) == 0x80 && sizeof(Locals) == 0x90);
         port::GuestFrameOf<Locals> frame;
-        DmaList_QueueFade(0x50, 0);
+        DmaList_QueueFade(80, 0);
         DmaList_QueueClearZ();
         if (laptop->text)
             TextBox_Draw(laptop->text);
@@ -633,10 +636,10 @@ namespace mm
         sdk::sprintf(text, globals::kTownPagesMarkName,
                      globals::buildingType(type).field(&BuildingType::name));
         if (sdk::strlen(text) >= 19)
-            text[0x12] = static_cast<char>(0xCD);
+            text[18] = static_cast<char>(glyph::kThreeDots);
         else
             sdk::strcat(text, globals::kTownPagesMark);
-        text[0x13] = 0;
+        text[19] = 0;
         TextBox_SetText(pages->text[2], text, 0);
         TextBox_SetText(pages->text[5], globals::kTownPagesIndex, 0);
         const GuestPtr<TownPagesIndex> entry = entryAt(type);
@@ -666,8 +669,8 @@ namespace mm
                 sdk::strcpy(name, ptrTo(record->name));
                 if (sdk::strlen(ptrTo(record->name)) >= 19)
                 {
-                    name[0x12] = static_cast<char>(0xCD);
-                    name[0x13] = 0;
+                    name[18] = static_cast<char>(glyph::kThreeDots);
+                    name[19] = 0;
                 }
                 sdk::sprintf(text, globals::kTownPagesEntry, name, number);
                 TextBox_AppendText(pages->text[rows < 5 ? 0 : 1], text, 0);
@@ -769,7 +772,7 @@ namespace mm
             {
                 const Layout &l = kLayouts[i];
                 pages->text[i] = lifetime::newTextBox(l.columns, l.rows, -2);
-                TextBox_SetPos(pages->text[i], l.x, l.y, -0x100000);
+                TextBox_SetPos(pages->text[i], l.x, l.y, screen::kFront);
                 TextBox_SetCharSize(pages->text[i], l.charWidth, l.charHeight, l.pitchX, l.pitchY);
             }
             TownPages_BuildIndex(pages);
@@ -1111,7 +1114,7 @@ namespace mm
             sdk::strcpy(line, name);
             if (static_cast<uint32_t>(sdk::strlen(name)) >= 19)
             {
-                line[18] = static_cast<char>(0xCD);
+                line[18] = static_cast<char>(glyph::kThreeDots);
                 line[19] = 0;
             }
             sdk::strcat(line, globals::kTownPagesDashes);
@@ -1140,7 +1143,7 @@ namespace mm
                 TextBox_Draw(pages->text[i]);
         if (pages->text[5] && pages->mode != 6)
         {
-            Frame_SetRect(pages->cursorFrame, pages->cursorX + 0x46, pages->cursorY + 0x4E, 24, 12);
+            Frame_SetRect(pages->cursorFrame, pages->cursorX + 70, pages->cursorY + 78, 24, 12);
             Dma_AppendCall(pages->cursorFrame);
         }
     }
@@ -1247,43 +1250,43 @@ namespace mm
             scene->effect = scene->effect == 0 ? 71 : scene->effect - 1;
             changed = 1;
         }
-        if ((repeated & 0x200000u) != 0)
+        if ((repeated & pad::kRightStickRight) != 0)
         {
             changed = 1;
             if (scene->note < 127)
                 ++scene->note;
         }
-        else if ((repeated & 0x800000u) != 0)
+        else if ((repeated & pad::kRightStickLeft) != 0)
         {
             changed = 1;
             if (scene->note != 0)
                 --scene->note;
         }
-        if ((pressed & 0x400) != 0)
+        if ((pressed & pad::kR3) != 0)
         {
             scene->note = kOwnPitch;
             changed = 1;
         }
         const int pitch = scene->pitch;
-        if ((repeated & 0x2000) != 0)
+        if ((repeated & pad::kRight) != 0)
         {
             changed = 1;
-            if (pitch + 10 < 0x4000)
+            if (pitch + 10 < kPitchLimit)
                 scene->pitch = pitch + 10;
         }
         else if ((repeated & pad::kLeft) != 0)
         {
             changed = 1;
-            if (-0x4000 < pitch + 10)
+            if (-kPitchLimit < pitch + 10)
                 scene->pitch = pitch - 10;
         }
-        if ((pressed & 0x200) != 0)
+        if ((pressed & pad::kL3) != 0)
         {
             scene->pitch = 0;
             changed = 1;
         }
         const int pan = scene->pan;
-        if ((held & 4) != 0 && (held & 1) != 0)
+        if ((held & pad::kL1) != 0 && (held & pad::kL2) != 0)
         {
             scene->pan = 0;
             changed = 1;
@@ -1320,7 +1323,7 @@ namespace mm
         const ps2f panScale = fromInt(scene->pan) / 10.0f;
         const ps2f distance = fromInt(scene->distance);
         const uint8_t effect = scene->effect;
-        const bool onPress = (globals::seSound(effect)->flags & 0x10) != 0;
+        const bool onPress = (globals::seSound(effect)->flags & sound_flag::kOwned) != 0;
         if (onPress ? pressed == pad::kCross : (held & pad::kCross) != 0)
             Sound_PlaySe(effect, scene->pitch, scene->note, panScale, distance);
         if (pressed == pad::kTriangle)
@@ -1379,24 +1382,24 @@ namespace mm
             changed = 1;
         }
         const int tempo = scene->tempo;
-        if ((repeated & 0x2000) != 0)
+        if ((repeated & pad::kRight) != 0)
         {
             if (tempo < 255)
                 setTempo(tempo + 1);
         }
         else if ((repeated & pad::kLeft) != 0 && -255 < tempo)
             setTempo(tempo - 1);
-        if ((pressed & 0x200) != 0)
+        if ((pressed & pad::kL3) != 0)
             setTempo(0);
         const int volume = scene->volume;
-        if ((held & 4) != 0 && (held & 1) != 0)
-            setVolume(0x27FF);
-        else if ((held & 4) != 0)
-            setVolume(volume + 100 > 0x3FFF ? 0x3FFF : volume + 100);
-        else if ((held & 1) != 0)
+        if ((held & pad::kL1) != 0 && (held & pad::kL2) != 0)
+            setVolume(kTestVolume);
+        else if ((held & pad::kL1) != 0)
+            setVolume(volume + 100 > kFullVolume ? kFullVolume : volume + 100);
+        else if ((held & pad::kL2) != 0)
             setVolume(volume - 100 < 0 ? 0 : volume - 100);
         const auto play = [&] {
-            if (pressed == 0x40 && Sound_IsBusy() == 0)
+            if (pressed == pad::kCross && Sound_IsBusy() == 0)
             {
                 if (scene->playingSong == scene->song)
                 {
@@ -1500,7 +1503,7 @@ namespace mm
             scene->song = 0;
             scene->pitch = 0;
             scene->tempo = 0;
-            scene->volume = 0x27FF;
+            scene->volume = kTestVolume;
             scene->pan = 0;
             scene->distance = 0;
             scene->playingSong = -1;

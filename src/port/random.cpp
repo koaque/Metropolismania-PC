@@ -65,7 +65,6 @@ namespace mm
     // is the result: noise for sound variations and footsteps, independent of the generator above.
     int Random_TimerMix()
     {
-        constexpr uint32_t kTimer0Count = 0x10000000u;
         const uint32_t timer = port::readHardware32(kTimer0Count);
         const GuestPtr<uint32_t> mix{globals::timerMix};
         mix[1] += mix[0];
