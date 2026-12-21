@@ -12,6 +12,7 @@
 #include "render_native.h"
 
 #include "enhance.h"
+#include "render_geometry.h"
 #include "render_gs.h"
 #include "render_vif.h"
 #include "render_shaders.h"
@@ -1302,6 +1303,16 @@ namespace mm::render
             r.device = ps2x::host::device();
             if (r.device == nullptr)
                 return !(r.gpuFailed = true);
+            if (const char *fuzz = std::getenv("MMPC_GEOMETRY_FUZZ"))
+            {
+                // MMPC_GEOMETRY_FUZZ=<cases>[:<seed>]: the exact float check on this device, then the run ends (render_geometry.h)
+                char *end = nullptr;
+                const size_t cases = std::strtoull(fuzz, &end, 10);
+                const uint32_t seed = end != nullptr && *end == ':' ? static_cast<uint32_t>(std::strtoul(end + 1, nullptr, 10)) : 12345u;
+                const int status = geometry::floatFuzz(r.device, cases, seed);
+                std::cerr.flush();
+                std::_Exit(status);
+            }
             r.vertexShader = makeShader(r.device, SDL_GPU_SHADERSTAGE_VERTEX);
             r.pixelShader = makeShader(r.device, SDL_GPU_SHADERSTAGE_FRAGMENT);
             if (r.vertexShader == nullptr || r.pixelShader == nullptr)

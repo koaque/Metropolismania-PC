@@ -167,7 +167,7 @@ UNPACK with the write cycle, mask and row modes, the double buffer's TOP and TOP
 a microcode upload packet, so the VIF knows which program the next MPG loads; MSCAL and MSCNT then run the native version
 of that program, which hands its primitives to the renderer's GS as float vertices where the VU1 would have sent a
 fixed-point GIF packet. The math runs on the CPU for now, in the programs' own order, so the output can be checked against
-the real programs; moving it into shaders is a later step.
+the real programs; moving it into shaders, bit for bit, is under way (Geometry on the GPU, below).
 
 Each program is written from the microcode and checked with `MMPC_RENDER_VU1TEST=<folder>`, which replays captured runs
 (`.vu1r`, from `pipeline.py vu1-capture`) through the native program and compares its packets with the ones the real
@@ -205,6 +205,30 @@ reason); the terrain passes leave a skipped quad's slots in their output buffer 
 written) and set ADC by storing 0x8000 over a vertex's whole w word, so its F goes to 0; and the rain's ground pass
 multiplies its second and fourth corners' texture coordinates by the next corner's 1 / w, because its software pipelining
 issues those multiplies after the next DIV has landed (kept, as the game draws it).
+
+## Geometry on the GPU (GG, under way)
+
+The plan: the VU1 programs' per-vertex math done by compute shaders, with every result the same bit for bit as the CPU's,
+so the frame tests keep their exact hashes. The CPU's math is plain 32-bit IEEE floating point rounded toward zero (the
+programs, `runVuProgram`) or to nearest (the GS stage's conversions), each multiply and add a step of its own, tiny numbers
+kept. A GPU's own float unit rounds to nearest, may flush tiny numbers and divides inexactly, so the shaders do the
+arithmetic through `shaders/exact_float.hlsli`, in one of two ways:
+
+* compatible: whole-number arithmetic only, each result rounded by hand (after Berkeley SoftFloat 3): exact on any GPU;
+* fast: multiply, add and subtract on the card's float unit, then moved one step toward zero when the exact error term
+  (Knuth's TwoSum, Dekker's TwoProduct) shows it was rounded away; only for operands where every step of that is exact,
+  the rest (tiny and huge numbers, division, square root) the whole-number way.
+
+NaN results follow SSE (a NaN operand quieted, the first when both are; else 0xFFC00000).
+
+`MMPC_GEOMETRY_FUZZ=<cases>[:<seed>]` checks the operations on the GPU against SSE on the CPU: every operation (multiply,
+add, subtract and divide both ways of rounding, square root, integer conversions, comparisons, min and max), both ways,
+`cases` operand pairs of each of four kinds (any bits, everyday numbers, close pairs, tiny and huge ones) plus every pair
+of 42 special values; then the run ends, its exit status 0 when nothing differs. On the RX 6900 XT with 16,000,000 cases a
+kind, 2,176,059,976 results each on Direct3D 12 and on Vulkan, none different (2026-12-21). Two things found on the way:
+SDL's Direct3D 12 backend gives storage buffers raw views, so the shaders read them as byte-address buffers; and with
+DXC's SPIR-V optimizer the Vulkan driver computed products wrong (1 x 1 = 0), so Vulkan's compute shaders are compiled
+with `-O0` and the driver optimizes them itself.
 
 ## SMAA (N6)
 
