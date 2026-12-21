@@ -688,6 +688,9 @@ def write_play_bindings(path: Path) -> None:
 def cmd_stage(args: argparse.Namespace) -> None:
     # --play-only: stage the play build alone, without generated/ (a checkout with no recompile, e.g. a CI compile).
     play_only = getattr(args, "play_only", False)
+    # --release: without the VU1 programs compiled from the disc's microcode (work/vu1_aot/gen), so the build can be handed
+    # to others (package); the native renderer does not use them, the emulated one runs the same programs in the executor.
+    release = getattr(args, "release", False)
     runner = RUNTIME_TREE / "ps2xRuntime/src/runner"
     include = RUNTIME_TREE / "ps2xRuntime/include"
     staging = WORK / "runner_stage"
@@ -723,7 +726,7 @@ def cmd_stage(args: argparse.Namespace) -> None:
     for src in (WORK / "iop_aot").glob("*.cpp"):
         shutil.copy2(src, staging / f"zz_port_iop_aot_{src.name}")
     # The compiled VU1 programs (src/port/vu1aot_compiled.h): pipeline.py vu1-emit writes them from the game's microcode.
-    for src in VU1_GEN.glob("*.cpp"):
+    for src in ([] if release else VU1_GEN.glob("*.cpp")):
         shutil.copy2(src, staging / f"zz_port_vu1aot_gen_{src.name}")
     # The native renderer (plan N, docs/RENDERER.md): its sources, and its shaders compiled into render_shaders.h.
     for src in (ROOT / "src/render").glob("*"):
@@ -1009,6 +1012,14 @@ def cmd_package(args: argparse.Namespace) -> None:
     runner, launcher = built / "ps2EntryRunner.exe", built / "launcher.exe"
     if not runner.exists() or not launcher.exists():
         sys.exit("the play build is missing; run: pipeline.py build --play")
+    # nothing made from the disc may be in it either: the VU1 programs compiled from its microcode stay out (stage --release)
+    from_disc = sorted(PLAY_RUNNER.glob("zz_port_vu1aot_gen_*.cpp"))
+    if from_disc:
+        sys.exit(f"the play build holds {len(from_disc)} VU1 programs compiled from the disc; run: pipeline.py stage --play-only "
+                 "--release, then build --play")
+    newest = max(f.stat().st_mtime for f in PLAY_RUNNER.rglob("*") if f.is_file())
+    if runner.stat().st_mtime < newest:
+        sys.exit("the play build is older than its staged sources; run: pipeline.py build --play")
     if PACKAGE.exists():
         if (PACKAGE / "original").exists():
             sys.exit(f"{PACKAGE} has been played from (it holds original/, with saves): move it away first")
@@ -1048,7 +1059,9 @@ def cmd_package(args: argparse.Namespace) -> None:
     for source in sorted((ROOT / "tools/package_licenses").glob("*.txt")):
         shutil.copy2(source, licences)
     commit = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
-    (PACKAGE / "README.txt").write_text(PACKAGE_README.format(commit=commit), encoding="utf-8", newline="\r\n")
+    version = getattr(args, "version", "") or ""
+    (PACKAGE / "README.txt").write_text(PACKAGE_README.format(commit=commit, version=f" {version}" if version else ""),
+                                        encoding="utf-8", newline="\r\n")
 
     # nothing of the game may be in it: no file of the disc by name or by content
     if ORIGINAL.is_dir():
@@ -1060,14 +1073,15 @@ def cmd_package(args: argparse.Namespace) -> None:
     files = [p for p in sorted(PACKAGE.rglob("*")) if p.is_file()]
     log(f"{PACKAGE}: {len(files)} files, {sum(p.stat().st_size for p in files) / 1e6:.0f} MB, {len(taken)} libraries, no game files")
     if args.zip:
-        archive = PACKAGE.with_name(f"Metropolismania-PC-{commit[:7]}.zip")
+        # the system and processor in the name: launchers (Quiver) pick a release's file for a PC by it
+        archive = PACKAGE.with_name(f"Metropolismania-PC-{version or commit[:7]}-windows-x64.zip")
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
             for p in files:
                 z.write(p, p.relative_to(PACKAGE.parent))
         log(f"{archive}: {archive.stat().st_size / 1e6:.0f} MB")
 
 
-PACKAGE_README = """Metropolismania PC
+PACKAGE_README = """Metropolismania PC{version}
 https://github.com/koaque/Metropolismania-PC (source of this build: commit {commit})
 
 You need your own Metropolismania disc, the North American release (SLUS-20377), as a disc image:
@@ -1337,6 +1351,8 @@ def main() -> int:
     sub.add_parser("recompile").set_defaults(func=cmd_recompile)
     p = sub.add_parser("stage")
     p.add_argument("--play-only", action="store_true", help="stage only the play build (no generated/ needed)")
+    p.add_argument("--release", action="store_true",
+                   help="leave out the VU1 programs compiled from the disc (work/vu1_aot/gen): a build to hand out (package)")
     p.set_defaults(func=cmd_stage)
     p = sub.add_parser("build")
     p.add_argument("--play", action="store_true", help="build the play build: the ported game without generated code (build/play)")
@@ -1392,6 +1408,7 @@ def main() -> int:
     p.set_defaults(func=cmd_vu1_capture)
     p = sub.add_parser("package", help="a ready-to-run folder from the play build, without game files (dist/)")
     p.add_argument("--zip", action="store_true", help="also pack it as a zip")
+    p.add_argument("--version", default="", help="a release's version (e.g. v0.1.0): in README.txt and the zip's name")
     p.set_defaults(func=cmd_package)
     p = sub.add_parser("vu1-test", help="replay work/vu1_aot/records through the VU1 interpreter and compare")
     p.add_argument("--repeat", type=int, default=20, help="runs of every record (only the first is compared), for a steadier speed figure")

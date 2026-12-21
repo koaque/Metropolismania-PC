@@ -8,7 +8,7 @@
 > This repository contains **no game files**: no disc image, executable, IOP modules, movies, textures or BIOS, and none of the code generated from them. You need **your own copy** of Metropolismania for the PS2 (USA, SLUS-20377).
 
 > [!WARNING]
-> Experimental. Test runs reach every stage and the ending, but nobody has played the port through by hand yet, and there is no ready-made download: you build it from source with your own disc. See [docs/STATUS.md](docs/STATUS.md).
+> Experimental. Test runs reach every stage and the ending, but nobody has played the port through by hand yet. A Windows build is on the [Releases](https://github.com/koaque/Metropolismania-PC/releases) page; it needs your own disc image, which its launcher copies the game's files from on first start. See [docs/STATUS.md](docs/STATUS.md).
 
 ## The game
 
@@ -86,6 +86,10 @@ The starting point is a static recompilation made with [PS2Recomp](https://githu
 - [docs/BUILDING.md](docs/BUILDING.md): building on Linux.
 - [src/port/README.md](src/port/README.md): how the readable port and its tests work.
 
+## Download (Windows)
+
+The [Releases](https://github.com/koaque/Metropolismania-PC/releases) page has a build that runs without the build tools. Unzip it somewhere you can write to (not Program Files), start `Metropolismania PC.exe` and choose your own disc image (a .cue with its .bin, or an .iso); the launcher copies the game's files from it once, then Launch starts the game. It needs Windows 10 (version 1903) or later, a 64-bit processor with AVX2 and a graphics card with Direct3D 12 or Vulkan. No game files are included.
+
 ## Requirements (Windows; for Linux see [docs/BUILDING.md](docs/BUILDING.md))
 
 - Your own Metropolismania disc dump (USA, SLUS-20377, disc VER 1.02), as BIN/CUE or ISO.
@@ -113,7 +117,8 @@ python tools/pipeline.py build --play                    # build/play: the game 
 python tools/pipeline.py play                            # play, with the settings in settings.ini
 ```
 
-`python tools/pipeline.py package --zip` then makes a folder that runs on a PC without the build tools (`dist/`): the game,
+For a build to hand to others, stage with `stage --play-only --release` (it leaves out the VU1 programs compiled from your
+disc) and build again; `python tools/pipeline.py package --zip` then makes a folder that runs on a PC without the build tools (`dist/`): the game,
 its launcher as `Metropolismania PC.exe`, the libraries and their licences, and no game files. On first start the launcher
 asks for the player's own disc image (.cue, .bin or .iso) and copies the game's files from it.
 
@@ -209,7 +214,7 @@ This is a fan preservation project. It is not affiliated with or endorsed by Ind
 > このリポジトリには**ゲームのファイルは一切含まれていません**。ディスクイメージ、実行ファイル、IOPモジュール、ムービー、テクスチャ、BIOS、およびそれらから生成されたコードも含みません。PS2版のMetropolismania(北米版、SLUS-20377)を**ご自身でお持ちである必要があります**。
 
 > [!WARNING]
-> 実験的なプロジェクトです。テスト実行では全ステージとエンディングまで到達していますが、手で最後まで遊んだ確認はまだなく、すぐに使える配布版もありません。ご自身のディスクを使ってソースからビルドする必要があります。詳しくは [docs/STATUS.md](docs/STATUS.md) を参照してください。
+> 実験的なプロジェクトです。テスト実行では全ステージとエンディングまで到達していますが、手で最後まで遊んだ確認はまだありません。Windows版は[Releases](https://github.com/koaque/Metropolismania-PC/releases)ページにあります。ご自身のディスクイメージが必要で、初回起動時にランチャーがそこからゲームのファイルをコピーします。詳しくは [docs/STATUS.md](docs/STATUS.md) を参照してください。
 
 ### このゲームについて
 
@@ -287,6 +292,10 @@ This is a fan preservation project. It is not affiliated with or endorsed by Ind
 - [docs/BUILDING.md](docs/BUILDING.md): Linuxでのビルド方法(英語)。
 - [src/port/README.md](src/port/README.md): 読みやすい移植版とそのテストの仕組み。
 
+### ダウンロード(Windows)
+
+[Releases](https://github.com/koaque/Metropolismania-PC/releases)ページに、ビルドツールなしで動く版があります。書き込みのできる場所(Program Files以外)に展開し、`Metropolismania PC.exe` を起動して、ご自身のディスクイメージ(.cueと.bin、または.iso)を選んでください。ランチャーが一度だけゲームのファイルをコピーし、Launchでゲームが始まります。Windows 10(バージョン1903)以降、AVX2対応の64ビットプロセッサ、Direct3D 12またはVulkan対応のグラフィックカードが必要です。ゲームのファイルは含まれていません。
+
 ### 必要なもの(Windows。Linuxは [docs/BUILDING.md](docs/BUILDING.md))
 
 - ご自身のMetropolismaniaのディスクダンプ(北米版、SLUS-20377、ディスクVER 1.02)。BIN/CUEまたはISO。
@@ -314,7 +323,7 @@ python tools/pipeline.py build --play                    # build/play: the game 
 python tools/pipeline.py play                            # play, with the settings in settings.ini
 ```
 
-続けて `python tools/pipeline.py package --zip` を実行すると、ビルドツールのないPCでも動くフォルダ(`dist/`)ができます。ゲーム、`Metropolismania PC.exe` という名前のランチャー、ライブラリとそのライセンスが入り、ゲームのファイルは含みません。初回起動時にランチャーがプレイヤー自身のディスクイメージ(.cue、.bin、.iso)を求め、そこからゲームのファイルをコピーします。
+他の人に渡すビルドは、`stage --play-only --release`(ディスクからコンパイルしたVU1プログラムを含めません)でステージしてビルドし直します。続けて `python tools/pipeline.py package --zip` を実行すると、ビルドツールのないPCでも動くフォルダ(`dist/`)ができます。ゲーム、`Metropolismania PC.exe` という名前のランチャー、ライブラリとそのライセンスが入り、ゲームのファイルは含みません。初回起動時にランチャーがプレイヤー自身のディスクイメージ(.cue、.bin、.iso)を求め、そこからゲームのファイルをコピーします。
 
 ### 移植版の開発には
 
@@ -402,7 +411,7 @@ PCSX2からセーブデータをコピーするには `python tools/mc_extract.p
 
 ## Summary, FAQ and search keywords
 
-Last updated: 2026-12-20.
+Last updated: 2026-12-21.
 
 **At a glance**
 
@@ -411,7 +420,7 @@ Last updated: 2026-12-20.
 - **Supported version:** the USA disc only (SLUS-20377, disc VER 1.02). Every address in the project is specific to that build.
 - **How:** a static recompilation made with PS2Recomp kept the game running while a hand-written, readable C++ port replaced it function by function. Differential tests check the rewritten functions against the original, and the build meant for playing is the port alone.
 - **State:** boots, plays its movies, music and sound, loads saves and runs the city at 60 frames a second with its native renderer; all 1,481 game functions are rewritten and 1,476 of them verified. Every stage and the ending have been reached in test runs (with the game's own developer stage skip), running the same as the original code; nobody has played it through by hand yet.
-- **Platform and license:** Windows (MSVC); the play build also compiles on Linux (gcc, clang), not played there yet; GNU GPL v3. No game files are included: you need your own disc.
+- **Platform and license:** Windows (MSVC), with a ready-to-run build on the [Releases](https://github.com/koaque/Metropolismania-PC/releases) page; the play build also compiles on Linux (gcc, clang), not played there yet; GNU GPL v3. No game files are included: you need your own disc.
 
 ### What is Metropolismania?
 
@@ -419,7 +428,7 @@ Metropolismania is a 2001 PlayStation 2 city builder by Indi, released in Japan 
 
 ### Can I play Metropolismania on PC?
 
-Yes, if you build the port from source with your own disc: it runs natively on Windows at 60 frames a second, and test runs have reached all 25 stages and the ending. It is still experimental, though. Nobody has played it through by hand yet, and there is no ready-made download, so for a dependable playthrough the PCSX2 emulator, which runs the game well, is the safer choice for now.
+Yes, with your own disc: download the Windows build from the [Releases](https://github.com/koaque/Metropolismania-PC/releases) page, or build the port from source. It runs natively on Windows at 60 frames a second, and test runs have reached all 25 stages and the ending. It is still experimental, though. Nobody has played it through by hand yet, so for a dependable playthrough the PCSX2 emulator, which runs the game well, is the safer choice for now.
 
 ### Is Metropolismania PC an emulator?
 
@@ -447,7 +456,7 @@ Translating a program's machine code into source code for another platform ahead
 
 ### Is there a widescreen or HD version?
 
-Yes, in this port, which you build yourself (there is no release to download yet). Its native renderer, the default, draws the whole game at any multiple of 640x448 (4K and above), without interlacing, at a steady 59.94 frames a second. Widescreen (16:9 or wider, with the HUD kept at its proportions), a longer view distance and in-between pictures for displays of 90 Hz or more are settings, and so are mouse look and the keys and controller buttons ([docs/SETTINGS.md](docs/SETTINGS.md), [docs/RENDERER.md](docs/RENDERER.md)). For PCSX2 there is a 16:9 patch for the game.
+Yes, in this port (a Windows build is on the [Releases](https://github.com/koaque/Metropolismania-PC/releases) page; it needs your own disc). Its native renderer, the default, draws the whole game at any multiple of 640x448 (4K and above), without interlacing, at a steady 59.94 frames a second. Widescreen (16:9 or wider, with the HUD kept at its proportions), a longer view distance and in-between pictures for displays of 90 Hz or more are settings, and so are mouse look and the keys and controller buttons ([docs/SETTINGS.md](docs/SETTINGS.md), [docs/RENDERER.md](docs/RENDERER.md)). For PCSX2 there is a 16:9 patch for the game.
 
 ### Who made Metropolismania?
 
@@ -464,7 +473,7 @@ Indi developed it (Indi Software, as its title screen credits it). Media Factory
 - **対応バージョン:** 北米版のディスクのみ(SLUS-20377、ディスクVER 1.02)。プロジェクト内のアドレスはすべてこのビルド専用です。
 - **方法:** PS2Recompによる静的再コンパイルでゲームを動かし続けながら、手で書いた読みやすいC++の移植で関数ごとに置き換えました。書き直した関数は差分テストで元のコードと照合し、遊ぶためのビルドはこの移植だけでできています。
 - **現状:** 起動し、ムービー、音楽、効果音を再生し、セーブデータを読み込み、ネイティブレンダラーで街を毎秒60フレームで動かします。ゲームの1,481関数すべてを書き直し、うち1,476関数を検証済みです。テスト実行では(ゲーム自身の開発用ステージスキップを使って)すべてのステージとエンディングまで進み、元のコードと同じに動いています。手で最後まで遊んだ確認はまだです。
-- **対応環境とライセンス:** Windows(MSVC)。プレイビルドはLinux(gcc、clang)でもコンパイルできます(Linuxでのプレイは未確認)。GNU GPL v3。ゲームのファイルは含まれていません。ご自身のディスクが必要です。
+- **対応環境とライセンス:** Windows(MSVC)。すぐに動くWindows版を[Releases](https://github.com/koaque/Metropolismania-PC/releases)ページで配布しています。プレイビルドはLinux(gcc、clang)でもコンパイルできます(Linuxでのプレイは未確認)。GNU GPL v3。ゲームのファイルは含まれていません。ご自身のディスクが必要です。
 
 #### 街ingメーカーとはどんなゲームですか?
 
@@ -472,7 +481,7 @@ Indiが開発し、2001年にPlayStation 2で発売された街づくりゲー�
 
 #### 街ingメーカーをPCで遊べますか?
 
-はい。ご自身の北米版ディスクを使ってソースからビルドすれば、Windowsでネイティブに毎秒60フレームで動きます。テスト実行では全25ステージとエンディングまで到達しています。ただし、まだ実験的な段階です。手で最後まで遊んだ確認はなく、すぐに使える配布版もないため、安定して最後まで遊びたい場合は、今のところ問題なく動作するエミュレータのPCSX2が確実です。
+はい。ご自身の北米版ディスクがあれば、[Releases](https://github.com/koaque/Metropolismania-PC/releases)ページのWindows版をダウンロードするか、ソースからビルドして遊べます。Windowsでネイティブに毎秒60フレームで動き、テスト実行では全25ステージとエンディングまで到達しています。ただし、まだ実験的な段階です。手で最後まで遊んだ確認はないため、安定して最後まで遊びたい場合は、今のところ問題なく動作するエミュレータのPCSX2が確実です。
 
 #### エミュレータですか?
 
@@ -500,7 +509,7 @@ PCSX2はゲーム機全体をエミュレートし、元のディスクをその
 
 #### ワイドスクリーンやHD版はありますか?
 
-はい。この移植で使えます(配布版はまだないため、ご自身でビルドしてください)。既定のネイティブレンダラーは、ゲーム全体を640x448の任意の整数倍(4K以上も可)で、インターレースなしで、毎秒59.94フレームで安定して描画します。ワイドスクリーン(16:9以上、HUDは元の比率のまま)、PS2より遠くまでの描画、90 Hz以上のディスプレイ向けの中間フレームは設定で選べます。マウスによる視点操作、キーとコントローラーのボタンの割り当ても設定できます([docs/SETTINGS.md](docs/SETTINGS.md)、[docs/RENDERER.md](docs/RENDERER.md))。PCSX2にも、このゲーム用の16:9パッチがあります。
+はい。この移植で使えます(Windows版は[Releases](https://github.com/koaque/Metropolismania-PC/releases)ページにあります。ご自身のディスクが必要です)。既定のネイティブレンダラーは、ゲーム全体を640x448の任意の整数倍(4K以上も可)で、インターレースなしで、毎秒59.94フレームで安定して描画します。ワイドスクリーン(16:9以上、HUDは元の比率のまま)、PS2より遠くまでの描画、90 Hz以上のディスプレイ向けの中間フレームは設定で選べます。マウスによる視点操作、キーとコントローラーのボタンの割り当ても設定できます([docs/SETTINGS.md](docs/SETTINGS.md)、[docs/RENDERER.md](docs/RENDERER.md))。PCSX2にも、このゲーム用の16:9パッチがあります。
 
 #### 誰が作ったゲームですか?
 
