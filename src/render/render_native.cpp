@@ -15,6 +15,7 @@
 #include "enhance.h"
 #include "render_geometry.h"
 #include "render_gs.h"
+#include "render_mesh.h"
 #include "render_vif.h"
 #include "render_shaders.h"
 #include "smaa_area_tex.h"   // SMAA's precomputed tables (iryoku/smaa, MIT)
@@ -114,6 +115,7 @@ namespace mm::render
             Vif1::PartCounts betweenParts;
             // the strips put off in the frame, the in-between run's apart (GG, render_geometry.h)
             std::vector<std::unique_ptr<StripBlock>> blocks, betweenBlocks;
+            std::vector<std::shared_ptr<const Mesh>> meshes; // EndFrame: those the frame's transfers have marks of
             bool betweenNext = true; // and whether the frames after this one get in-between vertices (betweenFrameEnd)
         };
 
@@ -212,6 +214,7 @@ namespace mm::render
             };
             std::atomic<Geometry> geometry{Geometry::Auto};
             StripStore strips, betweenStrips;
+            MeshCache meshes; // the game thread's
             std::atomic<bool> putOff{false};
             enum class GeometryStep // auto's (stepGeometry)
             {
@@ -369,8 +372,10 @@ namespace mm::render
         // MMPC_EXTRAS_STATS: the extras pass's batches taken and spliced into frames, for its stat line (takeExtras)
         std::atomic<uint64_t> s_extrasTaken{0}, s_extrasTakenBytes{0}, s_extrasSpliced{0};
 
+        // `meshes`: a mesh it calls that the cache has gets a mark (render_vif.h kMeshMark) in place of its data.
         void walkChain(const uint8_t *rdram, uint32_t tadr, bool tagTransfer, std::vector<uint8_t> &out,
-                       std::map<uint32_t, uint32_t> *programCalls = nullptr, std::vector<uint8_t> *spliceAtHud = nullptr)
+                       std::map<uint32_t, uint32_t> *programCalls = nullptr, std::vector<uint8_t> *spliceAtHud = nullptr,
+                       MeshCache *meshes = nullptr)
         {
             uint32_t address = tadr & 0x7FFFFFF0u;
             const bool marked = tagTransfer && port::enhance::frameListMarked();
@@ -462,6 +467,16 @@ namespace mm::render
                         ++(*programCalls)[tagAddress];
                     if (depth >= 2)
                         return;
+                    if (const Mesh *mesh = meshes != nullptr && tagTransfer ? meshes->find(tagAddress) : nullptr; mesh != nullptr)
+                    {
+                        uint8_t mark[16] = {};
+                        const uint32_t code = kMeshMark << 16;
+                        std::memcpy(mark, &code, sizeof(code));
+                        std::memcpy(mark + 8, &mesh, sizeof(mesh));
+                        out.insert(out.end(), mark, mark + sizeof(mark));
+                        address = after;
+                        break;
+                    }
                     stack[depth++] = after;
                     address = tagAddress;
                     break;
@@ -485,6 +500,7 @@ namespace mm::render
                 r.betweenStrips.giveBack(std::move(frame.betweenBlocks));
             frame.strips.clear();
             frame.stripVertices = frame.stripTriangles = 0;
+            frame.meshes.clear();
         }
 
         // The textures waiting for the window thread that only frames gone undrawn used: let go once there is much of them, and
@@ -520,6 +536,7 @@ namespace mm::render
         {
             r.gs.frame().blocks = std::move(end.blocks);
             r.gs.frame().betweenBlocks = std::move(end.betweenBlocks);
+            r.gs.frame().meshes = std::move(end.meshes);
             Frame frame = r.gs.takeFrame(end.wide);
             // MMPC_HIGH_REFRESH: an in-between frame only when something moved (else it would be the frame again)
             frame.between = end.betweenMoved && frame.betweenVertices.size() == frame.vertices.size();
@@ -940,7 +957,7 @@ namespace mm::render
                 }
                 size_t vertices = 0;
                 for (const VuPacket &packet : packets) // a strip put off counts for its share of the GS side's time
-                    vertices += packet.vertices.size() + (packet.strip != nullptr ? 8u : 0u);
+                    vertices += packet.vertices.size() + (packet.strip != nullptr ? 8u : 0u) + (packet.mesh != nullptr ? 4u * packet.mesh->batches.size() : 0u);
                 StreamEvent event;
                 event.kind = StreamEvent::Kind::VuPackets;
                 event.index = static_cast<uint32_t>(m_r.chunk.lists.size());
@@ -1207,6 +1224,17 @@ namespace mm::render
             r.gameSeconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
         }
 
+        // The mesh cache for the transfer about to be copied, while the strips go to the GPU (only then does a mesh drawn whole
+        // save anything), and unless MMPC_MESH_CACHE=0 (to compare with).
+        MeshCache *meshesFor(Renderer &r)
+        {
+            static const bool s_on = [] {
+                const char *v = std::getenv("MMPC_MESH_CACHE");
+                return v == nullptr || v[0] != '0';
+            }();
+            return s_on && r.putOff.load(std::memory_order_acquire) && r.meshes.begin(r.runtime->memory().getRDRAM()) ? &r.meshes : nullptr;
+        }
+
         void handleDmaStart(Renderer &r, uint32_t channel, uint32_t chcr, uint32_t madr, uint32_t qwc, uint32_t tadr)
         {
             const uint8_t *rdram = r.runtime->memory().getRDRAM();
@@ -1221,7 +1249,11 @@ namespace mm::render
             if (vsync != r.lastVsync)
             {
                 if (vsync > r.frameListVsync + 2u)
-                    queueWork(r, newWork(r, Work::Kind::EndFrameIfDrawn));
+                {
+                    Work end = newWork(r, Work::Kind::EndFrameIfDrawn);
+                    end.meshes = r.meshes.takeUsed();
+                    queueWork(r, std::move(end));
+                }
                 r.lastVsync = vsync;
             }
             const bool vif1 = channel == 0x10009000u;
@@ -1231,7 +1263,7 @@ namespace mm::render
             Work item = newWork(r, vif1 ? Work::Kind::Vif : Work::Kind::Gif);
             if (chainMode)
                 walkChain(rdram, tadr, vif1 && ((chcr >> 6) & 1) != 0, item.data, vif1 ? &r.programCalls : nullptr,
-                          frameChain ? &r.pendingExtras : nullptr);
+                          frameChain ? &r.pendingExtras : nullptr, vif1 ? meshesFor(r) : nullptr);
             else if ((madr & kRamMask) + qwc * 16u <= 0x02000000u)
                 item.data.assign(rdram + (madr & kRamMask), rdram + (madr & kRamMask) + qwc * 16u);
             if (frameChain)
@@ -1257,6 +1289,7 @@ namespace mm::render
             end.gameSeconds = r.gameSeconds;
             r.gifTransfers = r.otherVifTransfers = 0;
             r.gameSeconds = 0.0;
+            end.meshes = r.meshes.takeUsed();
             queueWork(r, std::move(end));
             r.frameListVsync = vsync;
             if (r.mode == Mode::Side) // F2 switches the picture shown
@@ -2806,7 +2839,7 @@ namespace mm::render
         if (r.mode == Mode::Off)
             return;
         const size_t before = r.pendingExtras.size();
-        walkChain(r.runtime->memory().getRDRAM(), tagAddress, true, r.pendingExtras);
+        walkChain(r.runtime->memory().getRDRAM(), tagAddress, true, r.pendingExtras, nullptr, nullptr, meshesFor(r));
         s_extrasTakenBytes.fetch_add(r.pendingExtras.size() - before, std::memory_order_relaxed);
         static const bool s_stats = [] {
             const char *v = std::getenv("MMPC_EXTRAS_STATS");

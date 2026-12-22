@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <iostream>
 
@@ -33,7 +34,7 @@ namespace mm::render
     void Vif1::run(const uint8_t *data, size_t size)
     {
         codes(data, size);
-        m_late.settle(m_memory);
+        settleLate();
     }
 
     void Vif1::codes(const uint8_t *data, size_t size)
@@ -55,6 +56,15 @@ namespace mm::render
             case 0x00: // NOP, or the walker's mark of a program upload
                 if (num == kProgramMarkLow)
                     m_markLow = imm;
+                else if (num == kMeshMark)
+                {
+                    if (pos + 12 > size)
+                        return;
+                    const Mesh *kept;
+                    std::memcpy(&kept, data + pos + 4, sizeof(kept));
+                    pos += 12;
+                    mesh(*kept);
+                }
                 else if (num == kProgramMarkHigh)
                     m_pending = (imm << 16) | m_markLow;
                 else if (num == kPartMarkLow)
@@ -128,6 +138,61 @@ namespace mm::render
         }
     }
 
+    // The UNPACKs put off done now. MMPC_MESH_VERIFY=1: every one of them in order as well, on a copy, and the two compared.
+    void Vif1::settleLate()
+    {
+        static const bool s_verify = [] {
+            const char *v = std::getenv("MMPC_MESH_VERIFY");
+            return v != nullptr && v[0] == '1';
+        }();
+        if (!s_verify || m_late.empty())
+        {
+            m_late.settle(m_memory);
+            return;
+        }
+        static std::atomic<uint64_t> s_settled{0}, s_differ{0};
+        VuMemory all = m_memory;
+        m_late.settleAll(all);
+        m_late.settle(m_memory);
+        if (std::memcmp(all.words, m_memory.words, sizeof(all.words)) != 0 && ++s_differ <= 10)
+            std::cerr << "[render] mesh verify: VU1 memory is not what every UNPACK in turn leaves" << std::endl;
+        if (++s_settled % 20000u == 0u)
+            std::cerr << "[render] mesh verify: VU1 memory settled " << s_settled << " times, " << s_differ << " different" << std::endl;
+    }
+
+    // A mesh from its own copy: as one run of the loaded program when that can take it whole (VuProgram::mesh), else its VIF codes
+    // one by one. Either way VIF1 is left as the codes leave it.
+    void Vif1::mesh(const Mesh &mesh)
+    {
+        VuProgram *program = nativeProgram(m_program, m_set);
+        const LateUnpacks::Buffers buffers{m_tops, m_base, m_ofst, m_dbf};
+        if (program != nullptr && m_store != nullptr && m_mode == 0 && buffers.high() + 2u + 4u * mesh.most <= kVuQwords &&
+            program->leavesLate(buffers.low()))
+        {
+            if (!m_late.empty() && !program->leavesLate(m_late.low()))
+                settleLate();
+            VuPacketList &packets = m_out->packetsForRun();
+            packets.clear();
+            packets.setStore(m_store);
+            packets.setLate(nullptr);
+            if (program->mesh(m_memory, mesh, packets))
+            {
+                m_late.add(mesh, buffers);
+                const auto batches = static_cast<uint32_t>(mesh.batches.size());
+                m_tops = buffers.top(batches); // where the next batch would go
+                m_dbf = m_dbf != ((batches & 1u) != 0);
+                m_cl = mesh.cl, m_wl = mesh.wl;
+                if (mesh.setsMask)
+                    m_mask = mesh.mask;
+                if (mesh.setsRow)
+                    std::copy(std::begin(mesh.row), std::end(mesh.row), std::begin(m_row));
+                m_out->vuPackets(packets);
+                return;
+            }
+        }
+        codes(mesh.stream.data(), mesh.stream.size());
+    }
+
     // One UNPACK: returns the bytes of data it takes. As the runtime's VIF1 does it: with CL >= WL, WL vectors written of
     // every CL; with CL < WL, CL vectors of every WL from the data and the rest filled (from ROW, or as the mask says).
     size_t Vif1::unpack(uint32_t code, const uint8_t *data, size_t available)
@@ -153,7 +218,7 @@ namespace mm::render
         const uint32_t past = address + (cl >= wl ? (count - 1) / wl * cl + (count - 1) % wl : count - 1); // the last qword it writes
         const bool late = m_store != nullptr && !v45 && cl == 4 && wl == 1;
         if (!late && !m_late.empty() && (past >= kVuQwords || m_late.touches(address, past)))
-            m_late.settle(m_memory);
+            settleLate();
 
         // The common case, without a write mask or the row modes and with a write cycle the same as the read one: each vector
         // whole into the next qword (V4-32 a plain copy), as the general loop below would write it.
@@ -221,7 +286,7 @@ namespace mm::render
             return bytes;
         }
         if (late && !m_late.empty())
-            m_late.settle(m_memory);
+            settleLate();
         unpack::general(job, vn, vl, m_mode);
         if (m_adjustCamera && address == 0 && count >= 8)
             adjustWorldCamera(count);
@@ -384,7 +449,7 @@ namespace mm::render
         packets.clear();
         packets.setStore(m_store);
         if (!m_late.empty() && !program->leavesLate(m_late.low()))
-            m_late.settle(m_memory);
+            settleLate();
         packets.setLate(m_late.empty() ? nullptr : &m_late);
         runVuProgram(*program, m_memory, entry, top, itop, packets);
         m_out->vuPackets(packets);

@@ -2,6 +2,7 @@
 
 #include "render_geometry.h"
 
+#include "render_mesh.h"
 #include "render_shaders.h"
 
 #include <SDL3/SDL.h>
@@ -13,6 +14,7 @@
 #include <iostream>
 #include <random>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #if defined(_M_X64) || defined(__x86_64__)
@@ -269,9 +271,10 @@ namespace mm::render::geometry
             uint32_t constants, batch, between, countFlags; // the flags from bit 16
             uint32_t first, firstTriangle;
             float ofx, ofy;
+            uint32_t packedQ, unused[3];
         };
         constexpr uint32_t kFlat = 4; // beside StripJob's flags
-        static_assert(sizeof(StripRow) == 32, "the shader's layout");
+        static_assert(sizeof(StripRow) == 48, "the shader's layout");
         constexpr uint32_t kNone = ~0u;
         constexpr uint32_t kGroup = 64;  // vertices a group of the shader takes
         constexpr uint32_t kOverlap = 4; // and how many of a strip's next group are the last of the one before
@@ -283,15 +286,15 @@ namespace mm::render::geometry
     {
         m_device = device;
         m_pipeline = way == Way::Fast
-                         ? makeCompute(device, kStripsFastCsDxil, sizeof(kStripsFastCsDxil), kStripsFastCsSpirv, sizeof(kStripsFastCsSpirv), 1, 3, 1, kGroup)
+                         ? makeCompute(device, kStripsFastCsDxil, sizeof(kStripsFastCsDxil), kStripsFastCsSpirv, sizeof(kStripsFastCsSpirv), 2, 3, 1, kGroup)
                          : makeCompute(device, kStripsCompatibleCsDxil, sizeof(kStripsCompatibleCsDxil), kStripsCompatibleCsSpirv,
-                                       sizeof(kStripsCompatibleCsSpirv), 1, 3, 1, kGroup);
+                                       sizeof(kStripsCompatibleCsSpirv), 2, 3, 1, kGroup);
         return m_pipeline != nullptr;
     }
 
     void StripRunner::release()
     {
-        for (Buffer *b : {&m_input, &m_vertices, &m_indices, &m_between})
+        for (Buffer *b : {&m_input, &m_vertices, &m_indices, &m_between, &m_meshes})
         {
             if (b->buffer != nullptr)
                 SDL_ReleaseGPUBuffer(m_device, b->buffer);
@@ -304,6 +307,8 @@ namespace mm::render::geometry
         m_upload = nullptr;
         m_uploadSize = 0;
         m_pipeline = nullptr;
+        m_meshesUsed = 0;
+        m_meshAt.clear();
     }
 
     // Released buffers live on until the GPU is done with them (SDL_ReleaseGPUBuffer).
@@ -321,11 +326,54 @@ namespace mm::render::geometry
         return b.buffer != nullptr;
     }
 
+    // A place in the mesh buffer for every mesh the frame draws; m_newMeshes: those whose vertices have yet to go there.
+    bool StripRunner::placeMeshes(const Frame &frame)
+    {
+        for (int tries = 0; tries < 2; ++tries)
+        {
+            m_newMeshes.clear();
+            const Mesh *last = nullptr;
+            for (const FrameStrip &strip : frame.strips)
+            {
+                if (strip.mesh == nullptr || strip.mesh == last)
+                    continue;
+                last = strip.mesh;
+                if (const auto [at, fresh] = m_meshAt.try_emplace(last->id, m_meshesUsed); fresh)
+                {
+                    m_meshesUsed += static_cast<uint32_t>(last->vertices.size());
+                    m_newMeshes.push_back(last);
+                }
+            }
+            if (m_meshes.buffer != nullptr && m_meshesUsed <= m_meshes.size)
+                return true;
+            // full: started anew with this frame's, in a buffer with as much room again for others
+            uint32_t all = 0;
+            std::unordered_set<uint64_t> counted;
+            for (const FrameStrip &strip : frame.strips)
+                if (strip.mesh != nullptr && counted.insert(strip.mesh->id).second)
+                    all += static_cast<uint32_t>(strip.mesh->vertices.size());
+            m_meshAt.clear();
+            m_meshesUsed = 0;
+            SDL_GPUBufferCreateInfo info{};
+            info.usage = SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ;
+            info.size = std::max({all * 2u, m_meshes.size, 32u << 20});
+            const Buffer bigger{SDL_CreateGPUBuffer(m_device, &info), info.size};
+            if (bigger.buffer == nullptr)
+                return false;
+            if (m_meshes.buffer != nullptr) // it lives on until the GPU is done with it
+                SDL_ReleaseGPUBuffer(m_device, m_meshes.buffer);
+            m_meshes = bigger;
+        }
+        return false;
+    }
+
     bool StripRunner::record(SDL_GPUCommandBuffer *commands, const Frame &frame, bool between)
     {
         if (m_pipeline == nullptr || frame.strips.empty())
             return false;
-        // the input: the blocks as they are, the rows, the groups
+        if (!placeMeshes(frame))
+            return false;
+        // the input: the blocks as they are, the rows, the groups, and vertices on their way to the mesh buffer
         uint32_t size = 0;
         const auto placeBlocks = [&size](const std::vector<std::unique_ptr<StripBlock>> &blocks, std::vector<uint32_t> &at) {
             at.clear();
@@ -342,8 +390,11 @@ namespace mm::render::geometry
         const uint32_t groupsAt = size;
         uint32_t groups = 0;
         for (const FrameStrip &strip : frame.strips)
-            groups += groupsFor(strip.job->count);
+            groups += groupsFor(strip.source().count);
         size += groups * 8u;
+        const uint32_t inputSize = size, meshesAt = size = (size + 15u) & ~15u;
+        for (const Mesh *mesh : m_newMeshes)
+            size += static_cast<uint32_t>(mesh->vertices.size());
         if (size > m_uploadSize || m_upload == nullptr)
         {
             if (m_upload != nullptr)
@@ -355,7 +406,7 @@ namespace mm::render::geometry
         }
         constexpr uint32_t kWritten = SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE;
         const uint32_t vertexBytes = frame.stripVertices * static_cast<uint32_t>(sizeof(Vertex));
-        if (m_upload == nullptr || !grow(m_input, size, SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ) ||
+        if (m_upload == nullptr || !grow(m_input, inputSize, SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ) ||
             !grow(m_vertices, vertexBytes, SDL_GPU_BUFFERUSAGE_VERTEX | kWritten) ||
             !grow(m_indices, frame.stripTriangles * 12u, SDL_GPU_BUFFERUSAGE_INDEX | kWritten) ||
             !grow(m_between, between ? vertexBytes : 32u, SDL_GPU_BUFFERUSAGE_VERTEX | kWritten)) // bound whether used or not
@@ -369,32 +420,56 @@ namespace mm::render::geometry
             std::memcpy(mapped + m_betweenBlockAt[i], frame.betweenBlocks[i]->data(), frame.betweenBlocks[i]->used);
         auto *rows = reinterpret_cast<StripRow *>(mapped + rowsAt);
         auto *group = reinterpret_cast<uint32_t *>(mapped + groupsAt);
+        const Mesh *lastMesh = nullptr;
+        uint32_t lastMeshAt = 0;
         for (size_t i = 0; i < frame.strips.size(); ++i)
         {
             const FrameStrip &strip = frame.strips[i];
             const StripJob &job = *strip.job;
+            const StripSource source = strip.source();
             const uint32_t at = m_blockAt[job.block] + job.at;
             constexpr uint32_t kConstants = static_cast<uint32_t>(offsetof(StripJob, constants));
             StripRow row;
             row.constants = at + kConstants;
             row.batch = at + static_cast<uint32_t>(sizeof(StripJob));
+            if (strip.mesh != nullptr)
+            {
+                if (strip.mesh != lastMesh)
+                    lastMesh = strip.mesh, lastMeshAt = m_meshAt.find(lastMesh->id)->second;
+                row.batch = lastMeshAt + lastMesh->batches[strip.batch].at;
+            }
+            row.packedQ = source.packedQ;
+            row.unused[0] = row.unused[1] = row.unused[2] = 0;
             row.between = strip.between != nullptr ? m_betweenBlockAt[strip.between->block] + strip.between->at + kConstants : kNone;
-            row.countFlags = job.count | (job.flags | (strip.flat ? kFlat : 0u)) << 16;
+            row.countFlags = source.count | (source.flags | (strip.flat ? kFlat : 0u)) << 16;
             row.first = strip.first, row.firstTriangle = strip.firstTriangle;
             row.ofx = strip.ofx, row.ofy = strip.ofy;
             rows[i] = row;
-            for (uint32_t g = 0, n = groupsFor(job.count); g < n; ++g)
+            for (uint32_t g = 0, n = groupsFor(source.count); g < n; ++g)
             {
                 *group++ = static_cast<uint32_t>(i);
                 *group++ = g * (kGroup - kOverlap);
             }
         }
+        uint32_t copied = meshesAt;
+        for (const Mesh *mesh : m_newMeshes)
+        {
+            std::memcpy(mapped + copied, mesh->vertices.data(), mesh->vertices.size());
+            copied += static_cast<uint32_t>(mesh->vertices.size());
+        }
         SDL_UnmapGPUTransferBuffer(m_device, m_upload);
 
         SDL_GPUCopyPass *copy = SDL_BeginGPUCopyPass(commands);
         const SDL_GPUTransferBufferLocation from{m_upload, 0};
-        const SDL_GPUBufferRegion to{m_input.buffer, 0, size};
+        const SDL_GPUBufferRegion to{m_input.buffer, 0, inputSize};
         SDL_UploadToGPUBuffer(copy, &from, &to, true);
+        if (!m_newMeshes.empty()) // they got their places one after the other
+        {
+            const uint32_t first = m_meshAt.find(m_newMeshes.front()->id)->second;
+            const SDL_GPUTransferBufferLocation vertices{m_upload, meshesAt};
+            const SDL_GPUBufferRegion place{m_meshes.buffer, first, copied - meshesAt};
+            SDL_UploadToGPUBuffer(copy, &vertices, &place, false);
+        }
         SDL_EndGPUCopyPass(copy);
 
         SDL_GPUStorageBufferReadWriteBinding written[3]{};
@@ -405,7 +480,8 @@ namespace mm::render::geometry
             w.cycle = true; // the frame before may still be drawing from it
         SDL_GPUComputePass *pass = SDL_BeginGPUComputePass(commands, nullptr, 0, written, 3);
         SDL_BindGPUComputePipeline(pass, m_pipeline);
-        SDL_BindGPUComputeStorageBuffers(pass, 0, &m_input.buffer, 1);
+        SDL_GPUBuffer *const inputs[2] = {m_input.buffer, m_meshes.buffer};
+        SDL_BindGPUComputeStorageBuffers(pass, 0, inputs, 2);
         constexpr uint32_t kMost = 65535; // groups a dispatch may have
         for (uint32_t first = 0; first < groups; first += kMost)
         {
@@ -481,17 +557,17 @@ namespace mm::render::geometry
         std::vector<Vertex> made, madeBetween; // a flat strip's, before its triangles take theirs
         for (const FrameStrip &strip : frame.strips)
         {
-            const StripJob &job = *strip.job;
-            stripVertices(job, job.constants, true, all);   // every vertex
-            stripVertices(job, job.constants, false, sent); // those the program sends, with their drawing kicks
-            drawn.assign(job.count, 0);
+            const StripSource source = strip.source();
+            stripVertices(source, strip.job->constants, true, all);   // every vertex
+            stripVertices(source, strip.job->constants, false, sent); // those the program sends, with their drawing kicks
+            drawn.assign(source.count, 0);
             for (const VuVertex &v : sent.vertices)
                 drawn[v.source] = v.adc ? 0 : 1;
             if (between && strip.between != nullptr)
-                stripVertices(job, strip.between->constants, true, other);
-            made.resize(job.count);
-            madeBetween.resize(between ? job.count : 0u);
-            for (uint32_t j = 0; j < job.count; ++j)
+                stripVertices(source, strip.between->constants, true, other);
+            made.resize(source.count);
+            madeBetween.resize(between ? source.count : 0u);
+            for (uint32_t j = 0; j < source.count; ++j)
             {
                 made[j] = frameVertex(all.vertices[j], strip.ofx, strip.ofy);
                 if (!between)
@@ -499,7 +575,7 @@ namespace mm::render::geometry
                 const bool own = strip.between == nullptr || (other.vertices[j].adc && drawn[j] != 0); // Gs::betweenOf
                 madeBetween[j] = own ? made[j] : frameVertex(other.vertices[j], strip.ofx, strip.ofy);
             }
-            for (uint32_t j = 0; j < job.count; ++j)
+            for (uint32_t j = 0; j < source.count; ++j)
             {
                 const uint32_t at = strip.first + (strip.flat ? 3u * j : j); // its last corner, or a flat triangle's first
                 for (uint32_t k = 0; k < 3; ++k)
@@ -538,7 +614,7 @@ namespace mm::render::geometry
         };
         size_t differ = 0;
         for (const FrameStrip &strip : frame.strips)
-            for (uint32_t j = 0; j < strip.job->count; ++j)
+            for (uint32_t j = 0, n = strip.source().count; j < n; ++j)
             {
                 size_t at = strip.first + size_t{j} * (strip.flat ? 3u : 1u);
                 const uint32_t *corners = &want.indices[(strip.firstTriangle + size_t{j}) * 3];
@@ -557,7 +633,7 @@ namespace mm::render::geometry
                     uint32_t w[8], g[8];
                     std::memcpy(w, vertex && !between ? &want.between[at] : &want.vertices[at], sizeof(w));
                     std::memcpy(g, vertex && !between ? &got.between[at] : &got.vertices[at], sizeof(g));
-                    std::cerr << "[render] " << what << ": vertex " << j << " of " << strip.job->count << ", flags " << strip.job->flags
+                    std::cerr << "[render] " << what << ": vertex " << j << " of " << n << ", flags " << strip.source().flags
                               << (vertex ? "" : ", vertex") << (triangle ? "" : ", triangle") << (between ? "" : ", in-between") << std::hex;
                     for (int i = 0; i < 8; ++i)
                         std::cerr << " " << w[i] << (w[i] == g[i] ? "=" : "!") << g[i];
@@ -598,11 +674,13 @@ namespace mm::render::geometry
             }
         };
         StripStore store, betweenStore;
+        std::vector<std::shared_ptr<Mesh>> meshes;
         for (uint32_t n = 0; n < strips; ++n)
         {
             const uint32_t count = 3u + rng() % (rng() % 8u == 0u ? 120u : 24u), kind = rng() % 8u;
-            const bool packed = rng() % 2u != 0u; // as the UNPACKs bring most
-            StripJob *job = store.add(count * (packed ? StripJob::kPackedVertexBytes : StripJob::kVertexBytes));
+            const uint32_t form = rng() % 4u; // 0 as VU1 memory has it, 1 as its UNPACKs bring it, 2 and 3 a mesh's
+            const bool packed = form == 1;
+            StripJob *job = store.add(form >= 2 ? 0u : count * (packed ? StripJob::kPackedVertexBytes : StripJob::kVertexBytes));
             job->count = count;
             job->flags = rng() % 4u;
             StripConstants &c = job->constants;
@@ -650,7 +728,8 @@ namespace mm::render::geometry
                     else
                         whole[rng() % (16u * count)] = special;
                 }
-            if (packed)
+            FrameStrip strip;
+            if (packed || form >= 2)
             {
                 std::vector<int16_t> positions(4u * count), normals(4u * count);
                 std::vector<uint8_t> colours(4u * count);
@@ -665,11 +744,31 @@ namespace mm::render::geometry
                             st[2 * j + i] = whole[16 * j + 12 + i];
                     }
                 const auto bytesOf = [](const auto &v) { return reinterpret_cast<const uint8_t *>(v.data()); };
-                job->setPacked({bytesOf(positions), bytesOf(normals), bytesOf(colours), bytesOf(st), whole[14], rng() % 4u == 0u});
+                const bool signedColour = rng() % 4u == 0u, textured = rng() % 4u != 0u;
+                if (packed)
+                    job->setPacked({bytesOf(positions), bytesOf(normals), bytesOf(colours), bytesOf(st), whole[14], signedColour});
+                else
+                {
+                    if (meshes.empty() || rng() % 8u == 0u)
+                        meshes.push_back(std::make_shared<Mesh>());
+                    Mesh &mesh = *meshes.back();
+                    MeshBatch batch;
+                    batch.at = static_cast<uint32_t>(mesh.vertices.size());
+                    batch.count = count, batch.textured = textured, batch.signedColour = signedColour, batch.q = whole[14];
+                    const auto add = [&mesh](const auto &v) {
+                        const auto *bytes = reinterpret_cast<const uint8_t *>(v.data());
+                        mesh.vertices.insert(mesh.vertices.end(), bytes, bytes + v.size() * sizeof(v[0]));
+                    };
+                    add(positions), add(normals), add(colours);
+                    if (textured)
+                        add(st);
+                    strip.mesh = &mesh;
+                    strip.batch = static_cast<uint32_t>(mesh.batches.size());
+                    mesh.batches.push_back(batch);
+                }
             }
             else
                 std::memcpy(job->batch(), whole.data(), whole.size() * 4u);
-            FrameStrip strip;
             strip.job = job;
             strip.first = frame.stripVertices;
             strip.firstTriangle = frame.stripTriangles;
@@ -691,6 +790,7 @@ namespace mm::render::geometry
         }
         frame.blocks = store.finish();
         frame.betweenBlocks = betweenStore.finish();
+        frame.meshes.assign(meshes.begin(), meshes.end());
         workOutOnCpu(frame, true, made.want);
         return made;
     }

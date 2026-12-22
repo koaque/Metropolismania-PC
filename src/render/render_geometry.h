@@ -12,6 +12,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <unordered_map>
 
 struct SDL_GPUBuffer;
 struct SDL_GPUCommandBuffer;
@@ -58,6 +59,13 @@ namespace mm::render::geometry
         SDL_GPUDevice *m_device = nullptr;
         SDL_GPUComputePipeline *m_pipeline = nullptr;
         Buffer m_input, m_vertices, m_indices, m_between;
+        // The vertices of the meshes met (render_mesh.h), one after the other as they came; when it is full it is started anew with
+        // the ones of the frame.
+        Buffer m_meshes;
+        uint32_t m_meshesUsed = 0;
+        std::unordered_map<uint64_t, uint32_t> m_meshAt; // Mesh::id -> where its vertices lie
+        std::vector<const Mesh *> m_newMeshes;
+        bool placeMeshes(const Frame &frame);
         SDL_GPUTransferBuffer *m_upload = nullptr;
         uint32_t m_uploadSize = 0;
         std::vector<uint32_t> m_blockAt, m_betweenBlockAt; // where each block lies in the input
@@ -73,7 +81,7 @@ namespace mm::render::geometry
     // needed, so it can be made before the first frame, on any thread.
     struct SelfCheck
     {
-        Frame frame;
+        Frame frame; // with the made-up meshes some of its strips are of
         StripArrays want;
     };
     SelfCheck makeSelfCheck(uint32_t strips, uint32_t seed);

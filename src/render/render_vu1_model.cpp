@@ -13,6 +13,7 @@
 // index, w the tag word of a triangle fan (for clipped polygons); then four qwords a vertex: position and normal (fixed
 // point, 12 fraction bits), colour (integers), and texture coordinates (floats).
 
+#include "render_mesh.h"
 #include "render_vif_late.h"
 #include "render_vu1.h"
 #include "render_vu1_math.h"
@@ -195,6 +196,40 @@ namespace mm::render
             // Setup touches nothing above the draw mode's place; batch() looks after itself.
             bool leavesLate(uint32_t low) const override { return low > std::max(m_modeAddress, 191u); }
 
+            // The batches differ by their vertices, their tags and a colour-table entry only, so what batch() reads for each is
+            // read once, and the constants made once for each run of batches with the same colour.
+            bool mesh(VuMemory &m, const Mesh &mesh, VuPacketList &out) override
+            {
+                if (!m_ready || out.store() == nullptr)
+                    return false;
+                const auto vi = [&](uint32_t address, int lane) { return static_cast<int32_t>(static_cast<int16_t>(m.word(address, lane))); };
+                const int32_t mode = m_unlit ? 0 : vi(m_modeAddress, 3);
+                const int32_t base = 18 + vi(49, 3);
+                if ((m_clipping && mode == 1) || base + mesh.lowestColour < 18 || base + mesh.highestColour > 41) // the colour table
+                    return false;
+                for (int i = 0; i < 4; ++i)
+                    m_lightColour[i] = load(m, 12 + i);
+                VuPacket &packet = out.add();
+                packet.mesh = &mesh;
+                packet.everyVertex = m_everyVertex;
+                const StripJob *last = nullptr;
+                int32_t lastColour = 0;
+                for (uint32_t b = 0; b < mesh.batches.size(); ++b)
+                {
+                    const int32_t colour = mesh.batches[b].colour();
+                    if (last != nullptr && colour == lastColour)
+                        continue;
+                    m_batchColour = load(m, static_cast<uint32_t>(base + colour));
+                    StripJob *job = out.store()->add(0);
+                    job->flags = (mode != 0 ? StripJob::Fog : 0u) | (m_unlit ? StripJob::Unlit : 0u);
+                    constantsInto(job->constants, m);
+                    packet.meshJobs.push_back({b, job});
+                    last = job, lastColour = colour;
+                }
+                std::copy(m.qword(static_cast<uint32_t>(base + lastColour)), m.qword(static_cast<uint32_t>(base + lastColour)) + 4, m.qword(48));
+                return true;
+            }
+
             bool takeRegisters(const float (&vf)[32][4], const int32_t (&)[16]) override
             {
                 for (int i = 0; i < 4; ++i)
@@ -277,6 +312,17 @@ namespace mm::render
                 return vumath::lightSum(vumath::atLeastZero(transform3(fixed12(m, normalAddress), m_light)), m_lightColour);
             }
 
+            // What a strip loop works with, as it stands (batch() or mesh() has read the light and batch colours).
+            void constantsInto(StripConstants &c, const VuMemory &m) const
+            {
+                std::memcpy(c.screen, m_screen, sizeof(c.screen));
+                std::memcpy(c.clip, m_clip, sizeof(c.clip));
+                std::memcpy(c.light, m_light, sizeof(c.light));
+                std::memcpy(c.lightColour, m_lightColour, sizeof(c.lightColour));
+                std::memcpy(c.batchColour, &m_batchColour, sizeof(c.batchColour));
+                c.fogA = m.real(16, 3), c.fogB = m.real(17, 3);
+            }
+
             // A strip loop's batch: its vertices into a packet, or put off for the GPU (VuPacketList::store).
             void stripBatch(VuMemory &m, uint32_t top, bool fog, VuPacketList &out)
             {
@@ -288,14 +334,6 @@ namespace mm::render
                 packet.tagLo = tagWords(m.word(top, 0), fog ? m.word(top, 1) : m.word(top + 1, 1)); // no fog: qword 1's tag word
                 packet.tagHi = tagWords(m.word(top, 2), m.word(top, 3));
                 const uint32_t flags = (fog ? StripJob::Fog : 0u) | (m_unlit ? StripJob::Unlit : 0u);
-                const auto constants = [&](StripConstants &c) {
-                    std::memcpy(c.screen, m_screen, sizeof(c.screen));
-                    std::memcpy(c.clip, m_clip, sizeof(c.clip));
-                    std::memcpy(c.light, m_light, sizeof(c.light));
-                    std::memcpy(c.lightColour, m_lightColour, sizeof(c.lightColour));
-                    std::memcpy(c.batchColour, &m_batchColour, sizeof(c.batchColour));
-                    c.fogA = m.real(16, 3), c.fogB = m.real(17, 3);
-                };
                 if (StripStore *store = out.store(); store != nullptr && qwords <= kVuQwords)
                 {
                     // The clip flags this run would leave (m_clipFlags) stay as they were: a later run's first two vertices never
@@ -309,7 +347,7 @@ namespace mm::render
                     StripJob *job = store->add(m_everyVertex ? 0u : static_cast<uint32_t>(count) * (packed ? StripJob::kPackedVertexBytes : StripJob::kVertexBytes));
                     job->count = static_cast<uint32_t>(count);
                     job->flags = flags;
-                    constants(job->constants);
+                    constantsInto(job->constants, m);
                     if (packed)
                         job->setPacked(arrived);
                     else if (!m_everyVertex)
@@ -324,7 +362,7 @@ namespace mm::render
                 }
                 if (out.late() != nullptr)
                     out.late()->settle(m);
-                constants(m_constants);
+                constantsInto(m_constants, m);
                 const uint32_t *batch = m.qword(base);
                 if (base + qwords > kVuQwords) // past the end of VU1 memory: it goes on at the start
                 {
@@ -509,12 +547,23 @@ namespace mm::render
         take(from.st, 8);
     }
 
-    const uint32_t *StripJob::unpacked(std::vector<uint32_t> &room) const
+    StripSource meshStrip(const Mesh &mesh, uint32_t batch, const StripJob &job)
     {
-        if ((flags & Packed) == 0)
-            return batch();
+        const MeshBatch &b = mesh.batches[batch];
+        return {reinterpret_cast<const uint32_t *>(mesh.vertices.data() + b.at), b.count,
+                job.flags | StripJob::Packed | StripJob::FromMesh | (b.signedColour ? StripJob::SignedColour : 0u) | (b.textured ? 0u : StripJob::Untextured),
+                b.textured ? b.q : 0x3F800000u};
+    }
+
+    // The batch as VU1 memory would have it (but for the texture coordinates' W, which nothing reads, and all of them of an
+    // untextured one); `room` is where a packed one is laid out.
+    static const uint32_t *unpacked(const StripSource &source, std::vector<uint32_t> &room)
+    {
+        const uint32_t count = source.count;
+        if ((source.flags & StripJob::Packed) == 0)
+            return source.batch;
         room.resize(16u * static_cast<size_t>(count));
-        const auto *bytes = reinterpret_cast<const uint8_t *>(batch());
+        const auto *bytes = reinterpret_cast<const uint8_t *>(source.batch);
         const uint8_t *normal = bytes + 8u * count, *colour = normal + 8u * count, *st = colour + 4u * count;
         const auto shorts = [](const uint8_t *from, uint32_t *to) {
             int16_t four[4];
@@ -528,22 +577,25 @@ namespace mm::render
             shorts(bytes + 8u * j, q);
             shorts(normal + 8u * j, q + 4);
             for (uint32_t i = 0; i < 4; ++i)
-                q[8 + i] = (flags & SignedColour) != 0 ? static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(colour[4u * j + i]))) : colour[4u * j + i];
-            std::memcpy(q + 12, st + 8u * j, 8);
-            q[14] = constants.packedQ;
+                q[8 + i] = (source.flags & StripJob::SignedColour) != 0 ? static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(colour[4u * j + i]))) : colour[4u * j + i];
+            if ((source.flags & StripJob::Untextured) != 0)
+                q[12] = q[13] = 0;
+            else
+                std::memcpy(q + 12, st + 8u * j, 8);
+            q[14] = source.packedQ;
             q[15] = 0;
         }
         return room.data();
     }
 
-    void stripVertices(const StripJob &job, const StripConstants &constants, bool everyVertex, VuPacket &packet)
+    void stripVertices(const StripSource &source, const StripConstants &constants, bool everyVertex, VuPacket &packet)
     {
         static thread_local StripScratch s_scratch;
         static thread_local std::vector<uint32_t> s_batch;
         packet.vertices.clear();
         uint32_t clipFlags = 0;
         const RoundTowardZero rounding;
-        stripRun(constants, job.unpacked(s_batch), static_cast<int32_t>(job.count), job.flags, everyVertex, clipFlags, packet, s_scratch);
+        stripRun(constants, unpacked(source, s_batch), static_cast<int32_t>(source.count), source.flags, everyVertex, clipFlags, packet, s_scratch);
     }
 
     VuProgram *nativeModelProgram0(int set)

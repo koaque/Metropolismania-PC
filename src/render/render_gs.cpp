@@ -2,6 +2,8 @@
 
 #include "render_gs.h"
 
+#include "render_mesh.h"
+
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -449,9 +451,19 @@ namespace mm::render
 
     void Gs::vuPacket(const VuPacket &packet, const VuPacket *between)
     {
+        if (packet.mesh != nullptr)
+        {
+            vuMesh(packet, between);
+            return;
+        }
         if (packet.strip != nullptr)
         {
-            vuPutOff(packet, between);
+            for (const auto &reg : packet.registers)
+                write(reg.first, reg.second);
+            FrameStrip strip;
+            strip.job = packet.strip;
+            strip.between = between != nullptr ? between->strip : nullptr; // the two runs put off the same strips (render_native.cpp runVif)
+            vuPutOff(packet.tagLo, packet.tagHi, strip);
             return;
         }
         m_fromVu = true;
@@ -497,33 +509,29 @@ namespace mm::render
 
     // A strip put off (plan GG): placed in the frame, or, where the GPU does not do what it needs, worked out here and drawn as
     // any other packet.
-    void Gs::vuPutOff(const VuPacket &packet, const VuPacket *between)
+    void Gs::vuPutOff(uint64_t tagLo, uint64_t tagHi, const FrameStrip &strip)
     {
-        if (between != nullptr && between->strip == nullptr)
-            between = nullptr; // the two runs put off the same strips (render_native.cpp runVif)
-        if (placeStrip(packet, between))
+        if (placeStrip(tagLo, strip))
             return;
         ++m_frame.stripsOnCpu;
-        const auto workOut = [&](VuPacket &into, const VuPacket &from, bool every) {
-            into.tagLo = from.tagLo, into.tagHi = from.tagHi;
-            into.registers = from.registers;
-            stripVertices(*packet.strip, from.strip->constants, every, into);
+        const auto workOut = [&](VuPacket &into, const StripConstants &constants, bool every) {
+            into.tagLo = tagLo, into.tagHi = tagHi;
+            into.registers.clear();
+            stripVertices(strip.source(), constants, every, into);
         };
-        workOut(m_late, packet, false);
-        if (between != nullptr)
-            workOut(m_lateBetween, *between, true);
-        vuPacket(m_late, between != nullptr ? &m_lateBetween : nullptr);
+        workOut(m_late, strip.job->constants, false);
+        if (strip.between != nullptr)
+            workOut(m_lateBetween, strip.between->constants, true);
+        vuPacket(m_late, strip.between != nullptr ? &m_lateBetween : nullptr);
     }
 
     // The strip's place in the frame's strip vertices, and the batch it draws in: the state is looked up and the triangles stay
     // in order as stripRun has them, but which of them draw is only known once the strip is worked out. False for what the
     // shader does not do: the frame before as a texture, the tinted extras, a primitive other than a strip.
-    bool Gs::placeStrip(const VuPacket &packet, const VuPacket *between)
+    bool Gs::placeStrip(uint64_t tagLo, FrameStrip strip)
     {
-        for (const auto &reg : packet.registers)
-            write(reg.first, reg.second);
-        if (((packet.tagLo >> 46) & 1) != 0) // PRE
-            write(PRIM, (packet.tagLo >> 47) & 0x7FF);
+        if (((tagLo >> 46) & 1) != 0) // PRE
+            write(PRIM, (tagLo >> 47) & 0x7FF);
         const uint64_t attributes = (m_prmodecont & 1) ? m_prim : m_prmode;
         if ((m_prim & 7) != 4 || m_queued != 0 || m_tintExtras)
             return false;
@@ -534,9 +542,7 @@ namespace mm::render
         if (state.textured && state.texture == kPreviousFrame)
             return false;
         const int ctx = static_cast<int>((attributes >> 9) & 1);
-        FrameStrip strip;
-        strip.job = packet.strip;
-        strip.between = between != nullptr ? between->strip : nullptr;
+        const uint32_t count = strip.mesh != nullptr ? strip.mesh->batches[strip.batch].count : strip.job->count;
         strip.first = m_frame.stripVertices;
         strip.firstTriangle = m_frame.stripTriangles;
         strip.flat = ((attributes >> 3) & 1) == 0;
@@ -544,22 +550,71 @@ namespace mm::render
         if (draws)
         {
             m_frame.strips.push_back(strip);
-            m_frame.stripVertices += strip.job->count * (strip.flat ? 3u : 1u);
-            m_frame.stripTriangles += strip.job->count;
-            addToBatch(state, strip.firstTriangle, strip.job->count, true);
+            m_frame.stripVertices += count * (strip.flat ? 3u : 1u);
+            m_frame.stripTriangles += count;
+            addToBatch(state, strip.firstTriangle, count, true);
         }
         if (m_between)
-            (between != nullptr ? m_frame.betweenPaired : m_frame.betweenAlone) += strip.job->count;
-        m_tail = Tail{strip.job, strip.between, strip.ofx, strip.ofy, true, true, true};
+            (strip.between != nullptr ? m_frame.betweenPaired : m_frame.betweenAlone) += count;
+        m_tail = Tail{strip, true, true, true};
         m_queued = 2; // a strip put off has three vertices or more
         return true;
+    }
+
+    // A mesh drawn whole: its materials' register writes, and its strips one after the other. A strip after one with the same tag
+    // draws with the same state (nothing between them writes a register but PRIM, the same), so only its place is new.
+    void Gs::vuMesh(const VuPacket &packet, const VuPacket *between)
+    {
+        const Mesh &mesh = *packet.mesh;
+        if (between != nullptr && (between->mesh != packet.mesh || between->meshJobs.size() != packet.meshJobs.size()))
+            between = nullptr; // the two runs draw the same meshes with the same colours
+        size_t job = 0;
+        for (const MeshPart &part : mesh.parts)
+        {
+            if (part.gifBytes != 0)
+                gif(mesh.stream.data() + part.gif, part.gifBytes);
+            bool same = false; // the strip before was placed, and `tag` is its tag
+            uint32_t tag = 0;
+            for (uint32_t b = part.first; b < part.first + part.batches; ++b)
+            {
+                while (job + 1 < packet.meshJobs.size() && packet.meshJobs[job + 1].first <= b)
+                    ++job;
+                const MeshBatch &batch = mesh.batches[b];
+                if (batch.count < 3) // the program sends nothing
+                    continue;
+                FrameStrip strip;
+                strip.job = packet.meshJobs[job].second;
+                strip.between = between != nullptr ? between->meshJobs[job].second : nullptr;
+                strip.mesh = &mesh;
+                strip.batch = b;
+                const uint32_t upper = batch.header[(strip.job->flags & StripJob::Fog) != 0 ? 1 : 5];
+                if (same && upper == tag)
+                {
+                    const FrameStrip &before = m_tail.strip;
+                    strip.first = m_frame.stripVertices, strip.firstTriangle = m_frame.stripTriangles;
+                    strip.flat = before.flat, strip.ofx = before.ofx, strip.ofy = before.ofy;
+                    m_frame.strips.push_back(strip);
+                    m_frame.stripVertices += batch.count * (strip.flat ? 3u : 1u);
+                    m_frame.stripTriangles += batch.count;
+                    m_frame.batches.back().count += batch.count;
+                    if (m_between)
+                        (strip.between != nullptr ? m_frame.betweenPaired : m_frame.betweenAlone) += batch.count;
+                    m_tail.strip = strip;
+                    continue;
+                }
+                const size_t placed = m_frame.strips.size();
+                vuPutOff(batch.header[0] | static_cast<uint64_t>(upper) << 32, batch.header[2] | static_cast<uint64_t>(batch.header[3]) << 32, strip);
+                same = m_frame.strips.size() == placed + 1 && ((upper >> 14) & 1) != 0; // it draws, from the GPU, and its tag sets PRIM
+                tag = upper;
+            }
+        }
     }
 
     void Gs::resolveTail()
     {
         const Tail tail = m_tail;
         m_tail = Tail{};
-        stripVertices(*tail.job, tail.job->constants, false, m_tailPacket); // its last two vertices are always in it
+        stripVertices(tail.strip.source(), tail.strip.job->constants, false, m_tailPacket); // its last two vertices are always in it
         const VuVertex *last = m_tailPacket.vertices.data() + m_tailPacket.vertices.size() - 2;
         if (tail.q)
             m_q = last[1].q;
@@ -574,13 +629,13 @@ namespace mm::render
             return;
         const VuVertex two[2] = {last[0], last[1]};
         for (int i = 0; i < 2; ++i)
-            m_betweenQueue[i] = m_queue[i] = frameVertex(two[i], tail.ofx, tail.ofy);
-        if (m_between && tail.between != nullptr)
+            m_betweenQueue[i] = m_queue[i] = frameVertex(two[i], tail.strip.ofx, tail.strip.ofy);
+        if (m_between && tail.strip.between != nullptr)
         {
-            stripVertices(*tail.job, tail.between->constants, true, m_tailPacket);
+            stripVertices(tail.strip.source(), tail.strip.between->constants, true, m_tailPacket);
             for (int i = 0; i < 2; ++i) // as betweenOf
                 if (const VuVertex &other = m_tailPacket.vertices[two[i].source]; !(other.adc && !two[i].adc))
-                    m_betweenQueue[i] = frameVertex(other, tail.ofx, tail.ofy);
+                    m_betweenQueue[i] = frameVertex(other, tail.strip.ofx, tail.strip.ofy);
         }
     }
 
@@ -690,7 +745,7 @@ namespace mm::render
     {
         if (in.stale)
             return; // a skipped slot: its kick never draws, and the next PRIM write starts the strip anew
-        if (m_tail.job != nullptr)
+        if (m_tail.strip.job != nullptr)
         {
             if (in.hasSt && in.hasRgba && m_queued == 0) // it writes all of it over
                 m_tail = Tail{};

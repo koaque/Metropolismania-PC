@@ -7,9 +7,10 @@
 
 #include "exact_float.hlsli"
 
-// The frame's strip blocks, then the strip table (32 bytes each: StripRow in render_geometry.cpp), then the groups (the strip's
+// The frame's strip blocks, then the strip table (48 bytes each: StripRow in render_geometry.cpp), then the groups (the strip's
 // row and the first vertex of each). Byte-address buffers: see render_float_check.hlsl.
 ByteAddressBuffer Input : register(t0, space0);
+ByteAddressBuffer Meshes : register(t1, space0); // the vertices of the meshes kept (render_mesh.h)
 
 // the whole-number way
 #define STRIP(name) strip_exact_##name
@@ -60,7 +61,7 @@ cbuffer StripParams : register(b0, space2)
 static const uint kGroup = 64u;
 static const uint kOverlap = 4u; // render_geometry.cpp: a strip's next group starts that many vertices back
 static const uint kNone = 0xFFFFFFFFu;
-static const uint kFlat = 4u, kPacked = 8u, kSignedColour = 16u; // beside STRIP_FOG and STRIP_UNLIT (render_vu1.h, StripJob)
+static const uint kFlat = 4u, kPacked = 8u, kSignedColour = 16u, kUntextured = 32u, kFromMesh = 64u; // beside STRIP_FOG and STRIP_UNLIT (render_vu1.h, StripJob)
 
 StripConstants loadConstants(uint at)
 {
@@ -90,13 +91,29 @@ BatchVertex loadVertex(uint at, uint j, uint count, uint flags, uint packedQ)
         v.stq = Input.Load4(from + 48u);
         return v;
     }
-    v.position = shorts(Input.Load2(at + 8u * j));
-    v.normal = shorts(Input.Load2(at + 8u * (count + j)));
-    const uint c = Input.Load(at + 16u * count + 4u * j);
+    uint2 p, n, st = uint2(0u, 0u);
+    uint c;
+    if ((flags & kFromMesh) != 0u)
+    {
+        p = Meshes.Load2(at + 8u * j);
+        n = Meshes.Load2(at + 8u * (count + j));
+        c = Meshes.Load(at + 16u * count + 4u * j);
+        if ((flags & kUntextured) == 0u)
+            st = Meshes.Load2(at + 20u * count + 8u * j);
+    }
+    else
+    {
+        p = Input.Load2(at + 8u * j);
+        n = Input.Load2(at + 8u * (count + j));
+        c = Input.Load(at + 16u * count + 4u * j);
+        st = Input.Load2(at + 20u * count + 8u * j);
+    }
+    v.position = shorts(p);
+    v.normal = shorts(n);
     v.colour = uint4(c & 0xFFu, (c >> 8) & 0xFFu, (c >> 16) & 0xFFu, c >> 24);
     if ((flags & kSignedColour) != 0u)
         v.colour = uint4((uint)((int)(c << 24) >> 24), (uint)((int)(c << 16) >> 24), (uint)((int)(c << 8) >> 24), (uint)((int)c >> 24));
-    v.stq = uint4(Input.Load2(at + 20u * count + 8u * j), packedQ, 0u);
+    v.stq = uint4(st, packedQ, 0u);
     return v;
 }
 
@@ -139,7 +156,7 @@ groupshared StripVertex s_made[kGroup], s_between[kGroup]; // a flat strip's ver
 void CSMain(uint3 group : SV_GroupID, uint thread : SV_GroupIndex)
 {
     const uint2 entry = Input.Load2(GroupsAt + (FirstGroup + group.x) * 8u);
-    const uint row = RowsAt + entry.x * 32u;
+    const uint row = RowsAt + entry.x * 48u;
     const uint4 r0 = Input.Load4(row);       // constants, batch, in-between constants (none: kNone), vertices and flags
     const uint4 r1 = Input.Load4(row + 16u); // the strip's first vertex, its first triangle, the GS's offset x and y
     const uint count = r0.w & 0xFFFFu, flags = r0.w >> 16;
@@ -151,7 +168,7 @@ void CSMain(uint3 group : SV_GroupID, uint thread : SV_GroupIndex)
     int sign = 0;
     if (inside)
     {
-        const BatchVertex from = loadVertex(r0.y, j, count, flags, Input.Load(r0.x + 264u));
+        const BatchVertex from = loadVertex(r0.y, j, count, flags, Input.Load(row + 32u));
         const bool last = j + 1u == count;
         sign = (int)from.normal.w;
         const uint cameras = WithBetween != 0u && r0.z != kNone ? 2u : 1u; // the in-between picture's after the main one's

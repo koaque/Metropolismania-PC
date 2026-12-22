@@ -32,6 +32,9 @@ namespace mm::render
     // And, for the in-between picture (MMPC_HIGH_REFRESH), an instance slot's tag with two that carry which part of which
     // person, vehicle or ride it holds (port::enhance::instancePart).
     constexpr uint32_t kPartMarkLow = 0xA8, kPartMarkHigh = 0xA9;
+    // And where a mesh the renderer keeps (render_mesh.h) stood in the chain, a quadword that starts with one: the Mesh's address
+    // follows in its upper half.
+    constexpr uint32_t kMeshMark = 0xAA;
 
     // Where VIF1 hands what it produces, in the order it meets it: DIRECT payloads, each program run's packets, and the span
     // marks. The GS model itself (DirectGsInput, one render thread) or the stream to a GS thread of its own (render_native.cpp,
@@ -252,6 +255,8 @@ namespace mm::render
 
     private:
         void codes(const uint8_t *data, size_t size);
+        void mesh(const Mesh &mesh);
+        void settleLate();
         size_t unpack(uint32_t code, const uint8_t *data, size_t available);
         void start(int32_t entry);
 

@@ -104,11 +104,15 @@ namespace mm::render
     // from `first`: one each, or, when `flat` (the GS gives a flat triangle its last vertex's colour), three for each triangle.
     struct FrameStrip
     {
-        const StripJob *job = nullptr;
+        const StripJob *job = nullptr;     // its constants, and its batch when that is not a mesh's
         const StripJob *between = nullptr; // the in-between run's constants for it, null when it has none
+        const Mesh *mesh = nullptr;        // the mesh it is batch `batch` of (render_mesh.h)
+        uint32_t batch = 0;
         uint32_t first = 0, firstTriangle = 0;
         float ofx = 0, ofy = 0;
         bool flat = false;
+
+        StripSource source() const { return mesh != nullptr ? meshStrip(*mesh, batch, *job) : job->source(); }
     };
 
     // A texture the frame uses: decoded once per change of its pixels or palette.
@@ -144,6 +148,7 @@ namespace mm::render
         std::vector<FrameStrip> strips;
         uint32_t stripVertices = 0, stripTriangles = 0;
         std::vector<std::unique_ptr<StripBlock>> blocks, betweenBlocks;
+        std::vector<std::shared_ptr<const Mesh>> meshes; // those they are of, kept while the frame may be drawn
         uint32_t stripsOnCpu = 0; // and those the GS model had to work out itself, for the stats line
         bool between = false;     // it has an in-between picture (betweenVertices, and the strips')
     };
@@ -212,7 +217,7 @@ namespace mm::render
         // Before the blocks of put-off strips go: what they left in the registers and the vertex queue is worked out.
         void settle()
         {
-            if (m_tail.job != nullptr)
+            if (m_tail.strip.job != nullptr)
                 resolveTail();
         }
         // How the test runs get a frame's strips worked out (MMPC_FRAME_HASH): on the GPU, as the frame will be drawn.
@@ -226,8 +231,9 @@ namespace mm::render
         void putVertices(const Vertex *v, int count, const DrawState &state, const Vertex *between = nullptr);
         Vertex betweenOf(const VuVertex &in, const Vertex &made);
         void addToBatch(const DrawState &state, uint32_t first, uint32_t count, bool strips = false);
-        void vuPutOff(const VuPacket &packet, const VuPacket *between);
-        bool placeStrip(const VuPacket &packet, const VuPacket *between);
+        void vuPutOff(uint64_t tagLo, uint64_t tagHi, const FrameStrip &strip);
+        bool placeStrip(uint64_t tagLo, FrameStrip strip);
+        void vuMesh(const VuPacket &packet, const VuPacket *between);
         void resolveTail();
         void logFrame(const Frame &frame) const;
         bool vuStrip(const VuPacket &packet);
@@ -318,17 +324,16 @@ namespace mm::render
         // something does; each flag says that part is still the strip's.
         struct Tail
         {
-            const StripJob *job = nullptr, *between = nullptr;
-            float ofx = 0, ofy = 0;
+            FrameStrip strip; // no job: nothing left behind
             bool queue = false, colour = false, q = false;
         } m_tail;
         void passTail(bool Tail::*part)
         {
-            if (m_tail.job == nullptr)
+            if (m_tail.strip.job == nullptr)
                 return;
             m_tail.*part = false;
             if (!m_tail.queue && !m_tail.colour && !m_tail.q)
-                m_tail.job = nullptr;
+                m_tail.strip.job = nullptr;
         }
         VuPacket m_late, m_lateBetween, m_tailPacket; // put-off strips worked out here after all
         StripsWorkedOut m_workOut = nullptr;

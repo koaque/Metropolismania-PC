@@ -95,6 +95,16 @@ namespace mm::render
         uint32_t q = 0;
         bool signedColour = false;
     };
+    struct Mesh; // render_mesh.h
+
+    // What a strip is worked out from, wherever it lies.
+    struct StripSource
+    {
+        const uint32_t *batch = nullptr;
+        uint32_t count = 0, flags = 0; // StripJob's
+        uint32_t packedQ = 0;
+    };
+
     struct StripJob
     {
         enum : uint32_t
@@ -104,6 +114,8 @@ namespace mm::render
             // 4: the GS shades it flat (render_geometry.cpp)
             Packed = 8, // the batch as its UNPACKs brought it: every position, every normal, every colour, every S and T
             SignedColour = 16,
+            Untextured = 32, // a packed batch without S and T (a mesh's that draws none): 0, 0 and 1
+            FromMesh = 64,   // the batch lies in a mesh (render_mesh.h)
         };
         uint32_t count = 0; // vertices
         uint32_t flags = 0;
@@ -112,13 +124,13 @@ namespace mm::render
 
         static constexpr uint32_t kVertexBytes = 64, kPackedVertexBytes = 8 + 8 + 4 + 8;
         void setPacked(const PackedBatch &from); // `count` vertices of it, into the room behind the job
-        // The batch as VU1 memory would have it (but for the texture coordinates' W, which nothing reads); `room` is where a
-        // packed one is laid out.
-        const uint32_t *unpacked(std::vector<uint32_t> &room) const;
+        StripSource source() const { return {batch(), count, flags, constants.packedQ}; }
         const uint32_t *batch() const { return reinterpret_cast<const uint32_t *>(this + 1); }
         uint32_t *batch() { return reinterpret_cast<uint32_t *>(this + 1); }
     };
     static_assert(sizeof(StripConstants) == 272 && sizeof(StripJob) == 288, "the shader's layout");
+    // A mesh's batch, its constants in `job` (render_vu1_model.cpp).
+    StripSource meshStrip(const Mesh &mesh, uint32_t batch, const StripJob &job);
 
     struct StripBlock
     {
@@ -197,11 +209,16 @@ namespace mm::render
         // A strip put off: its vertices are not here (render_geometry.h). The in-between run's has constants alone; its batch is
         // the main run's.
         const StripJob *strip = nullptr;
+        // A whole mesh put off (VuProgram::mesh): its batches' strips, each with the constants of the last entry of `meshJobs` at
+        // or before it (first batch, constants), and between them the mesh's own GS register writes. The in-between run's packet
+        // has the same with its own constants.
+        const Mesh *mesh = nullptr;
+        std::vector<std::pair<uint32_t, const StripJob *>> meshJobs;
     };
 
-    // The vertices of a strip put off, as the program would have sent them: the packet of `job` with `constants` (its own, or the
-    // in-between run's of the same strip) on its batch.
-    void stripVertices(const StripJob &job, const StripConstants &constants, bool everyVertex, VuPacket &packet);
+    // The vertices of a strip put off, as the program would have sent them, with `constants` (its own, or the in-between run's of
+    // the same strip).
+    void stripVertices(const StripSource &source, const StripConstants &constants, bool everyVertex, VuPacket &packet);
 
     // `count` new vertices (as VuVertex{} makes them) at the end of `vertices`, for a program to fill in place rather than build
     // them aside and copy them in: the first of them. Valid until the next vertex is added.
@@ -257,6 +274,8 @@ namespace mm::render
             packet.everyVertex = false;
             packet.fan = packet.fanClip = 0;
             packet.strip = nullptr;
+            packet.mesh = nullptr;
+            packet.meshJobs.clear();
             return packet;
         }
         // The store for the strips the next run may put off, or null: none are.
@@ -298,6 +317,9 @@ namespace mm::render
         // Whether run() can do with UNPACKs still put off (VuPacketList::late), the lowest qword they write being `low`: it then
         // settles them itself before it reads memory they write. If not they are done before it runs.
         virtual bool leavesLate(uint32_t /*low*/) const { return false; }
+        // A mesh drawn whole: what one MSCNT for each of its batches would do, as one packet (VuPacket::mesh), its strips put off
+        // (VuPacketList::store). False, and nothing done, when it cannot: the mesh then goes through VIF1 as any data.
+        virtual bool mesh(VuMemory & /*memory*/, const Mesh & /*mesh*/, VuPacketList & /*out*/) { return false; }
         // For the record test: what the program's setup left in the VU's registers, taken from a captured run's state (the
         // setup's input in data memory may already be the next instance's or the next pass's). False when not needed.
         virtual bool takeRegisters(const float (&vf)[32][4], const int32_t (&vi)[16]) { return false; }
