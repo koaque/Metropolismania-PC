@@ -170,6 +170,8 @@ namespace mmpc_crash
                     std::snprintf(words, sizeof(words), "%s",
                                   reinterpret_cast<const std::exception *>(record.ExceptionInformation[1] + one->thisAt)->what());
                 }
+                if (std::strcmp(type, "EeDispatcherTransfer") == 0)
+                    return EXCEPTION_CONTINUE_SEARCH; // how the scheduler changes threads, many times a second
                 // the same one thrown on (std::rethrow_exception, as a fiber's goes on in its thread): its first throw stays
                 const ULONGLONG now = GetTickCount64();
                 if (standard && slot->callCount != 0 && now - slot->when < 1000u && std::strcmp(type, slot->type) == 0 &&
@@ -351,7 +353,7 @@ namespace mmpc_crash
                     static_cast<unsigned long long>(record.ExceptionInformation[1]));
             put("\r\nWhere:    %s\r\n", where);
             for (const Thrown &t : g_thrown)
-                if (t.thread.load(std::memory_order_relaxed) == g_thread)
+                if (t.thread.load(std::memory_order_relaxed) == g_thread && t.type[0] != '\0')
                 {
                     put("Thrown:   %s \"%s\", %llu ms before\r\n", t.type, t.words, GetTickCount64() - t.when);
                     for (USHORT i = 0; i < t.callCount; ++i)

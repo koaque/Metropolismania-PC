@@ -32,6 +32,12 @@ namespace mm::render
 
     void Vif1::run(const uint8_t *data, size_t size)
     {
+        codes(data, size);
+        m_late.settle(m_memory);
+    }
+
+    void Vif1::codes(const uint8_t *data, size_t size)
+    {
         size_t pos = 0;
         while (pos + 4 <= size)
         {
@@ -144,6 +150,11 @@ namespace mm::render
             address = (address + m_tops) & 0x3FF;
         const bool zeroExtend = (imm & 0x4000) != 0;
 
+        const uint32_t past = address + (cl >= wl ? (count - 1) / wl * cl + (count - 1) % wl : count - 1); // the last qword it writes
+        const bool late = m_store != nullptr && !v45 && cl == 4 && wl == 1;
+        if (!late && !m_late.empty() && (past >= kVuQwords || m_late.touches(address, past)))
+            m_late.settle(m_memory);
+
         // The common case, without a write mask or the row modes and with a write cycle the same as the read one: each vector
         // whole into the next qword (V4-32 a plain copy), as the general loop below would write it.
         if (!masked && m_mode == 0 && cl == wl && !v45)
@@ -204,6 +215,13 @@ namespace mm::render
         job.mask = m_mask;
         job.row = m_row;
         job.col = m_col;
+        if (late && LateUnpacks::takes(job, vl, m_mode))
+        {
+            m_late.add(m_memory, job, vn, vl);
+            return bytes;
+        }
+        if (late && !m_late.empty())
+            m_late.settle(m_memory);
         unpack::general(job, vn, vl, m_mode);
         if (m_adjustCamera && address == 0 && count >= 8)
             adjustWorldCamera(count);
@@ -365,6 +383,9 @@ namespace mm::render
         VuPacketList &packets = m_out->packetsForRun();
         packets.clear();
         packets.setStore(m_store);
+        if (!m_late.empty() && !program->leavesLate(m_late.low()))
+            m_late.settle(m_memory);
+        packets.setLate(m_late.empty() ? nullptr : &m_late);
         runVuProgram(*program, m_memory, entry, top, itop, packets);
         m_out->vuPackets(packets);
     }

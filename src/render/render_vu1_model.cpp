@@ -13,6 +13,7 @@
 // index, w the tag word of a triangle fan (for clipped polygons); then four qwords a vertex: position and normal (fixed
 // point, 12 fraction bits), colour (integers), and texture coordinates (floats).
 
+#include "render_vif_late.h"
 #include "render_vu1.h"
 #include "render_vu1_math.h"
 
@@ -191,6 +192,9 @@ namespace mm::render
                     batch(memory, top, out);
             }
 
+            // Setup touches nothing above the draw mode's place; batch() looks after itself.
+            bool leavesLate(uint32_t low) const override { return low > std::max(m_modeAddress, 191u); }
+
             bool takeRegisters(const float (&vf)[32][4], const int32_t (&)[16]) override
             {
                 for (int i = 0; i < 4; ++i)
@@ -243,15 +247,24 @@ namespace mm::render
                     setup(m);
                 // ILW reads the low 16 bits of a word (VI registers are 16 bits wide)
                 const auto vi = [&](uint32_t address, int lane) { return static_cast<int32_t>(static_cast<int16_t>(m.word(address, lane))); };
+                LateUnpacks *const late = out.late();
+                if (late != nullptr && late->touches(top, top + 1))
+                    late->settle(m);
                 // the batch's colour: the table entry at the instance's base plus the batch's index (kept at 0x30)
                 const uint32_t colourEntry = (18u + static_cast<uint32_t>(vi(49, 3) + vi(top + 1, 2))) & (kVuQwords - 1);
+                if (late != nullptr && late->touches(colourEntry, colourEntry))
+                    late->settle(m);
                 m_batchColour = load(m, colourEntry);
                 std::copy(m.qword(colourEntry), m.qword(colourEntry) + 4, m.qword(48));
                 for (int i = 0; i < 4; ++i)
                     m_lightColour[i] = load(m, 12 + i);
                 const int32_t mode = m_unlit ? 0 : vi(m_modeAddress, 3);
                 if (m_clipping && mode == 1)
+                {
+                    if (late != nullptr)
+                        late->settle(m);
                     clippingBatch(m, top, out);
+                }
                 else
                     stripBatch(m, top, mode != 0, out);
             }
@@ -287,11 +300,19 @@ namespace mm::render
                 {
                     // The clip flags this run would leave (m_clipFlags) stay as they were: a later run's first two vertices never
                     // draw, whatever they are, and its third has only its own.
-                    StripJob *job = store->add(m_everyVertex ? 0u : static_cast<uint32_t>(count));
+                    // The in-between run's strip needs no vertices, so UNPACKs put off stay put off.
+                    LateUnpacks *const late = m_everyVertex ? nullptr : out.late();
+                    PackedBatch arrived;
+                    const bool packed = late != nullptr && late->batch(base, static_cast<uint32_t>(count), arrived);
+                    if (late != nullptr && !packed)
+                        late->settle(m);
+                    StripJob *job = store->add(m_everyVertex ? 0u : static_cast<uint32_t>(count) * (packed ? StripJob::kPackedVertexBytes : StripJob::kVertexBytes));
                     job->count = static_cast<uint32_t>(count);
                     job->flags = flags;
                     constants(job->constants);
-                    if (!m_everyVertex)
+                    if (packed)
+                        job->setPacked(arrived);
+                    else if (!m_everyVertex)
                     {
                         const uint32_t first = std::min(qwords, kVuQwords - base); // to the end of VU1 memory, then from its start
                         std::memcpy(job->batch(), m.qword(base), first * 16u);
@@ -301,6 +322,8 @@ namespace mm::render
                     packet.strip = job;
                     return;
                 }
+                if (out.late() != nullptr)
+                    out.late()->settle(m);
                 constants(m_constants);
                 const uint32_t *batch = m.qword(base);
                 if (base + qwords > kVuQwords) // past the end of VU1 memory: it goes on at the start
@@ -471,13 +494,56 @@ namespace mm::render
         };
     }
 
+    void StripJob::setPacked(const PackedBatch &from)
+    {
+        flags = (flags & ~SignedColour) | Packed | (from.signedColour ? SignedColour : 0u);
+        constants.packedQ = from.q;
+        auto *to = reinterpret_cast<uint8_t *>(batch());
+        const auto take = [&to, this](const uint8_t *values, size_t each) {
+            std::memcpy(to, values, each * count);
+            to += each * count;
+        };
+        take(from.position, 8);
+        take(from.normal, 8);
+        take(from.colour, 4);
+        take(from.st, 8);
+    }
+
+    const uint32_t *StripJob::unpacked(std::vector<uint32_t> &room) const
+    {
+        if ((flags & Packed) == 0)
+            return batch();
+        room.resize(16u * static_cast<size_t>(count));
+        const auto *bytes = reinterpret_cast<const uint8_t *>(batch());
+        const uint8_t *normal = bytes + 8u * count, *colour = normal + 8u * count, *st = colour + 4u * count;
+        const auto shorts = [](const uint8_t *from, uint32_t *to) {
+            int16_t four[4];
+            std::memcpy(four, from, sizeof(four));
+            for (int i = 0; i < 4; ++i)
+                to[i] = static_cast<uint32_t>(static_cast<int32_t>(four[i]));
+        };
+        for (uint32_t j = 0; j < count; ++j)
+        {
+            uint32_t *q = room.data() + 16u * j;
+            shorts(bytes + 8u * j, q);
+            shorts(normal + 8u * j, q + 4);
+            for (uint32_t i = 0; i < 4; ++i)
+                q[8 + i] = (flags & SignedColour) != 0 ? static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(colour[4u * j + i]))) : colour[4u * j + i];
+            std::memcpy(q + 12, st + 8u * j, 8);
+            q[14] = constants.packedQ;
+            q[15] = 0;
+        }
+        return room.data();
+    }
+
     void stripVertices(const StripJob &job, const StripConstants &constants, bool everyVertex, VuPacket &packet)
     {
         static thread_local StripScratch s_scratch;
+        static thread_local std::vector<uint32_t> s_batch;
         packet.vertices.clear();
         uint32_t clipFlags = 0;
         const RoundTowardZero rounding;
-        stripRun(constants, job.batch(), static_cast<int32_t>(job.count), job.flags, everyVertex, clipFlags, packet, s_scratch);
+        stripRun(constants, job.unpacked(s_batch), static_cast<int32_t>(job.count), job.flags, everyVertex, clipFlags, packet, s_scratch);
     }
 
     VuProgram *nativeModelProgram0(int set)

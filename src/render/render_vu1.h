@@ -75,14 +75,25 @@ namespace mm::render
 
     // A model program's strip put off (plan GG, render_geometry.h): instead of its vertices, what they are made from, for the GPU
     // to work out, or for stripVertices when the CPU has to. It lies in a StripStore block that goes to the GPU as it is
-    // (shaders/render_strips.hlsl), its batch right behind it: four qwords a vertex, as VU1 memory had them.
+    // (shaders/render_strips.hlsl), its batch right behind it: four qwords a vertex as VU1 memory had them, or as its UNPACKs
+    // brought it (Packed).
     struct StripConstants
     {
         float screen[4][4], clip[4][4], light[3][4]; // the instance's matrices
         float lightColour[4][4];                     // the camera's three lights and ambient
         float batchColour[4];
         float fogA = 0, fogB = 0;
-        uint32_t unused[2] = {};
+        uint32_t packedQ = 0; // a packed batch's Q, one for all its vertices (a float's bits)
+        uint32_t unused = 0;
+    };
+    // A batch as its UNPACKs brought it: where the values of its first vertex lie, those of the others right behind.
+    struct PackedBatch
+    {
+        const uint8_t *position = nullptr, *normal = nullptr; // four 16-bit integers each
+        const uint8_t *colour = nullptr;                      // four bytes
+        const uint8_t *st = nullptr;                          // two floats
+        uint32_t q = 0;
+        bool signedColour = false;
     };
     struct StripJob
     {
@@ -90,12 +101,20 @@ namespace mm::render
         {
             Fog = 1,   // the fog loop
             Unlit = 2, // 0x1A8330: the vertex's own colour
+            // 4: the GS shades it flat (render_geometry.cpp)
+            Packed = 8, // the batch as its UNPACKs brought it: every position, every normal, every colour, every S and T
+            SignedColour = 16,
         };
         uint32_t count = 0; // vertices
         uint32_t flags = 0;
         uint32_t block = 0, at = 0; // the store's block it lies in and its place there, in bytes
         StripConstants constants;
 
+        static constexpr uint32_t kVertexBytes = 64, kPackedVertexBytes = 8 + 8 + 4 + 8;
+        void setPacked(const PackedBatch &from); // `count` vertices of it, into the room behind the job
+        // The batch as VU1 memory would have it (but for the texture coordinates' W, which nothing reads); `room` is where a
+        // packed one is laid out.
+        const uint32_t *unpacked(std::vector<uint32_t> &room) const;
         const uint32_t *batch() const { return reinterpret_cast<const uint32_t *>(this + 1); }
         uint32_t *batch() { return reinterpret_cast<uint32_t *>(this + 1); }
     };
@@ -114,10 +133,10 @@ namespace mm::render
     class StripStore
     {
     public:
-        // Room for a strip whose batch has `count` vertices (0: the constants alone, for the in-between VIF1).
-        StripJob *add(uint32_t count)
+        // Room for a strip with a batch of `batchBytes` (0: the constants alone, for the in-between VIF1).
+        StripJob *add(uint32_t batchBytes)
         {
-            const uint32_t bytes = static_cast<uint32_t>(sizeof(StripJob)) + count * 64u;
+            const uint32_t bytes = static_cast<uint32_t>(sizeof(StripJob)) + ((batchBytes + 15u) & ~15u);
             if (m_blocks.empty() || m_blocks.back()->used + bytes > StripBlock::kBytes)
                 m_blocks.push_back(fresh());
             StripBlock &block = *m_blocks.back();
@@ -211,6 +230,8 @@ namespace mm::render
     // is while later ones are added (each has its own place), so a program may keep a reference to one it is still filling.
     // Lists are moved between the threads by the thousand: moving one only hands over a pointer (a std::deque, with MSVC, has
     // a heap block for every element).
+    class LateUnpacks; // render_vif_late.h
+
     class VuPacketList
     {
     public:
@@ -241,6 +262,9 @@ namespace mm::render
         // The store for the strips the next run may put off, or null: none are.
         void setStore(StripStore *store) { m_store = store; }
         StripStore *store() const { return m_store; }
+        // The UNPACKs put off that the next run may find (VuProgram::leavesLate), or null.
+        void setLate(LateUnpacks *late) { m_late = late; }
+        LateUnpacks *late() const { return m_late; }
         size_t size() const { return m_used; }
         const VuPacket &operator[](size_t i) const { return *m_packets[i]; }
         struct Iterator
@@ -261,6 +285,7 @@ namespace mm::render
         std::vector<std::unique_ptr<VuPacket>> m_packets;
         size_t m_used = 0;
         StripStore *m_store = nullptr; // of the run being made, not of the list: not moved with it
+        LateUnpacks *m_late = nullptr; // the same
     };
 
     class VuProgram
@@ -270,6 +295,9 @@ namespace mm::render
         // MSCAL `entry` (a byte address in micro memory) and MSCNT (`entry` = -1): one run, from TOP and ITOP as the VIF set
         // them. Primitives go to `out`; the program may also write VU1 data memory, as the microcode does.
         virtual void run(VuMemory &memory, int32_t entry, uint32_t top, uint32_t itop, VuPacketList &out) = 0;
+        // Whether run() can do with UNPACKs still put off (VuPacketList::late), the lowest qword they write being `low`: it then
+        // settles them itself before it reads memory they write. If not they are done before it runs.
+        virtual bool leavesLate(uint32_t /*low*/) const { return false; }
         // For the record test: what the program's setup left in the VU's registers, taken from a captured run's state (the
         // setup's input in data memory may already be the next instance's or the next pass's). False when not needed.
         virtual bool takeRegisters(const float (&vf)[32][4], const int32_t (&vi)[16]) { return false; }

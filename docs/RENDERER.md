@@ -227,7 +227,9 @@ unit rounds to nearest, may flush tiny numbers and divides inexactly, so the sha
 operand quieted, the first when both are; else 0xFFC00000).
 
 **How a strip gets there.** Where the program would run its vertex loop, it puts the strip off instead (`StripJob`,
-`render_vu1.h`): its matrices, lights, fog and colour, and its batch as VU1 memory has it. The GS model gives the strip its
+`render_vu1.h`): its matrices, lights, fog and colour, and its vertices. Those go as the game's data has them, 28 bytes each:
+the UNPACKs that would spread them over VU1 memory are kept aside (`render_vif_late.h`) and only done when something is about
+to read that memory, which for the put-off strips nothing is. The GS model gives the strip its
 place in the frame (`FrameStrip`), its state and its batch, without knowing which of its triangles will draw: a strip of n
 vertices has n places for triangles, and nothing has to come back from the GPU. When the frame is drawn, one dispatch
 (`shaders/render_strips.hlsl`, `render_geometry.cpp`) works out all of its strips into a vertex buffer and an index buffer;

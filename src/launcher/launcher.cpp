@@ -679,7 +679,7 @@ namespace launcher
                     crashReport = name;
             }
             if (!crashReport.empty())
-                setStatus("The game crashed. The report: logs/" + crashReport);
+                setStatus("The game crashed and left a report");
             else
                 setStatus(code == 0 ? "The game closed" : "The game closed with code " + std::to_string(code) + "; log: " + gameLogName);
         }

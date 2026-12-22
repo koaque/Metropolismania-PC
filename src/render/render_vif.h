@@ -5,6 +5,7 @@
 // version of the loaded VU1 program (render_vu1.h) with the double buffer's TOP as the VIF sets it.
 
 #include "render_gs.h"
+#include "render_vif_late.h"
 #include "render_vu1.h"
 
 #include <array>
@@ -250,6 +251,7 @@ namespace mm::render
         VuMemory &memory() { return m_memory; }
 
     private:
+        void codes(const uint8_t *data, size_t size);
         size_t unpack(uint32_t code, const uint8_t *data, size_t available);
         void start(int32_t entry);
 
@@ -257,6 +259,7 @@ namespace mm::render
         GsInput *m_out;
         StripStore *m_store = nullptr;
         VuMemory m_memory;
+        LateUnpacks m_late; // empty between transfers: their data lies in the transfer
         uint32_t m_cl = 1, m_wl = 1, m_mode = 0, m_mask = 0;
         uint32_t m_row[4] = {}, m_col[4] = {};
         uint32_t m_base = 0, m_ofst = 0, m_tops = 0, m_itops = 0;

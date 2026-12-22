@@ -601,7 +601,8 @@ namespace mm::render::geometry
         for (uint32_t n = 0; n < strips; ++n)
         {
             const uint32_t count = 3u + rng() % (rng() % 8u == 0u ? 120u : 24u), kind = rng() % 8u;
-            StripJob *job = store.add(count);
+            const bool packed = rng() % 2u != 0u; // as the UNPACKs bring most
+            StripJob *job = store.add(count * (packed ? StripJob::kPackedVertexBytes : StripJob::kVertexBytes));
             job->count = count;
             job->flags = rng() % 4u;
             StripConstants &c = job->constants;
@@ -615,7 +616,8 @@ namespace mm::render::geometry
                     c.batchColour[k] = between(0.2f, 1.5f);
                 }
             c.fogA = between(0.0f, 300.0f), c.fogB = between(-200.0f, 800.0f);
-            uint32_t *q = job->batch();
+            std::vector<uint32_t> whole(16u * static_cast<size_t>(count)); // the batch, four qwords a vertex
+            uint32_t *q = whole.data();
             int32_t at[3];
             for (int32_t &a : at)
                 a = static_cast<int32_t>(rng() % 8192u) - 4096;
@@ -646,8 +648,27 @@ namespace mm::render::geometry
                     if ((rng() & 1u) != 0u)
                         words[rng() % 66u] = bits(special);
                     else
-                        job->batch()[rng() % (16u * count)] = special;
+                        whole[rng() % (16u * count)] = special;
                 }
+            if (packed)
+            {
+                std::vector<int16_t> positions(4u * count), normals(4u * count);
+                std::vector<uint8_t> colours(4u * count);
+                std::vector<uint32_t> st(2u * count);
+                for (uint32_t j = 0; j < count; ++j)
+                    for (uint32_t i = 0; i < 4; ++i)
+                    {
+                        positions[4 * j + i] = static_cast<int16_t>(whole[16 * j + i]);
+                        normals[4 * j + i] = static_cast<int16_t>(whole[16 * j + 4 + i]);
+                        colours[4 * j + i] = static_cast<uint8_t>(whole[16 * j + 8 + i]);
+                        if (i < 2)
+                            st[2 * j + i] = whole[16 * j + 12 + i];
+                    }
+                const auto bytesOf = [](const auto &v) { return reinterpret_cast<const uint8_t *>(v.data()); };
+                job->setPacked({bytesOf(positions), bytesOf(normals), bytesOf(colours), bytesOf(st), whole[14], rng() % 4u == 0u});
+            }
+            else
+                std::memcpy(job->batch(), whole.data(), whole.size() * 4u);
             FrameStrip strip;
             strip.job = job;
             strip.first = frame.stripVertices;

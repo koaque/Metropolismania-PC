@@ -60,7 +60,7 @@ cbuffer StripParams : register(b0, space2)
 static const uint kGroup = 64u;
 static const uint kOverlap = 4u; // render_geometry.cpp: a strip's next group starts that many vertices back
 static const uint kNone = 0xFFFFFFFFu;
-static const uint kFlat = 4u; // beside STRIP_FOG and STRIP_UNLIT
+static const uint kFlat = 4u, kPacked = 8u, kSignedColour = 16u; // beside STRIP_FOG and STRIP_UNLIT (render_vu1.h, StripJob)
 
 StripConstants loadConstants(uint at)
 {
@@ -70,6 +70,34 @@ StripConstants loadConstants(uint at)
         c.rows[row] = Input.Load4(at + 16u * row);
     c.rows[16] = uint4(Input.Load2(at + 256u), 0u, 0u);
     return c;
+}
+
+// Vertex j of a batch of `count` at `at`, four qwords as VU1 memory has them: from there, or from what its UNPACKs brought.
+struct BatchVertex
+{
+    uint4 position, normal, colour, stq;
+};
+uint4 shorts(uint2 v) { return uint4((uint)((int)(v.x << 16) >> 16), (uint)((int)v.x >> 16), (uint)((int)(v.y << 16) >> 16), (uint)((int)v.y >> 16)); }
+BatchVertex loadVertex(uint at, uint j, uint count, uint flags, uint packedQ)
+{
+    BatchVertex v;
+    if ((flags & kPacked) == 0u)
+    {
+        const uint from = at + j * 64u;
+        v.position = Input.Load4(from);
+        v.normal = Input.Load4(from + 16u);
+        v.colour = Input.Load4(from + 32u);
+        v.stq = Input.Load4(from + 48u);
+        return v;
+    }
+    v.position = shorts(Input.Load2(at + 8u * j));
+    v.normal = shorts(Input.Load2(at + 8u * (count + j)));
+    const uint c = Input.Load(at + 16u * count + 4u * j);
+    v.colour = uint4(c & 0xFFu, (c >> 8) & 0xFFu, (c >> 16) & 0xFFu, c >> 24);
+    if ((flags & kSignedColour) != 0u)
+        v.colour = uint4((uint)((int)(c << 24) >> 24), (uint)((int)(c << 16) >> 24), (uint)((int)(c << 8) >> 24), (uint)((int)c >> 24));
+    v.stq = uint4(Input.Load2(at + 20u * count + 8u * j), packedQ, 0u);
+    return v;
 }
 
 StripVertex stripVertex(StripConstants c, uint4 position, uint4 normal, uint4 colour, uint4 stq, uint flags, bool last, uint ofx, uint ofy)
@@ -123,14 +151,13 @@ void CSMain(uint3 group : SV_GroupID, uint thread : SV_GroupIndex)
     int sign = 0;
     if (inside)
     {
-        const uint at = r0.y + j * 64u;
-        const uint4 position = Input.Load4(at), normal = Input.Load4(at + 16u), colour = Input.Load4(at + 32u), stq = Input.Load4(at + 48u);
+        const BatchVertex from = loadVertex(r0.y, j, count, flags, Input.Load(r0.x + 264u));
         const bool last = j + 1u == count;
-        sign = (int)normal.w;
+        sign = (int)from.normal.w;
         const uint cameras = WithBetween != 0u && r0.z != kNone ? 2u : 1u; // the in-between picture's after the main one's
         [loop] for (uint camera = 0u; camera < cameras; ++camera)
         {
-            const StripVertex made = stripVertex(loadConstants(camera == 0u ? r0.x : r0.z), position, normal, colour, stq, flags, last, r1.z, r1.w);
+            const StripVertex made = stripVertex(loadConstants(camera == 0u ? r0.x : r0.z), from.position, from.normal, from.colour, from.stq, flags, last, r1.z, r1.w);
             if (camera == 0u)
                 v = made;
             b = made;
