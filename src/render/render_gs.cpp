@@ -138,6 +138,8 @@ namespace mm::render
                 break;
             case 0x1:
             {
+                if (m_tail.q)
+                    resolveTail();
                 const uint64_t rgba = (lo & 0xFF) | (((lo >> 32) & 0xFF) << 8) | ((hi & 0xFF) << 16) | (((hi >> 32) & 0xFF) << 24);
                 uint32_t qbits;
                 std::memcpy(&qbits, &m_q, 4);
@@ -148,6 +150,7 @@ namespace mm::render
             {
                 uint32_t qbits = static_cast<uint32_t>(hi);
                 std::memcpy(&m_q, &qbits, 4);
+                passTail(&Tail::q);
                 write(ST, lo);
                 break;
             }
@@ -223,9 +226,11 @@ namespace mm::render
             m_prim = value;
             m_queued = 0;
             m_stripIndex = 0;
+            passTail(&Tail::queue);
             break;
         case RGBAQ:
             m_rgbaq = value;
+            passTail(&Tail::colour);
             break;
         case ST:
             m_st = value;
@@ -238,6 +243,7 @@ namespace mm::render
         case XYZF3:
         case XYZ3:
         {
+            settle();
             const bool withFog = reg == XYZF2 || reg == XYZF3;
             if (withFog)
                 m_fog = value & 0xFF00000000000000ull;
@@ -435,17 +441,7 @@ namespace mm::render
     {
         const uint64_t attributes = (m_prmodecont & 1) ? m_prim : m_prmode;
         const int ctx = static_cast<int>((attributes >> 9) & 1);
-        const float ofx = static_cast<float>(m_xyoffset[ctx] & 0xFFFF) / 16.0f;
-        const float ofy = static_cast<float>(static_cast<uint32_t>((m_xyoffset[ctx] >> 32) & 0xFFFF) & ~0xFu) / 16.0f;
-        Vertex v{};
-        v.x = in.x - ofx;
-        v.y = (in.y - ofy) * 2.0f;
-        v.z = static_cast<float>(static_cast<double>(std::max(in.z, 0.0f)) / 4294967296.0);
-        std::memcpy(&v.rgba, in.rgba, 4);
-        v.s = in.s;
-        v.t = in.t;
-        v.q = in.q != 0.0f ? in.q : 1.0f;
-        v.fog = std::floor(std::clamp(in.fog, 0.0f, 255.0f)) / 255.0f; // the GS takes F whole (bits 4-11 of the fixed-point value)
+        Vertex v = frameVertex(in, offsetX(ctx), offsetY(ctx));
         if (m_tintExtras) // MMPC_EXTRAS_DEBUG: what the extras pass draws, magenta and without fog
             v.rgba = (v.rgba & 0xFF000000u) | 0x00FF00FFu, v.fog = 1.0f;
         return v;
@@ -453,6 +449,11 @@ namespace mm::render
 
     void Gs::vuPacket(const VuPacket &packet, const VuPacket *between)
     {
+        if (packet.strip != nullptr)
+        {
+            vuPutOff(packet, between);
+            return;
+        }
         m_fromVu = true;
         // the in-between run's packet: a model's by its vertices' numbers, any other slot for slot, only when it has the same
         // slots (a program that clips makes more or fewer vertices where the camera differs; then this packet's stand in)
@@ -494,11 +495,101 @@ namespace mm::render
             vuDirect(packet);
     }
 
+    // A strip put off (plan GG): placed in the frame, or, where the GPU does not do what it needs, worked out here and drawn as
+    // any other packet.
+    void Gs::vuPutOff(const VuPacket &packet, const VuPacket *between)
+    {
+        if (between != nullptr && between->strip == nullptr)
+            between = nullptr; // the two runs put off the same strips (render_native.cpp runVif)
+        if (placeStrip(packet, between))
+            return;
+        ++m_frame.stripsOnCpu;
+        const auto workOut = [&](VuPacket &into, const VuPacket &from, bool every) {
+            into.tagLo = from.tagLo, into.tagHi = from.tagHi;
+            into.registers = from.registers;
+            stripVertices(*packet.strip, from.strip->constants, every, into);
+        };
+        workOut(m_late, packet, false);
+        if (between != nullptr)
+            workOut(m_lateBetween, *between, true);
+        vuPacket(m_late, between != nullptr ? &m_lateBetween : nullptr);
+    }
+
+    // The strip's place in the frame's strip vertices, and the batch it draws in: the state is looked up and the triangles stay
+    // in order as stripRun has them, but which of them draw is only known once the strip is worked out. False for what the
+    // shader does not do: the frame before as a texture, the tinted extras, a primitive other than a strip.
+    bool Gs::placeStrip(const VuPacket &packet, const VuPacket *between)
+    {
+        for (const auto &reg : packet.registers)
+            write(reg.first, reg.second);
+        if (((packet.tagLo >> 46) & 1) != 0) // PRE
+            write(PRIM, (packet.tagLo >> 47) & 0x7FF);
+        const uint64_t attributes = (m_prmodecont & 1) ? m_prim : m_prmode;
+        if ((m_prim & 7) != 4 || m_queued != 0 || m_tintExtras)
+            return false;
+        DrawState state;
+        m_fromVu = true;
+        const bool draws = drawStateFor(nullptr, 0, Topology::Triangles, 0, state);
+        m_fromVu = false;
+        if (state.textured && state.texture == kPreviousFrame)
+            return false;
+        const int ctx = static_cast<int>((attributes >> 9) & 1);
+        FrameStrip strip;
+        strip.job = packet.strip;
+        strip.between = between != nullptr ? between->strip : nullptr;
+        strip.first = m_frame.stripVertices;
+        strip.firstTriangle = m_frame.stripTriangles;
+        strip.flat = ((attributes >> 3) & 1) == 0;
+        strip.ofx = offsetX(ctx), strip.ofy = offsetY(ctx);
+        if (draws)
+        {
+            m_frame.strips.push_back(strip);
+            m_frame.stripVertices += strip.job->count * (strip.flat ? 3u : 1u);
+            m_frame.stripTriangles += strip.job->count;
+            addToBatch(state, strip.firstTriangle, strip.job->count, true);
+        }
+        if (m_between)
+            (between != nullptr ? m_frame.betweenPaired : m_frame.betweenAlone) += strip.job->count;
+        m_tail = Tail{strip.job, strip.between, strip.ofx, strip.ofy, true, true, true};
+        m_queued = 2; // a strip put off has three vertices or more
+        return true;
+    }
+
+    void Gs::resolveTail()
+    {
+        const Tail tail = m_tail;
+        m_tail = Tail{};
+        stripVertices(*tail.job, tail.job->constants, false, m_tailPacket); // its last two vertices are always in it
+        const VuVertex *last = m_tailPacket.vertices.data() + m_tailPacket.vertices.size() - 2;
+        if (tail.q)
+            m_q = last[1].q;
+        if (tail.colour)
+        {
+            uint32_t rgba, qbits;
+            std::memcpy(&rgba, last[1].rgba, 4);
+            std::memcpy(&qbits, &last[1].q, 4);
+            m_rgbaq = rgba | (static_cast<uint64_t>(qbits) << 32);
+        }
+        if (!tail.queue)
+            return;
+        const VuVertex two[2] = {last[0], last[1]};
+        for (int i = 0; i < 2; ++i)
+            m_betweenQueue[i] = m_queue[i] = frameVertex(two[i], tail.ofx, tail.ofy);
+        if (m_between && tail.between != nullptr)
+        {
+            stripVertices(*tail.job, tail.between->constants, true, m_tailPacket);
+            for (int i = 0; i < 2; ++i) // as betweenOf
+                if (const VuVertex &other = m_tailPacket.vertices[two[i].source]; !(other.adc && !two[i].adc))
+                    m_betweenQueue[i] = frameVertex(other, tail.ofx, tail.ofy);
+        }
+    }
+
     // MMPC_STRIP_VERIFY=1: a packet vuStrip takes is drawn by it, put back, and drawn again vertex by vertex, which is kept;
     // the frame's new vertices and batches, the queue and the registers it leaves must be the same byte for byte.
     void Gs::verifyStrip(const VuPacket &packet)
     {
         static uint64_t s_checked = 0, s_differ = 0;
+        settle();
         const size_t v0 = m_frame.vertices.size(), b0 = m_frame.batches.size();
         const uint32_t c0 = b0 != 0 ? m_frame.batches.back().count : 0;
         Vertex queue0[3];
@@ -599,6 +690,13 @@ namespace mm::render
     {
         if (in.stale)
             return; // a skipped slot: its kick never draws, and the next PRIM write starts the strip anew
+        if (m_tail.job != nullptr)
+        {
+            if (in.hasSt && in.hasRgba && m_queued == 0) // it writes all of it over
+                m_tail = Tail{};
+            else
+                resolveTail();
+        }
         if (in.hasSt)
             m_q = in.q;
         if (in.hasRgba)
@@ -1118,12 +1216,12 @@ namespace mm::render
     }
 
     // `count` vertices from `first` drawn with `state`: onto the last batch when it has the same state.
-    void Gs::addToBatch(const DrawState &state, uint32_t first, uint32_t count)
+    void Gs::addToBatch(const DrawState &state, uint32_t first, uint32_t count, bool strips)
     {
-        if (!m_frame.batches.empty() && m_frame.batches.back().state == state)
+        if (!m_frame.batches.empty() && m_frame.batches.back().strips == strips && m_frame.batches.back().state == state)
             m_frame.batches.back().count += count;
         else
-            m_frame.batches.push_back(Batch{state, first, count});
+            m_frame.batches.push_back(Batch{state, first, count, strips});
     }
 
     // A plain triangle strip from a VU1 program (no register writes between its vertices, each with its colour and
@@ -1148,6 +1246,7 @@ namespace mm::render
     // triangles vertex by vertex through the queue would draw, then the queue and registers as they would leave them.
     void Gs::stripRun(const VuVertex *v, size_t n)
     {
+        m_tail = Tail{}; // all it left is written over below
         m_strip.resize(n);
         if (m_between)
             m_betweenStrip.resize(n);
@@ -1307,6 +1406,104 @@ namespace mm::render
         return h;
     }
 
+    void flatten(const Frame &frame, const StripArrays &strips, Frame &out)
+    {
+        out.number = frame.number;
+        out.wide = frame.wide;
+        const bool between = !frame.betweenVertices.empty() || !strips.between.empty();
+        for (const Batch &b : frame.batches)
+        {
+            const uint32_t first = static_cast<uint32_t>(out.vertices.size());
+            if (!b.strips)
+            {
+                out.vertices.insert(out.vertices.end(), frame.vertices.begin() + b.first, frame.vertices.begin() + b.first + b.count);
+                if (between)
+                    out.betweenVertices.insert(out.betweenVertices.end(), frame.betweenVertices.begin() + b.first,
+                                               frame.betweenVertices.begin() + b.first + b.count);
+            }
+            else
+                for (size_t i = 3 * static_cast<size_t>(b.first); i < 3 * static_cast<size_t>(b.first + b.count); i += 3)
+                    if (strips.indices[i] != strips.indices[i + 2])
+                        for (int k = 0; k < 3; ++k)
+                        {
+                            out.vertices.push_back(strips.vertices[strips.indices[i + k]]);
+                            if (between)
+                                out.betweenVertices.push_back(strips.between[strips.indices[i + k]]);
+                        }
+            const uint32_t count = static_cast<uint32_t>(out.vertices.size()) - first;
+            if (count == 0)
+                continue;
+            if (!out.batches.empty() && out.batches.back().state == b.state)
+                out.batches.back().count += count;
+            else
+                out.batches.push_back(Batch{b.state, first, count});
+        }
+    }
+
+    // The test runs' lines on a finished frame (MMPC_FRAME_HASH, MMPC_FRAME_HASH_AT).
+    void Gs::logFrame(const Frame &built) const
+    {
+        static const bool wanted = std::getenv("MMPC_FRAME_HASH") != nullptr || std::getenv("MMPC_FRAME_HASH_AT") != nullptr;
+        if (!wanted)
+            return;
+        Frame flat;
+        if (!built.strips.empty())
+        {
+            StripArrays arrays;
+            if (m_workOut == nullptr || !m_workOut(m_workOutUser, built, arrays))
+            {
+                std::cerr << "[render] frame " << built.number << ": its strips could not be worked out for the hash" << std::endl;
+                return;
+            }
+            flatten(built, arrays, flat);
+        }
+        const Frame &frame = built.strips.empty() ? built : flat;
+        static const bool logHash = [] {
+            const char *value = std::getenv("MMPC_FRAME_HASH");
+            return value != nullptr && (value[0] == '1' || value[0] == '2');
+        }();
+        // each line written whole, so other threads' output cannot land inside it
+        const auto logLine = [](const std::ostringstream &line) {
+            const std::string text = line.str() + "\n";
+            std::cerr.write(text.data(), static_cast<std::streamsize>(text.size()));
+            std::cerr.flush();
+        };
+        if (logHash)
+        {
+            std::ostringstream line;
+            line << "[render] frame " << frame.number << " hash " << std::hex << frameHash(frame) << std::dec << " vertices "
+                 << frame.vertices.size() << " batches " << frame.batches.size();
+            if (m_between) // the in-between picture's vertices, drawn by the same batches
+            {
+                Frame other;
+                other.vertices = frame.betweenVertices;
+                other.batches = frame.batches;
+                line << " between " << std::hex << frameHash(other) << std::dec;
+            }
+            logLine(line);
+        }
+        // MMPC_FRAME_HASH_AT=N: frame N batch by batch (its range, main state and the hash of it alone), to find where two
+        // runs part
+        static const long hashAt = [] {
+            const char *value = std::getenv("MMPC_FRAME_HASH_AT");
+            return value != nullptr ? std::strtol(value, nullptr, 0) : -1L;
+        }();
+        if (hashAt >= 0 && frame.number == static_cast<uint64_t>(hashAt))
+            for (size_t i = 0; i < frame.batches.size(); ++i)
+            {
+                const Batch &b = frame.batches[i];
+                Frame one;
+                one.vertices.assign(frame.vertices.begin() + b.first, frame.vertices.begin() + b.first + b.count);
+                one.batches.push_back(Batch{b.state, 0, b.count});
+                const DrawState &s = b.state;
+                std::ostringstream line;
+                line << "[render] frame " << frame.number << " batch " << i << " first " << b.first << " count " << b.count
+                     << " topology " << static_cast<int>(s.topology) << " texture " << std::hex << s.texture << " hud "
+                     << static_cast<int>(s.hud) << " blend " << static_cast<int>(s.blend) << " hash " << frameHash(one) << std::dec;
+                logLine(line);
+            }
+    }
+
     Frame Gs::takeFrame(bool wide)
     {
         m_frame.wide = wide; // before the hash, which covers it
@@ -1328,50 +1525,8 @@ namespace mm::render
                 m_nextDrawBuffer = (m_nextDrawBuffer + 1) % 4;
             }
         }
-        static const bool logHash = [] {
-            const char *value = std::getenv("MMPC_FRAME_HASH");
-            return value != nullptr && (value[0] == '1' || value[0] == '2');
-        }();
-        // each line written whole, so other threads' output cannot land inside it
-        const auto logLine = [](const std::ostringstream &line) {
-            const std::string text = line.str() + "\n";
-            std::cerr.write(text.data(), static_cast<std::streamsize>(text.size()));
-            std::cerr.flush();
-        };
-        if (logHash)
-        {
-            std::ostringstream line;
-            line << "[render] frame " << m_frame.number << " hash " << std::hex << frameHash(m_frame) << std::dec << " vertices "
-                 << m_frame.vertices.size() << " batches " << m_frame.batches.size();
-            if (m_between) // the in-between picture's vertices, drawn by the same batches
-            {
-                Frame other;
-                other.vertices = m_frame.betweenVertices;
-                other.batches = m_frame.batches;
-                line << " between " << std::hex << frameHash(other) << std::dec;
-            }
-            logLine(line);
-        }
-        // MMPC_FRAME_HASH_AT=N: frame N batch by batch (its range, main state and the hash of it alone), to find where two
-        // runs part
-        static const long hashAt = [] {
-            const char *value = std::getenv("MMPC_FRAME_HASH_AT");
-            return value != nullptr ? std::strtol(value, nullptr, 0) : -1L;
-        }();
-        if (hashAt >= 0 && m_frame.number == static_cast<uint64_t>(hashAt))
-            for (size_t i = 0; i < m_frame.batches.size(); ++i)
-            {
-                const Batch &b = m_frame.batches[i];
-                Frame one;
-                one.vertices.assign(m_frame.vertices.begin() + b.first, m_frame.vertices.begin() + b.first + b.count);
-                one.batches.push_back(Batch{b.state, 0, b.count});
-                const DrawState &s = b.state;
-                std::ostringstream line;
-                line << "[render] frame " << m_frame.number << " batch " << i << " first " << b.first << " count " << b.count
-                     << " topology " << static_cast<int>(s.topology) << " texture " << std::hex << s.texture << " hud "
-                     << static_cast<int>(s.hud) << " blend " << static_cast<int>(s.blend) << " hash " << frameHash(one) << std::dec;
-                logLine(line);
-            }
+        settle();
+        logFrame(m_frame);
         Frame out = std::move(m_frame);
         m_frame = Frame{};
         m_frame.number = out.number + 1;

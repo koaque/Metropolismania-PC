@@ -364,6 +364,7 @@ namespace mm::render
         }
         VuPacketList &packets = m_out->packetsForRun();
         packets.clear();
+        packets.setStore(m_store);
         runVuProgram(*program, m_memory, entry, top, itop, packets);
         m_out->vuPackets(packets);
     }

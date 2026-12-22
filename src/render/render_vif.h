@@ -209,6 +209,8 @@ namespace mm::render
         Vif1 &operator=(const Vif1 &) = delete;
 
         void run(const uint8_t *data, size_t size);
+        // The model strips of the runs from here on are put off into `store` (render_vu1.h StripStore); null: made at once.
+        void setStore(StripStore *store) { m_store = store; }
         // From here on the output goes to `out` (the split's stream) instead of the GS model; nullptr goes back to it.
         void setOutput(GsInput *out) { m_out = out != nullptr ? out : &m_direct; }
         // The GS model's own output (no GS thread) pairs each run with the in-between VIF1's (MMPC_HIGH_REFRESH).
@@ -253,6 +255,7 @@ namespace mm::render
 
         DirectGsInput m_direct;
         GsInput *m_out;
+        StripStore *m_store = nullptr;
         VuMemory m_memory;
         uint32_t m_cl = 1, m_wl = 1, m_mode = 0, m_mask = 0;
         uint32_t m_row[4] = {}, m_col[4] = {};

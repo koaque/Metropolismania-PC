@@ -24,8 +24,8 @@ body:
   - type: input
     id: commit
     attributes:
-      label: Commit
-      description: The output of `git rev-parse --short HEAD` in your clone.
+      label: Version or commit
+      description: The release's version (README.txt in its folder names it), or the output of `git rev-parse --short HEAD` in your clone.
     validations:
       required: true
   - type: input
@@ -39,19 +39,22 @@ body:
     id: settings
     attributes:
       label: settings.ini
-      description: The contents of settings.ini in your clone (or "defaults").
+      description: The contents of settings.ini (or "defaults").
       render: ini
   - type: textarea
     id: log
     attributes:
-      label: Log
+      label: Log and crash report
       description: |
-        Drag the session's log here: `logs/play-<date-time>.log` (the newest one). It names your clone's folder, which may
+        After a crash: drag `logs/crash-<date-time>.txt` here. It says where the game crashed, your Windows version, processor and
+        graphics card, and the settings; it names no folders. (The `.dmp` beside it only when asked for.)
+
+        And the session's log: `logs/play-<date-time>.log` (the newest one). It names the game's folder, which may
         include your Windows user name; edit that out if you like.
   - type: checkboxes
     id: disc
     attributes:
       label: Your disc
       options:
-        - label: My game files come from my own Metropolismania (USA) disc, and `pipeline.py extract` said the boot ELF matches the supported build (SLUS-20377 v1.02).
+        - label: My game files come from my own Metropolismania (USA) disc, and the launcher took its image (or `pipeline.py extract` said the boot ELF matches the supported build, SLUS-20377 v1.02).
           required: true

@@ -29,7 +29,7 @@ and audio, so it replaced raylib as the runtime's desktop host (`patches/0155`).
 | N1 | SDL3 host instead of raylib (`patches/0155`) | Done |
 | N2 | `tools/draw_inventory.py`: what the frames ask of the hardware (below) | Done for the city, new game and rain |
 | N3 | Renderer core: chain walker, GS state, texture cache, 2D primitives, progressive output, resolution scale (`src/render/`, below) | Done: everything drawn without VU1 |
-| N4 | The 13 VU1 programs as native code and shaders, compared image by image with the emulated output | All 13 native, checked against captured runs (below); their math still on the CPU |
+| N4 | The 13 VU1 programs as native code and shaders, compared image by image with the emulated output | All 13 native, checked against captured runs (below); the model programs' math on the GPU |
 | N5 | Native-only mode (the emulated VU1 and GS drawing skipped), the game state checked unchanged with `PS2X_TIMER0=frame` | Done (below); the faithful build's default is still the emulated picture |
 | N6 | 4K and MSAA, filtering, widescreen, frame pacing; then PC controls | Started: resolution from the window, MSAA, fullscreen, widescreen (below) |
 
@@ -105,7 +105,8 @@ The records and the inventory's output are game-derived and stay in `work/`.
   every finished frame, in order, and shows the newest: a frame drawn late still leaves the right picture in the targets
   for the frames after it (below). When it falls more than four frames behind (a minimized window, or a GPU busy with
   other work), the oldest waiting frames go undrawn, but never one a shot was asked for, so a scripted shot always
-  pictures the frame it was asked at.
+  pictures the frame it was asked at. Textures that only such frames used are let go once 64 MB of them wait (a
+  movie brings a new picture every field: minimized for 45 seconds it filled 10 GB before).
 * The render thread is split in two by default (`MMPC_GS_THREAD=0` or `off` keeps one thread): the render thread runs VIF1 and the native
   programs and hands what they produce on as one ordered stream (each transfer's drawing environment, GIF payloads, each
   program run's packets, span marks, frame ends, shots), and a GS thread applies it to the GS state machine and hands the
@@ -166,8 +167,8 @@ The renderer keeps its own copy of VU1 data memory, filled from the VIF1 stream 
 UNPACK with the write cycle, mask and row modes, the double buffer's TOP and TOPS). The chain walker marks each DMA CALL of
 a microcode upload packet, so the VIF knows which program the next MPG loads; MSCAL and MSCNT then run the native version
 of that program, which hands its primitives to the renderer's GS as float vertices where the VU1 would have sent a
-fixed-point GIF packet. The math runs on the CPU for now, in the programs' own order, so the output can be checked against
-the real programs; moving it into shaders, bit for bit, is under way (Geometry on the GPU, below).
+fixed-point GIF packet. The math runs on the CPU in the programs' own order, so the output can be checked against
+the real programs; the model programs' part of it can run on the GPU, bit for bit the same (Geometry on the GPU, below).
 
 Each program is written from the microcode and checked with `MMPC_RENDER_VU1TEST=<folder>`, which replays captured runs
 (`.vu1r`, from `pipeline.py vu1-capture`) through the native program and compares its packets with the ones the real
@@ -206,29 +207,65 @@ written) and set ADC by storing 0x8000 over a vertex's whole w word, so its F go
 multiplies its second and fourth corners' texture coordinates by the next corner's 1 / w, because its software pipelining
 issues those multiplies after the next DIV has landed (kept, as the game draws it).
 
-## Geometry on the GPU (GG, under way)
+## Geometry on the GPU (GG)
 
-The plan: the VU1 programs' per-vertex math done by compute shaders, with every result the same bit for bit as the CPU's,
-so the frame tests keep their exact hashes. The CPU's math is plain 32-bit IEEE floating point rounded toward zero (the
-programs, `runVuProgram`) or to nearest (the GS stage's conversions), each multiply and add a step of its own, tiny numbers
-kept. A GPU's own float unit rounds to nearest, may flush tiny numbers and divides inexactly, so the shaders do the
-arithmetic through `shaders/exact_float.hlsli`, in one of two ways:
+The model programs' vertex math (buildings, objects, people, menus: most of what the programs do) runs in a compute shader,
+with every result the same bit for bit as the CPU's, so the frame tests keep their exact hashes. The terrain, water and
+weather programs are still worked out on the CPU, and so are the models that the game asks to be clipped (0x1A4780's mode 1).
+
+**Exact arithmetic.** The CPU's math is plain 32-bit IEEE floating point rounded toward zero (the programs, `runVuProgram`)
+or to nearest (the GS stage's conversions), each multiply and add a step of its own, tiny numbers kept. A GPU's own float
+unit rounds to nearest, may flush tiny numbers and divides inexactly, so the shaders do the arithmetic through
+`shaders/exact_float.hlsli`, in one of two ways:
 
 * compatible: whole-number arithmetic only, each result rounded by hand (after Berkeley SoftFloat 3): exact on any GPU;
 * fast: multiply, add and subtract on the card's float unit, then moved one step toward zero when the exact error term
-  (Knuth's TwoSum, Dekker's TwoProduct) shows it was rounded away; only for operands where every step of that is exact,
-  the rest (tiny and huge numbers, division, square root) the whole-number way.
+  (Knuth's TwoSum, Dekker's TwoProduct) shows it was rounded away; only for operands where every step of that is exact. A
+  vertex that meets any other (tiny and huge numbers) is worked out again the compatible way.
 
-NaN results follow SSE (a NaN operand quieted, the first when both are; else 0xFFC00000).
+1 / w takes the card's quotient as a guess and finds the true one from it with whole numbers. NaN results follow SSE (a NaN
+operand quieted, the first when both are; else 0xFFC00000).
 
-`MMPC_GEOMETRY_FUZZ=<cases>[:<seed>]` checks the operations on the GPU against SSE on the CPU: every operation (multiply,
-add, subtract and divide both ways of rounding, square root, integer conversions, comparisons, min and max), both ways,
-`cases` operand pairs of each of four kinds (any bits, everyday numbers, close pairs, tiny and huge ones) plus every pair
-of 42 special values; then the run ends, its exit status 0 when nothing differs. On the RX 6900 XT with 16,000,000 cases a
-kind, 2,176,059,976 results each on Direct3D 12 and on Vulkan, none different (2026-12-21). Two things found on the way:
-SDL's Direct3D 12 backend gives storage buffers raw views, so the shaders read them as byte-address buffers; and with
-DXC's SPIR-V optimizer the Vulkan driver computed products wrong (1 x 1 = 0), so Vulkan's compute shaders are compiled
-with `-O0` and the driver optimizes them itself.
+**How a strip gets there.** Where the program would run its vertex loop, it puts the strip off instead (`StripJob`,
+`render_vu1.h`): its matrices, lights, fog and colour, and its batch as VU1 memory has it. The GS model gives the strip its
+place in the frame (`FrameStrip`), its state and its batch, without knowing which of its triangles will draw: a strip of n
+vertices has n places for triangles, and nothing has to come back from the GPU. When the frame is drawn, one dispatch
+(`shaders/render_strips.hlsl`, `render_geometry.cpp`) works out all of its strips into a vertex buffer and an index buffer;
+a triangle that faces away or fails the clip test gets three times the same vertex, which draws nothing. A strip the GS
+shades flat has three vertices a triangle, with the last one's colour. What a strip leaves behind in the GS (its last two
+vertices, its colour and Q) is worked out on the CPU in the rare case that something reads it. With high refresh the same
+dispatch makes the in-between picture's vertices: the in-between run hands over its matrices only.
+
+On an RX 6900 XT 100,000 vertices take 0.08 ms the fast way and 0.18 ms the compatible way, about twice that with the
+in-between picture. At view distance 3 with high refresh the street-level bench's render thread went from 11.5 to 7.6 ms a
+frame and its GS thread from 12.1 to 7.4 ms (i7-9700K).
+
+**Which way.** `geometry` in the settings (`MMPC_RENDER_GEOMETRY` = `auto`, `fast`, `compatible` or `cpu`; without either, as
+in test runs, the CPU). `auto` takes the fast way when it passes a self-check: 2,000 made-up strips, with everyday numbers
+and odd ones, worked out on the card and on the CPU, every vertex and triangle compared. If it does not match it tries the
+compatible way, then stays on the CPU. The first time, the driver compiles the shader for a second or more, so that happens
+on a thread of its own while the CPU does the work. If the card later has no memory for the buffers, the strips go back to
+the CPU without a frame going wrong.
+
+**Checks.**
+
+* `MMPC_GEOMETRY_FUZZ=<cases>[:<seed>]` checks the operations on the GPU against SSE on the CPU: every operation, both ways,
+  `cases` operand pairs of each of four kinds (any bits, everyday numbers, close pairs, tiny and huge ones) plus every pair
+  of 42 special values; then the run ends, its exit status 0 when nothing differs. With 16,000,000 cases a kind,
+  2,176,059,976 results each on Direct3D 12 and on Vulkan, none different (2026-12-21).
+* `MMPC_FRAME_HASH` reads the strips back from the GPU, so a frame's hash has them; `MMPC_GEOMETRY_VERIFY=1` also compares
+  each with the CPU's. 5,000 frames of the explore autoplay each, view distance 1 and 2 with high refresh, both ways,
+  Direct3D 12 and Vulkan: the hashes of the CPU alone and 0 of 195 million vertices different (2026-12-21).
+
+**Found on the way.**
+
+* SDL's Direct3D 12 backend gives storage buffers raw views, so the shaders read them as byte-address buffers.
+* AMD's Vulkan compiler (driver 32.0.21025, Windows) goes wrong on `x == constant || ...` with whole numbers, the equality
+  first: it then takes x for the constant in all that follows. It broke every product (1 x 1 = 0) until the shaders avoided
+  the form (`exact_float.hlsli`).
+* SDL's Vulkan backend moves buffers now and then at a submit (its defragmentation) and does not know that another thread
+  may be recording work on them. Only the window thread uses the GPU in play; the frame tests read back from a second
+  thread, so on Vulkan they read each frame until two readings agree.
 
 ## SMAA (N6)
 
@@ -424,3 +461,5 @@ GS register writes all still happen (patch 0145's machinery), and the vertical b
   `MMPC_RENDER_VU1TEST` comparison checks every GIF tag's register list against captured runs. A program the renderer
   has no native version of draws nothing (counted per program: "runs without a native program" in the renderer's
   timing line).
+* The emulated picture is not fetched either: the window loop leaves it in the GS (`ps2x::host::setFrameWanted`,
+  `patches/0177`), where it was copied and uploaded every vertical blank before without ever being shown.

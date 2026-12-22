@@ -11,6 +11,7 @@
 
 #include "render_native.h"
 
+#include "crash_report.h"
 #include "enhance.h"
 #include "render_geometry.h"
 #include "render_gs.h"
@@ -43,6 +44,7 @@
 #include <map>
 #include <mutex>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace mm::render
@@ -83,6 +85,10 @@ namespace mm::render
         // frame.
         struct Work
         {
+            Work() = default;
+            Work(Work &&) = default; // moved, never copied (the blocks are its own)
+            Work &operator=(Work &&) = default;
+
             enum class Kind : uint8_t
             {
                 Vif,
@@ -106,6 +112,8 @@ namespace mm::render
             double vuSeconds = 0.0;
             bool betweenMoved = false; // MMPC_HIGH_REFRESH: a world camera or a person's part of the frame moved since the one before
             Vif1::PartCounts betweenParts;
+            // the strips put off in the frame, the in-between run's apart (GG, render_geometry.h)
+            std::vector<std::unique_ptr<StripBlock>> blocks, betweenBlocks;
             bool betweenNext = true; // and whether the frames after this one get in-between vertices (betweenFrameEnd)
         };
 
@@ -191,6 +199,33 @@ namespace mm::render
             std::atomic<bool> betweenShown{true};
             bool betweenActive = true;
 
+            // GG: the model strips worked out on the GPU (render_geometry.h; MMPC_RENDER_GEOMETRY: cpu, compatible, fast, or auto).
+            // The programs put their strips off into these stores once the window thread has a runner that passed its self-check
+            // (putOff); the blocks go with the frame and come back when it is drawn. `checkRunner`: the GS side's own, for the
+            // frame hashes of test runs.
+            enum class Geometry
+            {
+                Cpu,
+                Compatible,
+                Fast,
+                Auto,
+            };
+            std::atomic<Geometry> geometry{Geometry::Auto};
+            StripStore strips, betweenStrips;
+            std::atomic<bool> putOff{false};
+            enum class GeometryStep // auto's (stepGeometry)
+            {
+                Done,
+                Compiling, // on a thread of its own
+                Compiled,  // for the window thread to check
+            };
+            std::atomic<GeometryStep> geometryStep{GeometryStep::Done};
+            std::unique_ptr<geometry::SelfCheck> geometryCheck;
+            int geometryMilliseconds = 0;
+            geometry::Way stripWay = geometry::Way::Fast;
+            geometry::StripRunner stripRunner, checkRunner;
+            bool stripsReady = false; // window thread: the frame being drawn has its strips worked out in stripRunner's buffers
+
             // game thread: what it hands the render thread, and its own bookkeeping
             std::map<uint32_t, uint32_t> programCalls; // MMPC_RENDER_STATS: microcode upload packet -> CALLs this frame
             uint32_t gifTransfers = 0, otherVifTransfers = 0;
@@ -238,6 +273,7 @@ namespace mm::render
             std::deque<Frame> ready;
             std::string shotNow; // a shot of the frame the window thread has already drawn (still in the render target)
             std::unordered_map<uint64_t, TextureImage> pendingTextures;
+            size_t pendingTexels = 0; // in pendingTextures
             // window thread -> render thread: texture contents unused for long, for the GS to forget before they are let go
             std::vector<uint64_t> proposed;
             // window thread -> render thread: the vertex and batch arrays of frames already drawn, for later frames to be built in
@@ -440,12 +476,54 @@ namespace mm::render
             }
         }
 
-        // The render thread: the frame built so far goes to the window thread.
-        void publishFrame(Renderer &r, const Work &end)
+        // A frame's strip blocks back to the stores (drawn, or dropped).
+        void giveBlocksBack(Renderer &r, Frame &frame)
         {
+            if (!frame.blocks.empty())
+                r.strips.giveBack(std::move(frame.blocks));
+            if (!frame.betweenBlocks.empty())
+                r.betweenStrips.giveBack(std::move(frame.betweenBlocks));
+            frame.strips.clear();
+            frame.stripVertices = frame.stripTriangles = 0;
+        }
+
+        // The textures waiting for the window thread that only frames gone undrawn used: let go once there is much of them, and
+        // forgotten by the GS model, so a later frame that uses one sends it again. A minimized window takes nothing, and a
+        // movie brings a picture of 2 MB a field: they filled the memory (10 GB in 45 seconds). On the GS side, r.mutex held.
+        void dropPendingTextures(Renderer &r)
+        {
+            constexpr size_t kKept = (64u << 20) / sizeof(uint32_t);
+            if (r.pendingTexels <= kKept)
+                return;
+            std::unordered_set<uint64_t> used;
+            for (const Frame &frame : r.ready)
+                for (const Batch &batch : frame.batches)
+                    used.insert(batch.state.texture);
+            std::vector<uint64_t> gone;
+            for (auto it = r.pendingTextures.begin(); it != r.pendingTextures.end();)
+            {
+                if (used.count(it->first) != 0)
+                {
+                    ++it;
+                    continue;
+                }
+                r.pendingTexels -= it->second.pixels.size();
+                gone.push_back(it->first);
+                it = r.pendingTextures.erase(it);
+            }
+            if (!gone.empty())
+                r.gs.forget(gone);
+        }
+
+        // The render thread: the frame built so far goes to the window thread.
+        void publishFrame(Renderer &r, Work &end)
+        {
+            r.gs.frame().blocks = std::move(end.blocks);
+            r.gs.frame().betweenBlocks = std::move(end.betweenBlocks);
             Frame frame = r.gs.takeFrame(end.wide);
             // MMPC_HIGH_REFRESH: an in-between frame only when something moved (else it would be the frame again)
-            if (!end.betweenMoved || frame.betweenVertices.size() != frame.vertices.size())
+            frame.between = end.betweenMoved && frame.betweenVertices.size() == frame.vertices.size();
+            if (!frame.between)
                 frame.betweenVertices.clear();
             // MMPC_RENDER_STATS=1: every 120 frames, what the last one held (batches, vertices, their extent).
             static const bool s_stats = [] {
@@ -474,7 +552,11 @@ namespace mm::render
                     previous += b.state.textured && b.state.texture == kPreviousFrame ? 1u : 0u;
                 }
                 std::cerr << "[render] frame " << frame.number << ": " << frame.batches.size() << " batches (" << textured
-                          << " textured, " << previous << " from the previous frame), " << frame.vertices.size() << " vertices, x " << minX << ".." << maxX << ", y " << minY
+                          << " textured, " << previous << " from the previous frame), " << frame.vertices.size() << " vertices";
+                if (r.geometry != Renderer::Geometry::Cpu)
+                    std::cerr << " and " << frame.strips.size() << " strips of " << frame.stripVertices << " for the GPU (" << frame.stripsOnCpu
+                              << " worked out here)";
+                std::cerr << ", x " << minX << ".." << maxX << ", y " << minY
                           << ".." << maxY << ", " << frame.newTextures.size() << " new textures; " << end.gifTransfers
                           << " GIF transfers, " << end.otherVifTransfers << " other VIF1 transfers; programs";
                 for (const auto &entry : end.programCalls)
@@ -513,7 +595,11 @@ namespace mm::render
             }
             std::lock_guard<std::mutex> lock(r.mutex);
             for (auto &entry : frame.newTextures)
-                r.pendingTextures[entry.first] = std::move(entry.second);
+            {
+                TextureImage &pending = r.pendingTextures[entry.first];
+                r.pendingTexels += entry.second.pixels.size() - pending.pixels.size();
+                pending = std::move(entry.second);
+            }
             frame.newTextures.clear();
             // Textures the window thread offered: forgotten from here on, so every later frame that uses one sends its pixels
             // again; the window thread lets them go once it has drawn this frame (the last that may use them without).
@@ -549,8 +635,10 @@ namespace mm::render
                 if (next.shot.empty())
                     next.shot = std::move(dropped.shot);
                 next.forgotten.insert(next.forgotten.end(), dropped.forgotten.begin(), dropped.forgotten.end());
+                giveBlocksBack(r, dropped);
                 r.ready.erase(r.ready.begin() + static_cast<std::ptrdiff_t>(drop));
             }
+            dropPendingTextures(r);
         }
 
         double secondsSince(std::chrono::steady_clock::time_point start)
@@ -585,10 +673,17 @@ namespace mm::render
         // now that the GS model is done with the frame.
         void endFrame(Renderer &r, Work &end)
         {
+            mmpc_crash::testPoint("render");
             for (const auto &entry : end.missingRuns)
                 r.missingPending[entry.first] += entry.second;
             if (end.kind == Work::Kind::EndFrame || !r.gs.frame().batches.empty())
                 publishFrame(r, end);
+            else if (!end.blocks.empty()) // strips that drew nothing
+            {
+                r.gs.settle();
+                r.strips.giveBack(std::move(end.blocks));
+                r.betweenStrips.giveBack(std::move(end.betweenBlocks));
+            }
             if (r.between) // the VIF1s' choice for the frames after this one (betweenFrameEnd)
                 r.gs.setBetween(end.betweenNext);
             std::lock_guard<std::mutex> lock(r.workMutex);
@@ -602,6 +697,7 @@ namespace mm::render
         // through VIF1 and waits for this one before it lets the data go (runVif).
         void betweenThread(Renderer *r)
         {
+            mmpc_crash::nameThread("in-between");
             for (uint32_t taken = 0;; ++taken)
             {
                 r->betweenGiven.wait(taken, std::memory_order_acquire);
@@ -615,6 +711,9 @@ namespace mm::render
         // The render thread: a transfer through VIF1, and through the in-between one when there is one.
         void runVif(Renderer &r, const std::vector<uint8_t> &data)
         {
+            const bool putOff = r.putOff.load(std::memory_order_acquire);
+            r.vif.setStore(putOff ? &r.strips : nullptr);
+            r.betweenVif.setStore(putOff ? &r.betweenStrips : nullptr);
             if (!r.between || !r.betweenActive)
             {
                 r.vif.run(data.data(), data.size());
@@ -640,6 +739,8 @@ namespace mm::render
         // between) and starts its halfway bookkeeping anew. The GS model follows at this frame's end on its side (endFrame).
         void betweenFrameEnd(Renderer &r, Work &item)
         {
+            item.blocks = r.strips.finish(); // the strips put off since the last frame end go with the frame
+            item.betweenBlocks = r.betweenStrips.finish();
             if (!r.between)
                 return;
             if (r.betweenActive)
@@ -838,8 +939,8 @@ namespace mm::render
                     return;
                 }
                 size_t vertices = 0;
-                for (const VuPacket &packet : packets)
-                    vertices += packet.vertices.size();
+                for (const VuPacket &packet : packets) // a strip put off counts for its share of the GS side's time
+                    vertices += packet.vertices.size() + (packet.strip != nullptr ? 8u : 0u);
                 StreamEvent event;
                 event.kind = StreamEvent::Kind::VuPackets;
                 event.index = static_cast<uint32_t>(m_r.chunk.lists.size());
@@ -993,6 +1094,7 @@ namespace mm::render
         // The GS thread (MMPC_GS_THREAD=1): the chunks in order, through the GS model.
         void gsThreadLoop(Renderer *r)
         {
+            mmpc_crash::nameThread("render, GS side");
             for (;;)
             {
                 StreamChunk chunk;
@@ -1016,6 +1118,7 @@ namespace mm::render
         // the GS (with the GS thread: through VIF1 and the programs, into the stream).
         void renderThread(Renderer *r)
         {
+            mmpc_crash::nameThread("render");
             for (;;)
             {
                 Work item;
@@ -1296,6 +1399,133 @@ namespace mm::render
             }
         }
 
+        // GG: a compute pipeline for the model strips, checked against the C++ on made-up strips; from then on the programs put
+        // their strips off for it. auto: the fast way, the compatible one when that does not match here, else the CPU as before.
+        // The first time a driver compiles the shader for a second or more (then it has it stored), so auto has that done on a
+        // thread of its own, the strips on the CPU meanwhile, and the window thread checks the result (stepGeometry). A way asked
+        // for by name (test runs) is there from the first frame, and used even when it does not match, with a warning.
+        void compileGeometry(Renderer &r, geometry::Way way)
+        {
+            const auto start = std::chrono::steady_clock::now();
+            r.stripWay = way;
+            if (!r.stripRunner.init(r.device, way))
+                std::cerr << "[render] geometry: the " << geometry::name(way) << " way could not be set up: " << SDL_GetError() << std::endl;
+            if (r.geometryCheck == nullptr)
+                r.geometryCheck = std::make_unique<geometry::SelfCheck>(geometry::makeSelfCheck(2000, 1));
+            r.geometryMilliseconds = static_cast<int>(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+        }
+
+        // Whether the strips are the GPU's from now on.
+        bool checkGeometry(Renderer &r, bool anyway)
+        {
+            const bool same = r.stripRunner.ready() && geometry::passes(r.stripRunner, *r.geometryCheck);
+            if (same || (anyway && r.stripRunner.ready()))
+            {
+                std::cerr << "[render] geometry: the model strips on the GPU, the " << geometry::name(r.stripWay) << " way ("
+                          << (same ? "self-check passed" : "SELF-CHECK FAILED, used because it was asked for") << ", made in "
+                          << r.geometryMilliseconds << " ms)" << std::endl;
+                r.geometryCheck.reset();
+                r.putOff.store(true, std::memory_order_release);
+                return true;
+            }
+            if (r.stripRunner.ready())
+                std::cerr << "[render] geometry: the " << geometry::name(r.stripWay) << " way gave other results than the CPU here" << std::endl;
+            r.stripRunner.release();
+            return false;
+        }
+
+        void compileGeometryAside(Renderer &r, geometry::Way way)
+        {
+            r.geometryStep.store(Renderer::GeometryStep::Compiling, std::memory_order_relaxed);
+            std::thread([&r, way] {
+                mmpc_crash::nameThread("shader compile");
+                compileGeometry(r, way);
+                r.geometryStep.store(Renderer::GeometryStep::Compiled, std::memory_order_release);
+                r.geometryStep.notify_all();
+            }).detach();
+        }
+
+        void geometryOnCpu(Renderer &r)
+        {
+            r.geometry = Renderer::Geometry::Cpu;
+            r.geometryCheck.reset();
+            std::cerr << "[render] geometry: on the CPU" << std::endl;
+        }
+
+        void initGeometry(Renderer &r)
+        {
+            using Geometry = Renderer::Geometry;
+            if (r.geometry == Geometry::Auto)
+            {
+                ps2x::host::setBeforeShutdown( // the compiler still uses the device
+                    [](void *user) { static_cast<Renderer *>(user)->geometryStep.wait(Renderer::GeometryStep::Compiling, std::memory_order_acquire); }, &r);
+                compileGeometryAside(r, geometry::Way::Fast);
+            }
+            else if (r.geometry != Geometry::Cpu)
+            {
+                compileGeometry(r, r.geometry == Geometry::Fast ? geometry::Way::Fast : geometry::Way::Compatible);
+                if (!checkGeometry(r, true))
+                    geometryOnCpu(r);
+            }
+        }
+
+        // The window thread, each present, before it records anything: auto's next step.
+        void stepGeometry(Renderer &r)
+        {
+            if (r.geometryStep.load(std::memory_order_acquire) != Renderer::GeometryStep::Compiled)
+                return;
+            r.geometryStep.store(Renderer::GeometryStep::Done, std::memory_order_relaxed);
+            if (checkGeometry(r, false))
+                return;
+            if (r.stripWay == geometry::Way::Fast)
+                compileGeometryAside(r, geometry::Way::Compatible);
+            else
+                geometryOnCpu(r);
+        }
+
+        // The GS side in test runs (MMPC_FRAME_HASH): a frame's strips worked out on the GPU by a runner of its own, as the frame
+        // will be drawn. MMPC_GEOMETRY_VERIFY=1: and compared with the C++, vertex for vertex.
+        bool workOutForHash(void *user, const Frame &frame, StripArrays &out)
+        {
+            Renderer &r = *static_cast<Renderer *>(user);
+            if (!r.checkRunner.ready() && !r.checkRunner.init(r.device, r.stripWay))
+                return false;
+            if (!r.checkRunner.run(frame, r.between, out))
+                return false;
+            // This is a second thread on the device, which SDL's Vulkan side allows for only in part (render_geometry.h, passes): it
+            // may have moved a buffer between the dispatch and the reading. The same twice in a row is what the GPU made.
+            static const bool s_vulkan = std::strcmp(SDL_GetGPUDeviceDriver(r.device), "vulkan") == 0;
+            static uint64_t s_again = 0;
+            for (int i = 0; s_vulkan && i < 5; ++i)
+            {
+                StripArrays second;
+                if (!r.checkRunner.run(frame, r.between, second))
+                    return false;
+                const auto same = [](const auto &a, const auto &b) { return a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size() * sizeof(a[0])) == 0; };
+                const bool settled = same(out.vertices, second.vertices) && same(out.indices, second.indices) && same(out.between, second.between);
+                out = std::move(second);
+                if (settled)
+                    break;
+                std::cerr << "[render] geometry: frame " << frame.number << " read back twice, differently (" << ++s_again << " so far)" << std::endl;
+            }
+            static const bool s_verify = [] {
+                const char *v = std::getenv("MMPC_GEOMETRY_VERIFY");
+                return v != nullptr && v[0] == '1';
+            }();
+            if (s_verify)
+            {
+                static uint64_t s_frames = 0, s_strips = 0, s_vertices = 0, s_differ = 0;
+                StripArrays want;
+                geometry::workOutOnCpu(frame, r.between, want);
+                s_differ += geometry::compare(frame, want, out, "geometry verify");
+                ++s_frames, s_strips += frame.strips.size(), s_vertices += frame.stripVertices;
+                if (s_frames % 500u == 0u)
+                    std::cerr << "[render] geometry verify: " << s_frames << " frames, " << s_strips << " strips, " << s_vertices << " vertices, "
+                              << s_differ << " differ" << std::endl;
+            }
+            return true;
+        }
+
         bool initGpu(Renderer &r)
         {
             if (r.device != nullptr || r.gpuFailed)
@@ -1303,6 +1533,16 @@ namespace mm::render
             r.device = ps2x::host::device();
             if (r.device == nullptr)
                 return !(r.gpuFailed = true);
+            {
+                // the card, for a crash report
+                const SDL_PropertiesID about = SDL_GetGPUDeviceProperties(r.device);
+                const std::string card = std::string(SDL_GetStringProperty(about, SDL_PROP_GPU_DEVICE_NAME_STRING, "?")) + ", driver " +
+                                         SDL_GetStringProperty(about, SDL_PROP_GPU_DEVICE_DRIVER_VERSION_STRING, "?") + ", " +
+                                         SDL_GetGPUDeviceDriver(r.device);
+                mmpc_crash::note("GPU:", card.c_str());
+                mmpc_crash::nameThread("window");
+                std::cerr << "[render] " << card << std::endl;
+            }
             if (const char *fuzz = std::getenv("MMPC_GEOMETRY_FUZZ"))
             {
                 // MMPC_GEOMETRY_FUZZ=<cases>[:<seed>]: the exact float check on this device, then the run ends (render_geometry.h)
@@ -1330,6 +1570,7 @@ namespace mm::render
             r.white = makeTexture(r.device, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_TEXTUREUSAGE_SAMPLER, 1, 1);
             if (r.white == nullptr)
                 return !(r.gpuFailed = true);
+            initGeometry(r);
             if (r.msaa > 1)
             {
                 const SDL_GPUSampleCount count = sampleCount(r.msaa);
@@ -1690,6 +1931,9 @@ namespace mm::render
                 ++page;
             if (page == pages.size())
             {
+                page = 0; // the place of a page given back (release), else a new one
+                while (page < pages.size() && pages[page].texture != nullptr)
+                    ++page;
                 AtlasPage fresh;
                 fresh.side = std::min(2048u, cellSide * 32u); // 1024 cells a page, 64 for the largest class
                 // with anisotropic filtering, levels down to a texel a cell: a cell's texels at level l lie at its place >> l,
@@ -1701,7 +1945,10 @@ namespace mm::render
                 const uint32_t cells = (fresh.side / cellSide) * (fresh.side / cellSide);
                 for (uint32_t c = cells; c-- > 0;) // handed out from the first
                     fresh.freeCells.push_back(c);
-                pages.push_back(std::move(fresh));
+                if (page == pages.size())
+                    pages.push_back(std::move(fresh));
+                else
+                    pages[page] = std::move(fresh);
             }
             AtlasPage &p = pages[page];
             const uint32_t cell = p.freeCells.back();
@@ -1718,12 +1965,23 @@ namespace mm::render
         }
 
         // Gives a texture's place back: its atlas cell to its page, or its own texture to the spares of its size (a few kept,
-        // the rest to the device).
+        // the rest to the device). A page nothing lies on any more goes too while the class has room elsewhere: the title's fade
+        // brings thousands of small textures in a few seconds, a palette for each step, and its pages took 350 MB for good.
         void release(Renderer &r, const GpuTexture &t)
         {
             if (t.cellClass >= 0)
             {
-                r.atlas[t.cellClass][t.page].freeCells.push_back(t.cell);
+                std::vector<AtlasPage> &pages = r.atlas[t.cellClass];
+                AtlasPage &page = pages[t.page];
+                page.freeCells.push_back(t.cell);
+                const size_t perRow = page.side / kAtlasCells[t.cellClass], cells = perRow * perRow;
+                if (page.freeCells.size() == cells && std::any_of(pages.begin(), pages.end(), [&](const AtlasPage &other) {
+                        return &other != &page && other.freeCells.size() >= cells / 4u;
+                    }))
+                {
+                    SDL_ReleaseGPUTexture(r.device, page.texture); // once the GPU is done with it
+                    page = AtlasPage{};
+                }
                 return;
             }
             std::vector<SDL_GPUTexture *> &spare = r.spareTextures[{t.width, t.height}];
@@ -1733,6 +1991,12 @@ namespace mm::render
                 SDL_ReleaseGPUTexture(r.device, t.texture);
         }
 
+        // How a w x h picture lies in the texture upload buffer: its rows 256 bytes apart (64 texels), or a multiple of that, and
+        // each picture from a multiple of 512, as D3D12 copies them. Closer together, SDL makes a buffer of its own for
+        // every copy where D3D12 cannot take it (before Windows 11), and a texture is a copy for each mip level.
+        uint32_t uploadRow(uint32_t w) { return (w + 63u) & ~63u; }
+        uint32_t uploadBytes(uint32_t w, uint32_t h) { return (uploadRow(w) * h * 4u + 511u) & ~511u; }
+
         // Uploads the textures that came with the frame and the frame's vertices (one copy pass).
         void upload(Renderer &r, SDL_GPUCommandBuffer *commands, std::unordered_map<uint64_t, TextureImage> &newTextures)
         {
@@ -1740,8 +2004,13 @@ namespace mm::render
             for (auto &entry : newTextures)
             {
                 auto found = r.textures.find(entry.first);
-                if (found == r.textures.end()) // with its mip levels: at most a third more
-                    textureBytes += entry.second.pixels.size() * 4u * (r.anisotropy > 1 ? 2u : 1u);
+                if (found == r.textures.end())
+                {
+                    const uint32_t w = entry.second.width, h = entry.second.height;
+                    const uint32_t levels = r.anisotropy > 1 ? mipLevels(w, h) : 1u;
+                    for (uint32_t l = 0; l < levels; ++l)
+                        textureBytes += uploadBytes(std::max(1u, w >> l), std::max(1u, h >> l));
+                }
                 else // the GS forgot it and a frame uses it again: kept
                     found->second.proposed = false;
             }
@@ -1809,7 +2078,7 @@ namespace mm::render
                 else
                     r.betweenWanted = false;
             }
-            else
+            else if (betweenBytes > 0 || r.current.strips.empty())
                 r.betweenWanted = false;
             if (vertexBytes > 0 && r.vertexUpload != nullptr)
             {
@@ -1861,7 +2130,12 @@ namespace mm::render
                         const uint32_t *pixels = l == 0 ? image.pixels.data() : mips.data() + mipAt;
                         if (l > 0)
                             mipAt += static_cast<size_t>(w) * h;
-                        std::memcpy(mapped + offset, pixels, static_cast<size_t>(w) * h * 4u);
+                        const uint32_t row = uploadRow(w);
+                        if (row == w)
+                            std::memcpy(mapped + offset, pixels, static_cast<size_t>(w) * h * 4u);
+                        else
+                            for (uint32_t y = 0; y < h; ++y)
+                                std::memcpy(mapped + offset + static_cast<size_t>(y) * row * 4u, pixels + static_cast<size_t>(y) * w, w * 4u);
                         SDL_GPUTextureRegion region{};
                         region.texture = texture;
                         region.mip_level = l;
@@ -1871,7 +2145,7 @@ namespace mm::render
                         region.h = h;
                         region.d = 1;
                         copies.push_back({offset, region});
-                        offset += w * h * 4u;
+                        offset += uploadBytes(w, h);
                     }
                     placed.lastUsed = r.framesDrawn;
                     r.textures[entry.first] = placed;
@@ -1885,7 +2159,7 @@ namespace mm::render
                         SDL_GPUTextureTransferInfo source{};
                         source.transfer_buffer = textureUpload;
                         source.offset = c.offset;
-                        source.pixels_per_row = c.region.w;
+                        source.pixels_per_row = uploadRow(c.region.w);
                         source.rows_per_layer = c.region.h;
                         SDL_UploadToGPUTexture(copy, &source, &c.region, false);
                     }
@@ -1926,6 +2200,7 @@ namespace mm::render
         {
             SDL_GPUTexture *color = nullptr, *msaaColor = nullptr, *depth = nullptr, *previous = nullptr;
             SDL_GPUBuffer *vertices = nullptr;
+            SDL_GPUBuffer *stripVertices = nullptr; // and the put-off strips', with stripRunner's indices (null: none)
             bool keep = true;
         };
 
@@ -1948,6 +2223,7 @@ namespace mm::render
             into.depth = r.depth;
             into.previous = r.colors[r.target ^ 1];
             into.vertices = r.vertexBuffer;
+            into.stripVertices = r.stripsReady ? r.stripRunner.vertices() : nullptr;
             into.keep = !fresh;
             drawBatches(r, commands, into);
         }
@@ -1963,6 +2239,7 @@ namespace mm::render
             into.depth = r.betweenDepth;
             into.previous = r.colors[r.target];
             into.vertices = r.betweenVertexBuffer;
+            into.stripVertices = r.stripsReady ? r.stripRunner.betweenVertices() : nullptr;
             into.keep = false;
             drawBatches(r, commands, into);
         }
@@ -1993,15 +2270,25 @@ namespace mm::render
             const float across = static_cast<float>(r.targetWidth) / 640.0f; // render pixels per frame pixel across
             SDL_GPUViewport viewport{0, 0, static_cast<float>(r.targetWidth), static_cast<float>(r.targetHeight), 0.0f, 1.0f};
             SDL_SetGPUViewport(pass, &viewport);
-            if (into.vertices != nullptr)
+            SDL_GPUBuffer *boundVertices = nullptr;
+            if (into.stripVertices != nullptr)
             {
-                SDL_GPUBufferBinding binding{into.vertices, 0};
-                SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
+                const SDL_GPUBufferBinding binding{r.stripRunner.indices(), 0};
+                SDL_BindGPUIndexBuffer(pass, &binding, SDL_GPU_INDEXELEMENTSIZE_32BIT);
             }
             SDL_GPUGraphicsPipeline *bound = nullptr;
             for (const Batch &batch : r.current.batches)
             {
                 const DrawState &st = batch.state;
+                SDL_GPUBuffer *vertices = batch.strips ? into.stripVertices : into.vertices;
+                if (vertices == nullptr)
+                    continue;
+                if (vertices != boundVertices)
+                {
+                    const SDL_GPUBufferBinding binding{vertices, 0};
+                    SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
+                    boundVertices = vertices;
+                }
                 SDL_GPUGraphicsPipeline *pipeline = pipelineFor(r, st);
                 if (pipeline == nullptr)
                     continue;
@@ -2082,7 +2369,10 @@ namespace mm::render
                 params.fogColor[2] = static_cast<float>((st.fogColor >> 16) & 0xFF) / 255.0f;
                 params.fogColor[3] = 1.0f;
                 SDL_PushGPUFragmentUniformData(commands, 0, &params, sizeof(params));
-                SDL_DrawGPUPrimitives(pass, batch.count, 1, batch.first, 0);
+                if (batch.strips) // the triangles of put-off strips (render_gs.h, FrameStrip)
+                    SDL_DrawGPUIndexedPrimitives(pass, batch.count * 3u, 1, batch.first * 3u, 0, 0);
+                else
+                    SDL_DrawGPUPrimitives(pass, batch.count, 1, batch.first, 0);
             }
             SDL_EndGPURenderPass(pass);
         }
@@ -2198,6 +2488,7 @@ namespace mm::render
                 frames.push_back(std::move(frame));
             r.ready.clear();
             newTextures.swap(r.pendingTextures);
+            r.pendingTexels = 0;
             shot.swap(r.shotNow);
         }
 
@@ -2215,6 +2506,20 @@ namespace mm::render
         {
             ++r.framesDrawn;
             r.drawnFrames.fetch_add(1, std::memory_order_relaxed);
+            r.stripsReady = !r.current.strips.empty() && r.stripRunner.record(commands, r.current, r.betweenWanted);
+            if (!r.stripsReady && !r.current.strips.empty())
+            {
+                // no buffer for them (the GPU's memory is full): this frame's worked out here, and from now on by the programs
+                std::cerr << "[render] geometry: the strips could not be worked out on the GPU (" << SDL_GetError() << "), back to the CPU" << std::endl;
+                r.putOff.store(false, std::memory_order_release);
+                StripArrays arrays;
+                geometry::workOutOnCpu(r.current, r.between, arrays);
+                Frame plain;
+                flatten(r.current, arrays, plain);
+                r.current.vertices = std::move(plain.vertices);
+                r.current.betweenVertices = std::move(plain.betweenVertices);
+                r.current.batches = std::move(plain.batches);
+            }
             upload(r, commands, newTextures);
             newTextures.clear();
             r.betweenDrawn = false;
@@ -2277,8 +2582,19 @@ namespace mm::render
             }
             else
             {
-                if (emulated.texture == nullptr)
+                if (emulated.texture == nullptr) // none yet: black
+                {
+                    if (clear)
+                    {
+                        SDL_GPUColorTargetInfo target{};
+                        target.texture = swapchain;
+                        target.load_op = SDL_GPU_LOADOP_CLEAR;
+                        target.clear_color = SDL_FColor{0, 0, 0, 1};
+                        target.store_op = SDL_GPU_STOREOP_STORE;
+                        SDL_EndGPURenderPass(SDL_BeginGPURenderPass(commands, &target, 1, nullptr));
+                    }
                     return;
+                }
                 blit.source.texture = emulated.texture;
                 blit.source.w = static_cast<Uint32>(emulated.sourceWidth);
                 blit.source.h = static_cast<Uint32>(emulated.sourceHeight);
@@ -2380,10 +2696,14 @@ namespace mm::render
                      const ps2x::host::EmulatedFrame &emulated)
         {
             Renderer &r = *static_cast<Renderer *>(user);
+            mmpc_crash::testPoint("window");
             notePacing(r);
             bool gpu = initGpu(r);
             if (gpu)
+            {
+                stepGeometry(r);
                 writeShot(r);
+            }
             std::unordered_map<uint64_t, TextureImage> newTextures;
             std::vector<Frame> frames;
             std::string now; // a shot of the frame drawn before: downloaded before a new frame is drawn over it
@@ -2428,7 +2748,7 @@ namespace mm::render
                 {
                     Frame &frame = frames[index];
                     // the last frame's in-between picture: shown now, the frame itself at the next present
-                    r.betweenWanted = betweenOn && index + 1 == frames.size() && !frame.betweenVertices.empty();
+                    r.betweenWanted = betweenOn && index + 1 == frames.size() && frame.between;
                     // the frame drawn before is done with (its vertices went to the GPU): its arrays back to the render thread
                     if (r.current.vertices.capacity() != 0)
                     {
@@ -2437,6 +2757,7 @@ namespace mm::render
                             r.spareArrays.push_back(
                                 {std::move(r.current.vertices), std::move(r.current.batches), std::move(r.current.betweenVertices)});
                     }
+                    giveBlocksBack(r, r.current); // its strips went to the GPU as well
                     r.current = std::move(frame);
                     gpu = targetsFor(r.current);
                     if (!gpu)
@@ -2464,6 +2785,13 @@ namespace mm::render
                 show(r, commands, swapchain, 0, 0, width / 2u, height, false, emulated, true);
                 show(r, commands, swapchain, width / 2u, 0, width - width / 2u, height, true, emulated, false);
                 return;
+            }
+            // The GPU side failed: the emulated GS draws from here on, and its picture is shown
+            if (r.gpuFailed && r.mode == Mode::Native && !ps2x::host::frameWanted())
+            {
+                std::cerr << "[render] the native renderer cannot draw here: the emulated picture is shown instead" << std::endl;
+                ps2xFrameSkipSetAlways(false);
+                ps2x::host::setFrameWanted(true);
             }
             const bool native = gpu && (r.mode == Mode::Native || r.showNative);
             show(r, commands, swapchain, 0, 0, width, height, native, emulated, true);
@@ -2534,6 +2862,17 @@ namespace mm::render
             r.smaa = smaa[0] == '1';
         if (const char *filter = std::getenv("MMPC_RENDER_FILTER_2D"))
             r.filter2d = std::strcmp(filter, "smooth") == 0 ? 1u : std::strcmp(filter, "ps2") == 0 ? 2u : 0u;
+        // MMPC_RENDER_GEOMETRY: where the model strips are worked out (initGeometry); cpu, and not chosen, as before.
+        r.geometry = Renderer::Geometry::Cpu;
+        if (const char *where = std::getenv("MMPC_RENDER_GEOMETRY"))
+        {
+            const std::string way = where;
+            r.geometry = way == "auto" ? Renderer::Geometry::Auto
+                         : way == "fast" ? Renderer::Geometry::Fast
+                         : way == "compatible" ? Renderer::Geometry::Compatible
+                                               : Renderer::Geometry::Cpu;
+        }
+        r.gs.setStripsWorkedOut(workOutForHash, &r);
         // MMPC_GS_THREAD=1: the GS model on a thread of its own; =inline: through the same stream on the render thread.
         // On a thread of its own by default (its frames matched the single thread's hash for hash, and it holds about 60 a
         // second at view distance 3, 2026-12-03); MMPC_GS_THREAD=0 or off keeps one render thread, inline the stream check.
@@ -2576,8 +2915,12 @@ namespace mm::render
         // Native only: the emulated VU1 and GS draw nothing (frame skip on every frame: uploads, CLUT loads and register
         // writes still happen, so the GS state the renderer reads stays right). MMPC_RENDER_EMULATED=1 keeps them drawing.
         const char *emulated = std::getenv("MMPC_RENDER_EMULATED");
+        // Its picture is never shown then, so the window loop need not take it from the GS and upload it.
         if (r.mode == Mode::Native && (emulated == nullptr || emulated[0] != '1'))
+        {
             ps2xFrameSkipSetAlways(true);
+            ps2x::host::setFrameWanted(false);
+        }
         std::cerr << "[render] native renderer installed (" << value << ", scale " << (r.autoScale ? std::string("from the window") : std::to_string(r.scale))
                   << ")" << std::endl;
     }

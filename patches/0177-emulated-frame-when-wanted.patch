@@ -1,0 +1,89 @@
+What a presenter replacement that draws its own picture (this project's native renderer) needs of the host: with
+ps2x::host::setFrameWanted(false) the window loop neither takes the emulated frame from the GS each vertical blank nor copies
+and uploads it, and setBeforeShutdown() names a function called before the GPU device goes, for a replacement that still uses
+the device on a thread of its own. Neither is used by default, so nothing changes for anyone else.
+
+diff --git a/ps2xRuntime/include/runtime/ps2_host.h b/ps2xRuntime/include/runtime/ps2_host.h
+--- a/ps2xRuntime/include/runtime/ps2_host.h
++++ b/ps2xRuntime/include/runtime/ps2_host.h
+@@ -71,6 +71,13 @@ namespace ps2x::host
+     using Replacement = void (*)(void *user, SDL_GPUCommandBuffer *commands, SDL_GPUTexture *swapchain, uint32_t width,
+                                  uint32_t height, const EmulatedFrame &emulated);
+     void setReplacement(Replacement replacement, void *user);
++    // Whether anything shows the emulated frame (any thread; true until said otherwise). A replacement that never does turns
++    // it off, and the window loop leaves the frame alone: not taken from the GS each vertical blank, copied or uploaded.
++    void setFrameWanted(bool wanted);
++    bool frameWanted();
++    // Called once before the window and the GPU device go: a replacement that still uses the device on a thread of its own waits
++    // for that thread there.
++    void setBeforeShutdown(void (*callback)(void *user), void *user);
+ 
+     // Shows the frame: the part (0, 0, sourceWidth, sourceHeight) of the last setFrame() scaled to fill (x, y, w, h) of the
+     // window's drawable area with nearest sampling, the rest black, then the overlay. Waits for a swapchain image (with vsync
+diff --git a/ps2xRuntime/src/lib/ps2_host_sdl.cpp b/ps2xRuntime/src/lib/ps2_host_sdl.cpp
+--- a/ps2xRuntime/src/lib/ps2_host_sdl.cpp
++++ b/ps2xRuntime/src/lib/ps2_host_sdl.cpp
+@@ -14,6 +14,7 @@
+ #include <cstring>
+ #include <iostream>
+ #include <mutex>
++#include <utility>
+ #include <vector>
+ 
+ #ifdef _WIN32
+@@ -58,6 +59,9 @@ namespace ps2x::host
+             Overlay overlay;
+             Replacement replacement = nullptr;
+             void *replacementUser = nullptr;
++            std::atomic<bool> frameWanted{true};
++            void (*beforeShutdown)(void *) = nullptr;
++            void *beforeShutdownUser = nullptr;
+ 
+             std::mutex frameMutex; // setFrame may come from another thread than present
+             std::vector<uint8_t> frame;
+@@ -322,9 +326,17 @@ namespace ps2x::host
+         return true;
+     }
+ 
++    void setBeforeShutdown(void (*callback)(void *user), void *user)
++    {
++        state().beforeShutdown = callback;
++        state().beforeShutdownUser = user;
++    }
++
+     void shutdown()
+     {
+         State &s = state();
++        if (s.beforeShutdown != nullptr)
++            std::exchange(s.beforeShutdown, nullptr)(s.beforeShutdownUser);
+         closeAudio();
+         {
+             std::lock_guard<std::mutex> lock(s.padMutex);
+@@ -530,6 +542,10 @@ namespace ps2x::host
+         state().replacementUser = user;
+     }
+ 
++    void setFrameWanted(bool wanted) { state().frameWanted.store(wanted, std::memory_order_relaxed); }
++
++    bool frameWanted() { return state().frameWanted.load(std::memory_order_relaxed); }
++
+     void drawableSize(int &width, int &height)
+     {
+         State &s = state();
+diff --git a/ps2xRuntime/src/lib/ps2_runtime.cpp b/ps2xRuntime/src/lib/ps2_runtime.cpp
+--- a/ps2xRuntime/src/lib/ps2_runtime.cpp
++++ b/ps2xRuntime/src/lib/ps2_runtime.cpp
+@@ -392,6 +392,13 @@ static void UploadFrame(PS2Runtime *rt, uint32_t &outWidth, uint32_t &outHeight)
+     static std::vector<uint8_t> s_scratch;
+     static std::vector<uint8_t> s_uploadBuffer(DEFAULT_FB_SIZE, 0u);
+ 
++    if (!ps2x::host::frameWanted()) // a replacement draws its own picture and never shows this one
++    {
++        outWidth = FB_WIDTH;
++        outHeight = DEFAULT_DISPLAY_HEIGHT;
++        return;
++    }
++
+     const uint64_t currentTick = rt->eeScheduler().currentVSyncTick();
+     const bool needsLatch = !s_hasLatchedInitialFrame || currentTick != s_lastPresentationTick;
+     if (needsLatch)

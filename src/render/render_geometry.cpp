@@ -7,6 +7,8 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <cmath>
+#include <cstddef>
 #include <cstring>
 #include <iostream>
 #include <random>
@@ -253,6 +255,429 @@ namespace mm::render::geometry
                 return true;
             }
         };
+    }
+
+    const char *name(Way way) { return way == Way::Fast ? "fast" : "compatible"; }
+
+    // ---- the strips (shaders/render_strips.hlsl) ----
+
+    namespace
+    {
+        // A strip's row in the input buffer, after the blocks: byte places in it, and where its vertices go.
+        struct StripRow
+        {
+            uint32_t constants, batch, between, countFlags; // the flags from bit 16
+            uint32_t first, firstTriangle;
+            float ofx, ofy;
+        };
+        constexpr uint32_t kFlat = 4; // beside StripJob's flags
+        static_assert(sizeof(StripRow) == 32, "the shader's layout");
+        constexpr uint32_t kNone = ~0u;
+        constexpr uint32_t kGroup = 64;  // vertices a group of the shader takes
+        constexpr uint32_t kOverlap = 4; // and how many of a strip's next group are the last of the one before
+
+        uint32_t groupsFor(uint32_t count) { return count <= kGroup ? 1u : (count - kOverlap + kGroup - kOverlap - 1u) / (kGroup - kOverlap); }
+    }
+
+    bool StripRunner::init(SDL_GPUDevice *device, Way way)
+    {
+        m_device = device;
+        m_pipeline = way == Way::Fast
+                         ? makeCompute(device, kStripsFastCsDxil, sizeof(kStripsFastCsDxil), kStripsFastCsSpirv, sizeof(kStripsFastCsSpirv), 1, 3, 1, kGroup)
+                         : makeCompute(device, kStripsCompatibleCsDxil, sizeof(kStripsCompatibleCsDxil), kStripsCompatibleCsSpirv,
+                                       sizeof(kStripsCompatibleCsSpirv), 1, 3, 1, kGroup);
+        return m_pipeline != nullptr;
+    }
+
+    void StripRunner::release()
+    {
+        for (Buffer *b : {&m_input, &m_vertices, &m_indices, &m_between})
+        {
+            if (b->buffer != nullptr)
+                SDL_ReleaseGPUBuffer(m_device, b->buffer);
+            *b = Buffer{};
+        }
+        if (m_upload != nullptr)
+            SDL_ReleaseGPUTransferBuffer(m_device, m_upload);
+        if (m_pipeline != nullptr)
+            SDL_ReleaseGPUComputePipeline(m_device, m_pipeline);
+        m_upload = nullptr;
+        m_uploadSize = 0;
+        m_pipeline = nullptr;
+    }
+
+    // Released buffers live on until the GPU is done with them (SDL_ReleaseGPUBuffer).
+    bool StripRunner::grow(Buffer &b, uint32_t size, uint32_t usage)
+    {
+        if (size <= b.size && b.buffer != nullptr)
+            return true;
+        if (b.buffer != nullptr)
+            SDL_ReleaseGPUBuffer(m_device, b.buffer);
+        SDL_GPUBufferCreateInfo info{};
+        info.usage = usage;
+        info.size = std::max(size + size / 2u, 1u << 20);
+        b.buffer = SDL_CreateGPUBuffer(m_device, &info);
+        b.size = b.buffer != nullptr ? info.size : 0u;
+        return b.buffer != nullptr;
+    }
+
+    bool StripRunner::record(SDL_GPUCommandBuffer *commands, const Frame &frame, bool between)
+    {
+        if (m_pipeline == nullptr || frame.strips.empty())
+            return false;
+        // the input: the blocks as they are, the rows, the groups
+        uint32_t size = 0;
+        const auto placeBlocks = [&size](const std::vector<std::unique_ptr<StripBlock>> &blocks, std::vector<uint32_t> &at) {
+            at.clear();
+            for (const auto &block : blocks)
+            {
+                at.push_back(size);
+                size += block->used;
+            }
+        };
+        placeBlocks(frame.blocks, m_blockAt);
+        placeBlocks(frame.betweenBlocks, m_betweenBlockAt);
+        const uint32_t rowsAt = size;
+        size += static_cast<uint32_t>(frame.strips.size() * sizeof(StripRow));
+        const uint32_t groupsAt = size;
+        uint32_t groups = 0;
+        for (const FrameStrip &strip : frame.strips)
+            groups += groupsFor(strip.job->count);
+        size += groups * 8u;
+        if (size > m_uploadSize || m_upload == nullptr)
+        {
+            if (m_upload != nullptr)
+                SDL_ReleaseGPUTransferBuffer(m_device, m_upload);
+            SDL_GPUTransferBufferCreateInfo info{};
+            info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+            info.size = m_uploadSize = std::max(size + size / 2u, 1u << 20);
+            m_upload = SDL_CreateGPUTransferBuffer(m_device, &info);
+        }
+        constexpr uint32_t kWritten = SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE;
+        const uint32_t vertexBytes = frame.stripVertices * static_cast<uint32_t>(sizeof(Vertex));
+        if (m_upload == nullptr || !grow(m_input, size, SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ) ||
+            !grow(m_vertices, vertexBytes, SDL_GPU_BUFFERUSAGE_VERTEX | kWritten) ||
+            !grow(m_indices, frame.stripTriangles * 12u, SDL_GPU_BUFFERUSAGE_INDEX | kWritten) ||
+            !grow(m_between, between ? vertexBytes : 32u, SDL_GPU_BUFFERUSAGE_VERTEX | kWritten)) // bound whether used or not
+            return false;
+        auto *mapped = static_cast<uint8_t *>(SDL_MapGPUTransferBuffer(m_device, m_upload, true));
+        if (mapped == nullptr)
+            return false;
+        for (size_t i = 0; i < frame.blocks.size(); ++i)
+            std::memcpy(mapped + m_blockAt[i], frame.blocks[i]->data(), frame.blocks[i]->used);
+        for (size_t i = 0; i < frame.betweenBlocks.size(); ++i)
+            std::memcpy(mapped + m_betweenBlockAt[i], frame.betweenBlocks[i]->data(), frame.betweenBlocks[i]->used);
+        auto *rows = reinterpret_cast<StripRow *>(mapped + rowsAt);
+        auto *group = reinterpret_cast<uint32_t *>(mapped + groupsAt);
+        for (size_t i = 0; i < frame.strips.size(); ++i)
+        {
+            const FrameStrip &strip = frame.strips[i];
+            const StripJob &job = *strip.job;
+            const uint32_t at = m_blockAt[job.block] + job.at;
+            constexpr uint32_t kConstants = static_cast<uint32_t>(offsetof(StripJob, constants));
+            StripRow row;
+            row.constants = at + kConstants;
+            row.batch = at + static_cast<uint32_t>(sizeof(StripJob));
+            row.between = strip.between != nullptr ? m_betweenBlockAt[strip.between->block] + strip.between->at + kConstants : kNone;
+            row.countFlags = job.count | (job.flags | (strip.flat ? kFlat : 0u)) << 16;
+            row.first = strip.first, row.firstTriangle = strip.firstTriangle;
+            row.ofx = strip.ofx, row.ofy = strip.ofy;
+            rows[i] = row;
+            for (uint32_t g = 0, n = groupsFor(job.count); g < n; ++g)
+            {
+                *group++ = static_cast<uint32_t>(i);
+                *group++ = g * (kGroup - kOverlap);
+            }
+        }
+        SDL_UnmapGPUTransferBuffer(m_device, m_upload);
+
+        SDL_GPUCopyPass *copy = SDL_BeginGPUCopyPass(commands);
+        const SDL_GPUTransferBufferLocation from{m_upload, 0};
+        const SDL_GPUBufferRegion to{m_input.buffer, 0, size};
+        SDL_UploadToGPUBuffer(copy, &from, &to, true);
+        SDL_EndGPUCopyPass(copy);
+
+        SDL_GPUStorageBufferReadWriteBinding written[3]{};
+        written[0].buffer = m_vertices.buffer;
+        written[1].buffer = m_indices.buffer;
+        written[2].buffer = m_between.buffer;
+        for (SDL_GPUStorageBufferReadWriteBinding &w : written)
+            w.cycle = true; // the frame before may still be drawing from it
+        SDL_GPUComputePass *pass = SDL_BeginGPUComputePass(commands, nullptr, 0, written, 3);
+        SDL_BindGPUComputePipeline(pass, m_pipeline);
+        SDL_BindGPUComputeStorageBuffers(pass, 0, &m_input.buffer, 1);
+        constexpr uint32_t kMost = 65535; // groups a dispatch may have
+        for (uint32_t first = 0; first < groups; first += kMost)
+        {
+            const uint32_t params[4] = {rowsAt, groupsAt, first, between ? 1u : 0u};
+            SDL_PushGPUComputeUniformData(commands, 0, params, sizeof(params));
+            SDL_DispatchGPUCompute(pass, std::min(groups - first, kMost), 1, 1);
+        }
+        SDL_EndGPUComputePass(pass);
+        return true;
+    }
+
+    bool StripRunner::run(const Frame &frame, bool between, StripArrays &out)
+    {
+        const uint32_t vertexBytes = frame.stripVertices * static_cast<uint32_t>(sizeof(Vertex)), indexBytes = frame.stripTriangles * 12u;
+        SDL_GPUCommandBuffer *commands = SDL_AcquireGPUCommandBuffer(m_device);
+        if (commands == nullptr)
+            return false;
+        if (!record(commands, frame, between))
+        {
+            SDL_CancelGPUCommandBuffer(commands);
+            return false;
+        }
+        SDL_GPUTransferBufferCreateInfo info{};
+        info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
+        info.size = vertexBytes * 2u + indexBytes;
+        SDL_GPUTransferBuffer *down = SDL_CreateGPUTransferBuffer(m_device, &info);
+        if (down == nullptr)
+        {
+            SDL_CancelGPUCommandBuffer(commands);
+            return false;
+        }
+        SDL_GPUCopyPass *copy = SDL_BeginGPUCopyPass(commands);
+        const auto download = [&](SDL_GPUBuffer *buffer, uint32_t at, uint32_t bytes) {
+            const SDL_GPUBufferRegion source{buffer, 0, bytes};
+            const SDL_GPUTransferBufferLocation into{down, at};
+            SDL_DownloadFromGPUBuffer(copy, &source, &into);
+        };
+        download(m_vertices.buffer, 0, vertexBytes);
+        download(m_indices.buffer, vertexBytes, indexBytes);
+        if (between)
+            download(m_between.buffer, vertexBytes + indexBytes, vertexBytes);
+        SDL_EndGPUCopyPass(copy);
+        SDL_GPUFence *fence = SDL_SubmitGPUCommandBufferAndAcquireFence(commands);
+        bool ok = false;
+        if (fence != nullptr)
+        {
+            SDL_WaitForGPUFences(m_device, true, &fence, 1);
+            SDL_ReleaseGPUFence(m_device, fence);
+            if (const auto *back = static_cast<const uint8_t *>(SDL_MapGPUTransferBuffer(m_device, down, false)); back != nullptr)
+            {
+                out.vertices.resize(frame.stripVertices);
+                std::memcpy(out.vertices.data(), back, vertexBytes);
+                out.indices.resize(frame.stripTriangles * size_t{3});
+                std::memcpy(out.indices.data(), back + vertexBytes, indexBytes);
+                out.between.resize(between ? frame.stripVertices : 0u);
+                if (between)
+                    std::memcpy(out.between.data(), back + vertexBytes + indexBytes, vertexBytes);
+                SDL_UnmapGPUTransferBuffer(m_device, down);
+                ok = true;
+            }
+        }
+        SDL_ReleaseGPUTransferBuffer(m_device, down);
+        return ok;
+    }
+
+    void workOutOnCpu(const Frame &frame, bool between, StripArrays &out)
+    {
+        out.vertices.assign(frame.stripVertices, Vertex{});
+        out.between.assign(between ? frame.stripVertices : 0u, Vertex{});
+        out.indices.resize(frame.stripTriangles * size_t{3});
+        VuPacket all, sent, other;
+        std::vector<uint8_t> drawn;
+        std::vector<Vertex> made, madeBetween; // a flat strip's, before its triangles take theirs
+        for (const FrameStrip &strip : frame.strips)
+        {
+            const StripJob &job = *strip.job;
+            stripVertices(job, job.constants, true, all);   // every vertex
+            stripVertices(job, job.constants, false, sent); // those the program sends, with their drawing kicks
+            drawn.assign(job.count, 0);
+            for (const VuVertex &v : sent.vertices)
+                drawn[v.source] = v.adc ? 0 : 1;
+            if (between && strip.between != nullptr)
+                stripVertices(job, strip.between->constants, true, other);
+            made.resize(job.count);
+            madeBetween.resize(between ? job.count : 0u);
+            for (uint32_t j = 0; j < job.count; ++j)
+            {
+                made[j] = frameVertex(all.vertices[j], strip.ofx, strip.ofy);
+                if (!between)
+                    continue;
+                const bool own = strip.between == nullptr || (other.vertices[j].adc && drawn[j] != 0); // Gs::betweenOf
+                madeBetween[j] = own ? made[j] : frameVertex(other.vertices[j], strip.ofx, strip.ofy);
+            }
+            for (uint32_t j = 0; j < job.count; ++j)
+            {
+                const uint32_t at = strip.first + (strip.flat ? 3u * j : j); // its last corner, or a flat triangle's first
+                for (uint32_t k = 0; k < 3; ++k)
+                    out.indices[(strip.firstTriangle + j) * size_t{3} + k] = drawn[j] == 0 ? at : strip.flat ? at + k : at - 2u + k;
+                if (!strip.flat)
+                {
+                    out.vertices[at] = made[j];
+                    if (between)
+                        out.between[at] = madeBetween[j];
+                }
+                else if (drawn[j] != 0)
+                    for (uint32_t k = 0; k < 3; ++k) // as Gs::putVertices
+                    {
+                        out.vertices[at + k] = made[j - 2u + k];
+                        out.vertices[at + k].rgba = made[j].rgba;
+                        if (!between)
+                            continue;
+                        out.between[at + k] = madeBetween[j - 2u + k];
+                        out.between[at + k].rgba = madeBetween[j].rgba;
+                    }
+            }
+        }
+    }
+
+    size_t compare(const Frame &frame, const StripArrays &want, const StripArrays &got, const char *what)
+    {
+        const auto same = [](const Vertex &a, const Vertex &b) {
+            uint32_t x[8], y[8];
+            std::memcpy(x, &a, sizeof(x));
+            std::memcpy(y, &b, sizeof(y));
+            const auto nan = [](uint32_t u) { return (u & 0x7FFFFFFFu) > 0x7F800000u; };
+            for (int i = 0; i < 8; ++i)
+                if (x[i] != y[i] && !(i != 3 && nan(x[i]) && nan(y[i])))
+                    return false;
+            return true;
+        };
+        size_t differ = 0;
+        for (const FrameStrip &strip : frame.strips)
+            for (uint32_t j = 0; j < strip.job->count; ++j)
+            {
+                size_t at = strip.first + size_t{j} * (strip.flat ? 3u : 1u);
+                const uint32_t *corners = &want.indices[(strip.firstTriangle + size_t{j}) * 3];
+                const bool triangle = std::memcmp(corners, &got.indices[(strip.firstTriangle + size_t{j}) * 3], 12) == 0;
+                bool vertex = true, between = true;
+                for (size_t end = at + (!strip.flat ? 1 : corners[0] != corners[2] ? 3 : 0); at < end && vertex && between; ++at)
+                {
+                    vertex = same(want.vertices[at], got.vertices[at]);
+                    between = want.between.empty() || same(want.between[at], got.between[at]);
+                }
+                at -= at != strip.first ? 1u : 0u; // the one looked at last
+                if (vertex && triangle && between)
+                    continue;
+                if (differ++ < 3)
+                {
+                    uint32_t w[8], g[8];
+                    std::memcpy(w, vertex && !between ? &want.between[at] : &want.vertices[at], sizeof(w));
+                    std::memcpy(g, vertex && !between ? &got.between[at] : &got.vertices[at], sizeof(g));
+                    std::cerr << "[render] " << what << ": vertex " << j << " of " << strip.job->count << ", flags " << strip.job->flags
+                              << (vertex ? "" : ", vertex") << (triangle ? "" : ", triangle") << (between ? "" : ", in-between") << std::hex;
+                    for (int i = 0; i < 8; ++i)
+                        std::cerr << " " << w[i] << (w[i] == g[i] ? "=" : "!") << g[i];
+                    std::cerr << std::dec << std::endl;
+                }
+            }
+        return differ;
+    }
+
+    SelfCheck makeSelfCheck(uint32_t strips, uint32_t seed)
+    {
+        SelfCheck made;
+        Frame &frame = made.frame;
+        std::mt19937 rng(seed);
+        const auto between = [&rng](float a, float b) { return a + (b - a) * static_cast<float>(rng() / 4294967296.0); };
+        const auto bits = [](uint32_t u) {
+            float f;
+            std::memcpy(&f, &u, 4);
+            return f;
+        };
+        static const uint32_t kSpecial[] = {0u,          0x80000000u, 0x7F800000u, 0xFF800000u, 0x7FC00000u, 1u,
+                                            0x007FFFFFu, 0x00800000u, 0x7F7FFFFFu, 0xFF7FFFFFu, 0x3F800000u};
+        // A camera and an instance as the game has them: a turn, a tilt, a size, a place before the camera, the projection.
+        const auto camera = [&](StripConstants &c, float nudge) {
+            const float turn = between(0.0f, 6.2832f) * nudge, tilt = between(-1.2f, 1.2f), s = between(0.5f, 2.0f);
+            const float ct = std::cos(turn), st = std::sin(turn), cl = std::cos(tilt), sl = std::sin(tilt);
+            const float world[4][4] = {{ct * s, st * sl * s, st * cl * s, 0.0f},
+                                       {0.0f, cl * s, -sl * s, 0.0f},
+                                       {-st * s, ct * sl * s, ct * cl * s, 0.0f},
+                                       {between(-3.0f, 3.0f), between(-3.0f, 3.0f), between(1.0f, 40.0f), 1.0f}};
+            for (int r = 0; r < 4; ++r)
+            {
+                const float *w = world[r];
+                const float screen[4] = {w[0] * 600.0f + w[2] * 2048.0f, w[1] * 300.0f + w[2] * 2048.0f, w[2] * 100.0f + w[3] * 8000000.0f, w[2]};
+                const float clip[4] = {w[0] * 1.8f, w[1] * 2.4f, w[2] * 1.02f - w[3] * 1.01f, w[2]};
+                std::memcpy(c.screen[r], screen, sizeof(screen));
+                std::memcpy(c.clip[r], clip, sizeof(clip));
+            }
+        };
+        StripStore store, betweenStore;
+        for (uint32_t n = 0; n < strips; ++n)
+        {
+            const uint32_t count = 3u + rng() % (rng() % 8u == 0u ? 120u : 24u), kind = rng() % 8u;
+            StripJob *job = store.add(count);
+            job->count = count;
+            job->flags = rng() % 4u;
+            StripConstants &c = job->constants;
+            camera(c, 1.0f);
+            for (int i = 0; i < 4; ++i)
+                for (int k = 0; k < 4; ++k)
+                {
+                    if (i < 3)
+                        c.light[i][k] = k < 3 ? between(-1.0f, 1.0f) : 0.0f;
+                    c.lightColour[i][k] = between(0.0f, 0.8f);
+                    c.batchColour[k] = between(0.2f, 1.5f);
+                }
+            c.fogA = between(0.0f, 300.0f), c.fogB = between(-200.0f, 800.0f);
+            uint32_t *q = job->batch();
+            int32_t at[3];
+            for (int32_t &a : at)
+                a = static_cast<int32_t>(rng() % 8192u) - 4096;
+            for (uint32_t j = 0; j < count; ++j, q += 16)
+            {
+                for (int i = 0; i < 3; ++i)
+                {
+                    at[i] += static_cast<int32_t>(rng() % 4096u) - 2048;
+                    q[i] = static_cast<uint32_t>(at[i]);
+                    q[4 + i] = static_cast<uint32_t>(static_cast<int32_t>(rng() % 8193u) - 4096);
+                }
+                q[3] = 4096u;
+                q[7] = (rng() & 1u) != 0u ? 4096u : static_cast<uint32_t>(-4096);
+                for (int i = 0; i < 4; ++i)
+                    q[8 + i] = rng() % 256u;
+                const float st[3] = {between(-2.0f, 2.0f), between(-2.0f, 2.0f), 1.0f};
+                std::memcpy(q + 12, st, sizeof(st));
+                q[15] = 0u;
+            }
+            auto *words = reinterpret_cast<float *>(&c);
+            if (kind == 6u) // everyday numbers in place of a camera
+                for (int i = 0; i < 66; ++i)
+                    words[i] = bits((rng() & 0x807FFFFFu) | ((97u + rng() % 61u) << 23));
+            else if (kind == 7u) // and a few that no camera has
+                for (int i = 0; i < 4; ++i)
+                {
+                    const uint32_t special = kSpecial[rng() % (sizeof(kSpecial) / sizeof(kSpecial[0]))];
+                    if ((rng() & 1u) != 0u)
+                        words[rng() % 66u] = bits(special);
+                    else
+                        job->batch()[rng() % (16u * count)] = special;
+                }
+            FrameStrip strip;
+            strip.job = job;
+            strip.first = frame.stripVertices;
+            strip.firstTriangle = frame.stripTriangles;
+            strip.flat = rng() % 2u != 0u;
+            strip.ofx = 1728.0f, strip.ofy = 1936.0f;
+            if (rng() % 4u != 0u)
+            {
+                StripJob *halfway = betweenStore.add(0);
+                halfway->count = count;
+                halfway->flags = job->flags;
+                halfway->constants = c;
+                if (rng() % 2u != 0u)
+                    camera(halfway->constants, between(0.98f, 1.02f));
+                strip.between = halfway;
+            }
+            frame.strips.push_back(strip);
+            frame.stripVertices += count * (strip.flat ? 3u : 1u);
+            frame.stripTriangles += count;
+        }
+        frame.blocks = store.finish();
+        frame.betweenBlocks = betweenStore.finish();
+        workOutOnCpu(frame, true, made.want);
+        return made;
+    }
+
+    bool passes(StripRunner &runner, const SelfCheck &check)
+    {
+        StripArrays got;
+        return runner.run(check.frame, true, got) && compare(check.frame, check.want, got, "geometry self-check") == 0;
     }
 
     int floatFuzz(SDL_GPUDevice *device, size_t cases, uint32_t seed)

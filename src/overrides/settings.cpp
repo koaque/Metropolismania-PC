@@ -153,6 +153,14 @@ namespace mmpc_settings
             if (v != "auto")
                 put("PS2X_GPU", v);
         }
+        else if (k == "geometry") // where the native renderer works out the models: auto, gpu fast, gpu compatible, cpu
+        {
+            const bool fast = v == "fast" || v == "gpu fast", compatible = v == "compatible" || v == "gpu compatible";
+            if (v == "auto" || v == "cpu" || fast || compatible)
+                put("MMPC_RENDER_GEOMETRY", fast ? "fast" : compatible ? "compatible" : v);
+            else
+                out.unknown.push_back(key + " = " + value);
+        }
         else if (k == "vsync")
             onOff("PS2X_VSYNC", "1", nullptr);
         else if (k == "game_rate")
@@ -268,6 +276,12 @@ namespace mmpc_settings
         {
             setVariable("MMPC_RENDERER", "native");
             applied.set.push_back("MMPC_RENDERER=native (the default)");
+        }
+        // The models on the graphics card when it gives the CPU's results (renderer's self-check), the CPU otherwise.
+        if (std::getenv("MMPC_RENDER_GEOMETRY") == nullptr)
+        {
+            setVariable("MMPC_RENDER_GEOMETRY", "auto");
+            applied.set.push_back("MMPC_RENDER_GEOMETRY=auto (the default)");
         }
         std::cerr << "[settings] " << path.string() << (file.is_open() ? ":" : " (none, the defaults):");
         for (const std::string &s : applied.set)

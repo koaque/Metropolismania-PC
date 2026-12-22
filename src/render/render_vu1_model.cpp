@@ -18,7 +18,14 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <limits>
+
+#if defined(_MSC_VER)
+#define MM_VU_NOINLINE __declspec(noinline)
+#else
+#define MM_VU_NOINLINE __attribute__((noinline))
+#endif
 
 namespace mm::render
 {
@@ -67,6 +74,92 @@ namespace mm::render
         }
 
         uint64_t tagWords(uint32_t x, uint32_t y) { return static_cast<uint64_t>(x) | (static_cast<uint64_t>(y) << 32); }
+
+        // The strip loops' own tables, kept from run to run (each thread that runs them has its own).
+        struct StripScratch
+        {
+            std::vector<Vec4> screenPos;
+            std::vector<float> q;
+            std::vector<uint8_t> facing;
+        };
+
+        // The fog and no-fog loops (both programs). Every vertex to the screen, every triangle's facing (the cross
+        // product of its edges on screen, times the sign in its last vertex's normal w). A vertex is written unless all
+        // three triangles it belongs to face away (the last two always are); a written vertex's drawing kick is off
+        // when the triangle it ends faces away or one of the last three written vertices failed the clip test.
+        // `batch`: four qwords a vertex. Under the programs' rounding. The GPU's copy: shaders/strip_math.hlsli.
+        // Never inlined: its arithmetic must not leave the scope the rounding is set for.
+        MM_VU_NOINLINE void stripRun(const StripConstants &c, const uint32_t *batch, int32_t count, uint32_t flags, bool everyVertex, uint32_t &clipFlags,
+                      VuPacket &packet, StripScratch &scratch)
+        {
+            const bool fog = (flags & StripJob::Fog) != 0, unlit = (flags & StripJob::Unlit) != 0;
+            const auto qword = [&](int32_t j, int k) { return batch + 16 * static_cast<size_t>(j) + 4 * k; };
+            const auto real = [&](int32_t j, int k, int lane) {
+                float f;
+                std::memcpy(&f, qword(j, k) + lane, 4);
+                return f;
+            };
+            scratch.screenPos.resize(static_cast<size_t>(count));
+            scratch.q.resize(static_cast<size_t>(count));
+            Vec4 *screenPos = scratch.screenPos.data();
+            float *q = scratch.q.data();
+            using namespace vumath;
+            Lanes screen[4], clip[4], lightMatrix[3], lightColour[4];
+            for (int i = 0; i < 4; ++i)
+                screen[i] = lanes(c.screen[i]), clip[i] = lanes(c.clip[i]), lightColour[i] = lanes(c.lightColour[i]);
+            for (int i = 0; i < 3; ++i)
+                lightMatrix[i] = lanes(c.light[i]);
+            const Lanes batchColour = lanes(c.batchColour);
+            for (int32_t j = 0; j < count; ++j)
+            {
+                const Lanes t = vumath::transform(fixed12Lanes(qword(j, 0)), screen);
+                q[j] = 1.0f / whole(t).w;
+                screenPos[j] = whole(t * all(q[j]));
+            }
+            scratch.facing.assign(static_cast<size_t>(count), 0);
+            uint8_t *faces = scratch.facing.data();
+            for (int32_t k = 0; k + 2 < count; ++k)
+            {
+                const Vec4 &v0 = screenPos[k], &v1 = screenPos[k + 1], &v2 = screenPos[k + 2];
+                const float e0x = v0.x - v1.x, e0y = v0.y - v1.y, e1x = v2.x - v1.x, e1y = v2.y - v1.y;
+                const float cross = e1x * e0y - e0x * e1y;
+                const float sign = static_cast<float>(static_cast<int32_t>(qword(k + 2, 1)[3])) / 4096.0f;
+                faces[k] = positive(cross * sign) ? 1 : 0;
+            }
+            const auto facing = [&](int32_t k) { return k >= 0 ? faces[k] : 0; };
+
+            packet.vertices.reserve(static_cast<size_t>(count));
+            packet.everyVertex = everyVertex;
+            uint32_t clipHistory = clipFlags; // the clip bits of the last three written vertices, newest lowest
+            for (int32_t j = 0; j < count; ++j)
+            {
+                const bool tail = j >= count - 2;
+                if (!everyVertex && !tail && !(facing(j) || facing(j - 1) || facing(j - 2)))
+                    continue;
+                clipHistory = ((clipHistory << 6) | vumath::clipBits(vumath::transform(fixed12Lanes(qword(j, 0)), clip))) & 0xFFFFFF;
+                VuVertex &o = packet.vertices.emplace_back();
+                const Vec4 &s = screenPos[j];
+                o.x = s.x, o.y = s.y, o.z = s.z;
+                o.fog = fog ? std::max(std::min(c.fogA + c.fogB * q[j], 255.0f), 0.0f) : s.w;
+                o.s = real(j, 3, 0) * q[j];
+                o.t = real(j, 3, 1) * q[j];
+                o.q = real(j, 3, 2) * q[j];
+                // the light at the vertex, as ModelProgram::light has it
+                const Lanes lit = vumath::lightSum(notNegative(vumath::transform3(fixed12Lanes(qword(j, 1)), lightMatrix)), lightColour);
+                const Lanes colour = integerLanes(qword(j, 2));
+                if (unlit)
+                {
+                    const Vec4 full = whole(j == count - 1 ? lit * colour : colour);
+                    for (int i = 0; i < 4; ++i)
+                        o.rgba[i] = toByte(std::min(i < 3 ? full[i] * c.batchColour[i] : full[i], 255.0f));
+                }
+                else
+                    colourBytes(lit * colour * batchColour, o.rgba);
+                o.adc = (clipHistory & 0x3FFFF) != 0 || (!everyVertex && !facing(j - 2));
+                o.source = static_cast<uint16_t>(j);
+            }
+            clipFlags = clipHistory;
+        }
 
         // One corner of a polygon being clipped: as the microcode keeps it, four qwords.
         struct Corner
@@ -171,80 +264,54 @@ namespace mm::render
                 return vumath::lightSum(vumath::atLeastZero(transform3(fixed12(m, normalAddress), m_light)), m_lightColour);
             }
 
-            // The fog and no-fog loops (both programs). Every vertex to the screen, every triangle's facing (the cross
-            // product of its edges on screen, times the sign in its last vertex's normal w). A vertex is written unless all
-            // three triangles it belongs to face away (the last two always are); a written vertex's drawing kick is off
-            // when the triangle it ends faces away or one of the last three written vertices failed the clip test.
+            // A strip loop's batch: its vertices into a packet, or put off for the GPU (VuPacketList::store).
             void stripBatch(VuMemory &m, uint32_t top, bool fog, VuPacketList &out)
             {
                 const int32_t count = static_cast<int16_t>(m.word(top + 1, 0));
                 if (count < 3)
                     return;
-                const uint32_t base = top + 2;
-                const float fogA = m.real(16, 3), fogB = m.real(17, 3);
-                m_screenPos.resize(static_cast<size_t>(count));
-                m_q.resize(static_cast<size_t>(count));
-                using namespace vumath;
-                Lanes screen[4], clip[4], lightMatrix[3], lightColour[4];
-                for (int i = 0; i < 4; ++i)
-                    screen[i] = lanes(m_screen[i]), clip[i] = lanes(m_clip[i]), lightColour[i] = lanes(m_lightColour[i]);
-                for (int i = 0; i < 3; ++i)
-                    lightMatrix[i] = lanes(m_light[i]);
-                const Lanes batchColour = lanes(m_batchColour);
-                for (int32_t j = 0; j < count; ++j)
-                {
-                    const Lanes t = vumath::transform(fixed12Lanes(m.qword(base + 4u * j)), screen);
-                    const float q = 1.0f / whole(t).w;
-                    m_q[j] = q;
-                    m_screenPos[j] = whole(t * all(q));
-                }
-                m_facing.assign(static_cast<size_t>(count), 0);
-                for (int32_t k = 0; k + 2 < count; ++k)
-                {
-                    const Vec4 &a = m_screenPos[k], &b = m_screenPos[k + 1], &c = m_screenPos[k + 2];
-                    const float e0x = a.x - b.x, e0y = a.y - b.y, e1x = c.x - b.x, e1y = c.y - b.y;
-                    const float cross = e1x * e0y - e0x * e1y;
-                    const float sign = static_cast<float>(m.integer(base + 4u * (k + 2) + 1, 3)) / 4096.0f;
-                    m_facing[k] = positive(cross * sign) ? 1 : 0;
-                }
-                const auto facing = [&](int32_t k) { return k >= 0 ? m_facing[k] : 0; };
-
+                const uint32_t base = (top + 2) & (kVuQwords - 1), qwords = 4u * static_cast<uint32_t>(count);
                 VuPacket &packet = out.add();
                 packet.tagLo = tagWords(m.word(top, 0), fog ? m.word(top, 1) : m.word(top + 1, 1)); // no fog: qword 1's tag word
                 packet.tagHi = tagWords(m.word(top, 2), m.word(top, 3));
-                packet.vertices.reserve(static_cast<size_t>(count));
-                packet.everyVertex = m_everyVertex;
-                uint32_t clipHistory = m_clipFlags; // the clip bits of the last three written vertices, newest lowest
-                for (int32_t j = 0; j < count; ++j)
+                const uint32_t flags = (fog ? StripJob::Fog : 0u) | (m_unlit ? StripJob::Unlit : 0u);
+                const auto constants = [&](StripConstants &c) {
+                    std::memcpy(c.screen, m_screen, sizeof(c.screen));
+                    std::memcpy(c.clip, m_clip, sizeof(c.clip));
+                    std::memcpy(c.light, m_light, sizeof(c.light));
+                    std::memcpy(c.lightColour, m_lightColour, sizeof(c.lightColour));
+                    std::memcpy(c.batchColour, &m_batchColour, sizeof(c.batchColour));
+                    c.fogA = m.real(16, 3), c.fogB = m.real(17, 3);
+                };
+                if (StripStore *store = out.store(); store != nullptr && qwords <= kVuQwords)
                 {
-                    const bool tail = j >= count - 2;
-                    if (!m_everyVertex && !tail && !(facing(j) || facing(j - 1) || facing(j - 2)))
-                        continue;
-                    const uint32_t v = base + 4u * j;
-                    clipHistory = ((clipHistory << 6) | vumath::clipBits(vumath::transform(fixed12Lanes(m.qword(v)), clip))) & 0xFFFFFF;
-                    VuVertex &o = packet.vertices.emplace_back();
-                    const Vec4 &s = m_screenPos[j];
-                    o.x = s.x, o.y = s.y, o.z = s.z;
-                    o.fog = fog ? std::max(std::min(fogA + fogB * m_q[j], 255.0f), 0.0f) : s.w;
-                    o.s = m.real(v + 3, 0) * m_q[j];
-                    o.t = m.real(v + 3, 1) * m_q[j];
-                    o.q = m.real(v + 3, 2) * m_q[j];
-                    // the light at the vertex, as light() has it
-                    const Lanes lit = vumath::lightSum(notNegative(vumath::transform3(fixed12Lanes(m.qword(v + 1)), lightMatrix)), lightColour);
-                    const Lanes colour = integerLanes(m.qword(v + 2));
-                    if (m_unlit)
+                    // The clip flags this run would leave (m_clipFlags) stay as they were: a later run's first two vertices never
+                    // draw, whatever they are, and its third has only its own.
+                    StripJob *job = store->add(m_everyVertex ? 0u : static_cast<uint32_t>(count));
+                    job->count = static_cast<uint32_t>(count);
+                    job->flags = flags;
+                    constants(job->constants);
+                    if (!m_everyVertex)
                     {
-                        const Vec4 full = whole(j == count - 1 ? lit * colour : colour);
-                        for (int i = 0; i < 4; ++i)
-                            o.rgba[i] = toByte(std::min(i < 3 ? full[i] * m_batchColour[i] : full[i], 255.0f));
+                        const uint32_t first = std::min(qwords, kVuQwords - base); // to the end of VU1 memory, then from its start
+                        std::memcpy(job->batch(), m.qword(base), first * 16u);
+                        std::memcpy(job->batch() + first * 4u, m.qword(0), (qwords - first) * 16u);
                     }
-                    else
-                        colourBytes(lit * colour * batchColour, o.rgba);
-                    o.adc = (clipHistory & 0x3FFFF) != 0 || (!m_everyVertex && !facing(j - 2));
-                    o.source = static_cast<uint16_t>(j);
+                    packet.everyVertex = m_everyVertex;
+                    packet.strip = job;
+                    return;
                 }
+                constants(m_constants);
+                const uint32_t *batch = m.qword(base);
+                if (base + qwords > kVuQwords) // past the end of VU1 memory: it goes on at the start
+                {
+                    m_wrapped.resize(qwords * 4u);
+                    for (uint32_t i = 0; i < qwords; ++i)
+                        std::memcpy(&m_wrapped[i * 4u], m.qword(base + i), 16);
+                    batch = m_wrapped.data();
+                }
+                stripRun(m_constants, batch, count, flags, m_everyVertex, m_clipFlags, packet, m_scratch);
                 packet.tagLo = (packet.tagLo & ~0xFFFFFFFFull) | 0x8000u | static_cast<uint32_t>(packet.vertices.size()); // NLOOP, EOP
-                m_clipFlags = clipHistory;
             }
 
             // 0x1A4780's mode 1: every vertex is written (no shortening); its drawing kick is off when the triangle it ends
@@ -397,11 +464,20 @@ namespace mm::render
             bool m_ready = false;
             uint32_t m_clipFlags = 0; // the VU's clip flag register carries over from run to run
             VuPacket m_strip;         // clippingBatch's strip while the fans it clips go out first
-            std::vector<Vec4> m_screenPos;
-            std::vector<float> m_q;
-            std::vector<uint8_t> m_facing;
+            StripConstants m_constants;
+            StripScratch m_scratch;
+            std::vector<uint32_t> m_wrapped;
             std::vector<Corner> m_polygon, m_spare;
         };
+    }
+
+    void stripVertices(const StripJob &job, const StripConstants &constants, bool everyVertex, VuPacket &packet)
+    {
+        static thread_local StripScratch s_scratch;
+        packet.vertices.clear();
+        uint32_t clipFlags = 0;
+        const RoundTowardZero rounding;
+        stripRun(constants, job.batch(), static_cast<int32_t>(job.count), job.flags, everyVertex, clipFlags, packet, s_scratch);
     }
 
     VuProgram *nativeModelProgram0(int set)

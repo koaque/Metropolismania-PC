@@ -1,0 +1,68 @@
+An exception that ends the game's program: the process now exits with 1 rather than 0 (a launcher can tell it from closing the
+window), and setProgramErrorHandler() names a function called on the game thread while the exception is being handled (this
+project's crash report).
+
+diff --git a/ps2xRuntime/include/ps2_runtime.h b/ps2xRuntime/include/ps2_runtime.h
+--- a/ps2xRuntime/include/ps2_runtime.h
++++ b/ps2xRuntime/include/ps2_runtime.h
+@@ -289,6 +289,10 @@ public:
+     bool syncCoreSubsystems();
+     bool loadELF(const std::string &elfPath);
+     void run();
++    // What to do when an exception ends the game's program, before its window closes (on the game thread, the exception being
++    // handled); and whether one did.
++    void setProgramErrorHandler(void (*handler)()) { m_programErrorHandler = handler; }
++    bool programFailed() const { return m_programFailed.load(std::memory_order_acquire); }
+ 
+     [[nodiscard]] ps2x::iop::ModuleLoadResult loadIopModule(std::string_view path, const void *arguments = nullptr, uint32_t argumentSize = 0);
+     [[nodiscard]] ps2x::iop::ModuleLoadResult loadIopModuleBuffer(uint32_t guestAddress, const void *arguments = nullptr, uint32_t argumentSize = 0);
+@@ -549,6 +553,8 @@ private:
+     DebugUiCallback m_debugUiInitCallback = nullptr;
+     DebugUiCallback m_debugUiDrawCallback = nullptr;
+     DebugUiCallback m_debugUiShutdownCallback = nullptr;
++    void (*m_programErrorHandler)() = nullptr;
++    std::atomic<bool> m_programFailed{false};
+     void *m_debugUiUserData = nullptr;
+     bool m_debugUiInitialized = false;
+ 
+diff --git a/ps2xRuntime/src/lib/ps2_runtime.cpp b/ps2xRuntime/src/lib/ps2_runtime.cpp
+--- a/ps2xRuntime/src/lib/ps2_runtime.cpp
++++ b/ps2xRuntime/src/lib/ps2_runtime.cpp
+@@ -2633,6 +2633,12 @@ void PS2Runtime::run()
+ 
+     std::atomic<bool> gameThreadFinished{false};
+ 
++    const auto programError = [this]()
++    {
++        m_programFailed.store(true, std::memory_order_release);
++        if (m_programErrorHandler != nullptr)
++            m_programErrorHandler();
++    };
+     std::thread gameThread([&]()
+                            {
+         ThreadNaming::SetCurrentThreadName("GameThread");
+@@ -2647,10 +2653,12 @@ void PS2Runtime::run()
+         catch (const std::exception &e)
+         {
+             std::cerr << "Error during program execution: " << e.what() << std::endl;
++            programError();
+         }
+         catch (...)
+         {
+             std::cerr << "Error during program execution: unknown exception" << std::endl;
++            programError();
+         }
+         gameThreadFinished.store(true, std::memory_order_release); });
+ 
+diff --git a/ps2xRuntime/src/main.cpp b/ps2xRuntime/src/main.cpp
+--- a/ps2xRuntime/src/main.cpp
++++ b/ps2xRuntime/src/main.cpp
+@@ -233,7 +233,7 @@ int main(int argc, char *argv[])
+ #endif
+         std::cout.flush();
+         std::cerr.flush();
+-        std::_Exit(0);
++        std::_Exit(runtime.programFailed() ? 1 : 0);
+     }
+     catch (const std::exception &e)
+     {

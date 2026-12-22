@@ -114,6 +114,7 @@ namespace mm::render::vumath
     };
 #if MM_VU_SSE
     inline Lanes lanes(const Vec4 &a) { return {get(a)}; }
+    inline Lanes lanes(const float (&a)[4]) { return {_mm_loadu_ps(a)}; }
     inline Vec4 whole(Lanes a) { return put(a.v); }
     inline Lanes all(float f) { return {_mm_set1_ps(f)}; }
     template <int lane> inline Lanes spread(Lanes a) { return {_mm_shuffle_ps(a.v, a.v, _MM_SHUFFLE(lane, lane, lane, lane))}; }
@@ -127,6 +128,7 @@ namespace mm::render::vumath
     inline Lanes notNegative(Lanes a) { return {_mm_max_ps(_mm_setzero_ps(), a.v)}; }
 #else
     inline Lanes lanes(const Vec4 &a) { return {a}; }
+    inline Lanes lanes(const float (&a)[4]) { return {{a[0], a[1], a[2], a[3]}}; }
     inline Vec4 whole(Lanes a) { return a.v; }
     inline Lanes all(float f) { return {{f, f, f, f}}; }
     template <int lane> inline Lanes spread(Lanes a) { return all(a.v[lane]); }

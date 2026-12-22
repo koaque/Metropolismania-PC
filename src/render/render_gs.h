@@ -6,7 +6,10 @@
 #include "render_vram.h"
 #include "render_vu1.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -22,6 +25,22 @@ namespace mm::render
         float s, t, q;    // texture coordinates, divided per pixel (s/q, t/q are 0..1 across the texture)
         float fog;        // 0..1, 1 = no fog
     };
+
+    // A native VU1 program's vertex as the frame has it, from the float values the program had before the GS's fixed point;
+    // `ofx`, `ofy`: the drawing environment's offset in pixels. The GPU's copy: shaders/strip_math.hlsli.
+    inline Vertex frameVertex(const VuVertex &in, float ofx, float ofy)
+    {
+        Vertex v{};
+        v.x = in.x - ofx;
+        v.y = (in.y - ofy) * 2.0f;
+        v.z = static_cast<float>(static_cast<double>(std::max(in.z, 0.0f)) / 4294967296.0);
+        std::memcpy(&v.rgba, in.rgba, 4);
+        v.s = in.s;
+        v.t = in.t;
+        v.q = in.q != 0.0f ? in.q : 1.0f;
+        v.fog = std::floor(std::clamp(in.fog, 0.0f, 255.0f)) / 255.0f; // the GS takes F whole (bits 4-11 of the fixed-point value)
+        return v;
+    }
 
     enum class Topology : uint8_t
     {
@@ -76,6 +95,20 @@ namespace mm::render
         DrawState state;
         uint32_t first = 0; // first vertex
         uint32_t count = 0;
+        bool strips = false; // of put-off strips: `first` and `count` are numbers of the frame's strip triangles
+    };
+
+    // A strip put off (plan GG, render_vu1.h StripJob), placed in the frame, to be worked out when the frame is drawn
+    // (render_geometry.h) with the drawing offset it met. It has a triangle for each of its vertices, the one that vertex ends
+    // (the first two end none), from `firstTriangle` in the frame's strip triangles. Its vertices are the frame's strip vertices
+    // from `first`: one each, or, when `flat` (the GS gives a flat triangle its last vertex's colour), three for each triangle.
+    struct FrameStrip
+    {
+        const StripJob *job = nullptr;
+        const StripJob *between = nullptr; // the in-between run's constants for it, null when it has none
+        uint32_t first = 0, firstTriangle = 0;
+        float ofx = 0, ofy = 0;
+        bool flat = false;
     };
 
     // A texture the frame uses: decoded once per change of its pixels or palette.
@@ -87,6 +120,10 @@ namespace mm::render
 
     struct Frame
     {
+        Frame() = default;
+        Frame(Frame &&) = default; // moved, never copied (the blocks are its own)
+        Frame &operator=(Frame &&) = default;
+
         std::vector<Vertex> vertices;
         std::vector<Batch> batches;
         std::unordered_map<uint64_t, TextureImage> newTextures; // decoded this frame, to be uploaded
@@ -102,7 +139,26 @@ namespace mm::render
         // Texture contents the GS forgot when this frame was handed over (the window thread asked to let them go). This frame
         // and those before it may still draw with them without their pixels; every frame after it sends them again.
         std::vector<uint64_t> forgotten;
+        // The put-off strips, how many vertices and triangles they have together, and the blocks they lie in (the in-between
+        // run's apart).
+        std::vector<FrameStrip> strips;
+        uint32_t stripVertices = 0, stripTriangles = 0;
+        std::vector<std::unique_ptr<StripBlock>> blocks, betweenBlocks;
+        uint32_t stripsOnCpu = 0; // and those the GS model had to work out itself, for the stats line
+        bool between = false;     // it has an in-between picture (betweenVertices, and the strips')
     };
+
+    // A frame's strips worked out: their vertices, their triangles (three vertex numbers each, the same three times over where
+    // none is drawn), and the vertices in the in-between picture (empty when not asked for). The three vertices of a flat triangle
+    // that is not drawn hold nothing.
+    struct StripArrays
+    {
+        std::vector<Vertex> vertices, between;
+        std::vector<uint32_t> indices;
+    };
+    // A frame with its strips worked out, as the CPU alone would have made it: each strip batch's drawn triangles as vertices in
+    // its place, a batch that draws none left out, and neighbours of the same state one batch again. (Vertices and batches only.)
+    void flatten(const Frame &frame, const StripArrays &strips, Frame &out);
 
     class Gs
     {
@@ -153,6 +209,15 @@ namespace mm::render
             m_lastStateValid = false; // a texture the last state uses may be among them: looked up (and sent) again
         }
         Frame &frame() { return m_frame; }
+        // Before the blocks of put-off strips go: what they left in the registers and the vertex queue is worked out.
+        void settle()
+        {
+            if (m_tail.job != nullptr)
+                resolveTail();
+        }
+        // How the test runs get a frame's strips worked out (MMPC_FRAME_HASH): on the GPU, as the frame will be drawn.
+        using StripsWorkedOut = bool (*)(void *user, const Frame &frame, StripArrays &out);
+        void setStripsWorkedOut(StripsWorkedOut how, void *user) { m_workOut = how, m_workOutUser = user; }
 
     private:
         void kick(bool draw);
@@ -160,7 +225,11 @@ namespace mm::render
         bool drawStateFor(const Vertex *v, int count, Topology topology, uint8_t snap, DrawState &state);
         void putVertices(const Vertex *v, int count, const DrawState &state, const Vertex *between = nullptr);
         Vertex betweenOf(const VuVertex &in, const Vertex &made);
-        void addToBatch(const DrawState &state, uint32_t first, uint32_t count);
+        void addToBatch(const DrawState &state, uint32_t first, uint32_t count, bool strips = false);
+        void vuPutOff(const VuPacket &packet, const VuPacket *between);
+        bool placeStrip(const VuPacket &packet, const VuPacket *between);
+        void resolveTail();
+        void logFrame(const Frame &frame) const;
         bool vuStrip(const VuPacket &packet);
         void stripRun(const VuVertex *v, size_t n);
         void vuVertices(const VuPacket &packet);
@@ -175,6 +244,9 @@ namespace mm::render
         DrawState computeState(Topology topology);
         DrawState finishState(DrawState &s, uint64_t attributes, int ctx);
         bool frameBufferTexture(const Tex0 &t, int ctx, float origin[2]) const;
+        // A context's drawing offset in pixels (the half-line offset of a field dropped).
+        float offsetX(int ctx) const { return static_cast<float>(m_xyoffset[ctx] & 0xFFFF) / 16.0f; }
+        float offsetY(int ctx) const { return static_cast<float>(static_cast<uint32_t>((m_xyoffset[ctx] >> 32) & 0xFFFF) & ~0xFu) / 16.0f; }
         Vertex makeVertex(uint64_t xyz, bool withFog);
         Vertex makeVertex(const VuVertex &v);
         Vertex makeFilledVertex(const VuVertex &in);
@@ -240,6 +312,27 @@ namespace mm::render
         const VuPacket *m_betweenPacket = nullptr;
         const VuVertex *m_packetBase = nullptr;
         int m_stripIndex = 0;
+
+        // What the last put-off strip left behind, as the CPU would have it after its vertices: its last two vertices in the
+        // queue, the last one's Q and colour. Nearly always written over before anything reads it, so only worked out when
+        // something does; each flag says that part is still the strip's.
+        struct Tail
+        {
+            const StripJob *job = nullptr, *between = nullptr;
+            float ofx = 0, ofy = 0;
+            bool queue = false, colour = false, q = false;
+        } m_tail;
+        void passTail(bool Tail::*part)
+        {
+            if (m_tail.job == nullptr)
+                return;
+            m_tail.*part = false;
+            if (!m_tail.queue && !m_tail.colour && !m_tail.q)
+                m_tail.job = nullptr;
+        }
+        VuPacket m_late, m_lateBetween, m_tailPacket; // put-off strips worked out here after all
+        StripsWorkedOut m_workOut = nullptr;
+        void *m_workOutUser = nullptr;
 
         // GIF packet in progress
         uint64_t m_tagLo = 0, m_tagHi = 0;

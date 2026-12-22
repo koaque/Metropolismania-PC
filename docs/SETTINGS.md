@@ -3,7 +3,7 @@
 `python tools/pipeline.py play` starts the game in a window with no time limit, set up by `settings.ini` in the
 repository. The first `play` writes that file with the defaults below and comments; edit it with any text editor, or with
 the launcher (`launcher.exe` beside the game, built with it), which edits every key, binds controls by pressing them
-and starts the game. The launcher changes a key on its own line, so the comments, the order and the lines it has no
+and starts the game (`--launch` starts it straight away, for other launchers, and closes with it). The launcher changes a key on its own line, so the comments, the order and the lines it has no
 control for stay as they were (`launcher.exe --selftest <folder>` checks that on a copy of the defaults). The file is yours:
 it is not committed (`.gitignore`).
 
@@ -27,6 +27,7 @@ lists the lines it did not understand.
 | `window_size` | `WxH` | 640x448 | `PS2X_WINDOW_SIZE` |
 | `window_position` | `X,Y` | centred | `PS2X_WINDOW_POS` |
 | `gpu` | `auto`, `d3d12`, `vulkan` | `auto` | `PS2X_GPU`: the graphics API under SDL3 |
+| `geometry` | `auto`, `gpu fast`, `gpu compatible`, `cpu` | `auto` | `MMPC_RENDER_GEOMETRY` (`auto`, `fast`, `compatible`, `cpu`): where the native renderer works out the models' vertices; the picture is the same bit for bit ([details](RENDERER.md#geometry-on-the-gpu-gg)). auto takes the first of the three that gives the CPU's results on a check at the start |
 | `vsync` | `on`, `off` | `off` | `PS2X_VSYNC`: wait for the monitor's refresh when showing a frame (no tearing in exclusive fullscreen; windowed, the desktop already prevents it); it adds up to a refresh of delay |
 | `game_rate` | `ps2`, `host`, a number | `ps2` | `PS2X_VSYNC_HZ`: the game's vertical blank; `host` runs it at the monitor's rate when that is within 58 to 62 Hz (60.00 instead of 59.94, so no frame is shown twice every few seconds) |
 | `sound` | `on`, `off` | `on` | `PS2X_SPU2=0` when off |
@@ -59,3 +60,15 @@ else `settings.ini` beside the executable. `MMPC_SETTINGS=none` reads no file; t
 those runs also keep the emulated renderer unless they set `MMPC_RENDERER`. Without a file (and without the switch in
 the environment) the game starts with the defaults above: the native renderer at the window's scale, 4:3, in a window.
 `renderer = emulated` (or `MMPC_RENDERER=emulated`) brings back the PS2's graphics chip, as the original draws.
+
+## If the game crashes
+
+It writes a report, `logs/crash-<date-time>.txt` (the launcher then has a button that opens the folder): what happened, where in
+the program, the Windows version, the processor, the graphics card and the settings. It names no folders and holds nothing of the
+game, and nothing is sent anywhere. To report a crash, attach that file to an issue. A small debug dump lies beside it (`.dmp`,
+the threads' stacks); the ten newest reports are kept.
+
+`python tools/crash_lookup.py <report>` names the functions and source lines behind a report's addresses, with the very build that
+crashed: the play build in `build/play`, or a release's program kept by `pipeline.py package --version` in `dist/symbols/`.
+`MMPC_CRASH_DIR` names another folder, and `MMPC_CRASH_TEST=<game, render or window>:<read, throw, abort or stack>` crashes on
+purpose, to test it (`src/overrides/crash_report.cpp`; Windows only).

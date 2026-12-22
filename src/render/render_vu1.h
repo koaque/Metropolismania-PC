@@ -7,11 +7,14 @@
 // microcode does (docs/RENDER_PIPELINE.md) and checked against captured runs of the real one (render_vu1_test.cpp).
 
 #include <algorithm>
+#include <cfenv>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <mutex>
+#include <new>
 #include <utility>
 #include <vector>
 #if defined(_M_X64) || defined(__x86_64__)
@@ -70,6 +73,94 @@ namespace mm::render
     };
     static_assert(sizeof(VuRegister) == 16 && sizeof(VuVertex) == 72, "VuVertex's packing");
 
+    // A model program's strip put off (plan GG, render_geometry.h): instead of its vertices, what they are made from, for the GPU
+    // to work out, or for stripVertices when the CPU has to. It lies in a StripStore block that goes to the GPU as it is
+    // (shaders/render_strips.hlsl), its batch right behind it: four qwords a vertex, as VU1 memory had them.
+    struct StripConstants
+    {
+        float screen[4][4], clip[4][4], light[3][4]; // the instance's matrices
+        float lightColour[4][4];                     // the camera's three lights and ambient
+        float batchColour[4];
+        float fogA = 0, fogB = 0;
+        uint32_t unused[2] = {};
+    };
+    struct StripJob
+    {
+        enum : uint32_t
+        {
+            Fog = 1,   // the fog loop
+            Unlit = 2, // 0x1A8330: the vertex's own colour
+        };
+        uint32_t count = 0; // vertices
+        uint32_t flags = 0;
+        uint32_t block = 0, at = 0; // the store's block it lies in and its place there, in bytes
+        StripConstants constants;
+
+        const uint32_t *batch() const { return reinterpret_cast<const uint32_t *>(this + 1); }
+        uint32_t *batch() { return reinterpret_cast<uint32_t *>(this + 1); }
+    };
+    static_assert(sizeof(StripConstants) == 272 && sizeof(StripJob) == 288, "the shader's layout");
+
+    struct StripBlock
+    {
+        static constexpr uint32_t kBytes = 1u << 20;
+        std::unique_ptr<uint8_t[]> memory{new uint8_t[kBytes + 16]};
+        uint32_t used = 0;
+        uint8_t *data() const { return memory.get() + (-reinterpret_cast<intptr_t>(memory.get()) & 15); }
+    };
+
+    // Where a VIF1's put-off strips lie: blocks filled one after the other over a frame, which then go with the frame and come
+    // back once it is drawn (or dropped).
+    class StripStore
+    {
+    public:
+        // Room for a strip whose batch has `count` vertices (0: the constants alone, for the in-between VIF1).
+        StripJob *add(uint32_t count)
+        {
+            const uint32_t bytes = static_cast<uint32_t>(sizeof(StripJob)) + count * 64u;
+            if (m_blocks.empty() || m_blocks.back()->used + bytes > StripBlock::kBytes)
+                m_blocks.push_back(fresh());
+            StripBlock &block = *m_blocks.back();
+            auto *job = new (block.data() + block.used) StripJob;
+            job->block = static_cast<uint32_t>(m_blocks.size() - 1);
+            job->at = block.used;
+            block.used += bytes;
+            return job;
+        }
+        // The frame's end: its blocks.
+        std::vector<std::unique_ptr<StripBlock>> finish() { return std::exchange(m_blocks, {}); }
+        // Any thread: blocks no frame uses any more.
+        void giveBack(std::vector<std::unique_ptr<StripBlock>> &&blocks)
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            for (std::unique_ptr<StripBlock> &block : blocks)
+                if (m_spare.size() < 256)
+                    m_spare.push_back(std::move(block));
+            blocks.clear();
+        }
+
+    private:
+        std::unique_ptr<StripBlock> fresh()
+        {
+            std::unique_ptr<StripBlock> block;
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                if (!m_spare.empty())
+                {
+                    block = std::move(m_spare.back());
+                    m_spare.pop_back();
+                }
+            }
+            if (block == nullptr)
+                block = std::make_unique<StripBlock>();
+            block->used = 0;
+            return block;
+        }
+        std::vector<std::unique_ptr<StripBlock>> m_blocks;
+        std::mutex m_mutex;
+        std::vector<std::unique_ptr<StripBlock>> m_spare;
+    };
+
     // What one program run sends: GIF packets of a tag, its A+D writes, and vertices. `tag` is the GIF tag as the program
     // writes it (NLOOP filled in); the packet's registers per vertex are the tag's (ST, RGBAQ, XYZF2 in every program here).
     struct VuPacket
@@ -84,7 +175,14 @@ namespace mm::render
         // three corners' clip bits (0 for any other packet). The in-between run's camera may clip other triangles, so a fan
         // pairs only with that run's fan of the same triangle cut by the same planes (render_vif.h pairRun).
         uint32_t fan = 0, fanClip = 0;
+        // A strip put off: its vertices are not here (render_geometry.h). The in-between run's has constants alone; its batch is
+        // the main run's.
+        const StripJob *strip = nullptr;
     };
+
+    // The vertices of a strip put off, as the program would have sent them: the packet of `job` with `constants` (its own, or the
+    // in-between run's of the same strip) on its batch.
+    void stripVertices(const StripJob &job, const StripConstants &constants, bool everyVertex, VuPacket &packet);
 
     // `count` new vertices (as VuVertex{} makes them) at the end of `vertices`, for a program to fill in place rather than build
     // them aside and copy them in: the first of them. Valid until the next vertex is added.
@@ -137,8 +235,12 @@ namespace mm::render
             packet.vertices.clear();
             packet.everyVertex = false;
             packet.fan = packet.fanClip = 0;
+            packet.strip = nullptr;
             return packet;
         }
+        // The store for the strips the next run may put off, or null: none are.
+        void setStore(StripStore *store) { m_store = store; }
+        StripStore *store() const { return m_store; }
         size_t size() const { return m_used; }
         const VuPacket &operator[](size_t i) const { return *m_packets[i]; }
         struct Iterator
@@ -158,6 +260,7 @@ namespace mm::render
     private:
         std::vector<std::unique_ptr<VuPacket>> m_packets;
         size_t m_used = 0;
+        StripStore *m_store = nullptr; // of the run being made, not of the list: not moved with it
     };
 
     class VuProgram
@@ -177,7 +280,25 @@ namespace mm::render
     // (the in-between frames of MMPC_HIGH_REFRESH) takes set 1, instances of its own.
     VuProgram *nativeProgram(uint32_t uploadPacket, int set = 0);
 
-    // Runs a program as the VU does its arithmetic: rounding toward zero (as the runtime's VU1 does).
+    // The VU's arithmetic while it lives: rounding toward zero (as the runtime's VU1 does). On x64 float arithmetic is all SSE, so
+    // the SSE rounding bits are enough (fesetround also sets the x87 control word, which made it about 2% of the render thread at
+    // a long view distance).
+    struct RoundTowardZero
+    {
+#if defined(_M_X64) || defined(__x86_64__)
+        const unsigned int before = _mm_getcsr();
+        RoundTowardZero() { _mm_setcsr((before & ~_MM_ROUND_MASK) | _MM_ROUND_TOWARD_ZERO); }
+        ~RoundTowardZero() { _mm_setcsr(before); }
+#else
+        const int before = std::fegetround();
+        RoundTowardZero() { std::fesetround(FE_TOWARDZERO); }
+        ~RoundTowardZero() { std::fesetround(before); }
+#endif
+        RoundTowardZero(const RoundTowardZero &) = delete;
+        RoundTowardZero &operator=(const RoundTowardZero &) = delete;
+    };
+
+    // Runs a program under the VU's arithmetic.
     void runVuProgram(VuProgram &program, VuMemory &memory, int32_t entry, uint32_t top, uint32_t itop,
                       VuPacketList &out);
 

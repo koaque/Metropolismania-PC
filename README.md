@@ -88,7 +88,7 @@ The starting point is a static recompilation made with [PS2Recomp](https://githu
 
 ## Download (Windows)
 
-The [Releases](https://github.com/koaque/Metropolismania-PC/releases) page has a build that runs without the build tools. Unzip it somewhere you can write to (not Program Files), start `Metropolismania PC.exe` and choose your own disc image (a .cue with its .bin, or an .iso); the launcher copies the game's files from it once, then Launch starts the game. It needs Windows 10 (version 1903) or later, a 64-bit processor with AVX2 and a graphics card with Direct3D 12 or Vulkan. No game files are included.
+The [Releases](https://github.com/koaque/Metropolismania-PC/releases) page has a build that runs without the build tools. Unzip it somewhere you can write to (not Program Files), start `Metropolismania PC.exe` and choose your own disc image (a .cue with its .bin, or an .iso); the launcher copies the game's files from it once, then Launch starts the game. It needs Windows 10 (version 1903) or later, a 64-bit processor with AVX2 and a graphics card with Direct3D 12 or Vulkan. No game files are included. If the game crashes, it leaves a report in its `logs` folder (`crash-<date-time>.txt`); please attach that to an [issue](https://github.com/koaque/Metropolismania-PC/issues).
 
 ## Requirements (Windows; for Linux see [docs/BUILDING.md](docs/BUILDING.md))
 
@@ -294,7 +294,7 @@ This is a fan preservation project. It is not affiliated with or endorsed by Ind
 
 ### ダウンロード(Windows)
 
-[Releases](https://github.com/koaque/Metropolismania-PC/releases)ページに、ビルドツールなしで動く版があります。書き込みのできる場所(Program Files以外)に展開し、`Metropolismania PC.exe` を起動して、ご自身のディスクイメージ(.cueと.bin、または.iso)を選んでください。ランチャーが一度だけゲームのファイルをコピーし、Launchでゲームが始まります。Windows 10(バージョン1903)以降、AVX2対応の64ビットプロセッサ、Direct3D 12またはVulkan対応のグラフィックカードが必要です。ゲームのファイルは含まれていません。
+[Releases](https://github.com/koaque/Metropolismania-PC/releases)ページに、ビルドツールなしで動く版があります。書き込みのできる場所(Program Files以外)に展開し、`Metropolismania PC.exe` を起動して、ご自身のディスクイメージ(.cueと.bin、または.iso)を選んでください。ランチャーが一度だけゲームのファイルをコピーし、Launchでゲームが始まります。Windows 10(バージョン1903)以降、AVX2対応の64ビットプロセッサ、Direct3D 12またはVulkan対応のグラフィックカードが必要です。ゲームのファイルは含まれていません。ゲームが異常終了すると、`logs`フォルダーに報告ファイル(`crash-<日時>.txt`)が残ります。[Issue](https://github.com/koaque/Metropolismania-PC/issues)に添付してお知らせください。
 
 ### 必要なもの(Windows。Linuxは [docs/BUILDING.md](docs/BUILDING.md))
 

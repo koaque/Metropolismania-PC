@@ -13,8 +13,11 @@
 // (denormal) numbers are kept, as the CPU keeps them.
 //
 // C++ can include this too (a CPU test against SSE): it defines uint, uint2, asuint, asfloat, firstbithigh and an empty
-// `precise`. Vulkan's copies are compiled without DXC's SPIR-V optimizer (tools/pipeline.py): with it, AMD's driver got the
-// products wrong.
+// `precise`.
+//
+// Never write `x == constant || ...` on whole numbers here, the equality first: AMD's Vulkan compiler (driver 32.0.21025, Windows)
+// then takes x for the constant in whatever comes after, true or not (2026-12-21: every product came out wrong). A test of its
+// own, a range (`x - 1u > 251u`) or the equality last are all right. The self-check (render_geometry.cpp) would tell.
 
 #ifndef XF_FAST
 #define XF_FAST 0
@@ -54,7 +57,7 @@ uint xf_pack(uint sign, int ex, uint sig, uint rm)
         ex = 0;
         roundBits = sig & 0x7Fu;
     }
-    else if (ex > 0xFD || (ex == 0xFD && sig + increment >= 0x80000000u))
+    else if (ex + (int)((sig + increment) >> 31) > 0xFD)
         return (sign << 31) | (rm == XF_RN ? 0x7F800000u : 0x7F7FFFFFu); // overflow: infinity, or the largest finite toward zero
     sig = (sig + increment) >> 7;
     if (rm == XF_RN && roundBits == 0x40u)
@@ -88,7 +91,9 @@ uint xf_mulSoft(uint a, uint b, uint rm)
         return absB == 0u ? XF_DEFAULT_NAN : (sign << 31) | 0x7F800000u;
     if (absB == 0x7F800000u)
         return absA == 0u ? XF_DEFAULT_NAN : (sign << 31) | 0x7F800000u;
-    if (absA == 0u || absB == 0u)
+    if (absA == 0u)
+        return sign << 31;
+    if (absB == 0u)
         return sign << 31;
     int expA = (int)(absA >> 23), expB = (int)(absB >> 23);
     uint sigA = absA & 0x7FFFFFu, sigB = absB & 0x7FFFFFu;
@@ -238,6 +243,49 @@ uint xf_sqrtSoft(uint a, uint rm)
     return xf_pack(0u, 126 + power / 2, (root << 5) | (rem != 0u ? 1u : 0u), rm);
 }
 
+// 1 / b, toward zero: the card's own quotient as a first guess, then the significand of the true one found from it with whole
+// numbers (its product with b's against 2^47), so the guess only has to be near. Anything else takes the long division.
+uint xf_rcp(uint b)
+{
+    const uint e = (b >> 23) & 0xFFu, mant = b & 0x7FFFFFu;
+    if (mant == 0u && e - 1u <= 251u)
+        return (b & XF_SIGN) | ((254u - e) << 23);
+    const uint sigB = mant | 0x800000u;
+    uint quotient = (asuint(1.0f / asfloat(0x3F800000u | mant)) & 0x7FFFFFu) | 0x800000u;
+    const uint2 product = xf_mul64(quotient, sigB);
+    int rem = (int)(0u - product.y); // 2^47 - product, when they are near
+    const bool close = product.x + (product.y >> 31) == 0x8000u; // the product within 2^31 of 2^47
+    for (int i = 0; i < 4; ++i)
+    {
+        if (rem < 0)
+        {
+            quotient -= 1u;
+            rem += (int)sigB;
+        }
+        else if (rem >= (int)sigB)
+        {
+            quotient += 1u;
+            rem -= (int)sigB;
+        }
+    }
+    if (e - 1u <= 251u && close && rem >= 0 && rem < (int)sigB && (quotient >> 23) == 1u)
+        return (b & XF_SIGN) | ((253u - e) << 23) | (quotient & 0x7FFFFFu);
+    return xf_divSoft(0x3F800000u, b, XF_RZ); // b tiny, or its reciprocal, or no number
+}
+
+// k / 255 to nearest, k a whole number 0..255: its binary digits are k's eight over and over.
+uint xf_over255(uint k)
+{
+    if (k == 0u)
+        return 0u;
+    if (k >= 255u)
+        return 0x3F800000u;
+    const uint digits = k * 0x01010101u; // k / 255 x 2^32, cut off
+    const uint lead = firstbithigh(digits); // 24 at least: the significand and its rounding bit are among them
+    const uint sig = lead > 30u ? xf_jam(digits, lead - 30u) : digits << (30u - lead);
+    return xf_pack(0u, 94 + (int)lead, sig | 1u, XF_RN);
+}
+
 // ---- the operations the renderer uses ----
 
 // IEEE comparisons: false with a NaN, -0 equal to +0.
@@ -252,7 +300,7 @@ bool xf_eq(uint a, uint b)
 {
     if (xf_isnan(a) || xf_isnan(b))
         return false;
-    return a == b || xf_abs(a | b) == 0u;
+    return xf_abs(a | b) != 0u ? a == b : true;
 }
 bool xf_gt(uint a, uint b) { return xf_lt(b, a); }
 bool xf_le(uint a, uint b) { return xf_lt(a, b) || xf_eq(a, b); }
@@ -289,18 +337,18 @@ int xf_ftoi(uint a)
 }
 
 #if XF_FAST
-// Both operands of a product the card's float unit may take: 0, or normal with exponents within 2^-36 .. 2^36, so the product,
-// its halves and its error term are all normal and nothing overflows.
+// Both operands of a product the card's float unit may take: each 0, or normal with its exponent within 2^-36 .. 2^36, so the
+// product, its halves and its error term are all 0 or normal and nothing overflows.
 bool xf_productSafe(uint a, uint b)
 {
     const uint ea = (a >> 23) & 0xFFu, eb = (b >> 23) & 0xFFu;
-    return ea - 91u <= 72u && eb - 91u <= 72u;
+    return (ea - 91u <= 72u || xf_abs(a) == 0u) && (eb - 91u <= 72u || xf_abs(b) == 0u);
 }
 // And of a sum: each 0 or normal within 2^-95 .. 2^126, so a sum that is not 0 is normal and the error term exact.
 bool xf_sumSafe(uint a, uint b)
 {
     const uint ea = (a >> 23) & 0xFFu, eb = (b >> 23) & 0xFFu;
-    return (xf_abs(a) == 0u || ea - 32u <= 220u) && (xf_abs(b) == 0u || eb - 32u <= 220u);
+    return (ea - 32u <= 220u || xf_abs(a) == 0u) && (eb - 32u <= 220u || xf_abs(b) == 0u);
 }
 // The result `r` rounded to nearest moved to the rounding toward zero: one step down in size when the exact error `e`
 // (the true value minus r) has the other sign.
@@ -309,10 +357,9 @@ uint xf_towardZero(uint r, uint e)
     return xf_abs(e) != 0u && ((r ^ e) & XF_SIGN) != 0u ? r - 1u : r;
 }
 
-uint xf_mulFast(uint a, uint b, uint rm)
+// The product and the sum on the card's float unit, for operands that are safe (or a zero times a safe one).
+uint xf_mulCard(uint a, uint b, uint rm)
 {
-    if (xf_abs(a) == 0u || xf_abs(b) == 0u || !xf_productSafe(a, b))
-        return xf_mulSoft(a, b, rm);
     precise float x = asfloat(a), y = asfloat(b);
     precise float p = x * y;
     if (rm == XF_RN)
@@ -328,10 +375,8 @@ uint xf_mulFast(uint a, uint b, uint rm)
     return xf_towardZero(asuint(p), asuint(e));
 }
 
-uint xf_addFast(uint a, uint b, uint rm)
+uint xf_addCard(uint a, uint b, uint rm)
 {
-    if (!xf_sumSafe(a, b))
-        return xf_addSoft(a, b, rm);
     precise float x = asfloat(a), y = asfloat(b);
     precise float s = x + y;
     if (rm == XF_RN)
@@ -341,6 +386,31 @@ uint xf_addFast(uint a, uint b, uint rm)
     precise float xv = s - yv;
     precise float e = (x - xv) + (y - yv);
     return xf_towardZero(asuint(s), asuint(e));
+}
+
+uint xf_mulFast(uint a, uint b, uint rm)
+{
+    return xf_productSafe(a, b) ? xf_mulCard(a, b, rm) : xf_mulSoft(a, b, rm);
+}
+uint xf_addFast(uint a, uint b, uint rm)
+{
+    return xf_sumSafe(a, b) ? xf_addCard(a, b, rm) : xf_addSoft(a, b, rm);
+}
+
+// The same without a branch an operation: xf_unsafe is set when an operand was not safe, and what was worked out since it was
+// last cleared is then to be done again with the whole-number way.
+static bool xf_unsafe = false;
+uint xf_mulTry(uint a, uint b, uint rm)
+{
+    if (!xf_productSafe(a, b))
+        xf_unsafe = true;
+    return xf_mulCard(a, b, rm);
+}
+uint xf_addTry(uint a, uint b, uint rm)
+{
+    if (!xf_sumSafe(a, b))
+        xf_unsafe = true;
+    return xf_addCard(a, b, rm);
 }
 #endif
 
@@ -361,7 +431,8 @@ uint xf_addR(uint a, uint b, uint rm)
 #endif
 }
 // a - b: b's sign turned (a NaN stays as it is, as SSE returns it)
-uint xf_subR(uint a, uint b, uint rm) { return xf_addR(a, xf_isnan(b) ? b : xf_neg(b), rm); }
+uint xf_minus(uint b) { return xf_isnan(b) ? b : xf_neg(b); }
+uint xf_subR(uint a, uint b, uint rm) { return xf_addR(a, xf_minus(b), rm); }
 
 // The VU programs' arithmetic (rounding toward zero)
 uint xf_mul(uint a, uint b) { return xf_mulR(a, b, XF_RZ); }

@@ -302,6 +302,8 @@ namespace launcher
             {"window_size", "display", "Window size", Kind::Text, {""}, "WxH, for example 1280x960."},
             {"window_position", "display", "Window position", Kind::Text, {""}, "X,Y on the desktop."},
             {"gpu", "display", "Graphics API", Kind::Choice, {"auto", "d3d12", "vulkan"}},
+            {"geometry", "display", "Geometry", Kind::Choice, {"auto", "gpu fast", "gpu compatible", "cpu"},
+             "Where the models are worked out. The picture is the same. gpu compatible: for cards on which gpu fast is wrong."},
             {"vsync", "display", "VSync", Kind::Choice, {"off", "on"}},
             {"game_rate", "display", "Game rate", Kind::Choice, {"ps2", "host"},
              "ps2: 59.94 Hz. host: the monitor's rate when within 58 to 62 Hz.", true},
@@ -452,6 +454,9 @@ namespace launcher
         SDL_Process *game = nullptr;
         SDL_IOStream *gameLog = nullptr;
         std::string gameLogName;
+        std::string crashReport; // of the last session, when it left one
+        int gameCode = 0;        // and what it ended with
+        fs::file_time_type launched{};
 
         std::mutex folderMutex;
         std::optional<std::string> pickedFolder, pickedDisc;
@@ -626,6 +631,9 @@ namespace launcher
             const char *args[] = {exeText.c_str(), elfText.c_str(), nullptr};
             SDL_Environment *env = SDL_CreateEnvironment(true);
             SDL_SetEnvironmentVariable(env, "MMPC_SETTINGS", settingsPath.string().c_str(), true);
+            SDL_SetEnvironmentVariable(env, "MMPC_CRASH_DIR", (root / "logs").string().c_str(), true); // crash_report.h
+            crashReport.clear();
+            launched = fs::file_time_type::clock::now();
             const SDL_PropertiesID props = SDL_CreateProperties();
             SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, args);
             SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ENVIRONMENT_POINTER, env);
@@ -657,10 +665,30 @@ namespace launcher
                 return;
             SDL_DestroyProcess(game);
             game = nullptr;
+            gameCode = code;
             if (gameLog != nullptr)
                 SDL_CloseIO(gameLog);
             gameLog = nullptr;
-            setStatus(code == 0 ? "The game closed" : "The game closed with code " + std::to_string(code) + "; log: " + gameLogName);
+            // the report a crash leaves (src/overrides/crash_report.h)
+            std::error_code error;
+            for (const auto &entry : fs::directory_iterator(root / "logs", error))
+            {
+                const std::string name = entry.path().filename().string();
+                std::error_code ignored;
+                if (name.rfind("crash-", 0) == 0 && entry.path().extension() == ".txt" && entry.last_write_time(ignored) >= launched)
+                    crashReport = name;
+            }
+            if (!crashReport.empty())
+                setStatus("The game crashed. The report: logs/" + crashReport);
+            else
+                setStatus(code == 0 ? "The game closed" : "The game closed with code " + std::to_string(code) + "; log: " + gameLogName);
+        }
+
+        void showCrashReport()
+        {
+            // the logs folder, where the file can be picked up and attached to a report
+            if (!SDL_OpenURL((root / "logs").string().c_str()))
+                setStatus(std::string("Could not open the logs folder: ") + SDL_GetError());
         }
 
         // ------------------------------------------------ input for press-to-bind
@@ -1005,6 +1033,12 @@ namespace launcher
             app.setStatus("Reverted");
         }
         ImGui::EndDisabled();
+        if (!running && !app.crashReport.empty())
+        {
+            ImGui::SameLine();
+            if (filledButton("Open crash report", kSecondary, kSecondaryHover, ImVec2(150, 0)))
+                app.showCrashReport();
+        }
         ImGui::SameLine();
         ImGui::AlignTextToFramePadding();
         ImGui::TextDisabled("%s", app.dirty && app.status.empty() ? "Unsaved changes" : app.status.c_str());
@@ -1208,6 +1242,17 @@ int main(int argc, char **argv)
     info.MSAASamples = SDL_GPU_SAMPLECOUNT_1;
     ImGui_ImplSDLGPU3_Init(&info);
 
+    // --launch (for other launchers): straight into the game, this window out of the way; it closes with the game, and comes back
+    // when the game crashed or could not start.
+    bool launchOnly = std::any_of(argv + 1, argv + argc, [](const char *a) { return std::string(a) == "--launch"; });
+    if (launchOnly)
+    {
+        app.launch();
+        launchOnly = app.game != nullptr;
+        if (launchOnly)
+            SDL_MinimizeWindow(window);
+    }
+
     bool done = false;
     while (!done)
     {
@@ -1243,6 +1288,13 @@ int main(int argc, char **argv)
             }
         }
         app.pollGame();
+        if (launchOnly && app.game == nullptr)
+        {
+            launchOnly = false;
+            done = app.gameCode == 0;
+            if (!done)
+                SDL_RestoreWindow(window);
+        }
         app.pollDisc();
         if (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED)
         {

@@ -8,6 +8,7 @@
 // file when a binding needs custom logic. Remember that many handlers do not advance ctx->pc:
 // wrap them with registerFunction and fall back to $ra, as in the upstream walkthrough.
 
+#include "crash_report.h"
 #include "difftest.h"
 #include "vu1aot.h"
 #include "vu1test.h"
@@ -377,6 +378,8 @@ namespace
         return value;
     }
 
+    bool g_sceneLines = false; // installTrace: a line every 300 updates too
+
     void tracedGameUpdate(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
         // Game object layout (from mm_GameUpdate): +4 state, +8 scene C, +0xC scene A, +0x14 scene B.
@@ -387,6 +390,10 @@ namespace
         static auto lastLog = start;
         const uint32_t self = getRegU32(ctx, 4);
         const uint32_t state = guestRead32(rdram, self + 4u);
+        static const bool named = (mmpc_crash::nameThread("game"), true);
+        (void)named;
+        mmpc_crash::gameStep(state);
+        mmpc_crash::testPoint("game");
         const int32_t weather = forcedWeather();
         if (weather >= 0 && state == 6u)
         {
@@ -435,7 +442,8 @@ namespace
         const uint32_t sceneA = guestRead32(rdram, self + 0xCu);
         const uint32_t sub = (state == 2u && sceneA != 0u) ? guestRead32(rdram, sceneA + 0xC0u) : 0xFFFFFFFFu;
         ++frames;
-        if (state != lastState || sub != lastSub || (frames % 300u) == 0u)
+        // in play a line when the game goes to another part of itself, for the log of a bug report; in test runs every 300 updates too
+        if (state != lastState || sub != lastSub || (g_sceneLines && (frames % 300u) == 0u))
         {
             const auto now = std::chrono::steady_clock::now();
             const double elapsed = std::chrono::duration<double>(now - start).count();
@@ -462,7 +470,9 @@ namespace
     {
         const char *flag = std::getenv("MMPC_TRACE");
         const bool trace = flag && std::strcmp(flag, "1") == 0;
-        if (trace || autoplayMode() != Autoplay::Off || forcedWeather() >= 0)
+        g_sceneLines = trace || autoplayMode() != Autoplay::Off || forcedWeather() >= 0;
+        // and in play, for crash reports (the launcher and `pipeline.py play` set MMPC_CRASH_DIR)
+        if (g_sceneLines || std::getenv("MMPC_CRASH_DIR") != nullptr || std::getenv("MMPC_CRASH_TEST") != nullptr)
         {
             g_originalGameUpdate = runtime.lookupFunction(kGameUpdate);
             runtime.registerFunction(kGameUpdate, tracedGameUpdate);
@@ -704,6 +714,7 @@ namespace
         // (PS2X_FRAMESKIP=0 turns that off; drawn frames are the same either way).
         ps2xFrameSkipSetDefault(true);
         installTrace(runtime);
+        runtime.setProgramErrorHandler(mmpc_crash::programError);
         installMovieSkip(runtime);
         installGsTrace(runtime);
         installCallTrace(runtime);

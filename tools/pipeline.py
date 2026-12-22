@@ -634,10 +634,6 @@ def compile_render_shaders(header: Path) -> None:
                 builds += [("Vs", "vs_6_0", "VSMain", []), ("Ps", "ps_6_0", "PSMain", [])]
             for stage, profile, entry, defines in builds:
                 for kind, extra in (("Dxil", []), ("Spirv", ["-spirv", "-fspv-target-env=vulkan1.0"])):
-                    if kind == "Spirv" and stage.endswith("Cs"):
-                        # Without DXC's SPIR-V optimizer: with it, AMD's Vulkan driver gave the exact float products wrong
-                        # (2026-12-21, render_geometry.cpp's fuzz); the driver optimizes the shader itself.
-                        extra = extra + ["-O0"]
                     out = out_dir / f"{hlsl.stem}_{stage}.{kind.lower()}"
                     run([str(dxc), "-nologo", "-T", profile, "-E", entry, *defines, *extra, "-Fo", str(out), str(hlsl)],
                         env=dxc_env(dxc))
@@ -685,6 +681,21 @@ def write_play_bindings(path: Path) -> None:
     path.write_bytes(("\n".join(out) + "\n").encode("utf-8"))
 
 
+def build_commit() -> str:
+    """The commit the working tree is at, with "+changes" when tracked files differ from it; "unknown" outside a clone."""
+    def git(*what: str) -> str | None:
+        try:
+            done = subprocess.run(["git", "-C", str(ROOT), *what], capture_output=True, text=True)
+        except OSError:
+            return None
+        return done.stdout.strip() if done.returncode == 0 else None
+
+    commit = git("rev-parse", "--short=12", "HEAD")
+    if not commit:
+        return "unknown"
+    return commit + ("+changes" if git("status", "--porcelain", "--untracked-files=no") else "")
+
+
 def cmd_stage(args: argparse.Namespace) -> None:
     # --play-only: stage the play build alone, without generated/ (a checkout with no recompile, e.g. a CI compile).
     play_only = getattr(args, "play_only", False)
@@ -701,8 +712,15 @@ def cmd_stage(args: argparse.Namespace) -> None:
     for cpp in ([] if play_only else GENERATED.rglob("*.cpp")):
         shutil.copy2(cpp, staging / cpp.name)
         generated_names.add(cpp.name)
-    for cpp in (ROOT / "src/overrides").glob("*.cpp"):
-        shutil.copy2(cpp, staging / f"game_{cpp.name}")
+    for src in (ROOT / "src/overrides").glob("*"):
+        if src.name == "crash_report.cpp":
+            shutil.copy2(src, staging / f"zz_port_{src.name}")  # outside the unity batches: it includes windows.h
+        elif src.suffix == ".cpp":
+            shutil.copy2(src, staging / f"game_{src.name}")
+        elif src.suffix == ".h":
+            shutil.copy2(src, staging / src.name)
+    # The commit the build is made from, for crash reports (src/overrides/crash_report.cpp).
+    (staging / "mmpc_build.h").write_text(f'#pragma once\n#define MMPC_BUILD_COMMIT "{build_commit()}"\n', encoding="utf-8", newline="\n")
     # The readable port: headers regenerated from config/, sources named to sort after the generated
     # files (unity batches stay put) and built outside unity batches (patches/0131).
     run([sys.executable, "-I", str(ROOT / "tools/port_gen.py")])
@@ -1020,6 +1038,13 @@ def cmd_package(args: argparse.Namespace) -> None:
     newest = max(f.stat().st_mtime for f in PLAY_RUNNER.rglob("*") if f.is_file())
     if runner.stat().st_mtime < newest:
         sys.exit("the play build is older than its staged sources; run: pipeline.py build --play")
+    version = getattr(args, "version", "") or ""
+    stamp = re.search(r'"(.*)"', (PLAY_RUNNER / "mmpc_build.h").read_text(encoding="utf-8")).group(1)
+    if version and stamp != build_commit():
+        sys.exit(f"the play build was staged at {stamp}, the working tree is at {build_commit()}: a release is built from the commit it "
+                 "names; run: pipeline.py stage --play-only --release, then build --play")
+    if version and stamp.endswith("+changes"):
+        sys.exit("a release is built from a commit: commit the changes first")
     if PACKAGE.exists():
         if (PACKAGE / "original").exists():
             sys.exit(f"{PACKAGE} has been played from (it holds original/, with saves): move it away first")
@@ -1059,7 +1084,6 @@ def cmd_package(args: argparse.Namespace) -> None:
     for source in sorted((ROOT / "tools/package_licenses").glob("*.txt")):
         shutil.copy2(source, licences)
     commit = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
-    version = getattr(args, "version", "") or ""
     (PACKAGE / "README.txt").write_text(PACKAGE_README.format(commit=commit, version=f" {version}" if version else ""),
                                         encoding="utf-8", newline="\r\n")
 
@@ -1079,6 +1103,13 @@ def cmd_package(args: argparse.Namespace) -> None:
             for p in files:
                 z.write(p, p.relative_to(PACKAGE.parent))
         log(f"{archive}: {archive.stat().st_size / 1e6:.0f} MB")
+    if version:
+        # kept here, never handed out: what tools/crash_lookup.py needs to read a crash report from this version
+        symbols = PACKAGE.parent / "symbols" / version
+        symbols.mkdir(parents=True, exist_ok=True)
+        for name in ("ps2EntryRunner.exe", "ps2EntryRunner.pdb"):
+            shutil.copy2(built / name, symbols)
+        log(f"{symbols}: the program and its debug information, for crash reports")
 
 
 PACKAGE_README = """Metropolismania PC{version}
@@ -1093,6 +1124,9 @@ a .cue with its .bin, or an .iso. No game files are included.
 3. Press Launch.
 
 Saves are in original\\mc0. Settings are in settings.ini, which the launcher edits.
+To start the game straight from another launcher, add --launch: "Metropolismania PC.exe" --launch
+If the game crashes, it writes logs\\crash-<date-time>.txt. Please attach it to a report at
+https://github.com/koaque/Metropolismania-PC/issues
 Windows 10 (version 1903) or later, a 64-bit processor with AVX2, and a graphics card with
 Direct3D 12 or Vulkan.
 
@@ -1118,6 +1152,7 @@ def cmd_play(args: argparse.Namespace) -> None:
     exe = tool("ps2EntryRunner", play=play)
     env = dict(os.environ)
     env.setdefault("MMPC_SETTINGS", str(SETTINGS_FILE))
+    env.setdefault("MMPC_CRASH_DIR", str(LOGS))
     for item in args.env or []:
         key, _, value = item.partition("=")
         env[key] = value
