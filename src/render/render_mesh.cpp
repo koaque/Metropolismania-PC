@@ -205,54 +205,39 @@ namespace mm::render
 
     bool MeshCache::begin(uint8_t *rdram)
     {
-        if (!ps2x::snapshot::watches() || rdram == nullptr)
+        namespace snapshot = ps2x::snapshot;
+        if (!snapshot::watches() || rdram == nullptr)
             return false;
         m_rdram = rdram;
-        ++m_transfer;
-        if (m_watched.empty())
-        {
-            m_watched.assign(kRamBytes / kPage, 0);
-            m_writtenAt.assign(kRamBytes / kPage, 0);
-        }
-        // Most of what was written since is no mesh's, and stays reported (forgetting it would cost a fault a page a frame); a
-        // watched page is asked again by itself, and forgotten with that.
-        m_pages.clear();
-        if (!ps2x::snapshot::writtenPages(rdram, kRamBytes / kPage, false, m_pages))
+        // The extras pass (port/extras.cpp) hands over some twenty lists while the guest's memory is on loan, and a look costs a
+        // tenth of a millisecond. It draws with the models and does not write them: its lists go by the look at its start, and
+        // the next look after it tells whether that held. If it ever does not, every list gets a look from then on.
+        const bool pass = snapshot::active();
+        if ((!pass || m_careful) && snapshot::look(rdram, kRamBytes) == 0)
             return false;
-        const size_t reported = m_pages.size();
-        for (size_t i = 0; i < reported; ++i)
+        m_look = snapshot::lastLook();
+        if (!pass)
         {
-            const uint32_t page = m_pages[i];
-            if (m_watched[page] == 0)
-                continue;
-            if (!ps2x::snapshot::writtenPages(rdram + static_cast<size_t>(page) * kPage, 1, true, m_pages))
-                return false;
-            m_writtenAt[page] = m_transfer;
-        }
-        if ((m_transfer & 1023u) == 0)
-            dropUnused();
-        return true;
-    }
-
-    // From here on writes to these pages are told. Before their content is read, so no write falls in between.
-    void MeshCache::watch(const std::vector<std::pair<uint32_t, uint32_t>> &pages)
-    {
-        for (const auto &[first, count] : pages)
-            for (uint32_t page = first; page < first + count; ++page)
-                if (m_watched[page] == 0)
+            for (const Entry *entry : m_inPass)
+                if (written(*entry) && !m_careful)
                 {
-                    m_watched[page] = 1;
-                    m_writtenAt[page] = m_transfer;
-                    m_pages.clear();
-                    ps2x::snapshot::writtenPages(m_rdram + static_cast<size_t>(page) * kPage, 1, true, m_pages);
+                    m_careful = true;
+                    std::cerr << "[render] a model's memory was written while the extras pass drew: looked at for every list from now on" << std::endl;
                 }
+            m_inPass.clear();
+        }
+        m_pass = pass;
+        if ((++m_transfers & 4095u) == 0)
+            dropUnused();
+        return m_look != 0;
     }
 
+    // Written since it was read.
     bool MeshCache::written(const Entry &entry) const
     {
         for (const auto &[first, count] : entry.pages)
             for (uint32_t page = first; page < first + count; ++page)
-                if (m_writtenAt[page] > entry.readAt)
+                if (ps2x::snapshot::lastWritten(page) > entry.readAt)
                     return true;
         return false;
     }
@@ -262,31 +247,23 @@ namespace mm::render
         if (!startsMesh(address))
             return nullptr;
         Entry &entry = m_entries[address];
-        entry.foundAt = m_transfer;
+        entry.foundAt = m_transfers;
         if (entry.readAt == 0 || written(entry))
         {
-            // where it lies, those pages watched, and then what is there
-            std::vector<std::pair<uint32_t, uint32_t>> pages;
-            const auto pagesOf = [&] {
-                pages.clear();
-                if (m_ranges.empty())
-                    m_ranges.push_back({address & (kRamBytes - 1u) & ~15u, 16u});
-                std::sort(m_ranges.begin(), m_ranges.end());
-                for (const auto &[at, bytes] : m_ranges)
-                {
-                    const uint32_t first = at / kPage, last = (at + bytes - 1u) / kPage;
-                    if (!pages.empty() && first < pages.back().first + pages.back().second)
-                        pages.back().second = std::max(pages.back().second, last - pages.back().first + 1u);
-                    else
-                        pages.push_back({first, last - first + 1u});
-                }
-            };
-            walk(address, m_stream, m_ranges);
-            pagesOf();
-            watch(pages);
             const bool whole = walk(address, m_stream, m_ranges);
-            entry.pages = pages;
-            entry.readAt = m_transfer;
+            if (m_ranges.empty())
+                m_ranges.push_back({address & (kRamBytes - 1u) & ~15u, 16u});
+            std::sort(m_ranges.begin(), m_ranges.end());
+            entry.pages.clear();
+            for (const auto &[at, bytes] : m_ranges)
+            {
+                const uint32_t first = at / kPage, last = (at + bytes - 1u) / kPage;
+                if (!entry.pages.empty() && first < entry.pages.back().first + entry.pages.back().second)
+                    entry.pages.back().second = std::max(entry.pages.back().second, last - entry.pages.back().first + 1u);
+                else
+                    entry.pages.push_back({first, last - first + 1u});
+            }
+            entry.readAt = m_look;
             if (whole && entry.mesh != nullptr && entry.mesh->stream == m_stream)
                 ++m_counts.again;
             else
@@ -322,6 +299,11 @@ namespace mm::render
                 std::cerr << "[render] mesh verify: " << s_checked << " checked, " << s_stale << " stale" << std::endl;
         }
         ++m_counts.found;
+        if (m_pass && !m_careful && entry.passAt != m_look)
+        {
+            entry.passAt = m_look;
+            m_inPass.push_back(&entry);
+        }
         if (!entry.used)
         {
             entry.used = true;
@@ -339,13 +321,9 @@ namespace mm::render
         return std::exchange(m_usedMeshes, {});
     }
 
-    // Those not found for about a minute (the scene they belong to is over).
+    // Those not found for a minute or more (the scene they belong to is over).
     void MeshCache::dropUnused()
     {
-        std::erase_if(m_entries, [this](const auto &item) { return !item.second.used && item.second.foundAt + 4096u < m_transfer; });
-        std::fill(m_watched.begin(), m_watched.end(), uint8_t{0});
-        for (const auto &[address, entry] : m_entries)
-            for (const auto &[first, count] : entry.pages)
-                std::fill_n(m_watched.begin() + first, count, uint8_t{1});
+        std::erase_if(m_entries, [this](const auto &item) { return !item.second.used && item.second.foundAt + 4096u < m_transfers; });
     }
 }

@@ -1,0 +1,225 @@
+Guest memory watched for writes, and a snapshot that costs less. ps2x::snapshot::look() asks Windows' write watch which pages of
+RDRAM were written since the last look, and lastWritten() says which look found a page: a renderer that keeps a copy of what
+the game has in memory (this project's keeps the models) asks that instead of reading everything again each frame. begin()
+and end() use it too: a copy of the block is kept beside it and brought up to date with the pages written, and end() puts back
+those written meanwhile, where the whole block was made read-only and every page faulted at its first write before (2 to 3 ms a
+frame with a long view distance). PS2X_SNAPSHOT=protect keeps the old way. Other systems are as before.
+
+diff --git a/ps2xRuntime/include/runtime/ps2_guest_snapshot.h b/ps2xRuntime/include/runtime/ps2_guest_snapshot.h
+--- a/ps2xRuntime/include/runtime/ps2_guest_snapshot.h
++++ b/ps2xRuntime/include/runtime/ps2_guest_snapshot.h
+@@ -5,11 +5,14 @@
+ // it had not run (an enhancement that must not change the game's logic). Only the thread that called begin() may write
+ // the block meanwhile; another thread that writes it waits until end().
+ //
+-// Windows: the pages are made read-only and a vectored exception handler saves and opens each one at its first write, so
+-// the cost follows the pages written. Elsewhere the whole block is copied at begin() and back at end().
++// Windows: a copy of the block is kept beside it, and brought up to date at begin() with the pages written since the last time
++// (look()); end() puts back the ones written meanwhile, whoever wrote them. Where writes cannot be watched, or with
++// PS2X_SNAPSHOT=protect, the pages are made read-only and a vectored exception handler saves and opens each one at its first
++// write. Elsewhere the whole block is copied at begin() and back at end().
+ 
+ #include <cstddef>
+ #include <cstdint>
++#include <vector>
+ 
+ namespace ps2x::snapshot
+ {
+@@ -17,6 +20,17 @@ namespace ps2x::snapshot
+     uint8_t *allocateTrackable(size_t bytes);
+     void freeTrackable(uint8_t *block, size_t bytes);
+ 
++    // Which pages were written (Windows' write watch; any thread's writes, at no cost to them but a soft fault at a page's first
++    // write after a look): a cache of what guest memory holds asks, instead of reading it all again. Only when watches() says so.
++    constexpr size_t kPageBytes = 4096;
++    bool watches();
++    // Looks which pages of the block were written since the last look, and returns this look's number (they count up from 1; 0:
++    // it cannot tell). What is read from the block after a look is as of that look: a write from then on is found by a later one.
++    uint64_t look(uint8_t *block, size_t bytes);
++    // The last look that found the page written.
++    uint64_t lastWritten(size_t page);
++    uint64_t lastLook();
++
+     // Starts tracking writes to the block (made with allocateTrackable). False when tracking is already on.
+     bool begin(uint8_t *block, size_t bytes);
+     // Puts back every page written since begin() and stops tracking. Returns the pages it restored.
+diff --git a/ps2xRuntime/src/lib/ps2_guest_snapshot.cpp b/ps2xRuntime/src/lib/ps2_guest_snapshot.cpp
+--- a/ps2xRuntime/src/lib/ps2_guest_snapshot.cpp
++++ b/ps2xRuntime/src/lib/ps2_guest_snapshot.cpp
+@@ -19,7 +19,8 @@ namespace ps2x::snapshot
+ {
+     namespace
+     {
+-        constexpr size_t kPage = 4096;
++        constexpr size_t kPage = kPageBytes;
++        std::atomic<bool> s_watched{false}; // the block's pages are watched
+ 
+         struct State
+         {
+@@ -36,6 +37,23 @@ namespace ps2x::snapshot
+ #endif
+         };
+ 
++        // What look() has found, and the copy begin() and end() work with.
++        struct Watch
++        {
++            std::vector<uint64_t> found;    // per page: the last look that found it written
++            uint64_t looks = 0;
++            std::vector<uint8_t> copy;      // the block as it was when each page was last copied
++            std::vector<uint32_t> behind;   // pages written since that
++            std::vector<uint8_t> isBehind;
++            bool copied = false;            // all of the block was, once
++            bool pass = false;              // between a begin() and an end() that use it
++        };
++        Watch &watched()
++        {
++            static Watch w;
++            return w;
++        }
++
+         State &state()
+         {
+             static State s;
+@@ -86,7 +104,11 @@ namespace ps2x::snapshot
+     uint8_t *allocateTrackable(size_t bytes)
+     {
+ #if defined(_WIN32)
+-        return static_cast<uint8_t *>(VirtualAlloc(nullptr, bytes, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
++        void *block = VirtualAlloc(nullptr, bytes, MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH, PAGE_READWRITE);
++        s_watched.store(block != nullptr, std::memory_order_relaxed);
++        if (block == nullptr)
++            block = VirtualAlloc(nullptr, bytes, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
++        return static_cast<uint8_t *>(block);
+ #else
+         const size_t rounded = (bytes + kPage - 1) / kPage * kPage;
+         void *block = std::aligned_alloc(kPage, rounded);
+@@ -108,6 +130,102 @@ namespace ps2x::snapshot
+ #endif
+     }
+ 
++    bool watches() { return s_watched.load(std::memory_order_relaxed); }
++
++    uint64_t look(uint8_t *block, size_t bytes)
++    {
++#if defined(_WIN32)
++        if (!watches() || block == nullptr || bytes % kPage != 0)
++            return 0;
++        Watch &w = watched();
++        const size_t pages = bytes / kPage;
++        if (w.found.size() != pages)
++        {
++            w.found.assign(pages, 0);
++            w.isBehind.assign(pages, 0);
++            w.behind.clear();
++            w.copied = false;
++        }
++        static std::vector<void *> addresses;
++        addresses.resize(pages);
++        ULONG_PTR found = pages;
++        DWORD granularity = 0;
++        if (GetWriteWatch(WRITE_WATCH_FLAG_RESET, block, bytes, addresses.data(), &found, &granularity) != 0 || granularity != kPage)
++        {
++            s_watched.store(false, std::memory_order_relaxed);
++            return 0;
++        }
++        ++w.looks;
++        for (ULONG_PTR i = 0; i < found; ++i)
++        {
++            const size_t page = static_cast<size_t>(static_cast<uint8_t *>(addresses[i]) - block) / kPage;
++            w.found[page] = w.looks;
++            if (w.isBehind[page] == 0)
++            {
++                w.isBehind[page] = 1;
++                w.behind.push_back(static_cast<uint32_t>(page));
++            }
++        }
++        return w.looks;
++#else
++        (void)block, (void)bytes;
++        return 0;
++#endif
++    }
++
++    uint64_t lastWritten(size_t page)
++    {
++        const Watch &w = watched();
++        return page < w.found.size() ? w.found[page] : 0u;
++    }
++
++    uint64_t lastLook() { return watched().looks; }
++
++#if defined(_WIN32)
++    namespace
++    {
++        // begin() and end() by the copy: false when writes cannot be watched.
++        bool beginCopy(uint8_t *block, size_t bytes)
++        {
++            static const bool s_protect = [] {
++                const char *how = std::getenv("PS2X_SNAPSHOT");
++                return how != nullptr && std::strcmp(how, "protect") == 0;
++            }();
++            if (s_protect || look(block, bytes) == 0)
++                return false;
++            Watch &w = watched();
++            if (!w.copied)
++            {
++                w.copy.assign(block, block + bytes);
++                w.copied = true;
++            }
++            else
++                for (uint32_t page : w.behind)
++                    std::memcpy(w.copy.data() + static_cast<size_t>(page) * kPage, block + static_cast<size_t>(page) * kPage, kPage);
++            for (uint32_t page : w.behind)
++                w.isBehind[page] = 0;
++            w.behind.clear();
++            w.pass = true;
++            return true;
++        }
++
++        size_t endCopy(uint8_t *block, size_t bytes)
++        {
++            Watch &w = watched();
++            w.pass = false;
++            look(block, bytes);
++            const size_t pages = w.behind.size(); // all those written since begin()
++            for (uint32_t page : w.behind)
++            {
++                std::memcpy(block + static_cast<size_t>(page) * kPage, w.copy.data() + static_cast<size_t>(page) * kPage, kPage);
++                w.isBehind[page] = 0;
++            }
++            w.behind.clear();
++            return pages;
++        }
++    }
++#endif
++
+     bool begin(uint8_t *block, size_t bytes)
+     {
+         State &s = state();
+@@ -115,6 +233,13 @@ namespace ps2x::snapshot
+             return false;
+         s.block = block;
+         s.bytes = bytes;
++#if defined(_WIN32)
++        if (beginCopy(block, bytes))
++        {
++            s.on.store(true, std::memory_order_release);
++            return true;
++        }
++#endif
+         s.saved.clear();
+         s.pages.clear();
+         s.written.assign(bytes / kPage, 0);
+@@ -145,6 +270,12 @@ namespace ps2x::snapshot
+         if (!s.on.load(std::memory_order_acquire))
+             return 0;
+ #if defined(_WIN32)
++        if (watched().pass)
++        {
++            const size_t written = endCopy(s.block, s.bytes);
++            s.on.store(false, std::memory_order_release);
++            return written;
++        }
+         DWORD old = 0;
+         VirtualProtect(s.block, s.bytes, PAGE_READWRITE, &old);
+         for (size_t i = 0; i < s.pages.size(); ++i)

@@ -31,8 +31,17 @@ namespace port
 
     // Host address of a guest address in RDRAM (any KSEG mirror) or the scratchpad. Ported code never
     // touches hardware registers through this; those go through the runtime like the original does.
-    inline uint8_t *host(uint32_t address)
+    // Always inlined: it is behind every access through a GuestPtr, and MSVC otherwise calls it in the larger functions (a tenth of
+    // the game thread at a long view distance).
+#if defined(_MSC_VER)
+    __forceinline
+#else
+    [[gnu::always_inline]] inline
+#endif
+    uint8_t *host(uint32_t address)
     {
+        if (address < PS2_RAM_SIZE) // nearly always
+            return g_rdram + address;
         if (address >= PS2_SCRATCHPAD_BASE && address < PS2_SCRATCHPAD_BASE + PS2_SCRATCHPAD_SIZE)
             return g_scratchpad + (address - PS2_SCRATCHPAD_BASE);
         if (PS2Runtime::isSpecialAddress(address))

@@ -101,6 +101,8 @@ namespace mm::render
             std::string shot; // Shot: the file
             uint64_t environment[2][5] = {}; // per context: FRAME, XYOFFSET, SCISSOR, ZBUF, TEST
             std::vector<uint8_t> data;
+            std::vector<uint8_t> extras; // the extras pass's list, which `data` has a mark of
+            size_t hidden = 0;           // bytes VIF1 goes through besides `data` (ListCopy)
             // EndFrame: the stats of the frame on the game thread
             std::map<uint32_t, uint32_t> programCalls;
             uint32_t gifTransfers = 0, otherVifTransfers = 0;
@@ -237,6 +239,7 @@ namespace mm::render
             uint64_t wideMark = 0;                      // port::enhance::wideFrames() at the last frame's end
             // the extras pass's batches for the frame list about to start (takeExtras), spliced in where its HUD starts
             std::vector<uint8_t> pendingExtras;
+            size_t pendingHidden = 0;
 
             // game thread -> render thread: the transfers in order
             std::mutex workMutex;
@@ -372,16 +375,88 @@ namespace mm::render
         // MMPC_EXTRAS_STATS: the extras pass's batches taken and spliced into frames, for its stat line (takeExtras)
         std::atomic<uint64_t> s_extrasTaken{0}, s_extrasTakenBytes{0}, s_extrasSpliced{0};
 
-        // `meshes`: a mesh it calls that the cache has gets a mark (render_vif.h kMeshMark) in place of its data.
-        void walkChain(const uint8_t *rdram, uint32_t tadr, bool tagTransfer, std::vector<uint8_t> &out,
-                       std::map<uint32_t, uint32_t> *programCalls = nullptr, std::vector<uint8_t> *spliceAtHud = nullptr,
-                       MeshCache *meshes = nullptr)
+        // How a list is copied: `meshes`, a mesh it calls that the cache has gets a mark in place of its data; `splice`, the extras to go
+        // before its HUD, by a mark as well.
+        struct ListCopy
+        {
+            std::map<uint32_t, uint32_t> *programCalls = nullptr;
+            MeshCache *meshes = nullptr;
+            const std::vector<uint8_t> *splice = nullptr;
+            bool spliced = false;
+            size_t hidden = 0; // bytes VIF1 goes through that stand elsewhere than in the copy
+        };
+
+        // Sixteen bytes for VIF1 in place of data (render_vif.h).
+        void addMark(std::vector<uint8_t> &out, uint32_t num, uint32_t second, uint64_t third)
+        {
+            uint8_t mark[16];
+            const uint32_t code = num << 16;
+            std::memcpy(mark, &code, 4);
+            std::memcpy(mark + 4, &second, 4);
+            std::memcpy(mark + 8, &third, 8);
+            out.insert(out.end(), mark, mark + sizeof(mark));
+        }
+
+        // Whether the chain of a microcode upload packet holds nothing but the microcode (MPG, flushes). Looked at once each: they are
+        // constants of the program.
+        bool onlyMicrocode(const uint8_t *rdram, uint32_t address)
+        {
+            static std::map<uint32_t, bool> s_known;
+            const auto [known, fresh] = s_known.try_emplace(address, false);
+            if (!fresh)
+                return known->second;
+            size_t skip = 0; // bytes of an MPG still to come
+            for (int tags = 0; tags < 256; ++tags)
+            {
+                uint32_t tag[4];
+                if ((address & kRamMask) + 16u > 0x02000000u)
+                    return false;
+                std::memcpy(tag, rdram + (address & kRamMask), 16);
+                const uint32_t qwc = tag[0] & 0xFFFF, id = (tag[0] >> 28) & 7;
+                if (id != 1 && id != 3 && id != 4 && id != 6)
+                    return false;
+                const uint32_t data = id == 3 || id == 4 ? tag[1] & kRamMask : (address & kRamMask) + 16u;
+                if (data + qwc * 16u > 0x02000000u)
+                    return false;
+                std::vector<uint32_t> words(2 + qwc * 4u);
+                words[0] = tag[2], words[1] = tag[3];
+                std::memcpy(words.data() + 2, rdram + data, qwc * 16u);
+                for (size_t at = 0; at < words.size(); ++at)
+                {
+                    if (skip != 0)
+                    {
+                        const size_t take = std::min(skip, words.size() - at);
+                        skip -= take;
+                        at += take - 1;
+                        continue;
+                    }
+                    const uint32_t cmd = (words[at] >> 24) & 0x7F, num = (words[at] >> 16) & 0xFF;
+                    if (cmd == 0x4A)
+                        skip = static_cast<size_t>(num != 0 ? num : 256) * 2u;
+                    else if (words[at] != 0 && cmd != 0x10 && cmd != 0x11 && cmd != 0x13)
+                        return false;
+                }
+                if (id == 6)
+                    return known->second = skip == 0;
+                address = id == 1 ? address + 16u + qwc * 16u : address + 16u;
+            }
+            return false;
+        }
+
+        void walkChain(const uint8_t *rdram, uint32_t tadr, bool tagTransfer, std::vector<uint8_t> &out, ListCopy &copy)
         {
             uint32_t address = tadr & 0x7FFFFFF0u;
             const bool marked = tagTransfer && port::enhance::frameListMarked();
             const bool moving = tagTransfer && port::enhance::highRefresh();
-            uint32_t stack[2] = {};
+            struct Called
+            {
+                uint32_t after, address;
+                size_t at; // where its copy starts
+            } stack[2] = {};
             int depth = 0;
+            // The chains called so far whose copy is whole: a terrain pass calls the same quads as the one before it.
+            static std::unordered_map<uint32_t, std::pair<uint32_t, uint32_t>> s_copied; // address -> where, bytes
+            s_copied.clear();
             for (int tags = 0; tags < (1 << 20); ++tags)
             {
                 if ((address & kRamMask) + 16u > 0x02000000u)
@@ -408,8 +483,8 @@ namespace mm::render
                         {
                             nops[0] = (kSpanMark << 16) | span;
                             // the extras pass's batches: after the game's world, before its HUD
-                            if (span == static_cast<uint8_t>(port::enhance::Span::Hud) && spliceAtHud != nullptr &&
-                                !spliceAtHud->empty())
+                            if (span == static_cast<uint8_t>(port::enhance::Span::Hud) && copy.splice != nullptr && !copy.splice->empty() &&
+                                !copy.spliced)
                             {
                                 // MMPC_EXTRAS_DEBUG=1: a mark before them, so the GS draws them tinted and without fog
                                 static const bool s_debug = [] {
@@ -422,9 +497,9 @@ namespace mm::render
                                     const auto *markBytes = reinterpret_cast<const uint8_t *>(mark);
                                     out.insert(out.end(), markBytes, markBytes + sizeof(mark));
                                 }
-                                out.insert(out.end(), spliceAtHud->begin(), spliceAtHud->end());
+                                addMark(out, kSpliceMark, static_cast<uint32_t>(copy.splice->size()), reinterpret_cast<uintptr_t>(copy.splice->data()));
                                 s_extrasSpliced.fetch_add(1, std::memory_order_relaxed);
-                                spliceAtHud->clear();
+                                copy.spliced = true;
                             }
                         }
                     }
@@ -463,27 +538,48 @@ namespace mm::render
                     address = tagAddress;
                     break;
                 case 5: // CALL
-                    if (programCalls != nullptr && tagAddress >= kMicrocodeStart && tagAddress < kMicrocodeEnd)
-                        ++(*programCalls)[tagAddress];
+                {
+                    const bool microcode = tagAddress >= kMicrocodeStart && tagAddress < kMicrocodeEnd;
+                    if (copy.programCalls != nullptr && microcode)
+                        ++(*copy.programCalls)[tagAddress];
                     if (depth >= 2)
                         return;
-                    if (const Mesh *mesh = meshes != nullptr && tagTransfer ? meshes->find(tagAddress) : nullptr; mesh != nullptr)
+                    if (tagTransfer)
                     {
-                        uint8_t mark[16] = {};
-                        const uint32_t code = kMeshMark << 16;
-                        std::memcpy(mark, &code, sizeof(code));
-                        std::memcpy(mark + 8, &mesh, sizeof(mesh));
-                        out.insert(out.end(), mark, mark + sizeof(mark));
-                        address = after;
-                        break;
+                        if (microcode && onlyMicrocode(rdram, tagAddress))
+                        {
+                            addMark(out, kLoadedMark, 0, 0);
+                            address = after;
+                            break;
+                        }
+                        if (const Mesh *mesh = copy.meshes != nullptr ? copy.meshes->find(tagAddress) : nullptr; mesh != nullptr)
+                        {
+                            addMark(out, kMeshMark, 0, reinterpret_cast<uintptr_t>(mesh));
+                            copy.hidden += mesh->stream.size();
+                            address = after;
+                            break;
+                        }
+                        if (const auto again = s_copied.find(tagAddress); again != s_copied.end())
+                        {
+                            addMark(out, kAgainMark, again->second.second, again->second.first);
+                            copy.hidden += again->second.second;
+                            address = after;
+                            break;
+                        }
                     }
-                    stack[depth++] = after;
+                    stack[depth++] = {after, tagAddress, out.size()};
                     address = tagAddress;
                     break;
+                }
                 case 6: // RET
                     if (depth == 0)
                         return;
-                    address = stack[--depth];
+                {
+                    const Called &called = stack[--depth];
+                    if (const size_t bytes = out.size() - called.at; bytes > 64u)
+                        s_copied.try_emplace(called.address, static_cast<uint32_t>(called.at), static_cast<uint32_t>(bytes));
+                    address = called.after;
+                }
                     break;
                 default:
                     return;
@@ -727,8 +823,9 @@ namespace mm::render
         }
 
         // The render thread: a transfer through VIF1, and through the in-between one when there is one.
-        void runVif(Renderer &r, const std::vector<uint8_t> &data)
+        void runVif(Renderer &r, const Work &item)
         {
+            const std::vector<uint8_t> &data = item.data;
             const bool putOff = r.putOff.load(std::memory_order_acquire);
             r.vif.setStore(putOff ? &r.strips : nullptr);
             r.betweenVif.setStore(putOff ? &r.betweenStrips : nullptr);
@@ -737,7 +834,7 @@ namespace mm::render
                 r.vif.run(data.data(), data.size());
                 return;
             }
-            if (data.size() <= BetweenRuns::kShortTransfer || !r.betweenOwnThread)
+            if (data.size() + item.hidden <= BetweenRuns::kShortTransfer || !r.betweenOwnThread)
             {
                 r.betweenVif.run(data.data(), data.size());
                 r.vif.run(data.data(), data.size());
@@ -796,7 +893,7 @@ namespace mm::render
             switch (item.kind)
             {
             case Work::Kind::Vif:
-                runVif(r, item.data);
+                runVif(r, item);
                 break;
             case Work::Kind::Gif:
                 r.gs.gif(item.data.data(), item.data.size());
@@ -815,6 +912,7 @@ namespace mm::render
             }
             r.renderSeconds += secondsSince(start);
             recycleBuffer(r, std::move(item.data));
+            recycleBuffer(r, std::move(item.extras));
         }
 
         // MMPC_GS_THREAD_STRESS=1: now and then a short wait, so the two threads meet in other orders than usual. Mostly up to
@@ -1069,12 +1167,18 @@ namespace mm::render
             {
             case Work::Kind::Vif:
                 stream->takeReferenced();
-                runVif(r, item.data);
+                runVif(r, item);
                 // the chunk may be a newer one now (one went over during the run): the buffer goes with the current one
                 if (stream->takeReferenced())
+                {
                     r.chunk.buffers.push_back(std::move(item.data));
+                    r.chunk.buffers.push_back(std::move(item.extras));
+                }
                 else
+                {
                     recycleBuffer(r, std::move(item.data));
+                    recycleBuffer(r, std::move(item.extras));
+                }
                 break;
             case Work::Kind::Gif:
                 if (!item.data.empty())
@@ -1263,12 +1367,30 @@ namespace mm::render
                                                           chainStart == (load32(rdram, kDmaLists + 4u) & 0x7FFFFFF0u));
             Work item = newWork(r, vif1 ? Work::Kind::Vif : Work::Kind::Gif);
             if (chainMode)
-                walkChain(rdram, tadr, vif1 && ((chcr >> 6) & 1) != 0, item.data, vif1 ? &r.programCalls : nullptr,
-                          frameChain ? &r.pendingExtras : nullptr, vif1 ? meshesFor(r) : nullptr);
+            {
+                ListCopy copy;
+                copy.programCalls = vif1 ? &r.programCalls : nullptr;
+                copy.meshes = vif1 ? meshesFor(r) : nullptr;
+                copy.splice = frameChain ? &r.pendingExtras : nullptr;
+                walkChain(rdram, tadr, vif1 && ((chcr >> 6) & 1) != 0, item.data, copy);
+                item.hidden = copy.hidden;
+                if (copy.spliced) // the buffer goes with the list (the mark has its address, which a move leaves)
+                {
+                    item.hidden += r.pendingExtras.size() + r.pendingHidden;
+                    item.extras = std::move(r.pendingExtras);
+                    r.pendingExtras = {};
+                    std::lock_guard<std::mutex> lock(r.workMutex);
+                    if (!r.spareBuffers.empty())
+                    {
+                        r.pendingExtras = std::move(r.spareBuffers.back());
+                        r.spareBuffers.pop_back();
+                    }
+                }
+            }
             else if ((madr & kRamMask) + qwc * 16u <= 0x02000000u)
                 item.data.assign(rdram + (madr & kRamMask), rdram + (madr & kRamMask) + qwc * 16u);
             if (frameChain)
-                r.pendingExtras.clear(); // a list without a HUD mark: its extras are not drawn later in another
+                r.pendingExtras.clear(), r.pendingHidden = 0; // a list without a HUD mark: its extras are not drawn later in another
             queueWork(r, std::move(item));
             if (!vif1)
             {
@@ -1455,7 +1577,7 @@ namespace mm::render
             const bool same = r.stripRunner.ready() && geometry::passes(r.stripRunner, *r.geometryCheck);
             if (same || (anyway && r.stripRunner.ready()))
             {
-                std::cerr << "[render] geometry: the model strips on the GPU, the " << geometry::name(r.stripWay) << " way ("
+                std::cerr << "[render] geometry: models and terrain on the GPU, the " << geometry::name(r.stripWay) << " way ("
                           << (same ? "self-check passed" : "SELF-CHECK FAILED, used because it was asked for") << ", made in "
                           << r.geometryMilliseconds << " ms)" << std::endl;
                 r.geometryCheck.reset();
@@ -2840,7 +2962,10 @@ namespace mm::render
         if (r.mode == Mode::Off)
             return;
         const size_t before = r.pendingExtras.size();
-        walkChain(r.runtime->memory().getRDRAM(), tagAddress, true, r.pendingExtras, nullptr, nullptr, meshesFor(r));
+        ListCopy copy;
+        copy.meshes = meshesFor(r);
+        walkChain(r.runtime->memory().getRDRAM(), tagAddress, true, r.pendingExtras, copy);
+        r.pendingHidden += copy.hidden;
         s_extrasTakenBytes.fetch_add(r.pendingExtras.size() - before, std::memory_order_relaxed);
         static const bool s_stats = [] {
             const char *v = std::getenv("MMPC_EXTRAS_STATS");

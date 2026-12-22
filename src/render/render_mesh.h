@@ -89,24 +89,23 @@ namespace mm::render
         {
             std::shared_ptr<const Mesh> mesh; // null: no mesh there
             std::vector<std::pair<uint32_t, uint32_t>> pages; // the pages its chain and data lie in: first, count
-            uint64_t readAt = 0;  // the transfer it was last read (or compared) in
-            uint64_t foundAt = 0; // and last found in
+            uint64_t readAt = 0;  // the look (ps2_guest_snapshot.h) as of which it was last read
+            uint64_t passAt = 0;  // the look in whose extras pass it was last found
+            uint64_t foundAt = 0; // the transfer it was last found in
             bool used = false;    // since takeUsed
         };
         bool startsMesh(uint32_t address) const;
         bool walk(uint32_t address, std::vector<uint8_t> &stream, std::vector<std::pair<uint32_t, uint32_t>> &ranges) const;
-        void watch(const std::vector<std::pair<uint32_t, uint32_t>> &pages);
         bool written(const Entry &entry) const;
         void dropUnused();
 
         uint8_t *m_rdram = nullptr;
-        uint64_t m_transfer = 0;
+        uint64_t m_look = 0, m_transfers = 0;
+        bool m_pass = false, m_careful = false; // begin()
         std::unordered_map<uint32_t, Entry> m_entries;
         std::vector<Entry *> m_used;
         std::vector<std::shared_ptr<const Mesh>> m_usedMeshes; // and what they were then (an entry may be read anew meanwhile)
-        std::vector<uint8_t> m_watched;       // per page: a mesh lies in it
-        std::vector<uint64_t> m_writtenAt;    // per watched page: the last transfer before which it was written
-        std::vector<uint32_t> m_pages;        // scratch
+        std::vector<const Entry *> m_inPass; // those the extras pass going on, or just over, found
         std::vector<uint8_t> m_stream;
         std::vector<std::pair<uint32_t, uint32_t>> m_ranges;
         Counts m_counts;

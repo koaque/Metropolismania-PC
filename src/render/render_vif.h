@@ -35,6 +35,10 @@ namespace mm::render
     // And where a mesh the renderer keeps (render_mesh.h) stood in the chain, a quadword that starts with one: the Mesh's address
     // follows in its upper half.
     constexpr uint32_t kMeshMark = 0xAA;
+    // The copied list leaves out what it has already, each time with a quadword that starts with one of these: a chain called again
+    // (where its first copy lies in this transfer, and its bytes); a microcode packet, whose program the marks before name (only
+    // which one it is matters here); and a list kept in a buffer of its own (its bytes, its address).
+    constexpr uint32_t kAgainMark = 0xAB, kLoadedMark = 0xAC, kSpliceMark = 0xAD;
 
     // Where VIF1 hands what it produces, in the order it meets it: DIRECT payloads, each program run's packets, and the span
     // marks. The GS model itself (DirectGsInput, one render thread) or the stream to a GS thread of its own (render_native.cpp,
@@ -265,6 +269,7 @@ namespace mm::render
         StripStore *m_store = nullptr;
         VuMemory m_memory;
         LateUnpacks m_late; // empty between transfers: their data lies in the transfer
+        const uint8_t *m_transfer = nullptr; // where the transfer run starts (kAgainMark)
         uint32_t m_cl = 1, m_wl = 1, m_mode = 0, m_mask = 0;
         uint32_t m_row[4] = {}, m_col[4] = {};
         uint32_t m_base = 0, m_ofst = 0, m_tops = 0, m_itops = 0;

@@ -255,6 +255,8 @@ namespace mm::render
         void logFrame(const Frame &frame) const;
         bool vuStrip(const VuPacket &packet);
         void stripRun(const VuVertex *v, size_t n);
+        void spriteRun(const VuVertex *v, size_t n);
+        uint8_t spriteSnap(const Vertex (&tris)[6]) const;
         void vuVertices(const VuPacket &packet);
         void vuDirect(const VuPacket &packet);
         void writeBefore(const VuVertex &in);

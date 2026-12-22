@@ -1,0 +1,49 @@
+Frame skip always on (a renderer that draws everything itself) leaves out all the work whose only reader is the emulated VU1. Every
+run is skipped, also those of a program whose batches stop in two places: where one stops could not be told beforehand, so
+those ran every time, a tenth of the game thread in a busy scene. And VIF1's UNPACKs write nothing to VU1 memory (their codes are
+still read, and the difference mode still leaves its row registers).
+
+diff --git a/ps2xRuntime/src/lib/ps2_runtime.cpp b/ps2xRuntime/src/lib/ps2_runtime.cpp
+--- a/ps2xRuntime/src/lib/ps2_runtime.cpp
++++ b/ps2xRuntime/src/lib/ps2_runtime.cpp
+@@ -798,6 +798,14 @@ uint64_t PS2Runtime::vu1RunKey(uint32_t startPC)
+ 
+ bool PS2Runtime::skipVu1Run(uint32_t startPC, uint32_t top, uint32_t itop)
+ {
++    // With a renderer that draws everything itself no run's result is looked at, so none has to be known. (A program whose batches
++    // stop in two places, by their mode, was run every time: where it stops cannot be told beforehand.) Drawing again, every
++    // program starts anew with an MSCAL.
++    if (ps2xFrameSkipMode() == FrameSkipMode::Always)
++    {
++        ps2xFrameSkipNoteVu1Run(true);
++        return true;
++    }
+     const auto known = m_vu1RunEnds.find(vu1RunKey(startPC));
+     if (known == m_vu1RunEnds.end() || known->second == ~0u)
+     {
+diff --git a/ps2xRuntime/src/lib/ps2_vif1_interpreter.cpp b/ps2xRuntime/src/lib/ps2_vif1_interpreter.cpp
+--- a/ps2xRuntime/src/lib/ps2_vif1_interpreter.cpp
++++ b/ps2xRuntime/src/lib/ps2_vif1_interpreter.cpp
+@@ -1,6 +1,7 @@
+ // Based on Blackline Interactive implementation
+ #include <cstdlib>
+ #include <iostream>
++#include "runtime/ps2_frame_skip.h"
+ #include "runtime/ps2_memory.h"
+ #include <cstring>
+ 
+@@ -809,7 +810,13 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
+                     unpackPlainBits<8u>(comps, m_vu1Data, data + pos, writeVectorCount, vuAddr, cl, wl, zeroExtend);
+             };
+ 
+-            if (plain && !unpackVerifyEnabled())
++            // Every frame skipped (a renderer that draws everything itself): VU1 memory is only the programs', which do not run. The
++            // difference mode still goes through, for the row registers it leaves.
++            const bool unread = addMode != 2u && ps2xFrameSkipping() && ps2xFrameSkipMode() == FrameSkipMode::Always;
++            if (unread)
++            {
++            }
++            else if (plain && !unpackVerifyEnabled())
+             {
+                 unpackPlainHere();
+             }

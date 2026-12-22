@@ -33,6 +33,7 @@ namespace mm::render
 
     void Vif1::run(const uint8_t *data, size_t size)
     {
+        m_transfer = data;
         codes(data, size);
         settleLate();
     }
@@ -64,6 +65,33 @@ namespace mm::render
                     std::memcpy(&kept, data + pos + 4, sizeof(kept));
                     pos += 12;
                     mesh(*kept);
+                }
+                else if (num == kAgainMark || num == kSpliceMark)
+                {
+                    if (pos + 12 > size)
+                        return;
+                    uint32_t bytes;
+                    std::memcpy(&bytes, data + pos, 4);
+                    if (num == kAgainMark)
+                    {
+                        uint32_t at;
+                        std::memcpy(&at, data + pos + 4, 4);
+                        codes(m_transfer + at, bytes);
+                    }
+                    else
+                    {
+                        const uint8_t *list;
+                        std::memcpy(&list, data + pos + 4, sizeof(list));
+                        const uint8_t *const before = std::exchange(m_transfer, list);
+                        codes(list, bytes);
+                        m_transfer = before;
+                    }
+                    pos += 12;
+                }
+                else if (num == kLoadedMark)
+                {
+                    if (m_pending != 0) // as its MPG does
+                        m_program = m_pending;
                 }
                 else if (num == kProgramMarkHigh)
                     m_pending = (imm << 16) | m_markLow;

@@ -98,8 +98,10 @@ The records and the inventory's output are game-derived and stay in `work/`.
   otherwise skips for plain triangle strips; `MMPC_STRIP_VERIFY=1` draws each plain strip both ways and compares them.
 * A runtime hook (`PS2Memory::setDmaStartObserver`) hands the renderer every VIF1 and GIF DMA start. On the game thread the
   renderer only copies the transfer's data out of RDRAM (walking the chain) with the GS's drawing environment at that
-  moment; a render thread then takes the transfers in order, sends DIRECT payloads to its GS state machine
-  (`render_gs.cpp`), image transfers to its own copy of GS memory (`render_vram.cpp`) and VU1 data to the native programs.
+  moment. What the copy has already it does not copy again: a model kept on the GPU, a microcode packet (only which program
+  it loads matters here), a chain called before in the same list (each terrain pass calls the same quads) and the extras
+  pass's own list are marks in it (`render_vif.h`). A render thread then takes the transfers in order, sends DIRECT payloads
+  to its GS state machine (`render_gs.cpp`), image transfers to its own copy of GS memory (`render_vram.cpp`) and VU1 data to the native programs.
   The game thread waits only when two frames are still queued. A frame ends when the game starts its frame list
   (`kDmaLists`); while no frame list runs (movies), at the first transfer after a vertical blank. The window thread draws
   every finished frame, in order, and shows the newest: a frame drawn late still leaves the right picture in the targets
@@ -375,7 +377,8 @@ draw code also moves pedestrians on, steps their animation, turns them to the pl
 or longer view adds is drawn by the extras pass (`src/port/extras.cpp`), with the game's own draw code, and then undone:
 
 * When frame N's list is about to be sent (`DmaList_KickFrame`) and the city drew its world in it, guest memory is
-  snapshotted (`patches/0161`: each RDRAM page saved at its first write, plus the scratchpad and the timer state), with
+  snapshotted (`patches/0161`, `0179`: a copy of RDRAM kept beside it, brought up to date with the pages Windows' write watch
+  says were written; plus the scratchpad and the timer state), with
   the processor's registers; no time is charged and no thread switch happens meanwhile.
 * The tiles the larger view sees are found with `Terrain_Draw`'s own test (its projection widened by k, its reach and far
   distance times the view distance), less the tiles the game's own walk drew that frame, and drawn near to far in batches

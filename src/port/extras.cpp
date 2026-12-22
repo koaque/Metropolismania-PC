@@ -4,7 +4,7 @@
 // The game moves a person only while drawing them, advances their animation, ticks claim-met counters and more inside its
 // draw code, so drawing more the plain way would change the city's simulation. Instead, when frame N's list is about to be
 // sent (DmaList_KickFrame), and the city drew its world in it:
-//   1. guest memory is snapshotted (PS2Memory::beginGuestSnapshot: each RDRAM page saved at its first write, the scratchpad
+//   1. guest memory is snapshotted (PS2Memory::beginGuestSnapshot: a copy of RDRAM kept up to date page by page, the scratchpad
 //      and timer 0 state kept), with the R5900 context; no time is charged and no thread switch happens meanwhile;
 //   2. the tiles the wider or longer view sees are found by the same test as Terrain_Draw's with the larger screen, reach and
 //      far distance, less the tiles the game's own walk drew this frame;

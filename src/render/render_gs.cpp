@@ -887,8 +887,118 @@ namespace mm::render
                 i = end;
                 continue;
             }
+            // sprites without a colour of their own (the snow's flakes)
+            if ((m_prim & 7) == 6 && m_queued == 0 && v[i].hasSt && !v[i].hasRgba && !m_tintExtras)
+            {
+                size_t end = i + 1;
+                while (end < n && v[end].beforeCount == 0 && v[end].hasSt && !v[end].hasRgba)
+                    ++end;
+                if (const size_t whole = (end - i) & ~static_cast<size_t>(1); whole != 0)
+                {
+                    spriteRun(v + i, whole);
+                    i += whole;
+                    continue;
+                }
+            }
             vuVertex(v[i]);
             ++i;
+        }
+    }
+
+    // The GS fills the pixels from one corner rounded up to the other rounded up (x0 <= x < x1, and the
+    // frame's lines likewise), so the corners go to whole pixels and the texture coordinates move with them;
+    // its Q is the second corner's. False when it fills no pixel.
+    static bool spriteCorners(const Vertex &a, const Vertex &b, Vertex (&tris)[6])
+    {
+        Vertex c[4] = {a, b, a, b};
+        for (Vertex &v : c)
+        {
+            v.z = b.z;
+            v.rgba = b.rgba;
+            v.fog = b.fog;
+            v.q = 1.0f;
+        }
+        const float q = b.q != 0.0f ? b.q : 1.0f;
+        float xa = a.x, xb = b.x, ya = a.y, yb = b.y;
+        float sa = a.s / q, sb = b.s / q, ta = a.t / q, tb = b.t / q;
+        const auto toPixels = [](float &p0, float &p1, float &t0, float &t1)
+        {
+            const float n0 = std::ceil(p0), n1 = std::ceil(p1);
+            if (p1 != p0)
+            {
+                const float k = (t1 - t0) / (p1 - p0);
+                const float u0 = t0 + (n0 - p0) * k, u1 = t0 + (n1 - p0) * k;
+                t0 = u0, t1 = u1;
+            }
+            p0 = n0, p1 = n1;
+        };
+        toPixels(xa, xb, sa, sb);
+        toPixels(ya, yb, ta, tb);
+        c[0].x = xa, c[0].y = ya, c[0].s = sa, c[0].t = ta;
+        c[1].x = xb, c[1].y = ya, c[1].s = sb, c[1].t = ta;
+        c[2].x = xa, c[2].y = yb, c[2].s = sa, c[2].t = tb;
+        c[3].x = xb, c[3].y = yb, c[3].s = sb, c[3].t = tb;
+        const Vertex order[6] = {c[0], c[1], c[2], c[1], c[3], c[2]};
+        for (int i = 0; i < 6; ++i)
+            tris[i] = order[i];
+        return !(xa == xb || ya == yb);
+    }
+
+    // Sprites in pairs of corners, the queue empty, each with S, T and Q but the colour the GS has: what vertex by vertex through the
+    // queue and kick would draw. A pair skipped by its program (both stale) or whose kick is off draws nothing; the state depends
+    // on nothing of a sprite but its snap.
+    void Gs::spriteRun(const VuVertex *v, size_t n)
+    {
+        settle(); // the colour may still be a put-off strip's
+        const uint64_t attributes = (m_prmodecont & 1) ? m_prim : m_prmode;
+        const int ctx = static_cast<int>((attributes >> 9) & 1);
+        const float ofx = offsetX(ctx), ofy = offsetY(ctx);
+        const uint32_t rgba = static_cast<uint32_t>(m_rgbaq);
+        DrawState state[4];
+        bool known[4] = {}, draws[4] = {};
+        const auto vertex = [&](const VuVertex &in) {
+            Vertex out = frameVertex(in, ofx, ofy);
+            out.rgba = rgba;
+            return out;
+        };
+        const VuVertex *const others = m_betweenPacket != nullptr && m_packetBase != nullptr && !m_betweenPacket->everyVertex
+                                           ? m_betweenPacket->vertices.data() + (v - m_packetBase)
+                                           : nullptr;
+        for (size_t i = 0; i < n; i += 2)
+        {
+            const VuVertex &a = v[i], &b = v[i + 1];
+            if (a.stale || b.stale)
+            {
+                if (a.stale && b.stale)
+                    continue;
+                for (size_t k = i; k < n; ++k) // not in pairs after all
+                    vuVertex(v[k]);
+                return;
+            }
+            m_q = b.q;
+            if (b.adc)
+                continue;
+            const Vertex first = vertex(a), second = vertex(b);
+            Vertex tris[6], betweenTris[6];
+            if (!spriteCorners(first, second, tris))
+                continue;
+            if (m_between) // as betweenOf
+            {
+                const bool pair = others != nullptr;
+                spriteCorners(pair && !others[i].stale && !(others[i].adc && !a.adc) ? vertex(others[i]) : first,
+                              pair && !others[i + 1].stale && !others[i + 1].adc ? vertex(others[i + 1]) : second, betweenTris);
+            }
+            const uint8_t snap = spriteSnap(tris);
+            if (!known[snap])
+            {
+                known[snap] = true;
+                draws[snap] = drawStateFor(tris, 6, Topology::Triangles, snap, state[snap]);
+            }
+            if (!draws[snap])
+                continue;
+            const uint32_t at = static_cast<uint32_t>(m_frame.vertices.size());
+            putVertices(tris, 6, state[snap], m_between ? betweenTris : nullptr);
+            addToBatch(state[snap], at, 6);
         }
     }
 
@@ -961,6 +1071,25 @@ namespace mm::render
             v.q = m_q;
         }
         return makeVertex(v);
+    }
+
+    // One texel to one frame pixel along an axis: the sprite is sampled at the 1x pixel centres along it.
+    uint8_t Gs::spriteSnap(const Vertex (&c)[6]) const // c[0] the first corner, c[4] the second
+    {
+        uint8_t snap = 0;
+        const uint64_t attributes = (m_prmodecont & 1) ? m_prim : m_prmode;
+        if (((attributes >> 4) & 1) != 0)
+        {
+            const Tex0 t = Tex0::fromRegister(m_tex0[(attributes >> 9) & 1]);
+            const float texels = std::fabs(c[4].s - c[0].s) * static_cast<float>(1u << std::min(t.tw, 10u));
+            const float lines = std::fabs(c[4].t - c[0].t) * static_cast<float>(1u << std::min(t.th, 10u));
+            const float width = std::fabs(c[4].x - c[0].x), height = std::fabs(c[4].y - c[0].y);
+            if (width > 0.0f && std::fabs(texels - width) < 0.5f)
+                snap |= 1;
+            if (height > 0.0f && std::fabs(lines - height) < 0.5f)
+                snap |= 2;
+        }
+        return snap;
     }
 
     void Gs::kick(bool draw)
@@ -1043,67 +1172,15 @@ namespace mm::render
             {
                 if (draw)
                 {
-                    // The GS fills the pixels from one corner rounded up to the other rounded up (x0 <= x < x1, and the
-                    // frame's lines likewise), so the corners go to whole pixels and the texture coordinates move with them;
-                    // its Q is the second corner's. False when it fills no pixel.
-                    const auto corners = [](const Vertex &a, const Vertex &b, Vertex (&tris)[6]) {
-                        Vertex c[4] = {a, b, a, b};
-                        for (Vertex &v : c)
-                        {
-                            v.z = b.z;
-                            v.rgba = b.rgba;
-                            v.fog = b.fog;
-                            v.q = 1.0f;
-                        }
-                        const float q = b.q != 0.0f ? b.q : 1.0f;
-                        float xa = a.x, xb = b.x, ya = a.y, yb = b.y;
-                        float sa = a.s / q, sb = b.s / q, ta = a.t / q, tb = b.t / q;
-                        const auto toPixels = [](float &p0, float &p1, float &t0, float &t1)
-                        {
-                            const float n0 = std::ceil(p0), n1 = std::ceil(p1);
-                            if (p1 != p0)
-                            {
-                                const float k = (t1 - t0) / (p1 - p0);
-                                const float u0 = t0 + (n0 - p0) * k, u1 = t0 + (n1 - p0) * k;
-                                t0 = u0, t1 = u1;
-                            }
-                            p0 = n0, p1 = n1;
-                        };
-                        toPixels(xa, xb, sa, sb);
-                        toPixels(ya, yb, ta, tb);
-                        c[0].x = xa, c[0].y = ya, c[0].s = sa, c[0].t = ta;
-                        c[1].x = xb, c[1].y = ya, c[1].s = sb, c[1].t = ta;
-                        c[2].x = xa, c[2].y = yb, c[2].s = sa, c[2].t = tb;
-                        c[3].x = xb, c[3].y = yb, c[3].s = sb, c[3].t = tb;
-                        const Vertex order[6] = {c[0], c[1], c[2], c[1], c[3], c[2]};
-                        for (int i = 0; i < 6; ++i)
-                            tris[i] = order[i];
-                        return !(xa == xb || ya == yb);
-                    };
                     Vertex tris[6], betweenTris[6];
-                    if (!corners(m_queue[0], m_queue[1], tris)) // no pixel
+                    if (!spriteCorners(m_queue[0], m_queue[1], tris)) // no pixel
                     {
                         m_queued = 0;
                         break;
                     }
                     if (between != nullptr) // the in-between sprite's corners the same way (it may fill none: then it draws none)
-                        corners(m_betweenQueue[0], m_betweenQueue[1], betweenTris);
-                    Vertex (&c)[6] = tris; // c[0] the first corner, c[4] the second (the snap test below)
-                    // One texel to one frame pixel along an axis: sampled at the 1x pixel centres along it.
-                    uint8_t snap = 0;
-                    const uint64_t attributes = (m_prmodecont & 1) ? m_prim : m_prmode;
-                    if (((attributes >> 4) & 1) != 0)
-                    {
-                        const Tex0 t = Tex0::fromRegister(m_tex0[(attributes >> 9) & 1]);
-                        const float texels = std::fabs(c[4].s - c[0].s) * static_cast<float>(1u << std::min(t.tw, 10u));
-                        const float lines = std::fabs(c[4].t - c[0].t) * static_cast<float>(1u << std::min(t.th, 10u));
-                        const float width = std::fabs(c[4].x - c[0].x), height = std::fabs(c[4].y - c[0].y);
-                        if (width > 0.0f && std::fabs(texels - width) < 0.5f)
-                            snap |= 1;
-                        if (height > 0.0f && std::fabs(lines - height) < 0.5f)
-                            snap |= 2;
-                    }
-                    emit(tris, 6, Topology::Triangles, snap, between != nullptr ? betweenTris : nullptr);
+                        spriteCorners(m_betweenQueue[0], m_betweenQueue[1], betweenTris);
+                    emit(tris, 6, Topology::Triangles, spriteSnap(tris), between != nullptr ? betweenTris : nullptr);
                 }
                 m_queued = 0;
             }
