@@ -256,8 +256,18 @@ the same buffers and batches as the strips. This shader does all its arithmetic 
 faces a frame.
 
 On an RX 6900 XT 100,000 strip vertices take 0.08 ms the fast way and 0.18 ms the compatible way, about twice that with the
-in-between picture. At view distance 3 with high refresh the street-level bench's render thread went from 11.5 to 3.9 ms a
-frame and its GS thread from 12.1 to 5.1 ms (i7-9700K, a snowy day).
+in-between picture. In borderless fullscreen at 2560x1440 (street level, a snowy day, i7-9700K), v1.0 and now, 2026-12-22:
+
+| Settings | Render thread | GS thread | Lowest frame rate |
+|---|---|---|---|
+| View distance 3, high refresh | 11.4 to 3.9 ms | 11.9 to 2.9 ms | 57.0 to 59.4 |
+| View distance 4 | 11.9 to 4.7 ms | 7.7 to 3.0 ms | 56.1 to 59.4 |
+| View distance 4, high refresh | 19.1 to 5.3 ms | 18.8 to 3.5 ms | 45.7 to 59.3 |
+| The same with 16:9, MSAA 4 and SMAA | now 6.4 ms | now 4.3 ms | now 59.8 |
+
+The times are means of the bench's heaviest phase, the frame rates its lowest two-second window. That is all the work since v1.0
+together: the geometry, the game thread's (the extras pass, `patches/0180`, the list's copy) and the snow's flakes, which the GS model
+takes in one go (`Gs::spriteRun`).
 
 **Which way.** `geometry` in the settings (`MMPC_RENDER_GEOMETRY` = `auto`, `fast`, `compatible` or `cpu`; without either, as
 in test runs, the CPU). `auto` takes the fast way when it passes a self-check: 2,000 made-up strips, with everyday numbers
@@ -360,8 +370,10 @@ port's first enhancement switch; with it off the port runs as before).
 the city that many times as far as the PS2 does, with the fog moved out by the same factor. Like widescreen it needs the
 native renderer.
 
-The top is 4 because of speed, which the native render thread sets (the CPU side: VIF unpacks, the VU1 programs, the GS
-draw list). At street level (zoomed in, looking along the streets, where a longer view draws the most) the game holds 60
+The top is 4. That was set for speed, which the native render thread limited (the CPU side: VIF unpacks, the VU1 programs, the GS
+draw list). Since the models and the terrain are worked out on the GPU (2026-12-22), street level holds 59.3 or more at 4 with high
+refresh, in fullscreen ([figures](#geometry-on-the-gpu-gg)). The figures from here to the end of the paragraph are from before
+that. At street level (zoomed in, looking along the streets, where a longer view draws the most) the game holds 60
 frames a second at 2 and 3 (59.3 at worst at 3), and runs at 47 to 58 at 4. In the explore autoplay 2 and 3 stay at 60,
 and 4 runs at 60 most of the time (58.9 or more in 9 of every 10 two-second windows) and drops to about 51 at worst. Fully
 zoomed out the camera looks down and every setting holds 60. Measured in borderless fullscreen at 2560x1440 (scale 4,
@@ -456,9 +468,9 @@ rain and snow step as the game moves them, once a frame.
   nothing). `MMPC_DISPLAY_HZ=<rate>[:<presents>]` takes the display's rate as that, for tests (for the first `<presents>`
   presents only when given, then the display's own).
 * The cost: the world programs run twice, on two threads, and the GS model makes two vertices for each. At view distance 3 at
-  street level the game holds 60 frames a second with it in a 1280x896 window (the render and GS threads at about 12 ms
-  each of the 16.7; on one thread, before 2026-12-20, 31 to 35 frames a second and 32 ms); not yet timed in fullscreen,
-  where the GPU draws two pictures a frame at the larger size.
+  street level in fullscreen at 2560x1440 the render thread takes 3.9 ms of a frame's 16.7 and the GS thread 2.9 (about 12 each before
+  the geometry went to the GPU; on one thread, before 2026-12-20, 32 ms and 31 to 35 frames a second), and the frame rate stays at 59.4
+  or more. The GPU, with two pictures a frame, is 25% busy on average over the run and 68% at most.
 * Checked: with the deterministic timer the frames themselves are the same with it on and off, and the in-between pictures
   the same with one thread, with two, and with random waits on every side (`MMPC_FRAME_HASH=2`, 5,000 frames each).
 * A native shot (`MMPC_SHOT_NATIVE`) of a frame with an in-between picture writes that picture too, as

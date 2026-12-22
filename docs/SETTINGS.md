@@ -27,7 +27,7 @@ lists the lines it did not understand.
 | `window_size` | `WxH` | 640x448 | `PS2X_WINDOW_SIZE` |
 | `window_position` | `X,Y` | centred | `PS2X_WINDOW_POS` |
 | `gpu` | `auto`, `d3d12`, `vulkan` | `auto` | `PS2X_GPU`: the graphics API under SDL3 |
-| `geometry` | `auto`, `gpu fast`, `gpu compatible`, `cpu` | `auto` | `MMPC_RENDER_GEOMETRY` (`auto`, `fast`, `compatible`, `cpu`): where the native renderer works out the models' vertices; the picture is the same bit for bit ([details](RENDERER.md#geometry-on-the-gpu-gg)). auto takes the first of the three that gives the CPU's results on a check at the start |
+| `geometry` | `auto`, `gpu fast`, `gpu compatible`, `cpu` | `auto` | `MMPC_RENDER_GEOMETRY` (`auto`, `fast`, `compatible`, `cpu`): where the native renderer works out the vertices of the models and the terrain; the picture is the same bit for bit ([details](RENDERER.md#geometry-on-the-gpu-gg)). auto takes the first of the three that gives the CPU's results on a check at the start |
 | `vsync` | `on`, `off` | `off` | `PS2X_VSYNC`: wait for the monitor's refresh when showing a frame (no tearing in exclusive fullscreen; windowed, the desktop already prevents it); it adds up to a refresh of delay |
 | `game_rate` | `ps2`, `host`, a number | `ps2` | `PS2X_VSYNC_HZ`: the game's vertical blank; `host` runs it at the monitor's rate when that is within 58 to 62 Hz (60.00 instead of 59.94, so no frame is shown twice every few seconds) |
 | `sound` | `on`, `off` | `on` | `PS2X_SPU2=0` when off |
