@@ -456,6 +456,11 @@ namespace mm::render
             vuMesh(packet, between);
             return;
         }
+        if (packet.faces != nullptr)
+        {
+            vuFaces(packet, between);
+            return;
+        }
         if (packet.strip != nullptr)
         {
             for (const auto &reg : packet.registers)
@@ -610,10 +615,157 @@ namespace mm::render
         }
     }
 
+    // A terrain batch put off: for each face the register writes the program sends ahead of it, then its place in the frame. A face
+    // after one with the same TEX0 draws with the same state; the water draws each quad twice, under two PRIMs in turn, whose
+    // states are looked up once (its batch writes no other register).
+    void Gs::vuFaces(const VuPacket &packet, const VuPacket *between)
+    {
+        const StripJob &job = *packet.faces;
+        const FaceRun &run = *reinterpret_cast<const FaceRun *>(job.batch());
+        const StripJob *const other = between != nullptr ? between->faces : nullptr;
+        const bool triangles = (run.flags & FaceRun::Triangles) != 0;
+        if (((packet.tagLo >> 46) & 1) != 0) // PRE
+            write(PRIM, (packet.tagLo >> 47) & 0x7FF);
+        const uint32_t vertices = run.corners(), faceTriangles = triangles ? 1u : 2u;
+        const auto textureOf = [&](uint32_t n) {
+            return ((run.flags & FaceRun::TextureOfFace) != 0 ? run.face(n)[3] : run.tex0Low) | static_cast<uint64_t>(run.tex0High) << 32;
+        };
+        // what the shader does not do goes the old way: another primitive than the programs', the tinted extras, a triangle with
+        // vertices of others before it, the frame before as a texture (below, found with the first state looked up)
+        uint32_t here = run.count; // the first face that does
+        if (m_tintExtras || (triangles ? (m_prim & 7) != 3 || m_queued != 0 : (run.prims[0] & 7) != 4 || (run.strips == 2 && (run.prims[1] & 7) != 4)))
+            here = 0;
+        DrawState state[2];
+        bool draws[2] = {}, flat[2] = {};
+        float ofx[2] = {}, ofy[2] = {};
+        const auto look = [&](uint32_t strip) {
+            m_fromVu = true;
+            draws[strip] = drawStateFor(nullptr, 0, Topology::Triangles, 0, state[strip]);
+            m_fromVu = false;
+            const uint64_t attributes = (m_prmodecont & 1) ? m_prim : m_prmode;
+            const int ctx = static_cast<int>((attributes >> 9) & 1);
+            flat[strip] = ((attributes >> 3) & 1) == 0;
+            ofx[strip] = offsetX(ctx), ofy[strip] = offsetY(ctx);
+            return !(state[strip].textured && state[strip].texture == kPreviousFrame);
+        };
+        uint64_t texture = 0;
+        for (uint32_t n = 0; n < here; ++n)
+        {
+            const bool again = n != 0 && ((run.flags & FaceRun::Textures) == 0 || textureOf(n) == texture);
+            if (!again)
+            {
+                if ((run.flags & FaceRun::Textures) != 0)
+                    write(TEX0_1, texture = textureOf(n));
+                for (uint32_t strip = 0; strip < run.strips && here != n; ++strip)
+                {
+                    if (!triangles)
+                        write(PRIM, run.prims[strip]);
+                    if (!look(strip))
+                        here = n;
+                }
+                if (here == n)
+                    break;
+            }
+            for (uint32_t strip = 0; strip < run.strips; ++strip)
+            {
+                if (!draws[strip])
+                    continue;
+                if (again && run.strips == 1) // one more after the one before
+                {
+                    ++m_frame.faces.back().count;
+                    m_frame.batches.back().count += faceTriangles;
+                }
+                else
+                {
+                    m_frame.faces.push_back({&job, other, n, 1, strip, m_frame.stripVertices, m_frame.stripTriangles, ofx[strip], ofy[strip], flat[strip]});
+                    addToBatch(state[strip], m_frame.stripTriangles, faceTriangles, true);
+                }
+                m_frame.stripVertices += vertices;
+                m_frame.stripTriangles += faceTriangles;
+            }
+            if (m_between)
+                (other != nullptr ? m_frame.betweenPaired : m_frame.betweenAlone) += vertices * run.strips;
+        }
+        if (here < run.count)
+            vuFacesHere(run, job, other, here);
+        else if (run.count != 0)
+        {
+            const uint32_t strip = run.strips - 1u;
+            if (run.strips == 2) // the registers as the last face left them
+                write(PRIM, run.prims[strip]);
+            m_tail = Tail{};
+            m_tail.strip.job = &job, m_tail.strip.between = other;
+            m_tail.strip.ofx = ofx[strip], m_tail.strip.ofy = ofy[strip];
+            m_tail.strip.batch = run.count - 1u;
+            m_tail.face = true, m_tail.faceStrip = strip;
+            m_tail.queue = !triangles, m_tail.colour = m_tail.q = true;
+            m_queued = triangles ? 0 : 2;
+        }
+        if ((run.flags & FaceRun::EndsSkipped) != 0 && !triangles)
+            for (uint32_t strip = 0; strip < run.strips; ++strip)
+                write(PRIM, run.prims[strip]);
+    }
+
+    // The faces from `first` on worked out here, and drawn as the program's packet of them.
+    void Gs::vuFacesHere(const FaceRun &run, const StripJob &job, const StripJob *between, uint32_t first)
+    {
+        const uint32_t corners = run.corners();
+        const auto workOut = [&](VuPacket &into, const StripConstants &constants) {
+            into.tagLo = into.tagHi = 0; // no PRE: PRIM was set from the packet's tag
+            into.registers.clear();
+            into.vertices.clear();
+            into.everyVertex = false;
+            for (uint32_t n = first; n < run.count; ++n)
+                for (uint32_t strip = 0; strip < run.strips; ++strip)
+                {
+                    VuVertex *const v = appendVertices(into.vertices, corners);
+                    faceVertices(run, n, strip, constants, v);
+                    uint8_t &before = v[0].beforeCount;
+                    if ((run.flags & FaceRun::Textures) != 0)
+                        v[0].before[before++] = {TEX0_1, ((run.flags & FaceRun::TextureOfFace) != 0 ? run.face(n)[3] : run.tex0Low) | static_cast<uint64_t>(run.tex0High) << 32, false};
+                    if ((run.flags & FaceRun::Triangles) == 0)
+                        v[0].before[before++] = {PRIM, run.prims[strip], false};
+                }
+        };
+        m_frame.stripsOnCpu += run.count - first;
+        workOut(m_late, job.constants);
+        if (between != nullptr)
+            workOut(m_lateBetween, between->constants);
+        vuPacket(m_late, between != nullptr ? &m_lateBetween : nullptr);
+    }
+
     void Gs::resolveTail()
     {
         const Tail tail = m_tail;
         m_tail = Tail{};
+        if (tail.face)
+        {
+            const FaceRun &run = *reinterpret_cast<const FaceRun *>(tail.strip.job->batch());
+            VuVertex v[4], other[4];
+            faceVertices(run, tail.strip.batch, tail.faceStrip, tail.strip.job->constants, v);
+            const uint32_t last = run.corners() - 1u;
+            if (tail.q)
+                m_q = v[last].q;
+            if (tail.colour)
+            {
+                uint32_t rgba, qbits;
+                std::memcpy(&rgba, v[last].rgba, 4);
+                std::memcpy(&qbits, &v[last].q, 4);
+                m_rgbaq = rgba | (static_cast<uint64_t>(qbits) << 32);
+            }
+            if (!tail.queue)
+                return;
+            const bool between = m_between && tail.strip.between != nullptr;
+            if (between)
+                faceVertices(run, tail.strip.batch, tail.faceStrip, tail.strip.between->constants, other);
+            for (uint32_t i = 0; i < 2; ++i)
+            {
+                const uint32_t slot = last - 1u + i;
+                m_queue[i] = frameVertex(v[slot], tail.strip.ofx, tail.strip.ofy);
+                m_betweenQueue[i] = between && !(other[slot].adc && !v[slot].adc) ? frameVertex(other[slot], tail.strip.ofx, tail.strip.ofy) : m_queue[i]; // as betweenOf
+            }
+            return;
+        }
         stripVertices(tail.strip.source(), tail.strip.job->constants, false, m_tailPacket); // its last two vertices are always in it
         const VuVertex *last = m_tailPacket.vertices.data() + m_tailPacket.vertices.size() - 2;
         if (tail.q)
@@ -1502,7 +1654,7 @@ namespace mm::render
         if (!wanted)
             return;
         Frame flat;
-        if (!built.strips.empty())
+        if (built.stripTriangles != 0)
         {
             StripArrays arrays;
             if (m_workOut == nullptr || !m_workOut(m_workOutUser, built, arrays))
@@ -1512,7 +1664,7 @@ namespace mm::render
             }
             flatten(built, arrays, flat);
         }
-        const Frame &frame = built.strips.empty() ? built : flat;
+        const Frame &frame = built.stripTriangles == 0 ? built : flat;
         static const bool logHash = [] {
             const char *value = std::getenv("MMPC_FRAME_HASH");
             return value != nullptr && (value[0] == '1' || value[0] == '2');

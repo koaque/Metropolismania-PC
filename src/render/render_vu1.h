@@ -95,6 +95,40 @@ namespace mm::render
         uint32_t q = 0;
         bool signedColour = false;
     };
+    // A terrain program's quads or triangles put off in the same way (shaders/render_faces.hlsl): a StripJob with its constants (the
+    // pass's colour scale as the batch colour), then this, the pass's texture-coordinate sets as VU1 memory has them, and the
+    // faces the pass draws, four qwords a quad and three a triangle: their corners with the heights the pass gives them, and in the
+    // W words the TEX0 low word and the place of the texture-coordinate set.
+    struct FaceRun
+    {
+        enum : uint32_t
+        {
+            Triangles = 1, // three corners, T from the height (the cliff sides), and none that turns away
+            Lit = 2,       // a colour for each half of a quad, or a triangle, from its normal
+            // 4: the GS shades them flat (render_geometry.cpp)
+            Textures = 8,        // the program sends a TEX0 ahead of each face, and
+            TextureOfFace = 16,  // its low word is the face's (else tex0Low)
+            EndsSkipped = 32,    // the batch's last face, or all of them, are not of the pass: their PRIM writes alone go out
+        };
+        uint32_t count = 0; // faces
+        uint32_t flags = 0;
+        uint32_t constantColour = 0;     // when not Lit
+        uint32_t qCorner = 0;            // for each vertex in strip order the corner whose 1 / w its texture coordinates take, two bits each
+        float heightScale = 0;           // Triangles
+        uint32_t setsFirst = 0, sets = 0; // VU1 address of the first set qword kept, and how many are
+        uint32_t tex0Low = 0, tex0High = 0;
+        uint32_t strips = 1;             // times each face is drawn (the water's two), under prims[n], its set setOffset[n] further on
+        uint32_t prims[2] = {}, setOffset[2] = {}; // (a triangle's PRIM is the packet's)
+        uint32_t unused[2] = {};
+
+        uint32_t corners() const { return (flags & Triangles) != 0 ? 3u : 4u; }
+        const uint32_t *set(uint32_t address) const { return reinterpret_cast<const uint32_t *>(this + 1) + 4u * (address - setsFirst); }
+        uint32_t *set(uint32_t address) { return reinterpret_cast<uint32_t *>(this + 1) + 4u * (address - setsFirst); }
+        const uint32_t *face(uint32_t n) const { return set(setsFirst + sets) + 4u * corners() * n; }
+        uint32_t *face(uint32_t n) { return set(setsFirst + sets) + 4u * corners() * n; }
+    };
+    static_assert(sizeof(FaceRun) == 64, "qwords");
+
     struct Mesh; // render_mesh.h
 
     // What a strip is worked out from, wherever it lies.
@@ -214,11 +248,17 @@ namespace mm::render
         // has the same with its own constants.
         const Mesh *mesh = nullptr;
         std::vector<std::pair<uint32_t, const StripJob *>> meshJobs;
+        // A terrain batch put off: the job its FaceRun follows (the in-between run's has the constants alone).
+        const StripJob *faces = nullptr;
     };
 
     // The vertices of a strip put off, as the program would have sent them, with `constants` (its own, or the in-between run's of
     // the same strip).
     void stripVertices(const StripSource &source, const StripConstants &constants, bool everyVertex, VuPacket &packet);
+
+    // One of a FaceRun's faces, drawn for the `strip`th time, with `constants` (the job's, or the in-between run's): its three or four
+    // vertices in strip order. Returns whether it is drawn: no corner fails the clip test, and a triangle does not turn away.
+    bool faceVertices(const FaceRun &run, uint32_t face, uint32_t strip, const StripConstants &constants, VuVertex *out);
 
     // `count` new vertices (as VuVertex{} makes them) at the end of `vertices`, for a program to fill in place rather than build
     // them aside and copy them in: the first of them. Valid until the next vertex is added.
@@ -275,6 +315,7 @@ namespace mm::render
             packet.fan = packet.fanClip = 0;
             packet.strip = nullptr;
             packet.mesh = nullptr;
+            packet.faces = nullptr;
             packet.meshJobs.clear();
             return packet;
         }

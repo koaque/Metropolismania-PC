@@ -115,6 +115,20 @@ namespace mm::render
         StripSource source() const { return mesh != nullptr ? meshStrip(*mesh, batch, *job) : job->source(); }
     };
 
+    // Faces of a terrain batch put off (render_vu1.h FaceRun), the ones in a row that draw with the same state: `count` from the
+    // run's `face`, drawn for the `strip`th time. Two triangles a quad with its four vertices, one a triangle with three, in the same
+    // vertices and triangles as the strips; where one is not drawn its corners are one vertex.
+    struct FrameFaces
+    {
+        const StripJob *job = nullptr, *between = nullptr;
+        uint32_t face = 0, count = 0, strip = 0;
+        uint32_t first = 0, firstTriangle = 0;
+        float ofx = 0, ofy = 0;
+        bool flat = false;
+
+        const FaceRun &run() const { return *reinterpret_cast<const FaceRun *>(job->batch()); }
+    };
+
     // A texture the frame uses: decoded once per change of its pixels or palette.
     struct TextureImage
     {
@@ -143,10 +157,11 @@ namespace mm::render
         // Texture contents the GS forgot when this frame was handed over (the window thread asked to let them go). This frame
         // and those before it may still draw with them without their pixels; every frame after it sends them again.
         std::vector<uint64_t> forgotten;
-        // The put-off strips, how many vertices and triangles they have together, and the blocks they lie in (the in-between
+        // The put-off strips and faces, how many vertices and triangles they have together, and the blocks they lie in (the in-between
         // run's apart).
         std::vector<FrameStrip> strips;
-        uint32_t stripVertices = 0, stripTriangles = 0;
+        std::vector<FrameFaces> faces;
+        uint32_t stripVertices = 0, stripTriangles = 0; // (no triangles: nothing is put off)
         std::vector<std::unique_ptr<StripBlock>> blocks, betweenBlocks;
         std::vector<std::shared_ptr<const Mesh>> meshes; // those they are of, kept while the frame may be drawn
         uint32_t stripsOnCpu = 0; // and those the GS model had to work out itself, for the stats line
@@ -234,6 +249,8 @@ namespace mm::render
         void vuPutOff(uint64_t tagLo, uint64_t tagHi, const FrameStrip &strip);
         bool placeStrip(uint64_t tagLo, FrameStrip strip);
         void vuMesh(const VuPacket &packet, const VuPacket *between);
+        void vuFaces(const VuPacket &packet, const VuPacket *between);
+        void vuFacesHere(const FaceRun &run, const StripJob &job, const StripJob *between, uint32_t first);
         void resolveTail();
         void logFrame(const Frame &frame) const;
         bool vuStrip(const VuPacket &packet);
@@ -326,6 +343,8 @@ namespace mm::render
         {
             FrameStrip strip; // no job: nothing left behind
             bool queue = false, colour = false, q = false;
+            bool face = false; // a terrain face it was: number `batch` of the FaceRun behind strip.job, drawn for the `faceStrip`th time
+            uint32_t faceStrip = 0;
         } m_tail;
         void passTail(bool Tail::*part)
         {

@@ -273,7 +273,23 @@ namespace mm::render::geometry
             float ofx, ofy;
             uint32_t packedQ, unused[3];
         };
-        constexpr uint32_t kFlat = 4; // beside StripJob's flags
+        constexpr uint32_t kFlat = 4; // beside StripJob's flags, and FaceRun's
+
+        // The same for faces in a row that draw alike (render_gs.h FrameFaces), and one of them.
+        struct FaceRow
+        {
+            uint32_t constants, between;
+            uint32_t sets;  // where VU1 address 0 would lie, so that a set's address finds it
+            uint32_t flags; // FaceRun's and kFlat; its qCorner from bit 8
+            float ofx, ofy;
+            uint32_t constantColour;
+            float heightScale;
+        };
+        struct FaceEntry
+        {
+            uint32_t row, corners, first, firstTriangle;
+        };
+        static_assert(sizeof(FaceRow) == 32 && sizeof(FaceEntry) == 16, "the shader's layout");
         static_assert(sizeof(StripRow) == 48, "the shader's layout");
         constexpr uint32_t kNone = ~0u;
         constexpr uint32_t kGroup = 64;  // vertices a group of the shader takes
@@ -289,7 +305,8 @@ namespace mm::render::geometry
                          ? makeCompute(device, kStripsFastCsDxil, sizeof(kStripsFastCsDxil), kStripsFastCsSpirv, sizeof(kStripsFastCsSpirv), 2, 3, 1, kGroup)
                          : makeCompute(device, kStripsCompatibleCsDxil, sizeof(kStripsCompatibleCsDxil), kStripsCompatibleCsSpirv,
                                        sizeof(kStripsCompatibleCsSpirv), 2, 3, 1, kGroup);
-        return m_pipeline != nullptr;
+        m_facePipeline = makeCompute(device, kFacesCsDxil, sizeof(kFacesCsDxil), kFacesCsSpirv, sizeof(kFacesCsSpirv), 1, 3, 1, 64);
+        return ready();
     }
 
     void StripRunner::release()
@@ -304,9 +321,11 @@ namespace mm::render::geometry
             SDL_ReleaseGPUTransferBuffer(m_device, m_upload);
         if (m_pipeline != nullptr)
             SDL_ReleaseGPUComputePipeline(m_device, m_pipeline);
+        if (m_facePipeline != nullptr)
+            SDL_ReleaseGPUComputePipeline(m_device, m_facePipeline);
         m_upload = nullptr;
         m_uploadSize = 0;
-        m_pipeline = nullptr;
+        m_pipeline = m_facePipeline = nullptr;
         m_meshesUsed = 0;
         m_meshAt.clear();
     }
@@ -369,7 +388,7 @@ namespace mm::render::geometry
 
     bool StripRunner::record(SDL_GPUCommandBuffer *commands, const Frame &frame, bool between)
     {
-        if (m_pipeline == nullptr || frame.strips.empty())
+        if (!ready() || frame.stripTriangles == 0)
             return false;
         if (!placeMeshes(frame))
             return false;
@@ -392,6 +411,14 @@ namespace mm::render::geometry
         for (const FrameStrip &strip : frame.strips)
             groups += groupsFor(strip.source().count);
         size += groups * 8u;
+        size = (size + 15u) & ~15u;
+        const uint32_t faceRowsAt = size;
+        size += static_cast<uint32_t>(frame.faces.size() * sizeof(FaceRow));
+        const uint32_t facesAt = size;
+        uint32_t faces = 0;
+        for (const FrameFaces &f : frame.faces)
+            faces += f.count;
+        size += faces * static_cast<uint32_t>(sizeof(FaceEntry));
         const uint32_t inputSize = size, meshesAt = size = (size + 15u) & ~15u;
         for (const Mesh *mesh : m_newMeshes)
             size += static_cast<uint32_t>(mesh->vertices.size());
@@ -451,6 +478,31 @@ namespace mm::render::geometry
                 *group++ = g * (kGroup - kOverlap);
             }
         }
+        auto *faceRow = reinterpret_cast<FaceRow *>(mapped + faceRowsAt);
+        auto *entry = reinterpret_cast<FaceEntry *>(mapped + facesAt);
+        for (size_t i = 0; i < frame.faces.size(); ++i)
+        {
+            const FrameFaces &f = frame.faces[i];
+            const FaceRun &run = f.run();
+            const uint32_t at = m_blockAt[f.job->block] + f.job->at, runAt = at + static_cast<uint32_t>(sizeof(StripJob));
+            constexpr uint32_t kConstants = static_cast<uint32_t>(offsetof(StripJob, constants));
+            const auto placeOf = [&](const uint32_t *words) {
+                return runAt + static_cast<uint32_t>(reinterpret_cast<const uint8_t *>(words) - reinterpret_cast<const uint8_t *>(&run));
+            };
+            FaceRow row;
+            row.constants = at + kConstants;
+            row.between = f.between != nullptr ? m_betweenBlockAt[f.between->block] + f.between->at + kConstants : kNone;
+            row.sets = placeOf(run.set(run.setsFirst)) - 16u * run.setsFirst + 16u * run.setOffset[f.strip];
+            row.flags = (run.flags & (FaceRun::Triangles | FaceRun::Lit)) | (f.flat ? kFlat : 0u) | run.qCorner << 8;
+            row.ofx = f.ofx, row.ofy = f.ofy;
+            row.constantColour = run.constantColour;
+            row.heightScale = run.heightScale;
+            faceRow[i] = row;
+            const uint32_t corners = run.corners(), triangles = corners - 2u;
+            for (uint32_t n = 0; n < f.count; ++n)
+                *entry++ = {faceRowsAt + static_cast<uint32_t>(i * sizeof(FaceRow)), placeOf(run.face(f.face + n)), f.first + corners * n,
+                            f.firstTriangle + triangles * n};
+        }
         uint32_t copied = meshesAt;
         for (const Mesh *mesh : m_newMeshes)
         {
@@ -488,6 +540,17 @@ namespace mm::render::geometry
             const uint32_t params[4] = {rowsAt, groupsAt, first, between ? 1u : 0u};
             SDL_PushGPUComputeUniformData(commands, 0, params, sizeof(params));
             SDL_DispatchGPUCompute(pass, std::min(groups - first, kMost), 1, 1);
+        }
+        if (faces != 0)
+        {
+            SDL_BindGPUComputePipeline(pass, m_facePipeline);
+            SDL_BindGPUComputeStorageBuffers(pass, 0, inputs, 1);
+            for (uint32_t first = 0; first < faces; first += kMost * 64u)
+            {
+                const uint32_t params[4] = {facesAt, first, faces, between ? 1u : 0u};
+                SDL_PushGPUComputeUniformData(commands, 0, params, sizeof(params));
+                SDL_DispatchGPUCompute(pass, std::min((faces - first + 63u) / 64u, kMost), 1, 1);
+            }
         }
         SDL_EndGPUComputePass(pass);
         return true;
@@ -547,6 +610,8 @@ namespace mm::render::geometry
         return ok;
     }
 
+    static void facesOnCpu(const Frame &frame, bool between, StripArrays &out);
+
     void workOutOnCpu(const Frame &frame, bool between, StripArrays &out)
     {
         out.vertices.assign(frame.stripVertices, Vertex{});
@@ -555,6 +620,7 @@ namespace mm::render::geometry
         VuPacket all, sent, other;
         std::vector<uint8_t> drawn;
         std::vector<Vertex> made, madeBetween; // a flat strip's, before its triangles take theirs
+        facesOnCpu(frame, between, out);
         for (const FrameStrip &strip : frame.strips)
         {
             const StripSource source = strip.source();
@@ -600,6 +666,42 @@ namespace mm::render::geometry
         }
     }
 
+    // The same for the faces, their vertices and triangles behind the strips' in the arrays workOutOnCpu made.
+    static void facesOnCpu(const Frame &frame, bool between, StripArrays &out)
+    {
+        for (const FrameFaces &f : frame.faces)
+        {
+            const FaceRun &run = f.run();
+            const uint32_t corners = run.corners(), triangles = corners - 2u;
+            for (uint32_t n = 0; n < f.count; ++n)
+            {
+                const uint32_t at = f.first + corners * n, triangle = f.firstTriangle + triangles * n;
+                VuVertex v[4], other[4];
+                const bool drawn = faceVertices(run, f.face + n, f.strip, f.job->constants, v);
+                if (f.between != nullptr && between)
+                    faceVertices(run, f.face + n, f.strip, f.between->constants, other);
+                for (uint32_t t = 0; t < triangles; ++t)
+                    for (uint32_t k = 0; k < 3; ++k)
+                        out.indices[(triangle + t) * size_t{3} + k] = drawn ? at + t + k : at;
+                if (!drawn)
+                    continue;
+                for (uint32_t slot = 0; slot < corners; ++slot)
+                {
+                    out.vertices[at + slot] = frameVertex(v[slot], f.ofx, f.ofy);
+                    if (between) // as Gs::betweenOf
+                        out.between[at + slot] = f.between == nullptr || other[slot].adc ? out.vertices[at + slot] : frameVertex(other[slot], f.ofx, f.ofy);
+                }
+                if (f.flat) // both triangles of a quad end in the same colour
+                    for (uint32_t slot = 0; slot < corners; ++slot)
+                    {
+                        out.vertices[at + slot].rgba = out.vertices[at + corners - 1u].rgba;
+                        if (between)
+                            out.between[at + slot].rgba = out.between[at + corners - 1u].rgba;
+                    }
+            }
+        }
+    }
+
     size_t compare(const Frame &frame, const StripArrays &want, const StripArrays &got, const char *what)
     {
         const auto same = [](const Vertex &a, const Vertex &b) {
@@ -640,6 +742,33 @@ namespace mm::render::geometry
                     std::cerr << std::dec << std::endl;
                 }
             }
+        for (const FrameFaces &f : frame.faces)
+        {
+            const uint32_t corners = f.run().corners(), triangles = corners - 2u;
+            for (uint32_t n = 0; n < f.count; ++n)
+            {
+                const size_t at = f.first + size_t{corners} * n, triangle = (f.firstTriangle + size_t{triangles} * n) * 3;
+                bool right = std::memcmp(&want.indices[triangle], &got.indices[triangle], 12u * triangles) == 0;
+                const bool drawn = want.indices[triangle] != want.indices[triangle + 2];
+                for (uint32_t slot = 0; slot < corners && drawn; ++slot)
+                    right = right && same(want.vertices[at + slot], got.vertices[at + slot]) && (want.between.empty() || same(want.between[at + slot], got.between[at + slot]));
+                if (right || differ++ >= 3)
+                    continue;
+                std::cerr << "[render] " << what << ": face " << n << " of " << f.count << ", flags " << f.run().flags << (f.flat ? ", flat" : "")
+                          << (drawn ? "" : ", not drawn") << std::hex;
+                for (uint32_t slot = 0; slot < corners; ++slot)
+                    for (const std::vector<Vertex> *v : {&want.vertices, &got.vertices, &want.between, &got.between})
+                    {
+                        std::cerr << (v == &want.vertices ? "\n   " : " |");
+                        uint32_t words[8] = {};
+                        if (!v->empty())
+                            std::memcpy(words, &(*v)[at + slot], sizeof(words));
+                        for (uint32_t w : words)
+                            std::cerr << " " << w;
+                    }
+                std::cerr << std::dec << std::endl;
+            }
+        }
         return differ;
     }
 
@@ -787,6 +916,67 @@ namespace mm::render::geometry
             frame.strips.push_back(strip);
             frame.stripVertices += count * (strip.flat ? 3u : 1u);
             frame.stripTriangles += count;
+        }
+        // terrain: quads and triangles near the camera, by batches of up to 26 as the game sends them
+        for (uint32_t n = 0; n < strips / 4u; ++n)
+        {
+            FaceRun run;
+            const bool triangles = rng() % 3u == 0u;
+            run.count = 1u + rng() % 26u;
+            run.flags = (triangles ? static_cast<uint32_t>(FaceRun::Triangles) : 0u) | (rng() % 3u != 0u ? static_cast<uint32_t>(FaceRun::Lit) : 0u);
+            run.constantColour = rng();
+            run.qCorner = triangles ? 0u | 1u << 2 | 2u << 4 : rng() % 4u == 0u ? 0u | 2u << 2 | 3u << 4 | 3u << 6 : 0u | 1u << 2 | 3u << 4 | 2u << 6;
+            run.heightScale = between(-1.0f, 1.0f);
+            run.setsFirst = 0x21, run.sets = 0x20;
+            run.setOffset[0] = rng() % 14u;
+            StripJob *job = store.add(static_cast<uint32_t>(sizeof(FaceRun)) + 16u * (run.sets + run.corners() * run.count));
+            StripConstants &c = job->constants;
+            camera(c, 1.0f);
+            for (int i = 0; i < 4; ++i)
+                for (int k = 0; k < 4; ++k)
+                {
+                    if (i < 3)
+                        c.light[i][k] = between(-1.0f, 1.0f);
+                    c.lightColour[i][k] = between(0.0f, 0.8f);
+                    c.batchColour[k] = between(60.0f, 200.0f);
+                }
+            c.fogA = between(0.0f, 300.0f), c.fogB = between(-200.0f, 800.0f);
+            auto *kept = new (job->batch()) FaceRun(run);
+            for (uint32_t i = 0; i < 4u * run.sets; ++i)
+            {
+                const float f = between(0.0f, 1.0f);
+                std::memcpy(kept->set(run.setsFirst) + i, &f, 4);
+            }
+            for (uint32_t face = 0; face < run.count; ++face)
+            {
+                const float x = between(-6.0f, 6.0f), z = between(-6.0f, 6.0f);
+                for (uint32_t corner = 0; corner < run.corners(); ++corner)
+                {
+                    const float at[3] = {x + (corner == 1 || corner == 2 ? 1.0f : 0.0f), rng() % 3u == 0u ? between(-1.0f, 1.0f) : 0.0f, z + (corner >= 2 ? 1.0f : 0.0f)};
+                    uint32_t *to = kept->face(face) + 4u * corner;
+                    std::memcpy(to, at, sizeof(at));
+                    to[3] = corner == 1 ? 0x21u + rng() % 14u : rng();
+                    if (n % 16u == 0u && rng() % 8u == 0u)
+                        to[rng() % 3u] = kSpecial[rng() % (sizeof(kSpecial) / sizeof(kSpecial[0]))];
+                }
+            }
+            FrameFaces f;
+            f.job = job;
+            f.first = frame.stripVertices, f.firstTriangle = frame.stripTriangles;
+            f.count = run.count;
+            f.flat = rng() % 4u == 0u;
+            f.ofx = 1728.0f, f.ofy = 1936.0f;
+            if (rng() % 4u != 0u)
+            {
+                StripJob *halfway = betweenStore.add(0);
+                halfway->constants = c;
+                if (rng() % 2u != 0u)
+                    camera(halfway->constants, between(0.98f, 1.02f));
+                f.between = halfway;
+            }
+            frame.faces.push_back(f);
+            frame.stripVertices += run.corners() * run.count;
+            frame.stripTriangles += (run.corners() - 2u) * run.count;
         }
         frame.blocks = store.finish();
         frame.betweenBlocks = betweenStore.finish();

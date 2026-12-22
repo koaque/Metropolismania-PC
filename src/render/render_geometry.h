@@ -6,7 +6,8 @@
 //
 // The model programs' strips go there: the program puts a strip off (render_vu1.h StripJob), the GS model gives it its place in
 // the frame (render_gs.h FrameStrip) without knowing which of its triangles draw, and when the frame is drawn StripRunner
-// works out all of them at once into the vertex and index buffers the draws read.
+// works out all of them at once into the vertex and index buffers the draws read. The terrain programs' quads and triangles
+// go the same way (render_vu1.h FaceRun, render_gs.h FrameFaces), by a second shader into the same buffers.
 
 #include "render_gs.h"
 
@@ -34,7 +35,7 @@ namespace mm::render::geometry
     {
     public:
         bool init(SDL_GPUDevice *device, Way way);
-        bool ready() const { return m_pipeline != nullptr; }
+        bool ready() const { return m_pipeline != nullptr && m_facePipeline != nullptr; }
 
         // Into `commands`, before the render pass that draws them: the frame's strips uploaded and worked out into the buffers
         // below; `between` also makes the in-between picture's vertices. False (nothing drawable) when a buffer fails.
@@ -57,7 +58,7 @@ namespace mm::render::geometry
         bool grow(Buffer &b, uint32_t size, uint32_t usage);
 
         SDL_GPUDevice *m_device = nullptr;
-        SDL_GPUComputePipeline *m_pipeline = nullptr;
+        SDL_GPUComputePipeline *m_pipeline = nullptr, *m_facePipeline = nullptr;
         Buffer m_input, m_vertices, m_indices, m_between;
         // The vertices of the meshes met (render_mesh.h), one after the other as they came; when it is full it is started anew with
         // the ones of the frame.

@@ -499,6 +499,7 @@ namespace mm::render
             if (!frame.betweenBlocks.empty())
                 r.betweenStrips.giveBack(std::move(frame.betweenBlocks));
             frame.strips.clear();
+            frame.faces.clear();
             frame.stripVertices = frame.stripTriangles = 0;
             frame.meshes.clear();
         }
@@ -571,7 +572,7 @@ namespace mm::render
                 std::cerr << "[render] frame " << frame.number << ": " << frame.batches.size() << " batches (" << textured
                           << " textured, " << previous << " from the previous frame), " << frame.vertices.size() << " vertices";
                 if (r.geometry != Renderer::Geometry::Cpu)
-                    std::cerr << " and " << frame.strips.size() << " strips of " << frame.stripVertices << " for the GPU (" << frame.stripsOnCpu
+                    std::cerr << " and " << frame.strips.size() << " strips and " << frame.faces.size() << " runs of faces, " << frame.stripVertices << " vertices, for the GPU (" << frame.stripsOnCpu
                               << " worked out here)";
                 std::cerr << ", x " << minX << ".." << maxX << ", y " << minY
                           << ".." << maxY << ", " << frame.newTextures.size() << " new textures; " << end.gifTransfers
@@ -957,7 +958,7 @@ namespace mm::render
                 }
                 size_t vertices = 0;
                 for (const VuPacket &packet : packets) // a strip put off counts for its share of the GS side's time
-                    vertices += packet.vertices.size() + (packet.strip != nullptr ? 8u : 0u) + (packet.mesh != nullptr ? 4u * packet.mesh->batches.size() : 0u);
+                    vertices += packet.vertices.size() + (packet.strip != nullptr || packet.faces != nullptr ? 8u : 0u) + (packet.mesh != nullptr ? 4u * packet.mesh->batches.size() : 0u);
                 StreamEvent event;
                 event.kind = StreamEvent::Kind::VuPackets;
                 event.index = static_cast<uint32_t>(m_r.chunk.lists.size());
@@ -2111,7 +2112,7 @@ namespace mm::render
                 else
                     r.betweenWanted = false;
             }
-            else if (betweenBytes > 0 || r.current.strips.empty())
+            else if (betweenBytes > 0 || r.current.stripTriangles == 0)
                 r.betweenWanted = false;
             if (vertexBytes > 0 && r.vertexUpload != nullptr)
             {
@@ -2539,8 +2540,8 @@ namespace mm::render
         {
             ++r.framesDrawn;
             r.drawnFrames.fetch_add(1, std::memory_order_relaxed);
-            r.stripsReady = !r.current.strips.empty() && r.stripRunner.record(commands, r.current, r.betweenWanted);
-            if (!r.stripsReady && !r.current.strips.empty())
+            r.stripsReady = r.current.stripTriangles != 0 && r.stripRunner.record(commands, r.current, r.betweenWanted);
+            if (!r.stripsReady && r.current.stripTriangles != 0)
             {
                 // no buffer for them (the GPU's memory is full): this frame's worked out here, and from now on by the programs
                 std::cerr << "[render] geometry: the strips could not be worked out on the GPU (" << SDL_GetError() << "), back to the CPU" << std::endl;

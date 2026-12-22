@@ -209,9 +209,10 @@ issues those multiplies after the next DIV has landed (kept, as the game draws i
 
 ## Geometry on the GPU (GG)
 
-The model programs' vertex math (buildings, objects, people, menus: most of what the programs do) runs in a compute shader,
-with every result the same bit for bit as the CPU's, so the frame tests keep their exact hashes. The terrain, water and
-weather programs are still worked out on the CPU, and so are the models that the game asks to be clipped (0x1A4780's mode 1).
+The vertex math of the model programs (buildings, objects, people, menus) and of the terrain programs (ground, bottom, water,
+roads, cliff sides, the rain's and snow's ground) runs in compute shaders, with every result the same bit for bit as the CPU's,
+so the frame tests keep their exact hashes. The falling rain and snow, the placement highlight and the models that the game asks
+to be clipped (0x1A4780's mode 1) are still worked out on the CPU.
 
 **Exact arithmetic.** The CPU's math is plain 32-bit IEEE floating point rounded toward zero (the programs, `runVuProgram`)
 or to nearest (the GS stage's conversions), each multiply and add a step of its own, tiny numbers kept. A GPU's own float
@@ -227,20 +228,34 @@ unit rounds to nearest, may flush tiny numbers and divides inexactly, so the sha
 operand quieted, the first when both are; else 0xFFC00000).
 
 **How a strip gets there.** Where the program would run its vertex loop, it puts the strip off instead (`StripJob`,
-`render_vu1.h`): its matrices, lights, fog and colour, and its vertices. Those go as the game's data has them, 28 bytes each:
-the UNPACKs that would spread them over VU1 memory are kept aside (`render_vif_late.h`) and only done when something is about
-to read that memory, which for the put-off strips nothing is. The GS model gives the strip its
-place in the frame (`FrameStrip`), its state and its batch, without knowing which of its triangles will draw: a strip of n
-vertices has n places for triangles, and nothing has to come back from the GPU. When the frame is drawn, one dispatch
-(`shaders/render_strips.hlsl`, `render_geometry.cpp`) works out all of its strips into a vertex buffer and an index buffer;
-a triangle that faces away or fails the clip test gets three times the same vertex, which draws nothing. A strip the GS
+`render_vu1.h`): its matrices, lights, fog and colour, and its vertices as the game's data has them, 28 bytes each. The GS model
+gives the strip its place in the frame (`FrameStrip`), its state and its batch, without knowing which of its triangles will
+draw: a strip of n vertices has n places for triangles, and nothing has to come back from the GPU. When the frame is drawn, one
+dispatch (`shaders/render_strips.hlsl`, `render_geometry.cpp`) works out all of its strips into a vertex buffer and an index
+buffer; a triangle that faces away or fails the clip test gets three times the same vertex, which draws nothing. A strip the GS
 shades flat has three vertices a triangle, with the last one's colour. What a strip leaves behind in the GS (its last two
 vertices, its colour and Q) is worked out on the CPU in the rare case that something reads it. With high refresh the same
 dispatch makes the in-between picture's vertices: the in-between run hands over its matrices only.
 
-On an RX 6900 XT 100,000 vertices take 0.08 ms the fast way and 0.18 ms the compatible way, about twice that with the
-in-between picture. At view distance 3 with high refresh the street-level bench's render thread went from 11.5 to 7.6 ms a
-frame and its GS thread from 12.1 to 7.4 ms (i7-9700K).
+**The models stay on the GPU** (`render_mesh.h`). A model is a DMA chain in its .A3D file (GS writes for its materials, then
+strips) that every instance in a frame list calls again: at view distance 3 about 1,600 calls of 30 models a frame, 5 MB of data
+that went through the copy of the list, two VIF1s and an upload each time. Each chain is now read once. The copy of the list
+has a mark in its place, VIF1 hands the whole mesh to the model program as one run, and the frame draws it from the vertices
+kept in a GPU buffer, so an instance costs its matrices. A mesh is read again only when the game writes to the memory pages it
+lies in, which Windows' write watch tells (`patches/0179`; elsewhere the data goes through every frame as before).
+
+**VU1 memory stays right.** The UNPACKs that would spread vertices over VU1 memory are kept aside (`render_vif_late.h`) and done
+only when something is about to read that memory. Whole meshes stand in the same list with all their batches, and of those only
+the ones no later batch writes over are laid out.
+
+**The terrain** (`FaceRun`, `render_vu1.h`; `shaders/render_faces.hlsl`). A pass puts off the quads or triangles that have its
+flags, with its constants and texture coordinates; the GS model takes the TEX0 and PRIM writes of each and places the faces in
+the same buffers and batches as the strips. This shader does all its arithmetic the compatible way: there are a few thousand
+faces a frame.
+
+On an RX 6900 XT 100,000 strip vertices take 0.08 ms the fast way and 0.18 ms the compatible way, about twice that with the
+in-between picture. At view distance 3 with high refresh the street-level bench's render thread went from 11.5 to 3.9 ms a
+frame and its GS thread from 12.1 to 5.1 ms (i7-9700K, a snowy day).
 
 **Which way.** `geometry` in the settings (`MMPC_RENDER_GEOMETRY` = `auto`, `fast`, `compatible` or `cpu`; without either, as
 in test runs, the CPU). `auto` takes the fast way when it passes a self-check: 2,000 made-up strips, with everyday numbers
@@ -258,6 +273,9 @@ the CPU without a frame going wrong.
 * `MMPC_FRAME_HASH` reads the strips back from the GPU, so a frame's hash has them; `MMPC_GEOMETRY_VERIFY=1` also compares
   each with the CPU's. 5,000 frames of the explore autoplay each, view distance 1 and 2 with high refresh, both ways,
   Direct3D 12 and Vulkan: the hashes of the CPU alone and 0 of 195 million vertices different (2026-12-21).
+
+* `MMPC_MESH_VERIFY=1` compares every mesh with memory each time it is used, and VU1 memory with what every UNPACK done in turn
+  leaves each time something reads it. `MMPC_MESH_CACHE=0` sends the models through every frame, to compare with.
 
 **Found on the way.**
 

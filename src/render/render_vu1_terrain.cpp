@@ -69,6 +69,9 @@ namespace mm::render
         // What every terrain pass shares: the camera, the fog, the light.
         class TerrainProgram : public VuProgram
         {
+        public:
+            explicit TerrainProgram(bool between) : m_between(between) {}
+
         protected:
             void setupCamera(const VuMemory &m)
             {
@@ -119,6 +122,56 @@ namespace mm::render
 
             uint32_t clipOf(const Vec4 &corner) const { return clipBits(transform(corner, m_clip)); }
 
+            // A batch put off (VuPacketList::store): its job, with `run` and room for `faces` faces behind it. The in-between
+            // run's has the constants alone. Null when the program is to work the batch out itself.
+            StripJob *putOff(const VuMemory &m, FaceRun run, uint32_t faces, VuPacketList &out) const
+            {
+                run.count = m_between ? 0u : faces;
+                if (faces == 0)
+                    run.sets = 0;
+                const uint32_t bytes = m_between ? 0u : static_cast<uint32_t>(sizeof(FaceRun)) + 16u * (run.sets + run.corners() * faces);
+                StripJob *job = out.store()->add(bytes);
+                StripConstants &c = job->constants;
+                std::memcpy(c.screen, m_screen, sizeof(c.screen));
+                std::memcpy(c.clip, m_clip, sizeof(c.clip));
+                std::memcpy(c.light, m.qword(8), sizeof(c.light));
+                std::memcpy(c.lightColour, m.qword(12), sizeof(c.lightColour));
+                std::memcpy(c.batchColour, m.qword(28), sizeof(c.batchColour));
+                c.fogA = m_fogA, c.fogB = m_fogB;
+                if (!m_between)
+                {
+                    auto *kept = new (job->batch()) FaceRun(run);
+                    std::memcpy(kept->set(run.setsFirst), m.qword(run.setsFirst), 16u * run.sets);
+                }
+                VuPacket &packet = out.add();
+                packet.tagLo = tagWord(m, 31, 0);
+                packet.tagHi = tagWord(m, 31, 2);
+                packet.faces = job;
+                return job;
+            }
+            // How many of a batch's quads have the pass's flags, and whether each of those finds its texture coordinates (four qwords
+            // from its set's place plus `further`) among the ones `run` keeps.
+            static bool facesOf(const VuMemory &m, uint32_t top, int32_t count, int32_t mask, FaceRun &run, uint32_t further, uint32_t &faces)
+            {
+                faces = 0;
+                run.flags &= ~FaceRun::EndsSkipped;
+                for (int32_t i = 0; i < count; ++i)
+                {
+                    const uint32_t q = top + 4u * static_cast<uint32_t>(i);
+                    if ((vi16(m, q + 2, 3) & mask) == 0)
+                    {
+                        run.flags |= i + 1 == count ? static_cast<uint32_t>(FaceRun::EndsSkipped) : 0u;
+                        continue;
+                    }
+                    ++faces;
+                    const uint32_t set = static_cast<uint16_t>(m.word(q + 1, 3));
+                    if (set < run.setsFirst || set + further + 4u > run.setsFirst + run.sets)
+                        return false;
+                }
+                return true;
+            }
+            static FaceRun &runOf(StripJob *job) { return *reinterpret_cast<FaceRun *>(job->batch()); }
+
             static uint64_t tagWord(const VuMemory &m, uint32_t address, int lane)
             {
                 return static_cast<uint64_t>(m.word(address, lane)) | (static_cast<uint64_t>(m.word(address, lane + 1)) << 32);
@@ -127,6 +180,7 @@ namespace mm::render
             Vec4 m_screen[4], m_clip[4];
             float m_fogA = 0, m_fogB = 0;
             bool m_ready = false;
+            bool m_between; // the in-between VIF1's
         };
 
         // The quad passes. Per quad: TEX0 and PRIM, then the corners in strip order 0, 1, 3, 2 with the quad's
@@ -159,7 +213,7 @@ namespace mm::render
         class QuadPass final : public TerrainProgram
         {
         public:
-            explicit QuadPass(const QuadConfig &config) : m_config(config) {}
+            QuadPass(const QuadConfig &config, bool between) : TerrainProgram(between), m_config(config) {}
 
             void run(VuMemory &m, int32_t entry, uint32_t top, uint32_t /*itop*/, VuPacketList &out) override
             {
@@ -207,6 +261,8 @@ namespace mm::render
                 const int32_t count = vi16(m, 31, 0) & 0x7FFF;
                 const int32_t mask = m_config.maskAtSetup ? m_setupMask : vi16(m, 45, 3);
                 const uint32_t prim = static_cast<uint16_t>(m.word(32, 0));
+                if (out.store() != nullptr && putOffBatch(m, top, count, mask, prim, out))
+                    return;
                 VuPacket &packet = out.add();
                 packet.tagLo = tagWord(m, 31, 0);
                 packet.tagHi = tagWord(m, 31, 2);
@@ -276,6 +332,44 @@ namespace mm::render
                 }
             }
 
+            // The quads the pass draws, for the GPU. False when one's texture-coordinate set is not among the pass's.
+            bool putOffBatch(const VuMemory &m, uint32_t top, int32_t count, int32_t mask, uint32_t prim, VuPacketList &out) const
+            {
+                FaceRun run;
+                run.flags = m_config.colour == QuadConfig::Colour::Lit ? static_cast<uint32_t>(FaceRun::Lit) : 0u;
+                std::memcpy(&run.constantColour, m_constant, 4);
+                for (int slot = 0; slot < 4; ++slot)
+                    run.qCorner |= static_cast<uint32_t>(m_config.qCorner[slot]) << (2 * slot);
+                run.setsFirst = 0x21, run.sets = 12;
+                run.tex0High = m.word(29, 1), run.tex0Low = m.word(29, 0);
+                run.flags |= FaceRun::Textures | (m_config.textureFromQuad ? static_cast<uint32_t>(FaceRun::TextureOfFace) : 0u);
+                run.prims[0] = prim;
+                uint32_t faces = 0;
+                if (!facesOf(m, top, count, mask, run, 0, faces))
+                    return false;
+                StripJob *job = putOff(m, run, faces, out);
+                if (m_between)
+                    return true;
+                uint32_t *to = runOf(job).face(0);
+                for (int32_t i = 0; i < count; ++i)
+                {
+                    const uint32_t q = top + 4u * static_cast<uint32_t>(i);
+                    if ((vi16(m, q + 2, 3) & mask) == 0)
+                        continue;
+                    for (uint32_t k = 0; k < 4; ++k, to += 4)
+                    {
+                        std::memcpy(to, m.qword(q + k), 16);
+                        float y = m.real(q + k, 1);
+                        if (m_config.height == QuadConfig::Height::ScaleOffset)
+                            y = y * m.real(46, 0) + m.real(46, 1);
+                        else if (m_config.height == QuadConfig::Height::OffsetAtSetup)
+                            y = y + m_setupOffset;
+                        std::memcpy(to + 1, &y, 4);
+                    }
+                }
+                return true;
+            }
+
             QuadConfig m_config;
             uint8_t m_constant[4] = {};
             int32_t m_setupMask = 0;
@@ -289,6 +383,8 @@ namespace mm::render
         class SidePass final : public TerrainProgram
         {
         public:
+            using TerrainProgram::TerrainProgram;
+
             void run(VuMemory &m, int32_t entry, uint32_t top, uint32_t /*itop*/, VuPacketList &out) override
             {
                 if (entry == 0)
@@ -321,6 +417,8 @@ namespace mm::render
             void batch(VuMemory &m, uint32_t top, VuPacketList &out)
             {
                 const int32_t count = vi16(m, 31, 0) & 0x7FFF;
+                if (out.store() != nullptr && putOffBatch(m, top, count, out))
+                    return;
                 VuPacket &packet = out.add();
                 packet.tagLo = tagWord(m, 31, 0);
                 packet.tagHi = tagWord(m, 31, 2);
@@ -372,6 +470,40 @@ namespace mm::render
                 }
             }
 
+            bool putOffBatch(const VuMemory &m, uint32_t top, int32_t count, VuPacketList &out) const
+            {
+                FaceRun run;
+                run.flags = FaceRun::Triangles | FaceRun::Lit | FaceRun::Textures | FaceRun::TextureOfFace;
+                run.qCorner = 0u | 1u << 2 | 2u << 4;
+                run.heightScale = m_heightScale;
+                run.setsFirst = 0x21, run.sets = 12;
+                run.tex0High = m.word(29, 1);
+                uint32_t faces = 0;
+                for (int32_t i = 0; i < count; ++i)
+                {
+                    const uint32_t t = top + 3u * static_cast<uint32_t>(i);
+                    if (vi16(m, t + 2, 3) == 0)
+                        continue;
+                    ++faces;
+                    const uint32_t set = static_cast<uint16_t>(m.word(t + 1, 3));
+                    if (set < run.setsFirst || set + 3u > run.setsFirst + run.sets)
+                        return false;
+                }
+                StripJob *job = putOff(m, run, faces, out);
+                if (m_between)
+                    return true;
+                uint32_t *to = runOf(job).face(0);
+                for (int32_t i = 0; i < count; ++i)
+                {
+                    const uint32_t t = top + 3u * static_cast<uint32_t>(i);
+                    if (vi16(m, t + 2, 3) == 0)
+                        continue;
+                    for (uint32_t k = 0; k < 3; ++k, to += 4)
+                        std::memcpy(to, m.qword(t + k), 16);
+                }
+                return true;
+            }
+
             float m_heightScale = 0;
         };
 
@@ -383,6 +515,8 @@ namespace mm::render
         class PlacementPass final : public TerrainProgram
         {
         public:
+            using TerrainProgram::TerrainProgram;
+
             void run(VuMemory &m, int32_t entry, uint32_t top, uint32_t /*itop*/, VuPacketList &out) override
             {
                 if (entry == 0)
@@ -482,6 +616,8 @@ namespace mm::render
         class WaterPass final : public TerrainProgram
         {
         public:
+            using TerrainProgram::TerrainProgram;
+
             void run(VuMemory &m, int32_t entry, uint32_t top, uint32_t /*itop*/, VuPacketList &out) override
             {
                 if (entry == 0)
@@ -512,6 +648,37 @@ namespace mm::render
                     const float r = t - std::trunc(t * p.z) * p.w;
                     return vuSin(r + p.y) * a.x + a.y;
                 };
+                if (out.store() != nullptr)
+                {
+                    FaceRun run;
+                    run.flags = FaceRun::Lit;
+                    run.qCorner = 0u | 1u << 2 | 3u << 4 | 2u << 6;
+                    run.setsFirst = 0x21, run.sets = 0x20;
+                    run.strips = 2;
+                    run.prims[0] = prims[0], run.prims[1] = prims[1];
+                    run.setOffset[0] = 1, run.setOffset[1] = 13;
+                    uint32_t faces = 0;
+                    if (facesOf(m, top, count, mask, run, 13, faces))
+                    {
+                        StripJob *job = putOff(m, run, faces, out);
+                        if (m_between)
+                            return;
+                        uint32_t *to = runOf(job).face(0);
+                        for (int32_t i = 0; i < count; ++i)
+                        {
+                            const uint32_t q = top + 4u * static_cast<uint32_t>(i);
+                            if ((vi16(m, q + 2, 3) & mask) == 0)
+                                continue;
+                            const float near = wave(m.real(q, 2)), far = wave(m.real(q + 2, 2));
+                            for (uint32_t k = 0; k < 4; ++k, to += 4)
+                            {
+                                std::memcpy(to, m.qword(q + k), 16);
+                                std::memcpy(to + 1, k < 2 ? &near : &far, 4);
+                            }
+                        }
+                        return;
+                    }
+                }
                 VuPacket &packet = out.add();
                 packet.tagLo = tagWord(m, 31, 0);
                 packet.tagHi = tagWord(m, 31, 2);
@@ -579,6 +746,76 @@ namespace mm::render
         };
     }
 
+    bool faceVertices(const FaceRun &run, uint32_t face, uint32_t strip, const StripConstants &constants, VuVertex *out)
+    {
+        using namespace vumath;
+        const RoundTowardZero rounding;
+        const bool triangle = (run.flags & FaceRun::Triangles) != 0;
+        const uint32_t corners = run.corners();
+        const uint32_t *words = run.face(face);
+        const auto rows = [](const float (&from)[4][4], Vec4 (&to)[4]) { std::memcpy(to, from, sizeof(to)); };
+        Vec4 screen[4], clip[4], c[4], s[4];
+        rows(constants.screen, screen), rows(constants.clip, clip);
+        float q[4], fog[4];
+        uint32_t bits = 0;
+        for (uint32_t k = 0; k < corners; ++k)
+        {
+            std::memcpy(&c[k], words + 4 * k, 16);
+            c[k].w = 1.0f;
+            const Vec4 t = vumath::transform(c[k], screen);
+            q[k] = 1.0f / t.w;
+            s[k] = {t.x * q[k], t.y * q[k], t.z * q[k], t.w * q[k]};
+            fog[k] = std::max(std::min(constants.fogA + constants.fogB * q[k], 255.0f), 0.0f);
+            bits |= clipBits(vumath::transform(c[k], clip));
+        }
+        const uint32_t set = (words[4 + 3] & 0xFFFFu) + run.setOffset[strip];
+        const auto colour = [&](const Vec4 &a, const Vec4 &b, uint8_t *rgba) { // of the face whose sides these are
+            const Vec4 n = normalized(cross(a, b));
+            Vec4 terms;
+            for (int i = 0; i < 4; ++i)
+                terms[i] = std::max((constants.light[0][i] * n.x + constants.light[1][i] * n.y) + constants.light[2][i] * n.z, 0.0f);
+            for (int i = 0; i < 4; ++i)
+            {
+                const float (&l)[4][4] = constants.lightColour;
+                const float sum = ((l[0][i] * terms.x + l[1][i] * terms.y) + l[2][i] * terms.z) + l[3][i];
+                rgba[i] = toByte(std::min(constants.batchColour[i] * sum, 255.0f));
+            }
+        };
+        uint8_t near[4], far[4];
+        std::memcpy(near, &run.constantColour, 4);
+        std::memcpy(far, &run.constantColour, 4);
+        if ((run.flags & FaceRun::Lit) != 0)
+        {
+            colour(c[0] - c[1], (triangle ? c[2] : c[3]) - c[0], near);
+            if (!triangle)
+                colour(c[3] - c[1], c[2] - c[1], far);
+        }
+        for (uint32_t slot = 0; slot < corners; ++slot)
+        {
+            const uint32_t k = triangle || slot < 2 ? slot : 5u - slot; // a quad's go out 0, 1, 3, 2
+            const float w = q[(run.qCorner >> (2 * slot)) & 3u];
+            float st[3];
+            std::memcpy(st, run.set(set + slot), sizeof(st));
+            VuVertex &v = out[slot];
+            v = VuVertex{};
+            v.x = s[k].x, v.y = s[k].y, v.z = s[k].z, v.fog = fog[k];
+            v.s = st[0] * w;
+            v.t = triangle ? (c[k].y * run.heightScale) * w : st[1] * w;
+            v.q = st[2] * w;
+            std::memcpy(v.rgba, triangle || slot < 2 ? near : far, 4);
+        }
+        bool drawn = bits == 0;
+        if (triangle)
+        {
+            const float e0x = s[0].x - s[1].x, e0y = s[0].y - s[1].y, e1x = s[0].x - s[2].x, e1y = s[0].y - s[2].y;
+            drawn = drawn && !(e0x * e1y - e1x * e0y < 0.0f);
+        }
+        if (!drawn)
+            for (uint32_t slot = 2; slot < corners; ++slot)
+                out[slot].adc = true, out[slot].fog = 0.0f;
+        return drawn;
+    }
+
     VuProgram *nativeTerrainProgram(uint32_t uploadPacket, int set)
     {
         using Colour = QuadConfig::Colour;
@@ -586,16 +823,20 @@ namespace mm::render
         // one of each per set (render_vu1.h nativeProgram)
         struct Programs
         {
-            QuadPass ground{QuadConfig{true, Colour::Lit, false, Height::Kept}};
-            QuadPass bottom{QuadConfig{false, Colour::Lit, false, Height::ScaleOffset}};
-            QuadPass roads{QuadConfig{false, Colour::Scale, false, Height::Kept}};
-            QuadPass rainGround{QuadConfig{false, Colour::ScaleAmbient, false, Height::Kept, {0, 2, 3, 3}}};
-            QuadPass snowGround{QuadConfig{false, Colour::Scale, true, Height::OffsetAtSetup}};
+            explicit Programs(bool between)
+                : ground(QuadConfig{true, Colour::Lit, false, Height::Kept}, between),
+                  bottom(QuadConfig{false, Colour::Lit, false, Height::ScaleOffset}, between),
+                  roads(QuadConfig{false, Colour::Scale, false, Height::Kept}, between),
+                  rainGround(QuadConfig{false, Colour::ScaleAmbient, false, Height::Kept, {0, 2, 3, 3}}, between),
+                  snowGround(QuadConfig{false, Colour::Scale, true, Height::OffsetAtSetup}, between), sides(between), water(between), placement(between)
+            {
+            }
+            QuadPass ground, bottom, roads, rainGround, snowGround;
             SidePass sides;
             WaterPass water;
             PlacementPass placement;
         };
-        static Programs s_sets[2];
+        static Programs s_sets[2] = {Programs(false), Programs(true)};
         Programs &s = s_sets[set != 0 ? 1 : 0];
         switch (uploadPacket)
         {
