@@ -2889,10 +2889,16 @@ namespace mm::render
                 }
                 return true;
             };
+            // The frames are drawn in a command buffer of their own, sent off before anything else goes into the host's. A busy frame
+            // takes thousands of texture bindings, and SDL's Direct3D 12 backend moves to new descriptor heaps (2048 samplers each)
+            // only once the old one is full, not when what is bound next no longer fits: SMAA, which binds two and three at once,
+            // then wrote past its end and the driver crashed.
+            SDL_GPUCommandBuffer *const own = gpu && (!now.empty() || !frames.empty()) ? SDL_AcquireGPUCommandBuffer(r.device) : nullptr;
+            SDL_GPUCommandBuffer *const scene = own != nullptr ? own : commands;
             if (gpu)
             {
                 if (!now.empty())
-                    recordShot(r, commands, now);
+                    recordShot(r, scene, now);
                 if (frames.empty())
                     gpu = targetsFor(r.current);
                 // MMPC_HIGH_REFRESH: in-between pictures on a display of 90 Hz or more (at 60 the frames come one a refresh)
@@ -2918,9 +2924,11 @@ namespace mm::render
                     gpu = targetsFor(r.current);
                     if (!gpu)
                         break;
-                    updateNative(r, commands, newTextures);
+                    updateNative(r, scene, newTextures);
                 }
             }
+            if (own != nullptr)
+                SDL_SubmitGPUCommandBuffer(own);
             // the picture this present shows: a new frame's in-between picture (then the frame itself next time), or the frame
             r.showingBetween = false;
             if (gpu && !frames.empty())
