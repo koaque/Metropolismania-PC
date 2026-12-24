@@ -450,7 +450,9 @@ namespace mm
             {
                 const float up = -static_cast<float>(wanted->y), back = static_cast<float>(wanted->z);
                 const float reach = std::sqrt(up * up + back * back);
-                const float angle = std::clamp(std::atan2(up, back) + pitch, 0.087f, 1.536f);
+                const float level = std::atan2(up, back);
+                const float angle = std::clamp(level + pitch, port::enhance::kLowestLook, port::enhance::kHighestLook);
+                port::enhance::mousePitchWas(angle - level);
                 wanted->y = ps2f(-reach * std::sin(angle));
                 wanted->z = ps2f(reach * std::cos(angle));
             }
@@ -646,6 +648,18 @@ namespace mm
         moveEye(base, city, zoom, wanted, playerMatrix[3].y, distance);
         moveTarget(base, city, zoom, position, turn, ahead);
         Camera_UpdateMatrices(cam);
+        if (port::enhance::highRefresh()) // enhancement: for the pictures between two frames, turned by the mouse's newest movement
+        {
+            port::enhance::Look look;
+            const auto keep = [](float (&to)[3], const Vec4 &from) { to[0] = static_cast<float>(from.x), to[1] = static_cast<float>(from.y), to[2] = static_cast<float>(from.z); };
+            keep(look.eye, base.eye);
+            keep(look.target, base.target);
+            keep(look.player, *position);
+            look.swings = zoom != 0;
+            look.highest = static_cast<float>(levels[3].y);
+            look.lowest = static_cast<float>(eyeGround);
+            port::enhance::noteLook(look);
+        }
 
         setFog(cam, city, levels);
         CityCamera_UpdateTimeOfDay(camera, city);

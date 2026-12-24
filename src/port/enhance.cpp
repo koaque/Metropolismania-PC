@@ -6,6 +6,7 @@
 #include "runtime/ps2_host.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -105,6 +106,8 @@ namespace port::enhance
         static const bool on = widescreen() != 1.0f || viewDistance() != 1.0f;
         return on;
     }
+
+    bool extrasNow() { return extrasOn() || lookMarginX() > 0.0f; }
 
     namespace
     {
@@ -266,6 +269,11 @@ namespace port::enhance
             float wheelLeft = 0.0f; // wheel movement short of a step
             bool captured = false;
             bool walked = false; // mouseFrame ran since the last frame list went out (mouseEndFrame)
+            bool looking = false, turned = false; // the mouse looks around this frame, and the player's turn was asked for
+            ps2x::host::MouseTravel travel;       // the mouse's way when it was last taken
+            float pitchStep = 0.0f;
+            double scriptYaw = 0.0, scriptPitch = 0.0; // a script's way so far, in radians
+            float marginX = 0.0f, marginY = 0.0f;
         };
 
         MouseFrame &mouse()
@@ -319,15 +327,149 @@ namespace port::enhance
 
     bool mouseScripted() { return mouseScript().on; }
 
+    namespace
+    {
+        // "<number>[:<number>]", in degrees, as radians; false when unset.
+        bool anglesFrom(const char *name, double &yaw, double &pitch)
+        {
+            const char *value = std::getenv(name);
+            if (value == nullptr || value[0] == '\0')
+                return false;
+            constexpr double kRadians = 3.14159265358979 / 180.0;
+            const char *colon = std::strchr(value, ':');
+            yaw = std::atof(value) * kRadians;
+            pitch = colon != nullptr ? std::atof(colon + 1) * kRadians : 0.0;
+            return true;
+        }
+
+        struct Angles
+        {
+            bool on = false;
+            double yaw = 0.0, pitch = 0.0;
+        };
+        const Angles &mouseSpin()
+        {
+            static const Angles spin = [] {
+                Angles a;
+                a.on = anglesFrom("MMPC_MOUSE_SPIN", a.yaw, a.pitch);
+                return a;
+            }();
+            return spin;
+        }
+        const Angles &mouseLate()
+        {
+            static const Angles late = [] {
+                Angles a;
+                a.on = anglesFrom("MMPC_MOUSE_LATE", a.yaw, a.pitch);
+                return a;
+            }();
+            return late;
+        }
+
+        float radiansPerPixel() { return kRadiansPerPixel * mouseSettings().sensitivity; }
+
+        // The part of the mouse's way that looks around: all of it, or what it went with the right button held.
+        ps2x::host::MouseTravel travelNow()
+        {
+            if (const Angles &spin = mouseSpin(); spin.on)
+            {
+                static const auto start = std::chrono::steady_clock::now();
+                const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+                ps2x::host::MouseTravel t;
+                t.x = t.heldX = spin.yaw * seconds / radiansPerPixel();
+                t.y = t.heldY = spin.pitch * seconds / radiansPerPixel() * (mouseSettings().invert ? -1.0 : 1.0);
+                return t;
+            }
+            return ps2x::host::mouseTravel();
+        }
+        double lookX(const ps2x::host::MouseTravel &t) { return mouseSettings().mode == MouseMode::Always ? t.x : t.heldX; }
+        double lookY(const ps2x::host::MouseTravel &t)
+        {
+            return (mouseSettings().mode == MouseMode::Always ? t.y : t.heldY) * (mouseSettings().invert ? -1.0 : 1.0);
+        }
+
+        // The scripted way, for the pictures (window thread).
+        std::atomic<double> s_scriptYaw{0.0}, s_scriptPitch{0.0};
+
+        // As the frames' list goes: the camera of the frame being made, and the one of the list before.
+        Look s_look, s_lookBefore;
+        bool s_lookNoted = false, s_lookBeforeKnown = false;
+
+        // The margin a frame gets: the mouse is up to three and a half frames ahead of the picture shown, and may be starting off.
+        float marginFor(float step, float least)
+        {
+            constexpr float kFramesAhead = 3.5f, kMost = 0.27f; // 15.5 degrees
+            return std::min(least + kFramesAhead * std::fabs(step), kMost);
+        }
+    }
+
+    void noteLook(const Look &camera)
+    {
+        const MouseFrame &m = mouse();
+        s_look = camera;
+        s_look.known = true;
+        s_look.on = m.looking && highRefresh();
+        s_look.turns = m.turned;
+        s_look.yaw = mouseScript().on ? m.scriptYaw : lookX(m.travel) * radiansPerPixel();
+        s_look.pitch = mouseScript().on ? m.scriptPitch : lookY(m.travel) * radiansPerPixel();
+        s_look.yawStep = m.turn;
+        s_look.pitchStep = m.pitchStep;
+        s_look.marginX = m.marginX;
+        s_look.marginY = m.marginY;
+        s_lookNoted = true;
+    }
+
+    bool takeLook(Look &before, Look &now)
+    {
+        const bool noted = std::exchange(s_lookNoted, false);
+        if (noted)
+        {
+            now = before = s_look;
+            if (s_lookBeforeKnown)
+                before = s_lookBefore;
+            // the mouse's way is taken as this frame has it: what it did while nobody walked was dropped
+            before.yaw = now.yaw - now.yawStep;
+            before.pitch = now.pitch - now.pitchStep;
+            s_lookBefore = now;
+        }
+        s_lookBeforeKnown = noted;
+        return noted;
+    }
+
+    static Label s_label;
+    void noteLabel(const Label &label) { s_label = label; }
+    Label takeLabel() { return std::exchange(s_label, {}); }
+
+    void lookTravel(double &yaw, double &pitch)
+    {
+        if (mouseScript().on)
+        {
+            yaw = s_scriptYaw.load(std::memory_order_relaxed);
+            pitch = s_scriptPitch.load(std::memory_order_relaxed);
+            return;
+        }
+        const ps2x::host::MouseTravel t = travelNow();
+        yaw = lookX(t) * radiansPerPixel();
+        pitch = lookY(t) * radiansPerPixel();
+    }
+
+    float lookMarginX() { return mouse().marginX; }
+    float lookMarginY() { return mouse().marginY; }
+
+    void mousePitchWas(float pitch) { mouse().pitch = pitch; }
+
     void mouseFrame()
     {
         const MouseSettings &s = mouseSettings();
         MouseFrame &m = mouse();
-        m.turn = 0.0f;
+        m.turn = m.pitchStep = 0.0f;
         m.zoom = 0;
         m.walked = true;
+        m.looking = m.turned = false;
+        m.marginX = m.marginY = 0.0f;
         MouseScript &script = mouseScript();
-        if (s.mode == MouseMode::Off || (ps2x::host::headless() && !script.on))
+        const bool spinning = mouseSpin().on;
+        if (s.mode == MouseMode::Off || (ps2x::host::headless() && !script.on && !spinning))
             return;
         ps2x::host::MouseState state;
         if (script.on)
@@ -338,13 +480,28 @@ namespace port::enhance
             ++script.frame;
         }
         else
-            state = ps2x::host::takeMouse();
-        const bool looking = state.focused && (s.mode == MouseMode::Always || (state.buttons & kRightButton) != 0);
-        if (looking != m.captured)
         {
-            m.captured = looking;
-            if (!script.on)
-                ps2x::host::setMouseCaptured(looking);
+            state = ps2x::host::takeMouse();
+            if (spinning)
+            {
+                state = {};
+                state.travel = travelNow();
+                state.buttons = kRightButton;
+                state.focused = true;
+            }
+            // what counts is the part of the way that looks around
+            state.dx = static_cast<float>(lookX(state.travel) - lookX(m.travel));
+            state.dy = static_cast<float>(lookY(state.travel) - lookY(m.travel)) * (s.invert ? -1.0f : 1.0f);
+            m.travel = state.travel;
+        }
+        // held: the button let go a moment ago, what the mouse did before that still counts
+        const bool held = s.mode == MouseMode::Always || (state.buttons & kRightButton) != 0;
+        const bool looking = state.focused && (held || (!script.on && m.captured && (state.dx != 0.0f || state.dy != 0.0f)));
+        if ((state.focused && held) != m.captured)
+        {
+            m.captured = state.focused && held;
+            if (!script.on && !spinning)
+                ps2x::host::setMouseCaptured(m.captured);
         }
         if (state.focused)
         {
@@ -366,8 +523,26 @@ namespace port::enhance
             m.turn = state.dx * k;
             // Heights grow downwards in the game, but the angle here is the eye's height over the player: mouse up (dy below
             // 0) raises the view (lowers the eye) unless inverted, as most third-person games do.
-            m.pitch += (s.invert ? -state.dy : state.dy) * k;
-            m.pitch = std::clamp(m.pitch, -1.6f, 1.6f);
+            m.pitchStep = (s.invert ? -state.dy : state.dy) * k;
+            m.pitch = std::clamp(m.pitch + m.pitchStep, -1.6f, 1.6f);
+            m.looking = true;
+            if (highRefresh())
+            {
+                m.marginX = marginFor(m.turn, 0.07f); // 4 degrees and 2 at rest
+                m.marginY = marginFor(m.pitchStep, 0.035f);
+            }
+            if (script.on)
+            {
+                m.scriptYaw += m.turn;
+                m.scriptPitch += m.pitchStep;
+                s_scriptYaw.store(m.scriptYaw + mouseLate().yaw, std::memory_order_relaxed);
+                s_scriptPitch.store(m.scriptPitch + mouseLate().pitch, std::memory_order_relaxed);
+                if (mouseLate().on)
+                {
+                    m.marginX = std::max(m.marginX, static_cast<float>(std::fabs(mouseLate().yaw)));
+                    m.marginY = std::max(m.marginY, static_cast<float>(std::fabs(mouseLate().pitch)));
+                }
+            }
         }
         if (script.on && (state.dx != 0.0f || state.dy != 0.0f || state.wheel != 0.0f))
             std::cerr << "[mm] mouse frame " << script.frame - 1 << ": " << (looking ? "looking" : "not looking") << ", turn " << m.turn
@@ -379,6 +554,8 @@ namespace port::enhance
         MouseFrame &m = mouse();
         const bool walked = m.walked;
         m.walked = false;
+        if (!walked)
+            m.looking = false, m.marginX = m.marginY = 0.0f;
         m.turn = 0.0f; // the frame's share is used up: a frame without mouseFrame (a menu) has none
         m.zoom = 0;
         const MouseSettings &s = mouseSettings();
@@ -386,7 +563,7 @@ namespace port::enhance
             return;
         // No walking that frame (a menu, a talk, a load): what the mouse did meanwhile is let go, not turned or zoomed later,
         // and the pointer is free again until the player walks.
-        (void)ps2x::host::takeMouse();
+        m.travel = ps2x::host::takeMouse().travel;
         m.wheelLeft = 0.0f;
         if (m.captured)
         {
@@ -395,7 +572,11 @@ namespace port::enhance
         }
     }
 
-    float mouseTurn() { return mouse().turn; }
+    float mouseTurn()
+    {
+        mouse().turned = true;
+        return mouse().turn;
+    }
 
     float mousePitch() { return mouse().pitch; }
 

@@ -49,7 +49,7 @@ namespace mm::render
     bool DrawState::operator==(const DrawState &o) const
     {
         return topology == o.topology && textured == o.textured && tfx == o.tfx && tcc == o.tcc && linear == o.linear &&
-               wms == o.wms && wmt == o.wmt && snap == o.snap && hud == o.hud && std::memcmp(region, o.region, sizeof(region)) == 0 &&
+               wms == o.wms && wmt == o.wmt && snap == o.snap && hud == o.hud && late == o.late && std::memcmp(region, o.region, sizeof(region)) == 0 &&
                blend == o.blend && fixAlpha == o.fixAlpha && alphaTest == o.alphaTest &&
                alphaRef == o.alphaRef && alphaFail == o.alphaFail && depthTest == o.depthTest && depthWrite == o.depthWrite &&
                colorWrite == o.colorWrite && fog == o.fog && fogColor == o.fogColor && texture == o.texture &&
@@ -1453,6 +1453,20 @@ namespace mm::render
                 state.hud = minX <= 0.5f && maxX >= 639.5f ? 0 : 1; // across the whole width: a background, a fade, the Z clear
             }
         }
+        if (m_between) // the world: as the camera has it between the frames (render_look.h)
+        {
+            if (m_sky)
+                state.late = LateSky;
+            else if (m_label)
+                state.late = LateLabel;
+            else if (m_fromVu && m_span == 0)
+            {
+                state.late = m_player ? LatePlayer : LateWorld;
+                const int ctx = static_cast<int>((((m_prmodecont & 1) ? m_prim : m_prmode) >> 9) & 1);
+                m_frame.look.offset[0] = offsetX(ctx);
+                m_frame.look.offset[1] = offsetY(ctx);
+            }
+        }
         if (m_tintExtras) // MMPC_EXTRAS_DEBUG: flat magenta, shown whatever the depth and alpha tests would say
             state.depthTest = 1, state.alphaTest = 1, state.textured = 0, state.fog = 0, state.blend = 0;
         return !(state.colorWrite == 0 && state.depthWrite == 0);
@@ -1657,13 +1671,14 @@ namespace mm::render
         for (size_t at = 0; at < frame.batches.size(); ++at)
         {
             Batch b = frame.batches[at];
+            b.state.late = 0; // not in the hash: nothing of the frame itself goes by it
             if (s_noHud)
             {
                 b.state.hud = 0;
                 for (; at + 1 < frame.batches.size() && frame.batches[at + 1].first == b.first + b.count; ++at)
                 {
                     DrawState next = frame.batches[at + 1].state;
-                    next.hud = 0;
+                    next.hud = next.late = 0;
                     if (!(next == b.state))
                         break;
                     b.count += frame.batches[at + 1].count;
@@ -1814,6 +1829,7 @@ namespace mm::render
         m_frame = Frame{};
         m_frame.number = out.number + 1;
         m_span = 0;
+        m_sky = m_label = false;
         m_tintExtras = false;
         m_lastStateValid = false; // the frame buffers drawn into changed
         return out;

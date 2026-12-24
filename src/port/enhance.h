@@ -20,7 +20,9 @@ namespace port::enhance
     // moves the fog out by the same factor.
     float viewDistance();
     // Whether the extras pass runs (widescreen or a longer view distance): the city then records its own visible tiles.
+    // extrasNow: or only for now, since the mouse looks around (lookMargin).
     bool extrasOn();
+    bool extrasNow();
     // MMPC_FRAME_RATE (settings frame_rate): how many pictures a second are shown. The game runs at 59.94 whatever it says; the
     // native renderer draws the pictures between two of its frames, with the camera, the people and the vehicles on their way
     // from one to the other, from what the game sent (its logic is untouched). `auto` by the display, a number (up to 300), or
@@ -63,7 +65,49 @@ namespace port::enhance
     // MMPC_MOUSE_SCRIPT=<file>, for tests: the mouse read from a script instead of the window (headless runs too). Each line
     // `frame dx dy wheel buttons` is one city frame's movement (frames counted by mouseFrame from 0; frames with no line have
     // none); the window counts as focused and nothing is captured. The camera logs the eye's angle while one runs.
+    // Two more for tests: MMPC_MOUSE_SPIN=<degrees a second>[:<up and down>], a mouse that goes at that speed by the clock, and
+    // MMPC_MOUSE_LATE=<degrees>[:<up and down>], with a script: every picture turned by that much on top of its frame.
     bool mouseScripted();
+
+    // Mouse look at the rate of the pictures (highRefresh). The game takes the mouse 59.94 times a second and what it makes of it is
+    // shown two to three frames later. The pictures between its frames are therefore turned, as they are drawn, by what the mouse
+    // did since (render_look.h): the city turns about the player, or the eye swings over them, just as the game is about to
+    // have it. For that each city frame leaves its camera here, with how far the mouse had gone when the game took it.
+    struct Look
+    {
+        bool known = false;  // the city was on
+        bool on = false;     // the mouse looks around
+        bool turns = false;  // and the player turned with it this frame (they do not while Circle is held, say)
+        bool swings = false; // and the eye goes up and down with it (not at the nearest zoom level)
+        float eye[3] = {}, target[3] = {}, player[3] = {};
+        float highest = 0.0f, lowest = 0.0f; // the eye's bounds (heights grow downwards: highest is the smaller)
+        double yaw = 0.0, pitch = 0.0;       // the mouse's way so far, in radians, as the game has taken it
+        double yawStep = 0.0, pitchStep = 0.0; // of it, this frame's
+        float marginX = 0.0f, marginY = 0.0f;  // how far beyond the screen's edge the city was drawn for it, in radians
+    };
+    // The camera of the city frame being made (CityCamera_Update), and at its list's transfer that one with the one of the list
+    // before: false when the frame has none. Game thread.
+    void noteLook(const Look &camera);
+    // The place in the city that the cursor's name and arrow (Span::Label) stand at, and where the game put it on the screen (GS
+    // pixels and field lines, 2048 in the middle).
+    struct Label
+    {
+        bool on = false;
+        float place[3] = {}, x = 0.0f, y = 0.0f;
+    };
+    void noteLabel(const Label &label);
+    Label takeLabel();
+    bool takeLook(Look &before, Look &now);
+    // The mouse's way up to this moment, to compare with a Look's (any thread).
+    void lookTravel(double &yaw, double &pitch);
+    // How much farther to each side, and up and down, this frame's city is drawn (radians): a few degrees while the mouse looks,
+    // more the faster it goes, 0 otherwise.
+    float lookMarginX();
+    float lookMarginY();
+    // The bounds of the height angle over the player that the mouse can bring the eye to.
+    inline constexpr float kLowestLook = 0.087f, kHighestLook = 1.536f;
+    // The height angle that the pitch asked for came to: the mouse has no way to go back over beyond a bound.
+    void mousePitchWas(float pitch);
 
     // Counts the city frames drawn with the wider view (the native renderer shows a frame wide when this moved since the
     // frame before).
@@ -76,6 +120,8 @@ namespace port::enhance
         Backdrop = 2, // a HUD piece that covers the 4:3 screen (a menu's frame): the same, its edges out to the wide edges
         WorldCamera = 3, // the world camera's packet: its screen and clip matrices, narrowed as they reach VU1
         Extras = 4,      // the renderer's own mark where the extras pass's batches are spliced in (MMPC_EXTRAS_DEBUG)
+        Label = 6,       // the cursor's name and arrow: HUD, but at a place in the city, so they go with it between frames
+        Sky = 5,         // the city's sky (2D), up to its world camera: it goes with the camera between frames as well
     };
 
     // Marks the current end of the frame list (the next DMA tag the game appends) as the start of `span`, until the next

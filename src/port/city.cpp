@@ -550,6 +550,7 @@ namespace mm
             if (port::enhance::widescreen() != 1.0f) // enhancement: this frame is drawn with the wider view (enhance.h)
                 port::enhance::wideFrames().fetch_add(1, std::memory_order_relaxed);
             DmaList_QueueClearZ();
+            port::enhance::markFrameList(port::enhance::Span::Sky);
             Sky_Draw(city->cityCamera);
             // enhancement (MMPC_WIDESCREEN): the renderer takes in the wider view through this camera's upload (enhance.h)
             port::enhance::markFrameList(port::enhance::Span::WorldCamera);
@@ -594,7 +595,7 @@ namespace mm
         void drawInterface(GuestPtr<CityScene> city)
         {
             port::enhance::markFrameList(port::enhance::Span::Hud); // enhancement (MMPC_WIDESCREEN): the HUD starts here
-            if (port::enhance::extrasOn()) // enhancement: the extras pass draws the rest of a wider or longer view (extras.cpp)
+            if (port::enhance::extrasNow()) // enhancement: the extras pass draws the rest of a wider or longer view (extras.cpp)
                 port::enhance::noteCityWorld(city.address);
             Packet_Draw(ptrTo(city->camera->packet));
             DmaList_QueueClearZ();

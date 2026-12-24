@@ -433,9 +433,9 @@ or longer view adds is drawn by the extras pass (`src/port/extras.cpp`), with th
 ## Any frame rate
 
 `frame_rate` (`MMPC_FRAME_RATE`) is how many pictures a second are shown: `60`, the game's own frames; a number up to 300; or `auto`, by
-the display. The game itself runs at 59.94 whatever it says and is not touched. The pictures between two of its frames show the camera,
+the display (the default). The game itself runs at 59.94 whatever it says and is not touched. The pictures between two of its frames show the camera,
 the people, the vehicles, the player, the park rides, the water, the rain and the snow on their way from one to the other. (v1.0 had
-`high_refresh`, one picture halfway between two frames; `high_refresh = on` still works, as `auto`.)
+`high_refresh`, one picture halfway between two frames; it counts as `auto` now.)
 
 **When.** The window loop presents on a clock of its own (`ps2x::host::setPresentInterval`, `patches/0181`), not at the game's vertical
 blanks; it still takes the host's input at each of them, when the game reads its pad. Every frame carries the vertical blank it was made
@@ -470,10 +470,32 @@ game's own frames alone, and the work for the others rests. On a 144 Hz FreeSync
   has one copy. The rain's splashes change picture every two frames, as on the PS2.
 * So every vertex has two places: the frame's, and where it was a frame before (`Frame::betweenVertices`, one for each vertex, so the same
   batches draw both). Which triangles draw is the frame's to say: the buildings' clipping mode cuts by the frame's camera in both runs
-  (`VuProgram::decideBy`). What is not from a world program (the HUD, the sky, movies) stays where the frame has it.
+  (`VuProgram::decideBy`). What is not from a world program (the HUD, movies) stays where the frame has it, but for the sky and the
+  cursor's name (below).
 * The vertex shader blends the two for each picture (`render_draw.hlsl`), so a frame's geometry is made once and drawn as often as
   pictures are shown. A point moves in a straight line before the divide by its depth, so the divided positions are weighed by it: a picture at the
   frame's moment is the frame to the bit, and one at the frame before's is that frame.
+
+**Mouse look.** The game takes the mouse 59.94 times a second and shows what it made of it two to three frames later. So while the mouse looks
+around, each picture is also turned by what the mouse did since (`LateLook`, `render_look.h`), read right before it is drawn
+(`ps2x::host::pollMouse`, `patches/0183`):
+
+* `CityCamera_Update` leaves the frame's eye, target and player, and how far the mouse had gone when the game took it
+  (`port::enhance::Look`). The rest of the mouse's way turns the camera about the player, or swings the eye over them within the game's own bounds.
+* A vertex still holds its place before the divide (its Q is 1 / w), so the new camera is one matrix on it in the vertex shader. The player
+  turns with the camera, so their parts get the swing alone. What comes to lie behind the camera is not drawn.
+* The sky is a flat picture that the game slides along with the camera's direction, so it slides on, between any two frames as well. The name and the
+  arrow at what the player points at are HUD, but go with their place in the city, by whole pixels of the picture.
+* The game picks its scenery 1 to 3 degrees past the screen's edge. While the mouse looks around, the extras pass draws more: 4 degrees to each side
+  and 2 up and down at rest, up to 15 the faster it goes. A picture is never turned beyond that, so its edges are always there.
+  It takes 0.7 to 1 ms of the game thread (4:3, view distance 1).
+
+Tests: `MMPC_MOUSE_LATE=<degrees>[:<up and down>]` with `MMPC_MOUSE_SCRIPT` turns every picture by that much, and `MMPC_MOUSE_SPIN=<degrees a
+second>[:<up and down>]` is a mouse that goes at that speed. 2026-12-24: a picture turned by 4 degrees, or tilted by 3, against the one the game
+itself makes after such a turn: 94 to 99.5% of the pixels the same (the rest: people who walked on, the name, rain), at every zoom level, in clear weather, rain and
+snow, on Direct3D 12 and Vulkan. At 90 degrees a second and 141 pictures the camera is on average 3.4 degrees (37 ms) farther along than
+without it, and off an even turn by 0.003 to 0.04 degrees (0.03 to 0.06 without). The game's memory is the same with the pictures
+turned or not (20 of 20 snapshots, but for the clock in a save folder's date).
 
 **Drawing.** A picture between two frames goes into targets of its own, reading as previous frame what the frame reads. The frame's own
 picture is drawn only when something needs it: a present that shows it, a shot, or a next frame that reads it or draws over what was
@@ -490,7 +512,8 @@ hold one up. A frame in which nothing moved gets no pictures of its own.
 | `auto`, 16:9, MSAA 4, SMAA, on the display that follows | 141 | 138 | 129 |
 | `300` | 300 | 274 | 235 |
 
-The game's own rate stayed at 59.2 or more in all of them. A picture is about 27 to 30 ms behind the game.
+The game's own rate stayed at 59.2 or more in all of them. A picture is about 27 to 30 ms behind the game. With the mouse turning all the time
+(2026-12-24) the second row became 146 on average and 123 at the slowest, against 148 and 132 without it the same day, and at the default settings it was 150 and 145.
 
 **Checked** (2026-12-22):
 

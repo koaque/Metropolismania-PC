@@ -762,7 +762,7 @@ namespace mm
         }
         // Enhancements (widescreen, view distance) leave this walk as the original's, so the game's logic stays the PS2's:
         // they record its tiles here, and the extras pass draws the rest of the wider or longer view (extras.cpp).
-        const bool record = port::enhance::extrasOn();
+        const bool record = port::enhance::extrasNow();
         if (record)
             port::enhance::clearPs2Tiles();
         Math_ProjectionMatrix(projection.as<ps2f>(), screen.as<ps2f>(), 768.0f, 0.1f, farDistance);

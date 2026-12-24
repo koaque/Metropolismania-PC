@@ -34,6 +34,11 @@ cbuffer VertexParams : register(b0, space1)
     float XOffset;
     float Extend;
     float Moment; // of the picture, between the frame before (0) and the frame (1)
+    // The camera turned by the mouse's newest movement (render_look.h)
+    float Late;    // 0 not, 1 by the matrix, 2 the sky: by the shifts
+    float ShiftS, ShiftY;
+    float YOffset; // y in the frame -> y on the target, as XOffset
+    float4 TurnX, TurnY, TurnZ, TurnW;
 };
 
 VSOutput VSMain(VSInput input)
@@ -57,12 +62,33 @@ VSOutput VSMain(VSInput input)
         output.color += (input.colorBefore - input.color) * (1.0 - Moment);
         output.fog += (input.fogBefore - input.fog) * (1.0 - Moment);
     }
+    if (Late == 1.0)
+    {
+        // back to before the divide by w (Q is 1 / w), and through the matrix; what comes to lie behind the camera is not drawn (the
+        // corner far off with w below 0 is cut away to nothing)
+        const float4 place = float4(position, depth, 1.0) / output.stq.z;
+        const float w = dot(TurnW, place);
+        if (!(w > 0.05))
+        {
+            output.position = float4(0.0, 0.0, 0.0, -1.0e6);
+            return output;
+        }
+        position = float2(dot(TurnX, place), dot(TurnY, place)) / w;
+        depth = max(dot(TurnZ, place) / w, 0.0);
+        output.stq *= 1.0 / (w * output.stq.z);
+    }
+    else if (Late == 2.0)
+    {
+        output.stq.x += ShiftS;
+        if (position.y < 447.5) // the lower band reaches the bottom all the same
+            position.y += ShiftY;
+    }
     float x = position.x * XScale + XOffset;
     if (Extend != 0.0 && position.x <= 0.5)
         x = min(x, 0.0);
     else if (Extend != 0.0 && position.x >= 639.5)
         x = max(x, 640.0);
-    output.position = float4(x / 320.0 - 1.0, 1.0 - position.y / 224.0, depth, 1.0);
+    output.position = float4(x / 320.0 - 1.0, 1.0 - (position.y + YOffset) / 224.0, depth, 1.0);
     return output;
 }
 
@@ -81,7 +107,7 @@ cbuffer DrawParams : register(b0, space3)
     float Scale;     // render target pixels per frame pixel, down
     float4 FogColor; // FOGCOL / 255
     uint4 Region;    // CLAMP's MINU, MAXU, MINV, MAXV
-    float4 SnapX;    // across: render target pixels per frame pixel of this draw, and where its frame x 0 lies on the target
+    float4 SnapX;    // across: render target pixels per frame pixel of this draw, and where its frame x 0 and y 0 lie on the target
     uint4 TexRect;   // the texture's corner in the bound texture (a cell of an atlas page) and its size
     uint4 Mip;       // anisotropic filtering: the most samples (1: off) and the texture's mip levels
 };
@@ -200,7 +226,7 @@ float4 PSMain(VSOutput input) : SV_Target0
     const bool smooth = filter2d == 1u && (Flags & 8u) != 0u;
     {
         const float2 pos = input.position.xy;
-        const float2 step = float2(SnapX.x, Scale), origin = float2(SnapX.y, 0.0);
+        const float2 step = float2(SnapX.x, Scale), origin = float2(SnapX.y, SnapX.z);
         const float2 cell = floor((pos - origin) / step) * step + origin; // the 1x pixel's GS sample point
         const bool snapX = (Flags & 16u) != 0u && !smooth, snapY = (Flags & 32u) != 0u && !smooth;
         const float2 shift = float2(snapX ? cell.x - pos.x : -0.5 * step.x, snapY ? cell.y - pos.y : -0.5 * step.y);

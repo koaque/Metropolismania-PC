@@ -296,11 +296,12 @@ namespace mm::render
     {
     public:
         VuPacketList() = default;
-        VuPacketList(VuPacketList &&o) noexcept : m_packets(std::move(o.m_packets)), m_used(std::exchange(o.m_used, 0)) {}
+        VuPacketList(VuPacketList &&o) noexcept : m_packets(std::move(o.m_packets)), m_used(std::exchange(o.m_used, 0)), m_player(o.m_player) {}
         VuPacketList &operator=(VuPacketList &&o) noexcept
         {
             m_packets = std::move(o.m_packets);
             m_used = std::exchange(o.m_used, 0);
+            m_player = o.m_player;
             return *this;
         }
 
@@ -327,6 +328,9 @@ namespace mm::render
         // The UNPACKs put off that the next run may find (VuProgram::leavesLate), or null.
         void setLate(LateUnpacks *late) { m_late = late; }
         LateUnpacks *late() const { return m_late; }
+        // The run drew a part of the player (render_look.h).
+        void setPlayer(bool player) { m_player = player; }
+        bool player() const { return m_player; }
         size_t size() const { return m_used; }
         const VuPacket &operator[](size_t i) const { return *m_packets[i]; }
         struct Iterator
@@ -346,6 +350,7 @@ namespace mm::render
     private:
         std::vector<std::unique_ptr<VuPacket>> m_packets;
         size_t m_used = 0;
+        bool m_player = false;
         StripStore *m_store = nullptr; // of the run being made, not of the list: not moved with it
         LateUnpacks *m_late = nullptr; // the same
     };

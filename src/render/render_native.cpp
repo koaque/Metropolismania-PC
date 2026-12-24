@@ -74,7 +74,7 @@ namespace mm::render
             float scale;
             float fogColor[4];
             uint32_t region[4];
-            float snapX[4]; // render pixels per frame pixel across, and where frame x 0 lies
+            float snapX[4]; // render pixels per frame pixel across, and where frame x 0 and y 0 lie
             uint32_t texRect[4]; // the texture's corner in the bound texture (an atlas page) and its size
             uint32_t mip[4];     // anisotropic filtering: the most samples (1: off) and the texture's mip levels
         };
@@ -82,6 +82,8 @@ namespace mm::render
         struct VertexParams // the shader's VertexParams
         {
             float xScale, xOffset, extend, moment;
+            float late, shiftS, shiftY, yOffset; // the camera turned late: 1 by the matrix, 2 by the shift; and y in the frame -> on the target
+            float turn[16];
         };
 
         // One thing for the render thread to do, in the order the game started its transfers: a VIF1 or GIF transfer's
@@ -125,6 +127,7 @@ namespace mm::render
             // EndFrame and EndFrameIfDrawn: the vertical blank the frame's list went out after (Frame::tick, blank)
             uint64_t tick = 0;
             double blank = 0.0;
+            FrameLook look; // and the city's camera (render_look.h): the game's side of it, then the in-between VIF1's
         };
 
         // The GS thread (MMPC_GS_THREAD, LOCAL-AI/docs/plan-render-split-2026-11-20.md). The render thread runs VIF1 and the
@@ -356,6 +359,7 @@ namespace mm::render
             bool betweenReady = false;   // `current`'s vertices of the frame before are on the GPU
             bool mainOwed = false;       // `current` is not in its own target yet
             uint64_t targetFrame[2] = {}; // the frame each target of colors holds, by framesDrawn
+            LateLook late;               // how the picture drawn last was turned by the mouse's newest movement
             bool showingBetween = false; // this present shows a picture between the two (betweenColor)
             bool betweenFailed = false;  // its targets could not be made
             uint32_t picturesDrawn = 0, picturesHeld = 0; // MMPC_FRAME_PACING: in between, and those that had to wait for the next frame
@@ -654,6 +658,9 @@ namespace mm::render
             Frame frame = r.gs.takeFrame(end.wide);
             // pictures between the frame before and this one only when something moved (else they would be this frame again)
             frame.between = end.betweenMoved && frame.betweenVertices.size() == frame.vertices.size();
+            const float offset[2] = {frame.look.offset[0], frame.look.offset[1]};
+            frame.look = end.look;
+            std::copy_n(offset, 2, frame.look.offset);
             frame.tick = end.tick, frame.blank = end.blank, frame.made = secondsAt(std::chrono::steady_clock::now());
             if (!frame.between)
                 frame.betweenVertices.clear();
@@ -879,7 +886,9 @@ namespace mm::render
             if (r.betweenActive)
             {
                 r.betweenVif.frameEnd();
-                item.betweenMoved = r.betweenVif.movedLastFrame();
+                item.look.view = r.betweenVif.viewLastFrame();
+                // while the mouse looks around, the pictures move even where the frames do not
+                item.betweenMoved = r.betweenVif.movedLastFrame() || (item.look.view.known && item.look.now.on);
                 item.betweenParts = r.betweenVif.partsLastFrame();
             }
             const bool shown = r.betweenShown.load(std::memory_order_relaxed);
@@ -969,6 +978,7 @@ namespace mm::render
                     break;
                 case StreamEvent::Kind::VuPackets:
                 {
+                    r.gs.ofPlayer(chunk.lists[event.index].player());
                     pairRun(chunk.lists[event.index], event.between != ~0u ? &chunk.lists[event.between] : nullptr,
                             [&r](const VuPacket &packet, const VuPacket *twin) { r.gs.vuPacket(packet, twin); });
                     break;
@@ -1425,6 +1435,8 @@ namespace mm::render
             end.tick = vsync, end.blank = secondsAt(r.runtime->eeScheduler().lastVSyncHostTime());
             const uint64_t mark = port::enhance::wideFrames().load(std::memory_order_relaxed);
             end.wide = mark != r.wideMark;
+            port::enhance::takeLook(end.look.before, end.look.now);
+            end.look.label = port::enhance::takeLabel();
             r.wideMark = mark;
             end.programCalls.swap(r.programCalls);
             end.gifTransfers = r.gifTransfers;
@@ -2386,6 +2398,7 @@ namespace mm::render
             // a picture between two frames: where in between (1: the frame itself), and the vertices as the frame before saw them
             float moment = 1.0f;
             SDL_GPUBuffer *before = nullptr, *stripsBefore = nullptr;
+            const LateLook *late = nullptr; // and the newest look around (null: none)
             bool keep = true;
         };
 
@@ -2429,6 +2442,10 @@ namespace mm::render
             into.before = r.betweenVertexBuffer;
             into.stripsBefore = r.stripsReady ? r.stripRunner.betweenVertices() : nullptr;
             into.moment = moment;
+            double yaw = 0.0, pitch = 0.0;
+            port::enhance::lookTravel(yaw, pitch);
+            r.late = lateLook(r.current.look, moment, yaw, pitch, r.current.wide ? r.wideFactor : 1.0);
+            into.late = &r.late;
             into.keep = false;
             drawBatches(r, commands, into);
         }
@@ -2490,13 +2507,30 @@ namespace mm::render
                 // Across a widened frame the HUD keeps its own proportions: drawn 1 / k as wide, in the middle (its frame x 0
                 // put on a whole render pixel, so its 1x pixel grid stays whole and text stays sharp). Everything else fills
                 // the width.
-                float xScale = 1.0f, xOffset = 0.0f;
+                float xScale = 1.0f, xOffset = 0.0f, yOffset = 0.0f;
                 if (r.targetsWide && st.hud)
                 {
                     xScale = 1.0f / r.wideFactor;
                     xOffset = std::round(320.0f * (1.0f - xScale) * across) / across;
                 }
+                if (into.late != nullptr && st.late == LateLabel) // by whole render pixels, so that its text stays as sharp
+                {
+                    xOffset += std::round(into.late->labelX * xScale * across) / across;
+                    yOffset = std::round(into.late->labelY * s) / s;
+                }
                 VertexParams vertexParams{xScale, xOffset, r.targetsWide && st.hud == 2 ? 1.0f : 0.0f, into.moment};
+                vertexParams.yOffset = yOffset;
+                if (into.late != nullptr && st.late == LateSky)
+                {
+                    vertexParams.late = 2.0f;
+                    vertexParams.shiftS = st.textured ? into.late->skyTurn : 0.0f;
+                    vertexParams.shiftY = st.textured ? into.late->skyPictures : into.late->skyBands;
+                }
+                else if (into.late != nullptr && into.late->moves && (st.late == LateWorld || st.late == LatePlayer))
+                {
+                    vertexParams.late = 1.0f;
+                    std::memcpy(vertexParams.turn, st.late == LatePlayer ? into.late->player : into.late->world, sizeof(vertexParams.turn));
+                }
                 SDL_PushGPUVertexUniformData(commands, 0, &vertexParams, sizeof(vertexParams));
                 // The GS's scissor in 1x pixels, inclusive.
                 const int scale = static_cast<int>(r.scale);
@@ -2547,6 +2581,7 @@ namespace mm::render
                 params.scale = s;
                 params.snapX[0] = across * xScale;
                 params.snapX[1] = across * xOffset;
+                params.snapX[2] = s * yOffset;
                 for (int i = 0; i < 4; ++i)
                 {
                     params.region[i] = st.region[i];
@@ -2921,6 +2956,57 @@ namespace mm::render
             windowStartTick = tick;
         }
 
+        // MMPC_FRAME_PACING=1, while the mouse looks around: every 2 s, how evenly the camera turned from picture to picture for a mouse
+        // that goes at an even speed (MMPC_MOUSE_SPIN): how far off a straight line over time the pictures were, with the mouse's
+        // newest movement in them and without, and how much of that movement a picture had on average.
+        void noteTurn(const LateLook &late)
+        {
+            static const bool on = [] {
+                const char *v = std::getenv("MMPC_FRAME_PACING");
+                return v != nullptr && v[0] == '1';
+            }();
+            if (!on)
+                return;
+            struct Turn
+            {
+                double at, with, without;
+            };
+            static std::vector<Turn> turns;
+            static double ahead = 0.0;
+            Turn turn{secondsAt(std::chrono::steady_clock::now()), late.way, late.wayBefore};
+            if (!turns.empty()) // a whole turn does not start over
+            {
+                turn.with = turns.back().with + look::wrapped(turn.with - turns.back().with);
+                turn.without = turns.back().without + look::wrapped(turn.without - turns.back().without);
+            }
+            turns.push_back(turn);
+            ahead += std::fabs(late.yaw);
+            if (turn.at - turns.front().at < 2.0)
+                return;
+            constexpr double kDegrees = 57.29577951308232;
+            const double n = static_cast<double>(turns.size());
+            const auto off = [&](double Turn::*angle, double &speed) {
+                double t = 0.0, a = 0.0, tt = 0.0, ta = 0.0, squares = 0.0;
+                for (const Turn &one : turns)
+                    t += one.at / n, a += one.*angle / n;
+                for (const Turn &one : turns)
+                    tt += (one.at - t) * (one.at - t), ta += (one.at - t) * (one.*angle - a);
+                speed = ta / tt;
+                for (const Turn &one : turns)
+                {
+                    const double by = one.*angle - a - speed * (one.at - t);
+                    squares += by * by;
+                }
+                return std::sqrt(squares / n) * kDegrees;
+            };
+            double speed = 0.0, speedWithout = 0.0;
+            const double with = off(&Turn::with, speed), without = off(&Turn::without, speedWithout);
+            std::cerr << "[pacing] looking around: " << turns.size() << " pictures, " << speed * kDegrees << " degrees a second, off an even turn by " << with
+                      << " degrees (" << without << " without the newest movement), which was " << ahead / n * kDegrees << " degrees" << std::endl;
+            turns.clear();
+            ahead = 0.0;
+        }
+
         // How many pictures a second to show (frame_rate, port::enhance::pictureRate), 0 for one a game frame: a number as asked;
         // auto by the display. Said when it changes.
         double wantedRate(Renderer &r)
@@ -3048,15 +3134,19 @@ namespace mm::render
                     gpu = targetsFor(r.current);
                     if (!gpu)
                         break;
-                    updateNative(r, scene, newTextures, index + 1 < frames.size() || r.moment < r.to);
+                    updateNative(r, scene, newTextures, index + 1 < frames.size() || r.moment < r.to || r.current.look.now.on);
                 }
             }
             // the picture this present shows: one on the way to the frame, or the frame itself once its moment has come
-            r.showingBetween = gpu && r.rate != 0.0 && r.betweenReady && r.moment < r.to;
+            // (while the mouse looks around, always one of its own: it is turned)
+            r.showingBetween = gpu && r.rate != 0.0 && r.betweenReady && (r.moment < r.to || r.current.look.now.on);
             if (r.showingBetween)
             {
+                ps2x::host::pollMouse(); // as late as can be
                 drawBetween(r, scene, static_cast<float>(std::clamp((r.moment - r.from) / (r.to - r.from), 0.0, 1.0)));
                 ++r.picturesDrawn;
+                if (r.current.look.now.on)
+                    noteTurn(r.late);
             }
             else if (gpu && r.mainOwed)
             {

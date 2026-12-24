@@ -1,6 +1,7 @@
 // Windows: their widget base class, frames, text boxes, menus, the message and name entry windows, the notice line, the
 // minimap, the status panel and the city cursor. Widget states: 0 idle, 1 opening, 2 opened, 3 active, 4 closing, 5 closed.
 
+#include "enhance.h"
 #include "game_functions.h"
 #include "game_globals.h"
 #include "interface.h"
@@ -2148,6 +2149,9 @@ namespace mm
             return;
         const uint32_t parity = globals::frameParity & 1;
         const GuestPtr<CityCursorView> view = ptrTo(cursor->views[parity]);
+        const bool label = cursor->mode == kPointing; // enhancement (enhance.h, Span::Label)
+        if (label)
+            port::enhance::markFrameList(port::enhance::Span::Label);
         Dma_AppendCall(view->frame);
         // lineCount is not checked against 5, so the lines are read as guest addresses like the original.
         const GuestPtr<GuestPtr<TextBox>> lines = view.field(&CityCursorView::lines);
@@ -2157,6 +2161,8 @@ namespace mm
             TextBox_Draw(lines[i]);
             Dma_AppendCall(lineFrames[i]);
         }
+        if (label)
+            port::enhance::markFrameList(port::enhance::Span::Hud);
         if (cursor->mode == kTearsDown)
         {
             DmaList_QueueClearZ();
@@ -2180,6 +2186,14 @@ namespace mm
         const GuestPtr<int32_t> projected = screen.ptr().as<int32_t>(); // the point on the screen, as integers
         int32_t &sx = projected[0], &sy = projected[1];
         Math_ProjectPoint(cursor.address, screen, point, matrix);
+        if (port::enhance::highRefresh()) // enhancement: between two frames it goes with its place
+        {
+            port::enhance::Label label;
+            label.on = true;
+            label.place[0] = static_cast<float>(point->x), label.place[1] = static_cast<float>(point->y), label.place[2] = static_cast<float>(point->z);
+            label.x = static_cast<float>(sx) / 16.0f, label.y = static_cast<float>(sy) / 16.0f;
+            port::enhance::noteLabel(label);
+        }
         int x = sx;
         x = x < screen::x(72) ? screen::x(72) : x > screen::x(596) ? screen::x(596) : x;
         sx = x;

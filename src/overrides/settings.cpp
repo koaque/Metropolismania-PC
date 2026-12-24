@@ -126,7 +126,7 @@ namespace mmpc_settings
         else if (k == "view_distance")
             put("MMPC_VIEW_DISTANCE", v);
         else if (k == "high_refresh")
-            onOff("MMPC_HIGH_REFRESH", "1", nullptr); // the older name of frame_rate = auto
+            onOff("MMPC_HIGH_REFRESH", "1", nullptr); // the older name of frame_rate = auto; v1.0 wrote `off` by itself, so that says nothing
         else if (k == "frame_rate") // auto (by the display), or pictures a second: 60 (the game's own) to 300
             put("MMPC_FRAME_RATE", v);
         else if (k == "filter_2d")
@@ -284,6 +284,12 @@ namespace mmpc_settings
         {
             setVariable("MMPC_RENDER_GEOMETRY", "auto");
             applied.set.push_back("MMPC_RENDER_GEOMETRY=auto (the default)");
+        }
+        // As many pictures a second as the monitor shows, unless told otherwise (frame_rate = 60). It takes the native renderer.
+        if (std::getenv("MMPC_FRAME_RATE") == nullptr && std::string(std::getenv("MMPC_RENDERER")) != "emulated")
+        {
+            setVariable("MMPC_FRAME_RATE", "auto");
+            applied.set.push_back("MMPC_FRAME_RATE=auto (the default)");
         }
         std::cerr << "[settings] " << path.string() << (file.is_open() ? ":" : " (none, the defaults):");
         for (const std::string &s : applied.set)

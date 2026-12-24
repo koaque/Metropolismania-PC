@@ -157,6 +157,7 @@ namespace mm::render
         void vuPackets(VuPacketList &packets) override
         {
             // with an in-between VIF1: its packets of the same run (pairRun)
+            m_gs.ofPlayer(packets.player());
             pairRun(packets, m_between != nullptr ? m_between->front() : nullptr,
                     [this](const VuPacket &packet, const VuPacket *twin) { m_gs.vuPacket(packet, twin); });
             if (m_between != nullptr)
@@ -199,6 +200,7 @@ namespace mm::render
         void followFrom(const Vif1 &main);
         void frameEnd()
         {
+            m_viewLast = std::exchange(m_view, {});
             m_previousCameras.swap(m_cameras);
             m_cameras.clear();
             m_movedLast = m_moved;
@@ -210,6 +212,8 @@ namespace mm::render
                 std::erase_if(m_parts, [this](const auto &entry) { return entry.second.frame + 1 < m_frame; });
         }
         bool movedLastFrame() const { return m_movedLast; }
+        // The city's camera in the frame before last frameEnd().
+        const WorldView &viewLastFrame() const { return m_viewLast; }
         // The parts of the frame before last frameEnd(): moving from where they were, left because they jumped, and not drawn the frame before.
         struct PartCounts
         {
@@ -247,6 +251,9 @@ namespace mm::render
         void adjustWorldCamera(uint32_t count);
         static bool sameView(const std::array<float, 32> &before, const std::array<float, 32> &now);
         int m_set = 0;
+        WorldView m_view, m_viewLast;
+        bool m_sky = false;    // between the marks of the sky and of the world's camera
+        bool m_player = false; // the instance uploaded last is a part of the player
         bool m_between = false, m_moved = false, m_movedLast = false;
         std::vector<std::array<float, 32>> m_cameras, m_previousCameras; // rows 0 to 7 of each world camera upload
         void moveFarPlane(float d);

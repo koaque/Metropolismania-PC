@@ -45,8 +45,16 @@ namespace mm
             float distance, x, z;
         };
 
+        // Half a screen's size at the projection's distance (768), opened by `margin` radians more.
+        ps2f opened(ps2f size, float margin)
+        {
+            constexpr float kDistance = 768.0f;
+            return margin > 0.0f ? ps2f(kDistance * std::tan(std::min(std::atan(static_cast<float>(size) / kDistance) + margin, 1.3f))) : size;
+        }
+
         // The wider or longer view's tiles that the game's own walk did not draw this frame, near to far. Terrain_Draw's
-        // projection and test (map.cpp), with the screen widened by `wide` and the reach and far distance times `distance`.
+        // projection and test (map.cpp), with the screen widened by `wide` and the reach and far distance times `distance`, and
+        // while the mouse looks around a few degrees more on each side (enhance.h, lookMarginX).
         void collectTiles(GuestPtr<CityMap> map, GuestPtr<Vec4> view, GuestPtr<Vec4> camera, int zoom, int variant, float wide,
                           float distance, std::vector<ExtraTile> &out)
         {
@@ -88,7 +96,8 @@ namespace mm
                 offset->z = blend(globals::kTerrainCameraZ);
                 reach = globals::kTerrainReach[t < 0.5f ? k : k + 1];
             }
-            screen->x = ps2f(screen->x) * ps2f(wide);
+            screen->x = opened(ps2f(screen->x) * ps2f(wide), port::enhance::lookMarginX());
+            screen->y = opened(ps2f(screen->y), port::enhance::lookMarginY());
             farDistance = farDistance * ps2f(distance);
             reach = std::min(static_cast<int>(std::ceil(reach * distance)), kMapSize + 32);
             Math_ProjectionMatrix(projection.as<ps2f>(), screen.as<ps2f>(), ps2f(768.0f), ps2f(0.1f),

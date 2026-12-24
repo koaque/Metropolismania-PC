@@ -296,8 +296,8 @@ namespace launcher
             {"widescreen", "display", "Widescreen", Kind::Choice, {"off", "16:9", "21:9"}, "Any W:H can be typed.", true},
             {"view_distance", "display", "View distance", Kind::Choice, {"off", "1.5", "2", "3", "4"},
              "The city drawn that many times as far."},
-            {"frame_rate", "display", "Frame rate", Kind::Choice, {"60", "auto", "120", "141", "150", "240", "300"},
-             "Pictures a second; the game keeps its speed. auto: by the monitor. Any number up to 300 can be typed.", true},
+            {"frame_rate", "display", "Frame rate", Kind::Choice, {"auto", "60", "120", "141", "150", "240", "300"},
+             "Pictures a second; the game keeps its speed. auto: by the monitor. 60: the game's own. Any number up to 300 can be typed.", true},
             {"fullscreen", "display", "Fullscreen", Kind::Choice, {"off", "on"}, "F11 switches while playing."},
             {"window_size", "display", "Window size", Kind::Text, {""}, "WxH, for example 1280x960."},
             {"window_position", "display", "Window position", Kind::Text, {""}, "X,Y on the desktop."},
@@ -518,11 +518,11 @@ namespace launcher
             }
             dirty = false;
             const bool loaded = ini.load(settingsPath);
-            // high_refresh (before v1.1) became frame_rate: shown, and with the next save written, as that
-            if (const auto older = ini.get("high_refresh"))
+            // high_refresh (before v1.1) became frame_rate, auto by default. `off` was what the launcher itself had written, not a choice.
+            if (ini.get("high_refresh"))
             {
                 if (!ini.get("frame_rate"))
-                    ini.set("frame_rate", *older == "on" || *older == "1" || *older == "yes" || *older == "true" ? "auto" : "60", "display");
+                    ini.set("frame_rate", "auto", "display");
                 ini.unset("high_refresh");
             }
             return loaded;

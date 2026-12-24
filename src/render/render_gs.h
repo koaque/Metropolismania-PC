@@ -3,6 +3,7 @@
 // The native renderer's GS (plan N3): the registers the game sets, primitive assembly from vertex kicks, and the frame's draw
 // list. Fed by GIF packets in the order the game sends them; image transfers go to the renderer's VRAM copy.
 
+#include "render_look.h"
 #include "render_vram.h"
 #include "render_vu1.h"
 
@@ -72,6 +73,7 @@ namespace mm::render
         uint8_t hud = 0;               // the city's HUD (Gs::beginSpan), not a frame-buffer read: on a widened frame it keeps
                                        // its 4:3 proportions. 1 the HUD (2D: not across the whole width), 2 a backdrop, whose
                                        // points at or past the 4:3 edges go out to the wide edges
+        uint8_t late = 0;              // with pictures between frames: how it goes with the camera (LateKind, render_look.h)
         uint8_t blend = 0;             // 0 off, else a BlendMode
         uint8_t fixAlpha = 0;          // FIX of the blend, when it uses one
         uint8_t alphaTest = 1;         // ATST when the test is on, 1 (always) when off
@@ -181,6 +183,7 @@ namespace mm::render
         // when it was made (render_clock.h).
         uint64_t tick = 0;
         double blank = 0.0, made = 0.0;
+        FrameLook look; // the city's camera, for the pictures' own (render_look.h)
     };
 
     // A frame's strips worked out: their vertices, their triangles (three vertex numbers each, the same three times over where
@@ -229,9 +232,13 @@ namespace mm::render
         // frame-buffer reads, is marked DrawState::hud. Until the next span or the frame's end.
         void beginSpan(uint8_t span)
         {
-            m_span = span;
+            m_sky = span == static_cast<uint8_t>(port::enhance::Span::Sky);
+            m_label = span == static_cast<uint8_t>(port::enhance::Span::Label);
+            m_span = m_sky ? 0 : m_label ? static_cast<uint8_t>(port::enhance::Span::Hud) : span;
             m_tintExtras = false;
         }
+        // Whether the program runs from here on draw the player (VuPacketList::player).
+        void ofPlayer(bool player) { m_player = player; }
         // MMPC_EXTRAS_DEBUG: the extras pass's batches start here; until the next span they are drawn magenta and without fog.
         void tintExtras(bool on) { m_tintExtras = on; }
         // Texture contents the GPU side let go: they are decoded and sent again if a draw uses them.
@@ -326,6 +333,9 @@ namespace mm::render
         int m_nextDrawBuffer = 0;
         float m_feedbackOrigin[2] = {};
         uint8_t m_span = 0;    // the span drawn now (beginSpan): 0 the world, 1 the HUD, 2 a backdrop
+        bool m_sky = false;    // the city's sky (Span::Sky)
+        bool m_label = false;  // the cursor's name and arrow (Span::Label)
+        bool m_player = false; // ofPlayer
         bool m_tintExtras = false;
         bool m_fromVu = false; // primitives now come from a native VU1 program
         float m_q = 1.0f;

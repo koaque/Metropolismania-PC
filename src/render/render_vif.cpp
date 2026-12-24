@@ -93,6 +93,7 @@ namespace mm::render
                 {
                     if (m_pending != 0) // as its MPG does
                         m_program = m_pending;
+                    m_player = false; // another program: what it draws has an instance of its own, or none
                 }
                 else if (num == kProgramMarkHigh)
                     m_pending = (imm << 16) | m_markLow;
@@ -101,11 +102,18 @@ namespace mm::render
                 else if (num == kPartMarkHigh)
                     m_part = (imm << 16) | m_partLow;
                 else if (num == kSpanMark && imm == static_cast<uint32_t>(port::enhance::Span::WorldCamera))
+                {
                     m_adjustCamera = true;
+                    if (std::exchange(m_sky, false))
+                        m_out->beginSpan(0);
+                }
                 else if (num == kSpanMark && imm == static_cast<uint32_t>(port::enhance::Span::Extras))
                     m_out->tintExtras(true);
                 else if (num == kSpanMark)
+                {
+                    m_sky = imm == static_cast<uint32_t>(port::enhance::Span::Sky);
                     m_out->beginSpan(static_cast<uint8_t>(imm));
+                }
                 break;
             case 0x01: // STCYCL
                 m_cl = imm & 0xFF;
@@ -149,6 +157,7 @@ namespace mm::render
                 pos += static_cast<size_t>(num != 0 ? num : 256) * 8u;
                 if (m_pending != 0)
                     m_program = m_pending;
+                m_player = false;
                 break;
             case 0x50: // DIRECT
             case 0x51: // DIRECTHL
@@ -203,6 +212,7 @@ namespace mm::render
             VuPacketList &packets = m_out->packetsForRun();
             packets.clear();
             packets.setStore(m_store);
+            packets.setPlayer(m_player);
             packets.setLate(nullptr);
             if (program->mesh(m_memory, mesh, packets))
             {
@@ -353,9 +363,17 @@ namespace mm::render
                     now[row * 4 + lane] = m_memory.real(row, lane);
             const size_t k = m_cameras.size();
             m_cameras.push_back(now);
+            if (k == 0) // the city's; the extras pass's are the same
+            {
+                std::copy_n(now.begin(), 16, m_view.now.begin());
+                m_view.before = m_view.now;
+                m_view.known = true;
+            }
             if (k < m_previousCameras.size() && m_previousCameras[k] != now && sameView(m_previousCameras[k], now))
             {
                 const std::array<float, 32> &before = m_previousCameras[k];
+                if (k == 0)
+                    std::copy_n(before.begin(), 16, m_view.before.begin());
                 for (uint32_t row = 0; row < 8; ++row)
                     for (uint32_t lane = 0; lane < 4; ++lane)
                         m_memory.setReal(row, lane, before[row * 4 + lane]);
@@ -370,6 +388,7 @@ namespace mm::render
         if (address != 0x2B || count < 5)
             return;
         m_instanceKnown = false;
+        m_player = (m_part >> 28) == static_cast<uint32_t>(port::enhance::Mover::Player);
         if (m_between && m_part != 0)
             betweenInstance();
         m_part = 0;
@@ -530,6 +549,7 @@ namespace mm::render
         VuPacketList &packets = m_out->packetsForRun();
         packets.clear();
         packets.setStore(m_store);
+        packets.setPlayer(m_player);
         if (!m_late.empty() && !program->leavesLate(m_late.low()))
             settleLate();
         packets.setLate(m_late.empty() ? nullptr : &m_late);
