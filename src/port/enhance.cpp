@@ -36,6 +36,8 @@ namespace port::enhance
         }
     }
 
+    static constexpr double kGameRate = 62.0; // at most this many pictures a second: the game's own frames alone
+
     float widescreen()
     {
         static const float factor = [] {
@@ -104,23 +106,69 @@ namespace port::enhance
         return on;
     }
 
-    bool highRefresh()
+    namespace
     {
-        static const bool on = [] {
-            const char *value = std::getenv("MMPC_HIGH_REFRESH");
-            if (value == nullptr || !(std::strcmp(value, "1") == 0 || std::strcmp(value, "on") == 0))
-                return false;
-            const char *renderer = std::getenv("MMPC_RENDERER");
-            if (renderer == nullptr || (std::strcmp(renderer, "native") != 0 && std::strcmp(renderer, "split") != 0 &&
-                                        std::strcmp(renderer, "side") != 0))
-            {
-                std::cerr << "[mm] high refresh: off, it needs the native renderer (MMPC_RENDERER=native)" << std::endl;
-                return false;
-            }
-            std::cerr << "[mm] high refresh: an in-between frame for each game frame (MMPC_HIGH_REFRESH)" << std::endl;
-            return true;
-        }();
-        return on;
+        // MMPC_FRAME_RATE: 0 the game's own frames alone, below 0 auto, else pictures a second.
+        double askedRate()
+        {
+            static const double asked = [] {
+                const char *value = std::getenv("MMPC_FRAME_RATE"), *older = std::getenv("MMPC_HIGH_REFRESH");
+                if (value == nullptr || value[0] == '\0')
+                {
+                    if (older == nullptr || !(std::strcmp(older, "1") == 0 || std::strcmp(older, "on") == 0))
+                        return 0.0;
+                    value = "auto";
+                }
+                double rate = -1.0;
+                if (std::strcmp(value, "auto") != 0)
+                {
+                    float number = 0.0f;
+                    if (!positiveNumber(value, number))
+                    {
+                        std::cerr << "[mm] frame rate: 60, \"" << value << "\" is not one (auto, or 60 to 300; MMPC_FRAME_RATE)" << std::endl;
+                        return 0.0;
+                    }
+                    rate = number <= kGameRate ? 0.0 : std::min(static_cast<double>(number), 300.0);
+                }
+                if (rate == 0.0)
+                    return 0.0;
+                const char *renderer = std::getenv("MMPC_RENDERER");
+                if (renderer == nullptr || (std::strcmp(renderer, "native") != 0 && std::strcmp(renderer, "split") != 0 &&
+                                            std::strcmp(renderer, "side") != 0))
+                {
+                    std::cerr << "[mm] frame rate: 60, more needs the native renderer (MMPC_RENDERER=native)" << std::endl;
+                    return 0.0;
+                }
+                std::cerr << "[mm] frame rate: ";
+                if (rate < 0.0)
+                    std::cerr << "by the display";
+                else
+                    std::cerr << rate;
+                std::cerr << ", the game itself at its own 59.94 (MMPC_FRAME_RATE)" << std::endl;
+                return rate;
+            }();
+            return asked;
+        }
+    }
+
+    bool highRefresh() { return askedRate() != 0.0; }
+
+    bool rateByDisplay() { return askedRate() < 0.0; }
+
+    double pictureRate(double hz, bool ownRhythm)
+    {
+        const double asked = askedRate();
+        if (asked >= 0.0)
+            return asked;
+        // A little under the display's rate, so that one with adaptive sync shows every picture the moment it is there: at the rate
+        // or above it falls back to its fixed rhythm. One that keeps that rhythm anyway gets a little more than it shows (150 at
+        // 144), so that there is a new picture at each of its refreshes.
+        const double rate = std::floor(std::min(hz, 300.0) - std::max(3.0, hz * 0.02));
+        if (hz <= 0.0)
+            return 120.0;
+        if (!(rate > kGameRate + 5.0))
+            return 0.0;
+        return ownRhythm ? std::min(std::round(hz * 1.04), 300.0) : rate;
     }
 
     namespace

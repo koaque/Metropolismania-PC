@@ -236,8 +236,8 @@ draw: a strip of n vertices has n places for triangles, and nothing has to come 
 dispatch (`shaders/render_strips.hlsl`, `render_geometry.cpp`) works out all of its strips into a vertex buffer and an index
 buffer; a triangle that faces away or fails the clip test gets three times the same vertex, which draws nothing. A strip the GS
 shades flat has three vertices a triangle, with the last one's colour. What a strip leaves behind in the GS (its last two
-vertices, its colour and Q) is worked out on the CPU in the rare case that something reads it. With high refresh the same
-dispatch makes the in-between picture's vertices: the in-between run hands over its matrices only.
+vertices, its colour and Q) is worked out on the CPU in the rare case that something reads it. With a higher frame rate the same
+dispatch makes the vertices as they were a frame before: the in-between run hands over its matrices only (and the water's faces).
 
 **The models stay on the GPU** (`render_mesh.h`). A model is a DMA chain in its .A3D file (GS writes for its materials, then
 strips) that every instance in a frame list calls again: at view distance 3 about 1,600 calls of 30 models a frame, 5 MB of data
@@ -430,52 +430,80 @@ or longer view adds is drawn by the extras pass (`src/port/extras.cpp`), with th
   Again on 2026-11-20 after the list trimming and the side fix, at 4 (24 records, ported code, settings file): identical.
   `MMPC_EXTRAS_STATS=1` logs the pass's tiles, batches, cliff-side triangles, pages put back and game thread time.
 
-## High refresh
+## Any frame rate
 
-`high_refresh = on` (`MMPC_HIGH_REFRESH=1`) shows two pictures a game frame on a display of 90 Hz or more: the frame, and
-before it an in-between picture of the same frame with the camera, the people, the vehicles, the player and the park rides
-halfway from the frame before. They move smoothly at 120 Hz while the game itself runs at 59.94 and is not touched. Water,
-rain and snow step as the game moves them, once a frame.
+`frame_rate` (`MMPC_FRAME_RATE`) is how many pictures a second are shown: `60`, the game's own frames; a number up to 300; or `auto`, by
+the display. The game itself runs at 59.94 whatever it says and is not touched. The pictures between two of its frames show the camera,
+the people, the vehicles, the player, the park rides, the water, the rain and the snow on their way from one to the other. (v1.0 had
+`high_refresh`, one picture halfway between two frames; `high_refresh = on` still works, as `auto`.)
 
-* A second VIF1 (`Vif1` with set 1: its own native programs, `render_vu1.h nativeProgram`) runs every transfer beside
-  the first, on a thread of its own when the transfer is long (the frame list is most of a frame). `BetweenRuns` hands its
-  program runs over one by one, whichever side is ahead waiting; `MMPC_BETWEEN_THREAD=0` runs both on the render thread,
-  to compare. At each upload of the world camera (the port marks it, `Span::WorldCamera`) it keeps the
-  camera's screen and clip matrices and sets them halfway from the same upload in the frame before, element by element
-  (the camera moves little in a frame). Its program runs go into `BetweenRuns` and are paired with the first VIF1's run
-  for run (`render_vif.h pairRun`), packet for packet when a run made as many. Where the buildings' clipping mode cut
-  triangles (each sent as a fan of its own), the halfway camera may cut others, so there the strips pair in order and a
-  fan only with the in-between fan of the same triangle cut by the same planes (`VuPacket::fan`); by place in the run, a
-  fan could take another triangle's corners.
+**When.** The window loop presents on a clock of its own (`ps2x::host::setPresentInterval`, `patches/0181`), not at the game's vertical
+blanks; it still takes the host's input at each of them, when the game reads its pad. Every frame carries the vertical blank it was made
+after, its place on the game's timeline, and each picture shows one moment of that timeline (`PictureClock`, `render_clock.h`): a frame's
+length and the time frames lately took to be made before the picture is due, so that the frame after that moment is there. A picture between
+two frames can only be drawn once the second is known, which is why the picture is that far behind the game.
+
+**`auto`.** A display with adaptive sync (FreeSync, G-Sync, VRR) refreshes when a picture comes, as long as they come no faster than it
+can, so there `auto` stays 2% or 3 pictures a second under its rate: 141 on a 144 Hz display. A display that keeps its own rhythm gets
+4% more than its rate, 150 at 144, so that there is a new picture at each refresh. Which it is gets measured (`render_display.h`): the game starts
+under the rate and counts the display's refreshes for a second and a half (`D3DKMTWaitForVerticalBlankEvent`); they come as often as the
+pictures, or as often as ever. It is measured only while the window has the focus (`patches/0182` keeps that right). It measures again when the window goes to another display or in or out of fullscreen, since the same display
+may follow a game in fullscreen and not in a window. Where it cannot be measured (Linux), `auto` stays under the rate. A display of up to about 70 Hz gets the
+game's own frames alone, and the work for the others rests. On a 144 Hz FreeSync display, 2026-12-22: in fullscreen it refreshed 100.0 times a second at
+100 pictures and 141.0 at 141, on Direct3D 12 and Vulkan; in a window, and on a second display without adaptive sync, 144, and `auto` went to 150.
+
+**What moves.**
+
+* A second VIF1 (`Vif1` with set 1: its own native programs, `render_vu1.h nativeProgram`) runs every transfer beside the first, on a thread
+  of its own when the transfer is long (the frame list is most of a frame). `BetweenRuns` hands its program runs over one by one, whichever
+  side is ahead waiting; `MMPC_BETWEEN_THREAD=0` runs both on the render thread, to compare. It draws the frame's world as the frame
+  before saw it: at each upload of the world camera (the port marks it, `Span::WorldCamera`) it puts the screen and clip matrices of the
+  same upload a frame ago in their place. A camera that went somewhere else (turned by over 30 degrees or moved by over 4 tiles) is left.
 * The port says whose model it is queueing (`port::enhance::Moving` in `Person_Draw`, `Vehicle_Draw`, `Player_Draw` and
-  `BldgAmusementPark_Draw`), and the chain walker sends each instance slot's part along with its tag. The second VIF1 keeps
-  every part's matrix and sets it halfway from the frame before's. A part that was not drawn then, or that jumped (more than
-  a tile, or an axis by over 60 degrees), stays where the frame has it.
-* A model's vertices are paired by their number in the batch: the in-between run sends all of them, those facing away too,
-  so a side that turns out of sight between the two does not cost the others their partners.
-* The GS model makes every other frame vertex's twin from the same slot of the in-between packet (`Frame::betweenVertices`, one
-  for each vertex, so the same batches draw both). A slot drawn here but culled there (the halfway camera put it outside
-  the clip test, so its position may not be worked out), a run whose strips came out in another number, a clipped fan
-  with no twin, and everything not from a world program (the HUD, the sky, movies) keep the frame's own vertex.
-* The window thread draws the in-between picture into targets of its own, reading as previous frame the one shown until
-  now, as the frame itself will; shows it, and asks the host for one more present (`patches/0169`), which the window loop
-  makes 8.34 ms after the vertical blank and which shows the frame itself. A frame whose cameras did not move gets none.
-  A frame finished before that extra present waits for the next vertical blank: taken then, it would be shown in place of
-  the frame owed, which would never be seen (`MMPC_FRAME_PACING=1` counts them).
-* On a display under 90 Hz the in-between pictures are not shown, and the in-between VIF1 rests: the render thread
-  switches it off at a frame end once the window thread finds the display slower, so it costs nothing there, and back on
-  when the window moves to a faster display (taking the first VIF1's memory and registers, its halfway bookkeeping from
-  nothing). `MMPC_DISPLAY_HZ=<rate>[:<presents>]` takes the display's rate as that, for tests (for the first `<presents>`
-  presents only when given, then the display's own).
-* The cost: the world programs run twice, on two threads, and the GS model makes two vertices for each. At view distance 3 at
-  street level in fullscreen at 2560x1440 the render thread takes 3.9 ms of a frame's 16.7 and the GS thread 2.9 (about 12 each before
-  the geometry went to the GPU; on one thread, before 2026-12-20, 32 ms and 31 to 35 frames a second), and the frame rate stays at 59.4
-  or more. The GPU, with two pictures a frame, is 25% busy on average over the run and 68% at most.
-* Checked: with the deterministic timer the frames themselves are the same with it on and off, and the in-between pictures
-  the same with one thread, with two, and with random waits on every side (`MMPC_FRAME_HASH=2`, 5,000 frames each).
-* A native shot (`MMPC_SHOT_NATIVE`) of a frame with an in-between picture writes that picture too, as
-  `<name>-between.ppm`. Checked on a 144 Hz display while the player turns, with MSAA 4, SMAA and view distance 2: every
-  shot had its in-between picture, complete and turned a little from its frame (2026-12-06).
+  `BldgAmusementPark_Draw`), and the chain walker sends each instance slot's part along with its tag. The second VIF1 gives every part
+  its matrix of a frame ago. A part that was not drawn then, or that jumped (more than a tile, or an axis by over 60 degrees), stays where
+  the frame has it.
+* The water, the rain and the snow move by themselves, by parameters their layers upload. The second VIF1's programs keep those of the frame
+  before (`LayerBefore`, `render_vu1.h`): the waves and the scrolling texture coordinates of the water, how far each drop and flake
+  has fallen, how far the flakes have turned. What starts over (a texture at its end, a drop at the ground) goes on over the seam: a drop just put
+  back at the top comes from above it. The water's faces are therefore laid out for both runs (`FaceRun::OwnBefore`); all other terrain
+  has one copy. The rain's splashes change picture every two frames, as on the PS2.
+* So every vertex has two places: the frame's, and where it was a frame before (`Frame::betweenVertices`, one for each vertex, so the same
+  batches draw both). Which triangles draw is the frame's to say: the buildings' clipping mode cuts by the frame's camera in both runs
+  (`VuProgram::decideBy`). What is not from a world program (the HUD, the sky, movies) stays where the frame has it.
+* The vertex shader blends the two for each picture (`render_draw.hlsl`), so a frame's geometry is made once and drawn as often as
+  pictures are shown. A point moves in a straight line before the divide by its depth, so the divided positions are weighed by it: a picture at the
+  frame's moment is the frame to the bit, and one at the frame before's is that frame.
+
+**Drawing.** A picture between two frames goes into targets of its own, reading as previous frame what the frame reads. The frame's own
+picture is drawn only when something needs it: a present that shows it, a shot, or a next frame that reads it or draws over what was
+there (a talk overlay, a menu, a movie; `settleTargets`). Such frames get it right after a present (`ps2x::host::setAfterPresent`), so it does not
+hold one up. A frame in which nothing moved gets no pictures of its own.
+
+**Cost.** Core i7-9700K and RX 6900 XT, borderless fullscreen at 2560x1440 on 144 Hz displays, a busy street at view distance 4 (the longest),
+2026-12-23; pictures a second on average and over the slowest 2 seconds:
+
+| Settings | Asked | Average | Slowest |
+|---|---|---|---|
+| `auto` | 150 | 149 | 145 |
+| `auto`, 16:9, MSAA 4, SMAA | 150 | 147 | 135 |
+| `auto`, 16:9, MSAA 4, SMAA, on the display that follows | 141 | 138 | 129 |
+| `300` | 300 | 274 | 235 |
+
+The game's own rate stayed at 59.2 or more in all of them. A picture is about 27 to 30 ms behind the game.
+
+**Checked** (2026-12-22):
+
+* With the deterministic timer the frames themselves are the same with it on and off, and both places of every vertex are the same worked out on
+  the processor and on the card, on Direct3D 12 and Vulkan, in snow and in rain (`MMPC_FRAME_HASH=2`, 5,000 frames each).
+* `MMPC_SHOT_MOMENT=<0..1>` with `MMPC_SHOT_NATIVE` writes the picture at that moment before the frame too, as `<name>-between.ppm`. At 0
+  it should be the frame before: seen from above with much water, 0.4 to 0.8% of the pixels change visibly (by more than 8 of 255) from one
+  frame to the next in clear weather and 4 to 5.5% in rain and snow, and between that picture and the frame before under 0.01% in clear weather, up to
+  0.3% in snow, and in rain under 0.02% or, when the splashes change picture, 0.8%.
+* `MMPC_FRAME_PACING=1` logs how evenly pictures are presented and go along the game's timeline.
+
+For tests, `MMPC_DISPLAY_HZ=<rate>[:<presents>]` takes the display's rate as that (for the first `<presents>` presents only when given, then the
+display's own).
 
 ## Native only (N5)
 

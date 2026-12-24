@@ -230,6 +230,17 @@ namespace mm::render
                 return true;
             }
 
+            void decideBy(const float *camera, const float *instance) override
+            {
+                m_decided = m_clipping && camera != nullptr;
+                if (!m_decided)
+                    return;
+                std::memcpy(m_cameraNow, camera, sizeof(m_cameraNow));
+                m_instanceKnown = instance != nullptr;
+                if (m_instanceKnown)
+                    std::memcpy(m_instanceNow, instance, sizeof(m_instanceNow));
+            }
+
             bool takeRegisters(const float (&vf)[32][4], const int32_t (&)[16]) override
             {
                 for (int i = 0; i < 4; ++i)
@@ -261,6 +272,17 @@ namespace mm::render
                 {
                     m_screen[i] = transform(instance[i], screen);
                     m_clip[i] = transform(instance[i], clip);
+                }
+                if (m_decided) // the in-between run: what is clipped goes by the frame's matrices, where it lands by the ones above
+                {
+                    if (m_instanceKnown)
+                        std::memcpy(instance, m_instanceNow, sizeof(instance));
+                    instance[3].w = 1.0f;
+                    for (int i = 0; i < 4; ++i)
+                    {
+                        m_screenNow[i] = transform(instance[i], m_cameraNow);
+                        m_clip[i] = transform(instance[i], m_cameraNow + 4);
+                    }
                 }
                 for (int i = 0; i < 3; ++i)
                     m_light[i] = transform(instance[i], light);
@@ -403,6 +425,13 @@ namespace mm::render
                     const float q = 1.0f / t.w;
                     screen[2] = screen[1], screen[1] = screen[0];
                     screen[0] = {t.x * q, t.y * q, t.z * q, t.w * q};
+                    const Vec4 made = screen[0];
+                    if (m_decided)
+                    {
+                        const Vec4 now = transform(position, m_screenNow);
+                        const float w = 1.0f / now.w;
+                        screen[0] = {now.x * w, now.y * w, now.z * w, now.w * w};
+                    }
                     const Vec4 lit = light(m, v + 1), vertexColour = integers(m, v + 2);
                     Vec4 colour;
                     for (int i = 0; i < 4; ++i)
@@ -416,7 +445,7 @@ namespace mm::render
                     corners[0] = {position, colour, texture, clip};
 
                     VuVertex o;
-                    o.x = screen[0].x, o.y = screen[0].y, o.z = screen[0].z, o.fog = screen[0].w;
+                    o.x = made.x, o.y = made.y, o.z = made.z, o.fog = made.w;
                     o.s = texture.x * q, o.t = texture.y * q, o.q = texture.z * q;
                     for (int i = 0; i < 4; ++i)
                         o.rgba[i] = toByte(colour[i]);
@@ -438,7 +467,7 @@ namespace mm::render
                     for (uint32_t plane : {0x020820u, 0x008208u, 0x004104u, 0x002082u, 0x001041u})
                         outside = outside || (clipHistory & plane) == plane;
                     if (!outside)
-                        clipTriangle(m, top, corners, out, static_cast<uint32_t>(k) + 1u, clipHistory & 0x3FFFFu);
+                        clipTriangle(m, top, corners, out);
                 }
                 m_clipFlags = clipHistory;
                 std::swap(out.add(), m_strip);
@@ -483,9 +512,7 @@ namespace mm::render
                 }
             }
 
-            // `fanNumber` and `fanClip`: which triangle of the batch it is and how its corners fail the test (VuPacket::fan).
-            void clipTriangle(const VuMemory &m, uint32_t top, const Corner (&corners)[3], VuPacketList &out, uint32_t fanNumber,
-                              uint32_t fanClip)
+            void clipTriangle(const VuMemory &m, uint32_t top, const Corner (&corners)[3], VuPacketList &out)
             {
                 m_polygon.assign({corners[2], corners[1], corners[0]}); // oldest first
                 static const struct
@@ -503,8 +530,6 @@ namespace mm::render
                 VuPacket &fan = out.add();
                 fan.tagLo = tagWords(0x8000u | static_cast<uint32_t>(m_polygon.size()), m.word(top + 1, 3));
                 fan.tagHi = tagWords(m.word(top, 2), m.word(top, 3));
-                fan.fan = fanNumber;
-                fan.fanClip = fanClip;
                 for (const Corner &c : m_polygon)
                 {
                     const Vec4 t = transform(c.position, m_screen);
@@ -523,6 +548,9 @@ namespace mm::render
             Vec4 m_screen[4], m_clip[4], m_light[3];
             Vec4 m_lightColour[4], m_batchColour;
             bool m_ready = false;
+            // decideBy: the frame's matrices, in the in-between run
+            bool m_decided = false, m_instanceKnown = false;
+            Vec4 m_cameraNow[8], m_instanceNow[4], m_screenNow[4];
             uint32_t m_clipFlags = 0; // the VU's clip flag register carries over from run to run
             VuPacket m_strip;         // clippingBatch's strip while the fans it clips go out first
             StripConstants m_constants;

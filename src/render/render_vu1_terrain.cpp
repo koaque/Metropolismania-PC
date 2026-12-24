@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstring>
 #include <span>
+#include <utility>
 
 namespace mm::render
 {
@@ -123,13 +124,14 @@ namespace mm::render
             uint32_t clipOf(const Vec4 &corner) const { return clipBits(transform(corner, m_clip)); }
 
             // A batch put off (VuPacketList::store): its job, with `run` and room for `faces` faces behind it. The in-between
-            // run's has the constants alone. Null when the program is to work the batch out itself.
+            // run's has the constants alone but for the water's (FaceRun::OwnBefore). Null when the program is to work the batch out itself.
             StripJob *putOff(const VuMemory &m, FaceRun run, uint32_t faces, VuPacketList &out) const
             {
-                run.count = m_between ? 0u : faces;
+                const bool whole = !m_between || (run.flags & FaceRun::OwnBefore) != 0;
+                run.count = whole ? faces : 0u;
                 if (faces == 0)
                     run.sets = 0;
-                const uint32_t bytes = m_between ? 0u : static_cast<uint32_t>(sizeof(FaceRun)) + 16u * (run.sets + run.corners() * faces);
+                const uint32_t bytes = !whole ? 0u : static_cast<uint32_t>(sizeof(FaceRun)) + 16u * (run.sets + run.corners() * faces);
                 StripJob *job = out.store()->add(bytes);
                 StripConstants &c = job->constants;
                 std::memcpy(c.screen, m_screen, sizeof(c.screen));
@@ -138,7 +140,7 @@ namespace mm::render
                 std::memcpy(c.lightColour, m.qword(12), sizeof(c.lightColour));
                 std::memcpy(c.batchColour, m.qword(28), sizeof(c.batchColour));
                 c.fogA = m_fogA, c.fogB = m_fogB;
-                if (!m_between)
+                if (whole)
                 {
                     auto *kept = new (job->batch()) FaceRun(run);
                     std::memcpy(kept->set(run.setsFirst), m.qword(run.setsFirst), 16u * run.sets);
@@ -621,7 +623,11 @@ namespace mm::render
             void run(VuMemory &m, int32_t entry, uint32_t top, uint32_t /*itop*/, VuPacketList &out) override
             {
                 if (entry == 0)
+                {
                     setupCamera(m);
+                    if (m_between)
+                        wavesBefore(m);
+                }
                 else if (entry < 0)
                 {
                     if (!m_ready)
@@ -636,7 +642,33 @@ namespace mm::render
                 return true;
             }
 
+            bool inFrame(uint32_t frame) override
+            {
+                m_frame = frame;
+                return std::exchange(m_moved, false);
+            }
+
         private:
+            // The in-between run: the texture coordinates (0x22 to 0x39) and the waves (0x3B, 0x3C) as the frame before had them, in
+            // the place of the frame's. The coordinates scroll and start over at 1: they were on this side of that seam.
+            void wavesBefore(VuMemory &m)
+            {
+                constexpr uint32_t kFirst = 0x22, kSets = 24, kWaves = 0x3B - kFirst;
+                float now[(kWaves + 2) * 4];
+                std::memcpy(now, m.qword(kFirst), sizeof(now));
+                if (!m_before.take(m_frame, m.qword(kFirst)))
+                    return;
+                m_moved = m_moved || std::memcmp(now, m_before.words(), sizeof(now)) != 0;
+                for (uint32_t i = 0; i < kSets; ++i)
+                    for (uint32_t lane = 0; lane < 2; ++lane)
+                        m.setReal(kFirst + i, static_cast<int>(lane), now[4 * i + lane] + stepBack(m_before.before(4 * i + lane), now[4 * i + lane], 1.0f, 0.1f));
+                std::memcpy(m.qword(kFirst + kWaves), m_before.words() + 4 * kWaves, 32);
+            }
+
+            LayerBefore<(0x3D - 0x22) * 4> m_before;
+            uint32_t m_frame = 0;
+            bool m_moved = false;
+
             void batch(VuMemory &m, uint32_t top, VuPacketList &out)
             {
                 const int32_t count = vi16(m, 30, 1);
@@ -651,7 +683,7 @@ namespace mm::render
                 if (out.store() != nullptr)
                 {
                     FaceRun run;
-                    run.flags = FaceRun::Lit;
+                    run.flags = FaceRun::Lit | FaceRun::OwnBefore;
                     run.qCorner = 0u | 1u << 2 | 3u << 4 | 2u << 6;
                     run.setsFirst = 0x21, run.sets = 0x20;
                     run.strips = 2;
@@ -661,8 +693,6 @@ namespace mm::render
                     if (facesOf(m, top, count, mask, run, 13, faces))
                     {
                         StripJob *job = putOff(m, run, faces, out);
-                        if (m_between)
-                            return;
                         uint32_t *to = runOf(job).face(0);
                         for (int32_t i = 0; i < count; ++i)
                         {

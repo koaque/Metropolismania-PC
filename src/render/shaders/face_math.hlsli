@@ -4,6 +4,7 @@
 static const uint FACE_TRIANGLE = 1u; // three corners, T from the height, and none that turns away
 static const uint FACE_LIT = 2u;      // a colour for each half from its normal, else one for all
 static const uint FACE_FLAT = 4u;     // the GS gives a triangle its last vertex's colour
+static const uint FACE_OWN_BEFORE = 64u; // the water: its waves and texture coordinates moved since the frame before
 
 struct Face
 {

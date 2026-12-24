@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <utility>
 
 namespace mm::render
 {
@@ -92,9 +93,19 @@ namespace mm::render
                 return q;
             }
 
+            // The in-between run (render_vif.h): the frame the next runs are of, and whether the ones since had drops or flakes moved.
+            bool inFrame(uint32_t frame) override
+            {
+                m_frame = frame;
+                m_follows = true;
+                return std::exchange(m_moved, false);
+            }
+
             Vec4 m_screen[4], m_clip[4];
             float m_fogA = 0, m_fogB = 0;
             bool m_ready = false;
+            uint32_t m_frame = 0;
+            bool m_follows = false, m_moved = false;
         };
 
         // The rain: eight quads a batch (flags masked by 0x15.x), twelve streaks on each. A streak is a pair of end points
@@ -145,6 +156,14 @@ namespace mm::render
                         m_colour[end][i] = static_cast<uint8_t>(vuFtoi0(c));
                     }
                 m_mask = vi16(m, 21, 0);
+                if (!m_follows)
+                    return;
+                const bool continued = m_dropsBefore.take(m_frame, m.qword(22));
+                for (uint32_t i = 0; i < 16; ++i)
+                {
+                    m_back[i] = continued ? stepBack(m_dropsBefore.before(4 * i + 1), m.real(22 + i, 1), 40.0f, 2.0f) : 0.0f;
+                    m_moved = m_moved || m_back[i] != 0.0f;
+                }
             }
 
             void batch(VuMemory &m, uint32_t top, VuPacketList &out)
@@ -167,7 +186,8 @@ namespace mm::render
                     }
                     const Vec4 corner = load(m, q);
                     const float hash = (corner.x + kHashOffset) * (corner.z + kHashOffset);
-                    const Vec4 drop = load(m, 22 + (lowBits(hash) & 0xF));
+                    const uint32_t which = lowBits(hash) & 0xF;
+                    const Vec4 drop = load(m, 22 + which);
                     for (uint32_t streak = 0; streak < 12; ++streak)
                     {
                         Vec4 a = load(m, 38 + 2 * streak), b = load(m, 39 + 2 * streak);
@@ -178,6 +198,8 @@ namespace mm::render
                             a.y -= drop.x;
                             b.y -= drop.x;
                         }
+                        if (m_follows) // where this streak was: one just wrapped up comes from above
+                            a.y += m_back[which], b.y += m_back[which];
                         VuVertex *const v = appendVertices(packet.vertices, 2); // built in place
                         v[0].hasSt = v[1].hasSt = false;
                         project(a, v[0]);
@@ -195,6 +217,8 @@ namespace mm::render
 
             uint8_t m_colour[2][4] = {};
             int32_t m_mask = 0;
+            LayerBefore<16 * 4> m_dropsBefore;
+            float m_back[16] = {}; // the in-between run: each drop's height a frame ago less its own
         };
 
         // The snow: eight quads a batch (flags masked by 0x67.y), with as many flakes each as 0x67.x says. A hash of the
@@ -243,6 +267,22 @@ namespace mm::render
                 m_st[0] = load(m, 19);
                 m_st[1] = load(m, 20);
                 m_mask = vi16(m, 103, 1);
+                if (!m_follows)
+                    return;
+                const bool flakes = m_flakesBefore.take(m_frame, m.qword(71)), turns = m_turnsBefore.take(m_frame, m.qword(35));
+                for (uint32_t i = 0; i < 32; ++i)
+                {
+                    m_back[i] = flakes ? stepBack(m_flakesBefore.before(4 * i + 1), m.real(71 + i, 1), 40.0f, 1.0f) : 0.0f;
+                    m_moved = m_moved || m_back[i] != 0.0f;
+                }
+                for (uint32_t i = 0; i < 32; ++i)
+                {
+                    const uint32_t first = i & ~3u; // the turn's row 0: its angle's cosine and sine
+                    const bool near = turns && m_turnsBefore.before(4 * first) * m.real(35 + first, 0) +
+                                                       m_turnsBefore.before(4 * first + 2) * m.real(35 + first, 2) > 0.9f;
+                    for (int lane = 0; lane < 4; ++lane)
+                        m_turns[i][lane] = near ? m_turnsBefore.before(4 * i + static_cast<uint32_t>(lane)) : m.real(35 + i, lane);
+                }
             }
 
             void batch(VuMemory &m, uint32_t top, VuPacketList &out)
@@ -272,8 +312,10 @@ namespace mm::render
                     const Vec4 corner = load(m, q);
                     const float hx = corner.x * 1.0e-4f + kHashOffset, hz = corner.z * 1.0e-4f + kHashOffset;
                     const uint32_t bits = lowBits(hx * hz + hz);
-                    const uint32_t rotation = 35 + (bits & 0x1C);
-                    const Vec4 rows[3] = {load(m, rotation), load(m, rotation + 1), load(m, rotation + 2)};
+                    const uint32_t turn = bits & 0x1C, rotation = 35 + turn;
+                    Vec4 rows[3] = {load(m, rotation), load(m, rotation + 1), load(m, rotation + 2)};
+                    if (m_follows) // as they were; about y, so they leave the heights alone
+                        rows[0] = m_turns[turn], rows[1] = m_turns[turn + 1], rows[2] = m_turns[turn + 2];
                     const Vec4 offset = load(m, 71 + (bits & 0x1F));
                     for (int32_t f = 0; f < flakes; ++f)
                     {
@@ -284,6 +326,8 @@ namespace mm::render
                         r.w = p.w;
                         if (!(r.y < 0.0f)) // not above the ground: wrapped up
                             r.y -= 40.0f;
+                        if (m_follows) // where this flake was: one just wrapped up comes from above
+                            r.y += m_back[bits & 0x1F];
                         r.x += corner.x, r.z += corner.z;
                         VuVertex *const v = appendVertices(packet.vertices, 2); // built in place
                         v[0] = corners[0], v[1] = corners[1];
@@ -314,6 +358,9 @@ namespace mm::render
 
             Vec4 m_size, m_st[2];
             int32_t m_mask = 0;
+            LayerBefore<32 * 4> m_flakesBefore, m_turnsBefore;
+            float m_back[32] = {}; // the in-between run: each flake offset's height a frame ago less its own,
+            Vec4 m_turns[32];      // and the turns as they were
         };
     }
 

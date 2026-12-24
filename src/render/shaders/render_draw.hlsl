@@ -10,6 +10,12 @@ struct VSInput
     float4 color : TEXCOORD2;    // RGBA bytes / 255
     float3 stq : TEXCOORD3;
     float fog : TEXCOORD4;
+    // the same vertex as the frame before saw it (a picture between two frames, Moment below 1)
+    float2 positionBefore : TEXCOORD5;
+    float depthBefore : TEXCOORD6;
+    float4 colorBefore : TEXCOORD7;
+    float3 stqBefore : TEXCOORD8;
+    float fogBefore : TEXCOORD9;
 };
 
 struct VSOutput
@@ -27,21 +33,36 @@ cbuffer VertexParams : register(b0, space1)
     float XScale;
     float XOffset;
     float Extend;
-    float VertexUnused;
+    float Moment; // of the picture, between the frame before (0) and the frame (1)
 };
 
 VSOutput VSMain(VSInput input)
 {
     VSOutput output;
-    float x = input.position.x * XScale + XOffset;
-    if (Extend != 0.0 && input.position.x <= 0.5)
-        x = min(x, 0.0);
-    else if (Extend != 0.0 && input.position.x >= 639.5)
-        x = max(x, 640.0);
-    output.position = float4(x / 320.0 - 1.0, 1.0 - input.position.y / 224.0, input.depth, 1.0);
+    float2 position = input.position;
+    float depth = input.depth;
     output.color = input.color;
     output.stq = input.stq;
     output.fog = input.fog;
+    // Between two frames a point moves in a straight line before the divide by its depth w. What the vertices hold is divided
+    // already, and their Q is 1 / w (1 for 2D), so the divided values are blended with the frame before's weighed by w: exactly
+    // where the camera moved from one place to the other would show it. A vertex that did not move gives itself, to the bit.
+    if (Moment < 1.0)
+    {
+        const float before = (1.0 - Moment) * input.stq.z, now = Moment * input.stqBefore.z;
+        const float k = before / (before + now);
+        position += (input.positionBefore - input.position) * k;
+        depth += (input.depthBefore - input.depth) * k;
+        output.stq += (input.stqBefore - input.stq) * k;
+        output.color += (input.colorBefore - input.color) * (1.0 - Moment);
+        output.fog += (input.fogBefore - input.fog) * (1.0 - Moment);
+    }
+    float x = position.x * XScale + XOffset;
+    if (Extend != 0.0 && position.x <= 0.5)
+        x = min(x, 0.0);
+    else if (Extend != 0.0 && position.x >= 639.5)
+        x = max(x, 640.0);
+    output.position = float4(x / 320.0 - 1.0, 1.0 - position.y / 224.0, depth, 1.0);
     return output;
 }
 

@@ -21,11 +21,16 @@ namespace port::enhance
     float viewDistance();
     // Whether the extras pass runs (widescreen or a longer view distance): the city then records its own visible tiles.
     bool extrasOn();
-    // MMPC_HIGH_REFRESH=1 (settings high_refresh = on): an in-between frame for each game frame, the city drawn again with
-    // the camera halfway from the frame before and shown half a frame before it, so turning and scrolling move smoothly on
-    // a display of 100 Hz or more while the game runs at 59.94. People and cars stay where the frame has them. Needs the
-    // native renderer; the game logic is untouched (the renderer draws the extra frames from what the game sent).
+    // MMPC_FRAME_RATE (settings frame_rate): how many pictures a second are shown. The game runs at 59.94 whatever it says; the
+    // native renderer draws the pictures between two of its frames, with the camera, the people and the vehicles on their way
+    // from one to the other, from what the game sent (its logic is untouched). `auto` by the display, a number (up to 300), or
+    // 60 for the game's own frames alone, which is also what no setting means. MMPC_HIGH_REFRESH=1, the older switch, is auto.
+    // highRefresh: whether there may be pictures between two frames; pictureRate: how many a second on a display of `hz`
+    // (0 when unknown), 0 for one a game frame; `ownRhythm`: the display is known not to follow the pictures (render_display.h).
+    // rateByDisplay: `auto`.
     bool highRefresh();
+    bool rateByDisplay();
+    double pictureRate(double hz, bool ownRhythm = false);
     // The extras pass (extras.cpp) is running: guest code drawn on the side and undone afterwards.
     bool inSidePass();
     void setSidePass(bool on);
@@ -81,8 +86,8 @@ namespace port::enhance
     uint8_t takeFrameListMark(uint32_t tagAddress);
     bool frameListMarked();
 
-    // MMPC_HIGH_REFRESH: whose model is being queued, so that the in-between picture can show each of its parts halfway from
-    // where it was in the frame before (render_vif.cpp, betweenInstance). While one of these lives, every instance slot queued
+    // For the pictures between two frames (highRefresh): whose model is being queued, so that they can show each of its parts on its
+    // way from where it was in the frame before (render_vif.cpp, betweenInstance). While one of these lives, every instance slot queued
     // (gfx.cpp, queueSlot) is kept as a part of that person, vehicle or ride. Game thread; nothing the game can see.
     enum class Mover : uint32_t
     {

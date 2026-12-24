@@ -42,6 +42,17 @@ namespace mm::render
         return v;
     }
 
+    // The in-between run's vertex `other` for the frame's `own`. The programs work every vertex out whether it draws or not, so where
+    // it was is right even if the camera did not draw it from there; only the terrain and weather programs put 0 into the fog
+    // of one that does not draw, which is then the frame's.
+    inline VuVertex twinOf(const VuVertex &other, const VuVertex &own)
+    {
+        VuVertex v = other;
+        if (other.adc && !own.adc)
+            v.fog = own.fog;
+        return v;
+    }
+
     enum class Topology : uint8_t
     {
         Triangles,
@@ -148,9 +159,9 @@ namespace mm::render
         uint64_t number = 0;
         std::string shot; // a file to write the frame to once drawn (requestShot)
         bool wide = false; // drawn with the city's widened view (MMPC_WIDESCREEN): shown that much wider
-        // MMPC_HIGH_REFRESH: the in-between frame's vertices, one for each of `vertices` (the same batches draw them): the
-        // world as the programs drew it with the camera halfway from the frame before (render_vif.h, Vif1::setBetween).
-        // Empty when the frame has none (no camera moved, or high refresh is off).
+        // For the pictures between the frame before and this one (frame_rate above the game's): each of `vertices` where the frame
+        // before's camera saw it and its part was then (render_vif.h, Vif1::setBetween); a picture blends from here to
+        // `vertices` (render_draw.hlsl). Empty when the frame has none (nothing moved, or no such pictures are shown).
         std::vector<Vertex> betweenVertices;
         // and for the stats line: the program vertices that had an in-between one, and those that stood in for it
         uint32_t betweenPaired = 0, betweenAlone = 0;
@@ -165,7 +176,11 @@ namespace mm::render
         std::vector<std::unique_ptr<StripBlock>> blocks, betweenBlocks;
         std::vector<std::shared_ptr<const Mesh>> meshes; // those they are of, kept while the frame may be drawn
         uint32_t stripsOnCpu = 0; // and those the GS model had to work out itself, for the stats line
-        bool between = false;     // it has an in-between picture (betweenVertices, and the strips')
+        bool between = false;     // it has betweenVertices, and the strips'
+        // Its place in time: the vertical blank its list went out after, by number and by the clock (seconds, steady_clock's), and
+        // when it was made (render_clock.h).
+        uint64_t tick = 0;
+        double blank = 0.0, made = 0.0;
     };
 
     // A frame's strips worked out: their vertices, their triangles (three vertex numbers each, the same three times over where

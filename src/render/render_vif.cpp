@@ -29,6 +29,7 @@ namespace mm::render
         m_moved = m_movedLast = false;
         m_counts = m_countsLast = {};
         m_partLow = m_part = 0;
+        m_frame += 2; // nothing a program or part keeps is from the frame before
     }
 
     void Vif1::run(const uint8_t *data, size_t size)
@@ -284,12 +285,7 @@ namespace mm::render
             }
             if (m_adjustCamera && address == 0 && count >= 8)
                 adjustWorldCamera(count);
-            if (m_part != 0 && address == 0x2B && count >= 5)
-            {
-                if (m_between)
-                    betweenInstance();
-                m_part = 0;
-            }
+            instanceUploaded(address, count);
             return bytes;
         }
 
@@ -318,12 +314,7 @@ namespace mm::render
         unpack::general(job, vn, vl, m_mode);
         if (m_adjustCamera && address == 0 && count >= 8)
             adjustWorldCamera(count);
-        if (m_part != 0 && address == 0x2B && count >= 5)
-        {
-            if (m_between)
-                betweenInstance();
-            m_part = 0;
-        }
+        instanceUploaded(address, count);
         return bytes;
     }
 
@@ -351,9 +342,9 @@ namespace mm::render
             for (uint32_t row = 4; row < 8; ++row)
                 m_memory.setReal(row, 0, m_memory.real(row, 0) * a);
         }
-        // The in-between VIF1 (MMPC_HIGH_REFRESH): the screen and clip matrices halfway from the same upload in the frame
-        // before. Element by element: the camera moves little in a frame (its eye at most 0.8 a frame, a turn 0.02), where
-        // that is close to the camera halfway along.
+        // The in-between VIF1 (frame_rate above the game's): the screen and clip matrices the same upload had in the frame before, so
+        // its programs show where everything was then, and the pictures drawn between the two frames blend from there
+        // (render_draw.hlsl). A camera that went somewhere else altogether (another view, another place) is left as it is.
         if (m_between)
         {
             std::array<float, 32> now;
@@ -362,19 +353,80 @@ namespace mm::render
                     now[row * 4 + lane] = m_memory.real(row, lane);
             const size_t k = m_cameras.size();
             m_cameras.push_back(now);
-            if (k < m_previousCameras.size() && m_previousCameras[k] != now)
+            if (k < m_previousCameras.size() && m_previousCameras[k] != now && sameView(m_previousCameras[k], now))
             {
                 const std::array<float, 32> &before = m_previousCameras[k];
                 for (uint32_t row = 0; row < 8; ++row)
                     for (uint32_t lane = 0; lane < 4; ++lane)
-                        m_memory.setReal(row, lane, 0.5f * (before[row * 4 + lane] + now[row * 4 + lane]));
+                        m_memory.setReal(row, lane, before[row * 4 + lane]);
                 m_moved = true;
             }
         }
     }
 
-    // The in-between VIF1: the instance matrix just uploaded (0x2C to 0x2F, the last w being the draw mode) halfway from where
-    // the same part was in the frame before, element by element as for the camera. A part that was not drawn then, or that
+    // An UNPACK to `address` done: an instance slot's (0x2B on), of a part of a person, vehicle or ride when one was marked.
+    void Vif1::instanceUploaded(uint32_t address, uint32_t count)
+    {
+        if (address != 0x2B || count < 5)
+            return;
+        m_instanceKnown = false;
+        if (m_between && m_part != 0)
+            betweenInstance();
+        m_part = 0;
+    }
+
+    // Whether two cameras (rows 0 to 3 to the screen, 4 to 7 to the clip volume, a row for each world axis and one for the origin)
+    // are the same one a frame later: looking within 30 degrees of the same way, its eye within 4 tiles. A clip matrix gives a
+    // point's depth along the view as its w; the eye is where the clip x, y and w are all 0.
+    bool Vif1::sameView(const std::array<float, 32> &before, const std::array<float, 32> &now)
+    {
+        struct View
+        {
+            double way[3], eye[3];
+            bool known;
+        };
+        const auto view = [](const std::array<float, 32> &camera) {
+            const auto at = [&](int row, int lane) { return static_cast<double>(camera[16 + row * 4 + lane]); };
+            View v{};
+            const int lanes[3] = {0, 1, 3};
+            double a[3][3], b[3];
+            for (int i = 0; i < 3; ++i)
+            {
+                for (int k = 0; k < 3; ++k)
+                    a[i][k] = at(k, lanes[i]);
+                b[i] = -at(3, lanes[i]);
+            }
+            const double length = std::sqrt(a[2][0] * a[2][0] + a[2][1] * a[2][1] + a[2][2] * a[2][2]);
+            const auto det = [](const double (&m)[3][3]) {
+                return m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
+                       m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+            };
+            const double whole = det(a);
+            v.known = length > 0.0 && whole != 0.0;
+            if (!v.known)
+                return v;
+            for (int k = 0; k < 3; ++k)
+            {
+                v.way[k] = a[2][k] / length;
+                double with[3][3];
+                for (int i = 0; i < 3; ++i)
+                    for (int j = 0; j < 3; ++j)
+                        with[i][j] = j == k ? b[i] : a[i][j];
+                v.eye[k] = det(with) / whole;
+            }
+            return v;
+        };
+        const View a = view(before), b = view(now);
+        if (!a.known || !b.known)
+            return false;
+        double turn = 0.0, step = 0.0;
+        for (int k = 0; k < 3; ++k)
+            turn += a.way[k] * b.way[k], step += (a.eye[k] - b.eye[k]) * (a.eye[k] - b.eye[k]);
+        return turn >= 0.866 && step <= 16.0;
+    }
+
+    // The in-between VIF1: the instance matrix just uploaded (0x2C to 0x2F, the last w being the draw mode) as the same part had it
+    // in the frame before. A part that was not drawn then, or that
     // jumped (more than a tile, or an axis turned by over 60 degrees: placed somewhere else, or its animation started over),
     // stays where the frame has it.
     void Vif1::betweenInstance()
@@ -384,6 +436,8 @@ namespace mm::render
         for (uint32_t row = 0; row < 4; ++row)
             for (uint32_t lane = 0; lane < 4; ++lane)
                 now[row * 4 + lane] = m_memory.real(kMatrix + row, lane);
+        m_instanceNow = now;
+        m_instanceKnown = true;
         Part &part = m_parts[m_part];
         if (part.frame != m_frame)
         {
@@ -410,9 +464,9 @@ namespace mm::render
         }
         for (uint32_t row = 0; row < 4; ++row)
             for (uint32_t lane = 0; lane < 3; ++lane)
-                m_memory.setReal(kMatrix + row, lane, 0.5f * (before[row * 4 + lane] + now[row * 4 + lane]));
+                m_memory.setReal(kMatrix + row, lane, before[row * 4 + lane]);
         --m_counts.jumped;
-        ++m_counts.halfway;
+        ++m_counts.moving;
         m_moved = true;
     }
 
@@ -479,7 +533,14 @@ namespace mm::render
         if (!m_late.empty() && !program->leavesLate(m_late.low()))
             settleLate();
         packets.setLate(m_late.empty() ? nullptr : &m_late);
+        if (m_between)
+        {
+            program->inFrame(m_frame);
+            program->decideBy(m_cameras.empty() ? nullptr : m_cameras.back().data(), m_instanceKnown ? m_instanceNow.data() : nullptr);
+        }
         runVuProgram(*program, m_memory, entry, top, itop, packets);
+        if (m_between && program->inFrame(m_frame))
+            m_moved = true;
         m_out->vuPackets(packets);
     }
 }

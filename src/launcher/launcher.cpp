@@ -296,8 +296,8 @@ namespace launcher
             {"widescreen", "display", "Widescreen", Kind::Choice, {"off", "16:9", "21:9"}, "Any W:H can be typed.", true},
             {"view_distance", "display", "View distance", Kind::Choice, {"off", "1.5", "2", "3", "4"},
              "The city drawn that many times as far."},
-            {"high_refresh", "display", "High refresh", Kind::Choice, {"off", "on"},
-             "An in-between frame for each game frame, on a display of 90 Hz or more."},
+            {"frame_rate", "display", "Frame rate", Kind::Choice, {"60", "auto", "120", "141", "150", "240", "300"},
+             "Pictures a second; the game keeps its speed. auto: by the monitor. Any number up to 300 can be typed.", true},
             {"fullscreen", "display", "Fullscreen", Kind::Choice, {"off", "on"}, "F11 switches while playing."},
             {"window_size", "display", "Window size", Kind::Text, {""}, "WxH, for example 1280x960."},
             {"window_position", "display", "Window position", Kind::Text, {""}, "X,Y on the desktop."},
@@ -517,7 +517,15 @@ namespace launcher
                 fs::copy_file(root / "config" / "default_settings.ini", settingsPath, error);
             }
             dirty = false;
-            return ini.load(settingsPath);
+            const bool loaded = ini.load(settingsPath);
+            // high_refresh (before v1.1) became frame_rate: shown, and with the next save written, as that
+            if (const auto older = ini.get("high_refresh"))
+            {
+                if (!ini.get("frame_rate"))
+                    ini.set("frame_rate", *older == "on" || *older == "1" || *older == "yes" || *older == "true" ? "auto" : "60", "display");
+                ini.unset("high_refresh");
+            }
+            return loaded;
         }
 
         bool saveSettings()

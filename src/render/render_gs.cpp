@@ -710,7 +710,7 @@ namespace mm::render
     void Gs::vuFacesHere(const FaceRun &run, const StripJob &job, const StripJob *between, uint32_t first)
     {
         const uint32_t corners = run.corners();
-        const auto workOut = [&](VuPacket &into, const StripConstants &constants) {
+        const auto workOut = [&](VuPacket &into, const FaceRun &from, const StripConstants &constants) {
             into.tagLo = into.tagHi = 0; // no PRE: PRIM was set from the packet's tag
             into.registers.clear();
             into.vertices.clear();
@@ -719,7 +719,7 @@ namespace mm::render
                 for (uint32_t strip = 0; strip < run.strips; ++strip)
                 {
                     VuVertex *const v = appendVertices(into.vertices, corners);
-                    faceVertices(run, n, strip, constants, v);
+                    faceVertices(from, n, strip, constants, v);
                     uint8_t &before = v[0].beforeCount;
                     if ((run.flags & FaceRun::Textures) != 0)
                         v[0].before[before++] = {TEX0_1, ((run.flags & FaceRun::TextureOfFace) != 0 ? run.face(n)[3] : run.tex0Low) | static_cast<uint64_t>(run.tex0High) << 32, false};
@@ -728,9 +728,9 @@ namespace mm::render
                 }
         };
         m_frame.stripsOnCpu += run.count - first;
-        workOut(m_late, job.constants);
+        workOut(m_late, run, job.constants);
         if (between != nullptr)
-            workOut(m_lateBetween, between->constants);
+            workOut(m_lateBetween, runBefore(run, *between), between->constants);
         vuPacket(m_late, between != nullptr ? &m_lateBetween : nullptr);
     }
 
@@ -757,12 +757,12 @@ namespace mm::render
                 return;
             const bool between = m_between && tail.strip.between != nullptr;
             if (between)
-                faceVertices(run, tail.strip.batch, tail.faceStrip, tail.strip.between->constants, other);
+                faceVertices(runBefore(run, *tail.strip.between), tail.strip.batch, tail.faceStrip, tail.strip.between->constants, other);
             for (uint32_t i = 0; i < 2; ++i)
             {
                 const uint32_t slot = last - 1u + i;
                 m_queue[i] = frameVertex(v[slot], tail.strip.ofx, tail.strip.ofy);
-                m_betweenQueue[i] = between && !(other[slot].adc && !v[slot].adc) ? frameVertex(other[slot], tail.strip.ofx, tail.strip.ofy) : m_queue[i]; // as betweenOf
+                m_betweenQueue[i] = between ? frameVertex(twinOf(other[slot], v[slot]), tail.strip.ofx, tail.strip.ofy) : m_queue[i]; // as betweenOf
             }
             return;
         }
@@ -786,8 +786,7 @@ namespace mm::render
         {
             stripVertices(tail.strip.source(), tail.strip.between->constants, true, m_tailPacket);
             for (int i = 0; i < 2; ++i) // as betweenOf
-                if (const VuVertex &other = m_tailPacket.vertices[two[i].source]; !(other.adc && !two[i].adc))
-                    m_betweenQueue[i] = frameVertex(other, tail.strip.ofx, tail.strip.ofy);
+                m_betweenQueue[i] = frameVertex(m_tailPacket.vertices[two[i].source], tail.strip.ofx, tail.strip.ofy);
         }
     }
 
@@ -985,8 +984,8 @@ namespace mm::render
             if (m_between) // as betweenOf
             {
                 const bool pair = others != nullptr;
-                spriteCorners(pair && !others[i].stale && !(others[i].adc && !a.adc) ? vertex(others[i]) : first,
-                              pair && !others[i + 1].stale && !others[i + 1].adc ? vertex(others[i + 1]) : second, betweenTris);
+                spriteCorners(pair && !others[i].stale ? vertex(twinOf(others[i], a)) : first,
+                              pair && !others[i + 1].stale ? vertex(twinOf(others[i + 1], b)) : second, betweenTris);
             }
             const uint8_t snap = spriteSnap(tris);
             if (!known[snap])
@@ -1033,10 +1032,9 @@ namespace mm::render
         kick(!in.adc);
     }
 
-    // MMPC_HIGH_REFRESH: the in-between vertex of the packet slot `in`, made as `made` was but from the in-between packet's
-    // slot: its position, depth, texture coordinates, fog and colour, with this slot's kicks and writes. The same vertex when
-    // there is no in-between packet, or when its slot is not drawn there but is here (the camera halfway put it outside the
-    // clip test: its position may not be worked out).
+    // The in-between vertex of the packet slot `in`, made as `made` was but from the in-between packet's slot: its position,
+    // depth, texture coordinates, fog and colour, with this slot's kicks and writes. The same vertex when there is no in-between
+    // packet, or when its slot was skipped there.
     Vertex Gs::betweenOf(const VuVertex &in, const Vertex &made)
     {
         if (m_betweenPacket == nullptr || m_packetBase == nullptr)
@@ -1045,11 +1043,12 @@ namespace mm::render
         if (slot >= m_betweenPacket->vertices.size())
             return made;
         const VuVertex &other = m_betweenPacket->vertices[slot];
-        if (other.stale || (other.adc && !in.adc))
+        if (other.stale)
             return made;
-        if (in.hasRgba && in.hasSt)
+        const bool model = m_betweenPacket->everyVertex; // whose fog is right whether it draws or not
+        if (in.hasRgba && in.hasSt && (model || !other.adc || in.adc))
             return makeVertex(other); // which reads none of the flags
-        VuVertex v = other;
+        VuVertex v = model ? other : twinOf(other, in);
         v.stale = in.stale;
         v.adc = in.adc;
         v.hasSt = in.hasSt;

@@ -126,7 +126,9 @@ namespace mmpc_settings
         else if (k == "view_distance")
             put("MMPC_VIEW_DISTANCE", v);
         else if (k == "high_refresh")
-            onOff("MMPC_HIGH_REFRESH", "1", nullptr);
+            onOff("MMPC_HIGH_REFRESH", "1", nullptr); // the older name of frame_rate = auto
+        else if (k == "frame_rate") // auto (by the display), or pictures a second: 60 (the game's own) to 300
+            put("MMPC_FRAME_RATE", v);
         else if (k == "filter_2d")
         {
             if (v == "sharp" || v == "smooth" || v == "ps2")

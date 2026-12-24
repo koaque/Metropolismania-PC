@@ -57,13 +57,22 @@ void CSMain(uint3 id : SV_DispatchThreadID)
     [unroll] for (uint k = 0u; k < 4u; ++k)
         face.at[k] = k < corners ? Input.Load4(entry.y + 16u * k) : uint4(0u, 0u, 0u, 0u);
     StripConstants c = (StripConstants)0;
-    const uint triangles = corners - 2u, set = r0.z + 16u * (face.at[1].w & 0xFFFFu);
+    const uint triangles = corners - 2u;
+    const bool ownBefore = (flags & FACE_OWN_BEFORE) != 0u && r0.y != kNone; // the in-between run has faces of its own, laid out alike
+    uint set = r0.z + 16u * (face.at[1].w & 0xFFFFu);
     uint colours[2]; // of the first two vertices, and the others
     colours[0] = colours[1] = r1.z;
-    FaceView main = (FaceView)0;
+    uint fogs[4] = {0u, 0u, 0u, 0u};
     [loop] for (uint camera = 0u; camera < 1u + WithBetween; ++camera) // the main one, then the in-between picture's
     {
         c.at = camera == 0u || r0.y == kNone ? r0.x : r0.y;
+        if (camera != 0u && ownBefore)
+        {
+            const uint further = r0.y - r0.x; // may wrap around, as the sums below do
+            [loop] for (uint j = 0u; j < corners; ++j)
+                face.at[j] = Input.Load4(entry.y + further + 16u * j);
+            set += further;
+        }
         const FaceView view = face_view(c, face, corners);
         bool drawn = view.clip == 0u;
         if (corners == 3u && face_away(view))
@@ -74,7 +83,9 @@ void CSMain(uint3 id : SV_DispatchThreadID)
                 Indices.Store3(12u * (entry.w + t), drawn ? uint3(entry.z + t, entry.z + t + 1u, entry.z + t + 2u) : uint3(entry.z, entry.z, entry.z));
             if (!drawn)
                 return;
-            main = view;
+        }
+        if (camera == 0u || ownBefore)
+        {
             if ((flags & FACE_LIT) != 0u)
             {
                 [loop] for (uint part = 0u; part < triangles; ++part)
@@ -92,19 +103,21 @@ void CSMain(uint3 id : SV_DispatchThreadID)
         }
         [loop] for (uint slot = 0u; slot < corners; ++slot)
         {
-            FaceView seen = view;
-            if (!drawn && slot >= 2u) // Gs::betweenOf: where the halfway camera does not draw it, the vertices that end its triangles stay
-                seen = main;
             const uint corner = slot < 2u || corners == 3u ? slot : 5u - slot; // a quad's go out 0, 1, 3, 2
             uint3 st = Input.Load3(set + 16u * slot);
             if (corners == 3u)
                 st.y = S_MUL(face.at[corner].y, r1.w);
-            const uint w = seen.q[(r0.w >> (8u + 2u * slot)) & 3u]; // the corner whose 1 / w the texture coordinates take
-            const StripVertex v = face_vertex(seen, corner, st, w, colours[slot < 2u ? 0u : 1u], r1.x, r1.y);
+            const uint w = view.q[(r0.w >> (8u + 2u * slot)) & 3u]; // the corner whose 1 / w the texture coordinates take
+            StripVertex v = face_vertex(view, corner, st, w, colours[slot < 2u ? 0u : 1u], r1.x, r1.y);
             if (camera == 0u)
+            {
+                fogs[slot] = v.fog;
                 store(Vertices, entry.z + slot, v);
-            else
-                store(BetweenVertices, entry.z + slot, v);
+                continue;
+            }
+            if (!drawn && slot >= 2u) // twinOf (render_gs.h): the program leaves no fog in the vertices that would draw
+                v.fog = fogs[slot];
+            store(BetweenVertices, entry.z + slot, v);
         }
     }
 }

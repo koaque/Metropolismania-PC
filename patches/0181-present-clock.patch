@@ -1,0 +1,183 @@
+The window loop can present on a clock of its own (ps2x::host::setPresentInterval) instead of once a vertical blank, for a replacement that draws pictures between the game's frames; the host's events are still polled at each blank. setAfterPresent: a call right after a present's commands went to the GPU. In place of the one extra present half a frame later.
+
+diff --git a/ps2xRuntime/include/runtime/ps2_host.h b/ps2xRuntime/include/runtime/ps2_host.h
+--- a/ps2xRuntime/include/runtime/ps2_host.h
++++ b/ps2xRuntime/include/runtime/ps2_host.h
+@@ -4,6 +4,7 @@
+ // which runs on Direct3D 12 or Vulkan on Windows and on Metal on macOS). One host per process; everything here is called from
+ // the window thread (run()'s loop) unless a function says otherwise.
+ 
++#include <chrono>
+ #include <cstdint>
+ 
+ struct SDL_Window;
+@@ -103,10 +104,16 @@ namespace ps2x::host
+     // can move without end (a game's mouse look).
+     void setMouseCaptured(bool captured);
+ 
+-    // A replacement asks for one more present this frame (any thread): the window loop shows it half a frame after the one it
+-    // is in (in-between frames, a game's high refresh). takeExtraPresent() hands the request over, once.
+-    void requestExtraPresent();
+-    bool takeExtraPresent();
++    // How often the window loop presents (any thread): zero, the default, is once at each vertical blank; otherwise on a clock of
++    // its own, that long from one present to the next, for a replacement that draws pictures between the game's frames. The
++    // host's events are polled at each vertical blank all the same. presentDue() is when the present being made was due.
++    void setPresentInterval(std::chrono::nanoseconds interval);
++    std::chrono::nanoseconds presentInterval();
++    std::chrono::steady_clock::time_point presentDue();
++    void setPresentDue(std::chrono::steady_clock::time_point due); // the window loop's
++    // Called on the window thread right after a present's commands were submitted (the replacement's user): what it draws then, in
++    // command buffers of its own, does not hold up the picture just shown.
++    void setAfterPresent(void (*callback)(void *user), void *user);
+ 
+     // Gamepads in the order they were connected (any pad SDL knows: XInput, DualShock, DualSense, Switch, ...).
+     int gamepadCount();
+diff --git a/ps2xRuntime/include/runtime/ee_scheduler.h b/ps2xRuntime/include/runtime/ee_scheduler.h
+--- a/ps2xRuntime/include/runtime/ee_scheduler.h
++++ b/ps2xRuntime/include/runtime/ee_scheduler.h
+@@ -355,6 +355,7 @@ public:
+     [[nodiscard]] uint64_t currentVSyncTick() const noexcept;
+     // For the host window: waits (up to `timeout`) until a vertical blank after `tick` has started, and when the last one started.
+     bool waitForVSyncAfter(uint64_t tick, std::chrono::milliseconds timeout);
++    bool waitForVSyncAfter(uint64_t tick, std::chrono::steady_clock::time_point until);
+     [[nodiscard]] std::chrono::steady_clock::time_point lastVSyncHostTime() const noexcept;
+     // The vertical blank rate (NTSC 60000/1001 Hz by default); PS2X_VSYNC_HZ=host matches it to the monitor (ps2_runtime.cpp).
+     static void setVSyncRate(double hz);
+diff --git a/ps2xRuntime/src/lib/ps2_host_sdl.cpp b/ps2xRuntime/src/lib/ps2_host_sdl.cpp
+--- a/ps2xRuntime/src/lib/ps2_host_sdl.cpp
++++ b/ps2xRuntime/src/lib/ps2_host_sdl.cpp
+@@ -90,7 +90,10 @@ namespace ps2x::host
+             std::atomic<int> captureRequest{-1}; // -1 none, else the relative mode wanted
+             bool captured = false;
+ 
+-            std::atomic<bool> extraPresent{false};
++            std::atomic<int64_t> presentIntervalNs{0};
++            std::chrono::steady_clock::time_point presentDue{}; // window thread
++            void (*afterPresent)(void *user) = nullptr;
++            void *afterPresentUser = nullptr;
+ 
+             SDL_AudioStream *audio = nullptr;
+             AudioCallback audioCallback = nullptr;
+@@ -509,9 +512,19 @@ namespace ps2x::host
+ 
+     void setMouseCaptured(bool captured) { state().captureRequest.store(captured ? 1 : 0); }
+ 
+-    void requestExtraPresent() { state().extraPresent.store(true); }
++    void setPresentInterval(std::chrono::nanoseconds interval) { state().presentIntervalNs.store(interval.count(), std::memory_order_relaxed); }
+ 
+-    bool takeExtraPresent() { return state().extraPresent.exchange(false); }
++    std::chrono::nanoseconds presentInterval() { return std::chrono::nanoseconds(state().presentIntervalNs.load(std::memory_order_relaxed)); }
++
++    std::chrono::steady_clock::time_point presentDue() { return state().presentDue; }
++
++    void setPresentDue(std::chrono::steady_clock::time_point due) { state().presentDue = due; }
++
++    void setAfterPresent(void (*callback)(void *user), void *user)
++    {
++        state().afterPresent = callback;
++        state().afterPresentUser = user;
++    }
+ 
+     bool closeRequested() { return state().closeRequested; }
+ 
+@@ -616,6 +629,8 @@ namespace ps2x::host
+             SDL_EndGPURenderPass(pass);
+         }
+         SDL_SubmitGPUCommandBuffer(commands);
++        if (s.afterPresent != nullptr)
++            s.afterPresent(s.afterPresentUser);
+     }
+ 
+     bool keyDown(int scancode)
+diff --git a/ps2xRuntime/src/lib/ps2_runtime.cpp b/ps2xRuntime/src/lib/ps2_runtime.cpp
+--- a/ps2xRuntime/src/lib/ps2_runtime.cpp
++++ b/ps2xRuntime/src/lib/ps2_runtime.cpp
+@@ -2686,15 +2686,46 @@ void PS2Runtime::run()
+     uint32_t presents = 0;
+     auto statsWindow = std::chrono::steady_clock::now();
+     auto nextFreeFrame = std::chrono::steady_clock::now();
++    auto nextPresent = nextFreeFrame;
+     while (!isStopRequested() && !gameThreadFinished.load(std::memory_order_acquire))
+     {
+         // Show each frame right after the game's vertical blank instead of on a timer of our own: no beat between 59.94 and 60,
+         // and no wait of up to a display period before a finished frame is shown. The timeout keeps the window responsive
+         // while the game makes no vertical blank (loading). PS2X_PRESENT=free keeps the old loop on its own 60 Hz timer.
+-        if (presentOnVSync && m_eeScheduler)
++        // A replacement may ask for a clock of its own (ps2x::host::setPresentInterval): then the presents are that far apart, and
++        // a vertical blank meanwhile only polls the host's events, since the game reads its pad then. Slept to 1.5 ms before the
++        // present is due, the rest yielded away (the system timer's tick is about 1 ms). A present that comes late (the GPU
++        // behind) moves the clock on rather than being made up for.
++        const std::chrono::nanoseconds interval = ps2x::host::presentInterval();
++        if (interval.count() > 0 && presentOnVSync && m_eeScheduler)
++        {
++            nextPresent = std::max(nextPresent + interval, std::chrono::steady_clock::now());
++            for (;;)
++            {
++                const auto now = std::chrono::steady_clock::now();
++                const auto sleepUntil = nextPresent - std::chrono::microseconds(1500);
++                bool blank = m_eeScheduler->currentVSyncTick() > shownVSyncTick;
++                if (!blank && now < sleepUntil)
++                    blank = m_eeScheduler->waitForVSyncAfter(shownVSyncTick, sleepUntil);
++                if (blank)
++                {
++                    shownVSyncTick = m_eeScheduler->currentVSyncTick();
++                    ps2x::host::pollEvents();
++                    ps2xNoteHostEventPoll();
++                }
++                else if (now >= nextPresent)
++                    break;
++                else if (now >= sleepUntil)
++                    std::this_thread::yield();
++            }
++            ps2x::host::setPresentDue(nextPresent);
++        }
++        else if (presentOnVSync && m_eeScheduler)
+         {
+             m_eeScheduler->waitForVSyncAfter(shownVSyncTick, std::chrono::milliseconds(50));
+             shownVSyncTick = m_eeScheduler->currentVSyncTick();
++            nextPresent = std::chrono::steady_clock::now();
++            ps2x::host::setPresentDue(nextPresent);
+         }
+         else
+         {
+@@ -2782,24 +2813,6 @@ void PS2Runtime::run()
+         ps2x::host::present(srcWidth, srcHeight, (screenWidth - dstWidth) * 0.5f, (screenHeight - dstHeight) * 0.5f, dstWidth,
+                             dstHeight);
+         ps2xNoteHostEventPoll();
+-        // A replacement that showed an in-between picture (a game's high refresh) shows the frame itself half a frame after the
+-        // vertical blank: slept to 1.5 ms before then, the rest yielded away (the system timer's tick is about 1 ms).
+-        if (ps2x::host::takeExtraPresent())
+-        {
+-            const auto blank = presentOnVSync && m_eeScheduler && m_eeScheduler->lastVSyncHostTime().time_since_epoch().count() != 0
+-                                   ? m_eeScheduler->lastVSyncHostTime()
+-                                   : std::chrono::steady_clock::now();
+-            const auto due = blank + std::chrono::microseconds(8341);
+-            if (due - std::chrono::steady_clock::now() > std::chrono::microseconds(1500))
+-                std::this_thread::sleep_until(due - std::chrono::microseconds(1500));
+-            while (std::chrono::steady_clock::now() < due)
+-                std::this_thread::yield();
+-            ps2x::host::pollEvents();
+-            ps2x::host::present(srcWidth, srcHeight, (screenWidth - dstWidth) * 0.5f, (screenHeight - dstHeight) * 0.5f, dstWidth,
+-                                dstHeight);
+-            ps2xNoteHostEventPoll();
+-        }
+-
+         // PS2X_LATENCY_STATS=1: every 2 s, how long after the game's vertical blank its frame was on its way to the screen
+         // (the swap done), and how old the host input was when the game read its pad.
+         if (latencyStats && m_eeScheduler && m_eeScheduler->lastVSyncHostTime().time_since_epoch().count() != 0)
+diff --git a/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp b/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp
+--- a/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp
++++ b/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp
+@@ -1465,6 +1465,12 @@ bool EeScheduler::waitForVSyncAfter(uint64_t tick, std::chrono::milliseconds tim
+     return m_vsyncNotifyCv.wait_for(lock, timeout, [&]() { return m_vsyncTickShared.load(std::memory_order_acquire) > tick; });
+ }
+ 
++bool EeScheduler::waitForVSyncAfter(uint64_t tick, std::chrono::steady_clock::time_point until)
++{
++    std::unique_lock<std::mutex> lock(m_vsyncNotifyMutex);
++    return m_vsyncNotifyCv.wait_until(lock, until, [&]() { return m_vsyncTickShared.load(std::memory_order_acquire) > tick; });
++}
++
+ std::chrono::steady_clock::time_point EeScheduler::lastVSyncHostTime() const noexcept
+ {
+     return std::chrono::steady_clock::time_point(std::chrono::nanoseconds(m_lastVSyncHostNs.load(std::memory_order_acquire)));

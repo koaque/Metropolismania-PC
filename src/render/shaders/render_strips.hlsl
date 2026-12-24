@@ -59,7 +59,7 @@ cbuffer StripParams : register(b0, space2)
 };
 
 static const uint kGroup = 64u;
-static const uint kOverlap = 4u; // render_geometry.cpp: a strip's next group starts that many vertices back
+static const uint kOverlap = 2u; // render_geometry.cpp: a strip's next group starts that many vertices back
 static const uint kNone = 0xFFFFFFFFu;
 static const uint kFlat = 4u, kPacked = 8u, kSignedColour = 16u, kUntextured = 32u, kFromMesh = 64u; // beside STRIP_FOG and STRIP_UNLIT (render_vu1.h, StripJob)
 
@@ -146,12 +146,11 @@ void store(RWByteAddressBuffer into, uint index, StripVertex v)
 }
 
 groupshared uint2 s_screen[kGroup];
-groupshared uint s_clip[kGroup];      // the in-between camera's bits from bit 8
+groupshared uint s_clip[kGroup];
 groupshared StripVertex s_made[kGroup], s_between[kGroup]; // a flat strip's vertices, for the triangles that take them
 
-// A group takes 64 vertices of a strip in a row. A longer strip has more groups; the first four vertices of each are the last
-// of the one before and only serve its first triangles: two are a triangle's other corners, and each of those needs the two
-// before it to know which vertex the in-between picture has there.
+// A group takes 64 vertices of a strip in a row. A longer strip has more groups; the first two vertices of each are the last of the
+// one before and only serve its first triangles, as their other corners.
 [numthreads(64, 1, 1)]
 void CSMain(uint3 group : SV_GroupID, uint thread : SV_GroupIndex)
 {
@@ -180,9 +179,12 @@ void CSMain(uint3 group : SV_GroupID, uint thread : SV_GroupIndex)
             b = made;
         }
         s_screen[thread] = uint2(v.screenX, v.screenY);
-        s_clip[thread] = v.clip | (b.clip << 8);
+        s_clip[thread] = v.clip;
         if (flat_)
+        {
             s_made[thread] = v;
+            s_between[thread] = b;
+        }
     }
     GroupMemoryBarrierWithGroupSync();
     bool drawn = false;
@@ -190,12 +192,7 @@ void CSMain(uint3 group : SV_GroupID, uint thread : SV_GroupIndex)
     {
         const uint clip = s_clip[thread - 2u] | s_clip[thread - 1u] | s_clip[thread];
         drawn = (clip & 0x3Fu) == 0u && facing(s_screen[thread - 2u], s_screen[thread - 1u], s_screen[thread], sign);
-        if (drawn && (clip >> 8) != 0u) // Gs::betweenOf: where the halfway camera's clip test fails a triangle drawn here, its last vertex stays
-            b = v;
     }
-    if (flat_ && WithBetween != 0u)
-        s_between[thread] = b;
-    GroupMemoryBarrierWithGroupSync();
     if (!inside || (entry.y != 0u && thread < kOverlap))
         return;
     const uint triangleAt = (r1.y + j) * 12u;

@@ -1,0 +1,19 @@
+The window's focus as Windows has it: when SDL missed the window coming to the front, it is told again (mouse look and everything else that waits for the focus did not work until the next switch of windows).
+
+diff --git a/ps2xRuntime/src/lib/ps2_host_sdl.cpp b/ps2xRuntime/src/lib/ps2_host_sdl.cpp
+--- a/ps2xRuntime/src/lib/ps2_host_sdl.cpp
++++ b/ps2xRuntime/src/lib/ps2_host_sdl.cpp
+@@ -482,6 +482,13 @@
+             s.keysNow[static_cast<size_t>(i)].store(keys[i] ? 1u : 0u, std::memory_order_relaxed);
+         if (s.window != nullptr)
+         {
++#ifdef _WIN32
++            // SDL asks which window is in front as this one is activated, and never again: asked a moment too early, it takes the
++            // window for one in the background until the next switch. The message has it look once more.
++            const auto handle = static_cast<HWND>(SDL_GetPointerProperty(SDL_GetWindowProperties(s.window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
++            if (handle != nullptr && (SDL_GetWindowFlags(s.window) & SDL_WINDOW_INPUT_FOCUS) == 0 && GetForegroundWindow() == handle)
++                SendMessageW(handle, WM_ACTIVATE, WA_ACTIVE, 0);
++#endif
+             s.mouseButtons.store(SDL_GetMouseState(nullptr, nullptr), std::memory_order_relaxed);
+             s.focused.store((SDL_GetWindowFlags(s.window) & SDL_WINDOW_INPUT_FOCUS) != 0, std::memory_order_relaxed);
+             const int wanted = s.captureRequest.exchange(-1);

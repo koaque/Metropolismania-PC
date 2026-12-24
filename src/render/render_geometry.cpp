@@ -293,7 +293,7 @@ namespace mm::render::geometry
         static_assert(sizeof(StripRow) == 48, "the shader's layout");
         constexpr uint32_t kNone = ~0u;
         constexpr uint32_t kGroup = 64;  // vertices a group of the shader takes
-        constexpr uint32_t kOverlap = 4; // and how many of a strip's next group are the last of the one before
+        constexpr uint32_t kOverlap = 2; // and how many of a strip's next group are the last of the one before
 
         uint32_t groupsFor(uint32_t count) { return count <= kGroup ? 1u : (count - kOverlap + kGroup - kOverlap - 1u) / (kGroup - kOverlap); }
     }
@@ -493,7 +493,7 @@ namespace mm::render::geometry
             row.constants = at + kConstants;
             row.between = f.between != nullptr ? m_betweenBlockAt[f.between->block] + f.between->at + kConstants : kNone;
             row.sets = placeOf(run.set(run.setsFirst)) - 16u * run.setsFirst + 16u * run.setOffset[f.strip];
-            row.flags = (run.flags & (FaceRun::Triangles | FaceRun::Lit)) | (f.flat ? kFlat : 0u) | run.qCorner << 8;
+            row.flags = (run.flags & (FaceRun::Triangles | FaceRun::Lit | FaceRun::OwnBefore)) | (f.flat ? kFlat : 0u) | run.qCorner << 8;
             row.ofx = f.ofx, row.ofy = f.ofy;
             row.constantColour = run.constantColour;
             row.heightScale = run.heightScale;
@@ -638,8 +638,7 @@ namespace mm::render::geometry
                 made[j] = frameVertex(all.vertices[j], strip.ofx, strip.ofy);
                 if (!between)
                     continue;
-                const bool own = strip.between == nullptr || (other.vertices[j].adc && drawn[j] != 0); // Gs::betweenOf
-                madeBetween[j] = own ? made[j] : frameVertex(other.vertices[j], strip.ofx, strip.ofy);
+                madeBetween[j] = strip.between == nullptr ? made[j] : frameVertex(other.vertices[j], strip.ofx, strip.ofy);
             }
             for (uint32_t j = 0; j < source.count; ++j)
             {
@@ -679,7 +678,7 @@ namespace mm::render::geometry
                 VuVertex v[4], other[4];
                 const bool drawn = faceVertices(run, f.face + n, f.strip, f.job->constants, v);
                 if (f.between != nullptr && between)
-                    faceVertices(run, f.face + n, f.strip, f.between->constants, other);
+                    faceVertices(runBefore(run, *f.between), f.face + n, f.strip, f.between->constants, other);
                 for (uint32_t t = 0; t < triangles; ++t)
                     for (uint32_t k = 0; k < 3; ++k)
                         out.indices[(triangle + t) * size_t{3} + k] = drawn ? at + t + k : at;
@@ -689,7 +688,7 @@ namespace mm::render::geometry
                 {
                     out.vertices[at + slot] = frameVertex(v[slot], f.ofx, f.ofy);
                     if (between) // as Gs::betweenOf
-                        out.between[at + slot] = f.between == nullptr || other[slot].adc ? out.vertices[at + slot] : frameVertex(other[slot], f.ofx, f.ofy);
+                        out.between[at + slot] = f.between == nullptr ? out.vertices[at + slot] : frameVertex(twinOf(other[slot], v[slot]), f.ofx, f.ofy);
                 }
                 if (f.flat) // both triangles of a quad end in the same colour
                     for (uint32_t slot = 0; slot < corners; ++slot)
@@ -968,10 +967,28 @@ namespace mm::render::geometry
             f.ofx = 1728.0f, f.ofy = 1936.0f;
             if (rng() % 4u != 0u)
             {
-                StripJob *halfway = betweenStore.add(0);
+                const bool own = rng() % 4u == 0u; // as the water: its faces and sets a little elsewhere
+                const uint32_t bytes = own ? static_cast<uint32_t>(sizeof(FaceRun)) + 16u * (run.sets + run.corners() * run.count) : 0u;
+                StripJob *halfway = betweenStore.add(bytes);
                 halfway->constants = c;
                 if (rng() % 2u != 0u)
                     camera(halfway->constants, between(0.98f, 1.02f));
+                if (own)
+                {
+                    kept->flags |= FaceRun::OwnBefore;
+                    std::memcpy(halfway->batch(), job->batch(), bytes);
+                    auto &moved = *reinterpret_cast<FaceRun *>(halfway->batch());
+                    const auto nudge = [&](uint32_t *word) {
+                        float value;
+                        std::memcpy(&value, word, 4);
+                        value += between(-0.1f, 0.1f);
+                        std::memcpy(word, &value, 4);
+                    };
+                    for (uint32_t i = 0; i < run.sets; ++i)
+                        nudge(moved.set(run.setsFirst + i)), nudge(moved.set(run.setsFirst + i) + 1);
+                    for (uint32_t i = 0; i < run.corners() * run.count; ++i)
+                        nudge(moved.face(0) + 4u * i + 1);
+                }
                 f.between = halfway;
             }
             frame.faces.push_back(f);

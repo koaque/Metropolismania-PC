@@ -109,6 +109,7 @@ namespace mm::render
             Textures = 8,        // the program sends a TEX0 ahead of each face, and
             TextureOfFace = 16,  // its low word is the face's (else tex0Low)
             EndsSkipped = 32,    // the batch's last face, or all of them, are not of the pass: their PRIM writes alone go out
+            OwnBefore = 64,      // the in-between run's job has a FaceRun of its own, the same size: the water, which moves by itself
         };
         uint32_t count = 0; // faces
         uint32_t flags = 0;
@@ -165,6 +166,12 @@ namespace mm::render
     static_assert(sizeof(StripConstants) == 272 && sizeof(StripJob) == 288, "the shader's layout");
     // A mesh's batch, its constants in `job` (render_vu1_model.cpp).
     StripSource meshStrip(const Mesh &mesh, uint32_t batch, const StripJob &job);
+
+    // The faces the in-between run's job `between` of `run` draws: its own when it has them.
+    inline const FaceRun &runBefore(const FaceRun &run, const StripJob &between)
+    {
+        return (run.flags & FaceRun::OwnBefore) != 0 ? *reinterpret_cast<const FaceRun *>(between.batch()) : run;
+    }
 
     struct StripBlock
     {
@@ -236,10 +243,6 @@ namespace mm::render
         // A model's batch from the in-between VIF1 (MMPC_HIGH_REFRESH): all its vertices, in order, those facing away too, so a
         // vertex the main run sends finds its own by VuVertex::source whichever sides each of the two saw.
         bool everyVertex = false;
-        // 0x1A4780's clipped triangle, sent as a fan of its own: 1 + the number of the vertex that ends it in the batch, and its
-        // three corners' clip bits (0 for any other packet). The in-between run's camera may clip other triangles, so a fan
-        // pairs only with that run's fan of the same triangle cut by the same planes (render_vif.h pairRun).
-        uint32_t fan = 0, fanClip = 0;
         // A strip put off: its vertices are not here (render_geometry.h). The in-between run's has constants alone; its batch is
         // the main run's.
         const StripJob *strip = nullptr;
@@ -312,7 +315,6 @@ namespace mm::render
             packet.registers.clear();
             packet.vertices.clear();
             packet.everyVertex = false;
-            packet.fan = packet.fanClip = 0;
             packet.strip = nullptr;
             packet.mesh = nullptr;
             packet.faces = nullptr;
@@ -361,10 +363,58 @@ namespace mm::render
         // A mesh drawn whole: what one MSCNT for each of its batches would do, as one packet (VuPacket::mesh), its strips put off
         // (VuPacketList::store). False, and nothing done, when it cannot: the mesh then goes through VIF1 as any data.
         virtual bool mesh(VuMemory & /*memory*/, const Mesh & /*mesh*/, VuPacketList & /*out*/) { return false; }
+        // The in-between VIF1's programs find the frame before's matrices in VU1 memory. A program whose output differs in number
+        // with what the camera sees decides that by the frame's own, given here before each run, so both runs make the same
+        // vertices: rows 0 to 7 of the camera, and the instance matrix (null: as in memory).
+        virtual void decideBy(const float * /*camera*/, const float * /*instance*/) {}
+        // The in-between VIF1's programs whose data moves by itself (water, rain, snow): the number of the frame, given before each
+        // run, from which they keep the frame before's data. Returns whether the runs since the last call drew any of it moved.
+        virtual bool inFrame(uint32_t /*frame*/) { return false; }
         // For the record test: what the program's setup left in the VU's registers, taken from a captured run's state (the
         // setup's input in data memory may already be the next instance's or the next pass's). False when not needed.
         virtual bool takeRegisters(const float (&vf)[32][4], const int32_t (&vi)[16]) { return false; }
     };
+
+    // Layer data that moves on every frame, as the frame before had it, for the in-between VIF1: the setup of a program that has some
+    // calls take() with the frame's own. A layer is set up more than once a frame when the view is longer (extras.cpp), each time
+    // with the same data.
+    template <size_t kWords>
+    struct LayerBefore
+    {
+        // `now` as VU1 memory has it. True when `before` holds what it was a frame ago.
+        bool take(uint32_t frame, const uint32_t *now)
+        {
+            if (!m_any || frame != m_frame)
+            {
+                m_continued = m_any && m_frame + 1 == frame;
+                std::copy(m_now, m_now + kWords, m_before);
+                std::copy(now, now + kWords, m_now);
+                m_frame = frame, m_any = true;
+            }
+            return m_continued;
+        }
+        const uint32_t *words() const { return m_before; }
+        float before(size_t word) const
+        {
+            float f;
+            std::memcpy(&f, &m_before[word], 4);
+            return f;
+        }
+
+    private:
+        uint32_t m_now[kWords] = {}, m_before[kWords] = {};
+        uint32_t m_frame = 0;
+        bool m_any = false, m_continued = false;
+    };
+
+    // How far a value that starts over every `period` was behind `now` a frame ago (`before` - `now`, over the seam); 0 when that is
+    // more than `most`: it did not move there, it was set anew.
+    inline float stepBack(float before, float now, float period, float most)
+    {
+        float d = before - now;
+        d = d > 0.5f * period ? d - period : d < -0.5f * period ? d + period : d;
+        return std::fabs(d) <= most ? d : 0.0f;
+    }
 
     // The native version of the program a microcode upload packet (its address in the ELF) loads, or null. The programs keep
     // state from one run to the next (a model's matrices from its setup run), so a second VIF1 that runs the same transfers

@@ -135,53 +135,17 @@ namespace mm::render
         alignas(64) std::atomic<bool> m_running{false};
     };
 
-    // MMPC_HIGH_REFRESH: `take(packet, twin)` for each packet of a run, with the in-between run's packet it pairs with (null for
-    // none). The same data makes the same packets in both runs, so a run pairs packet for packet when both made as many;
-    // only the buildings' clipping mode differs, where the halfway camera may cut other triangles than the frame's: there the
-    // strips pair in order (when both runs made as many) and a fan only with the in-between run's fan of the same triangle cut
-    // by the same planes, whose corners come out in the same order (VuPacket::fan; by place in the run, a fan could take
-    // another triangle's corners).
+    // `take(packet, twin)` for each packet of a run, with the in-between run's packet it pairs with (null for none). The same data
+    // makes the same packets in both runs, the buildings' clipping mode too, which cuts by the frame's camera in both
+    // (VuProgram::decideBy): so they pair one for one.
     template <typename Take>
     void pairRun(const VuPacketList &packets, const VuPacketList *between, Take &&take)
     {
-        bool fans = false;
-        size_t strips = 0, betweenStrips = 0;
-        if (between != nullptr)
-        {
-            for (const VuPacket &packet : packets)
-                fans = fans || packet.fan != 0, strips += packet.fan == 0 ? 1u : 0u;
-            for (const VuPacket &packet : *between)
-                fans = fans || packet.fan != 0, betweenStrips += packet.fan == 0 ? 1u : 0u;
-            if (fans ? strips != betweenStrips : between->size() != packets.size())
-                between = nullptr;
-        }
-        if (between == nullptr || !fans)
-        {
-            size_t i = 0;
-            for (const VuPacket &packet : packets)
-                take(packet, between != nullptr ? &(*between)[i++] : nullptr);
-            return;
-        }
-        size_t nextStrip = 0;
+        if (between != nullptr && between->size() != packets.size())
+            between = nullptr;
+        size_t i = 0;
         for (const VuPacket &packet : packets)
-        {
-            const VuPacket *twin = nullptr;
-            if (packet.fan == 0)
-            {
-                while (nextStrip < between->size() && (*between)[nextStrip].fan != 0)
-                    ++nextStrip;
-                if (nextStrip < between->size())
-                    twin = &(*between)[nextStrip++];
-            }
-            else
-                for (const VuPacket &other : *between)
-                    if (other.fan == packet.fan && other.fanClip == packet.fanClip && other.vertices.size() == packet.vertices.size())
-                    {
-                        twin = &other;
-                        break;
-                    }
-            take(packet, twin);
-        }
+            take(packet, between != nullptr ? &(*between)[i++] : nullptr);
     }
 
     class DirectGsInput final : public GsInput
@@ -224,10 +188,10 @@ namespace mm::render
         // The GS model's own output (no GS thread) pairs each run with the in-between VIF1's (MMPC_HIGH_REFRESH).
         void pairWith(BetweenRuns *between) { m_direct.pairWith(between); }
 
-        // MMPC_HIGH_REFRESH: this is the in-between VIF1. At each upload of the world camera (Span::WorldCamera) it keeps the
-        // camera's screen and clip matrices as the frame has them, and sets them halfway from the frame before's (the same
-        // upload by count in the frame), so its programs draw the world as seen halfway between the two frames. frameEnd()
-        // starts the next frame; movedThisFrame() says whether any camera differed from the frame before's.
+        // This is the in-between VIF1 (frame_rate above the game's). At each upload of the world camera (Span::WorldCamera) it keeps
+        // the camera's screen and clip matrices as the frame has them and puts the frame before's in their place (the same
+        // upload by count in the frame), so its programs draw the frame's world as seen from there: where the pictures between
+        // the two frames start from. frameEnd() starts the next frame; movedLastFrame() says whether any camera or part differed.
         void setBetween(bool on) { m_between = on; }
         // The in-between VIF1 back from a rest (render_native.cpp betweenFrameEnd: a display under 90 Hz), at a frame end:
         // `main`'s memory and registers, as it would have them had it run the transfers it missed, and its halfway
@@ -246,10 +210,10 @@ namespace mm::render
                 std::erase_if(m_parts, [this](const auto &entry) { return entry.second.frame + 1 < m_frame; });
         }
         bool movedLastFrame() const { return m_movedLast; }
-        // The parts of the frame before last frameEnd(): shown halfway, left because they jumped, and not drawn the frame before.
+        // The parts of the frame before last frameEnd(): moving from where they were, left because they jumped, and not drawn the frame before.
         struct PartCounts
         {
-            uint32_t halfway = 0, jumped = 0, fresh = 0;
+            uint32_t moving = 0, jumped = 0, fresh = 0;
         };
         const PartCounts &partsLastFrame() const { return m_countsLast; }
 
@@ -281,6 +245,7 @@ namespace mm::render
         // as wide; and with a view distance d, its far plane and fog moved out d times.
         bool m_adjustCamera = false;
         void adjustWorldCamera(uint32_t count);
+        static bool sameView(const std::array<float, 32> &before, const std::array<float, 32> &now);
         int m_set = 0;
         bool m_between = false, m_moved = false, m_movedLast = false;
         std::vector<std::array<float, 32>> m_cameras, m_previousCameras; // rows 0 to 7 of each world camera upload
@@ -296,6 +261,9 @@ namespace mm::render
         std::unordered_map<uint32_t, Part> m_parts;
         uint32_t m_frame = 1;
         uint32_t m_partLow = 0, m_part = 0; // the part whose instance is uploaded next
+        std::array<float, 16> m_instanceNow{}; // the in-between VIF1: the frame's own matrix of the instance uploaded last, when it is a part
+        bool m_instanceKnown = false;
+        void instanceUploaded(uint32_t address, uint32_t count);
         PartCounts m_counts, m_countsLast;
         void betweenInstance();
         std::map<uint32_t, uint32_t> m_missing;
