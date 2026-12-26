@@ -326,6 +326,19 @@ have levels down to a texel a cell), so no level mixes neighbouring textures. Wi
 as without it (the eleven camera views). At 3840x2688 (scale 6) in the explore autoplay every frame is still drawn with 16
 samples, and the pacing is the same as without them.
 
+Two mistakes in it, in every release up to v1.1, were fixed on 2026-12-26:
+
+* The game leaves out a pixel whose alpha is 0, and the mean over a fence's bars and holes hardly ever is, so fences and
+  railings filled up with distance. A draw that tests its alpha and is not blended now has its holes exactly where the GS's
+  own sample has them, and only its colour is the mean.
+* The footprint's short axis was taken from the pixel's steps across and down, whichever was shorter. On a trim that reads one
+  row of its texture both go along that row, so it read a coarse level, with the picture beside it on the sheet mixed in (a
+  yellow roof edge went purple). It is the ellipse's own axis now (the singular values of the two steps).
+
+Checked with 16 samples against 1, both pictures averaged over 12 x 12 pixels, so that shimmer does not count and a wrong
+colour does: of 18 views of the city walking and turning, 165 such areas were off by more than 12 of 255 before, none
+after; the menus none, the camera views 6 slightly (15 at most).
+
 ## Widescreen (N6)
 
 `MMPC_WIDESCREEN=1` (16:9) or `W:H` (for example `21:9`) opens the city's view that much wider than 4:3 at the same height

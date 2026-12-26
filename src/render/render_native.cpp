@@ -1436,7 +1436,9 @@ namespace mm::render
             const uint64_t mark = port::enhance::wideFrames().load(std::memory_order_relaxed);
             end.wide = mark != r.wideMark;
             port::enhance::takeLook(end.look.before, end.look.now);
-            end.look.label = port::enhance::takeLabel();
+            static port::enhance::Label s_label; // the frame before's (game thread)
+            end.look.labelBefore = s_label;
+            end.look.label = s_label = port::enhance::takeLabel();
             r.wideMark = mark;
             end.programCalls.swap(r.programCalls);
             end.gifTransfers = r.gifTransfers;
@@ -2575,7 +2577,7 @@ namespace mm::render
                 params.flags = (st.textured ? 1u : 0u) | (st.tcc ? 2u : 0u) | (st.fog ? 4u : 0u) | (st.linear ? 8u : 0u) |
                                (static_cast<uint32_t>(st.snap & 3) << 4) | (static_cast<uint32_t>(st.tfx) << 8) |
                                (static_cast<uint32_t>(st.wms & 3) << 12) | (static_cast<uint32_t>(st.wmt & 3) << 14) |
-                               (r.filter2d << 16);
+                               (r.filter2d << 16) | (st.blend == BlendNone && st.alphaTest != 1 ? 1u << 18 : 0u);
                 params.alphaTest = st.alphaTest;
                 params.alphaRef = static_cast<float>(st.alphaRef);
                 params.scale = s;

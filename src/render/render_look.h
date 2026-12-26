@@ -30,7 +30,7 @@ namespace mm::render
     struct FrameLook
     {
         port::enhance::Look before, now;
-        port::enhance::Label label;
+        port::enhance::Label labelBefore, label;
         WorldView view;
         float offset[2] = {}; // the drawing offset its vertices were made with
     };
@@ -225,11 +225,17 @@ namespace mm::render
         out.skyBands = static_cast<float>((horizon(to) - horizon(from)) * kFramePixels);
         out.skyPictures = static_cast<float>(-4096.0 * (to.y - from.y) * kFramePixels);
 
-        // The label: from where the game put its place to where that is now, both kept on the screen as the game keeps it
-        // (CityCursor_LayoutInfo).
-        if (frame.label.on)
+        // The label: from the whole pixel the game drew it at to where its place is now, both kept on the screen as the game keeps
+        // it (CityCursor_LayoutInfo). One that stands still stays where the game has it.
+        const bool stands = frame.labelBefore.on && frame.labelBefore.x == frame.label.x && frame.labelBefore.y == frame.label.y;
+        if (frame.label.on && !(stands && out.yaw == 0.0 && out.pitch == 0.0))
         {
-            const float *p = frame.label.place;
+            // its place goes along too (it lies ahead of the player), unless it went over to another one
+            double p[3];
+            const auto step = [&](size_t i) { return std::fabs(double(frame.label.place[i]) - frame.labelBefore.place[i]); };
+            const bool along = frame.labelBefore.on && std::max({step(0), step(1), step(2)}) < 1.0;
+            for (size_t i = 0; i < 3; ++i)
+                p[i] = along ? mixed(frame.labelBefore.place[i], frame.label.place[i]) : frame.label.place[i];
             const auto at = [&](size_t lane) {
                 return p[0] * turnedView[lane] + p[1] * turnedView[4 + lane] + p[2] * turnedView[8 + lane] + turnedView[12 + lane];
             };
@@ -237,8 +243,8 @@ namespace mm::render
             {
                 const auto keptX = [](double x) { return std::clamp(x - 1728.0, 72.0, 596.0); };
                 const auto keptY = [](double y) { return std::clamp(y - 1936.0, 22.0, 224.0); };
-                out.labelX = static_cast<float>(keptX(2048.0 + (at(0) / w - 2048.0) * wide) - keptX(frame.label.x));
-                out.labelY = static_cast<float>(2.0 * (keptY(at(1) / w) - keptY(frame.label.y)));
+                out.labelX = static_cast<float>(keptX(2048.0 + (at(0) / w - 2048.0) * wide) - std::floor(keptX(frame.label.x)));
+                out.labelY = static_cast<float>(2.0 * (keptY(at(1) / w) - std::floor(keptY(frame.label.y))));
             }
         }
         return out;

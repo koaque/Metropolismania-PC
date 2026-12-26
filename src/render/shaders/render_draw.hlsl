@@ -101,7 +101,8 @@ cbuffer DrawParams : register(b0, space3)
 {
     uint Flags;      // 1 textured, 2 texture alpha (TCC), 4 fog, 8 bilinear, 16/32 drawn one texel to one frame pixel in x/y;
                      // bits 8-9 the texture function (TFX), 12-13 and 14-15 the wrap modes (WMS, WMT), 16-17 how such 2D is
-                     // enlarged (MMPC_RENDER_FILTER_2D: 0 sharp, 1 smooth, 2 ps2)
+                     // enlarged (MMPC_RENDER_FILTER_2D: 0 sharp, 1 smooth, 2 ps2); 1 << 18 a draw that is not blended but
+                     // tests its alpha: what it leaves out are holes (fences, railings)
     uint AlphaTest;  // ATST: 0 never, 1 always, 2 less, 3 lequal, 4 equal, 5 gequal, 6 greater, 7 notequal
     float AlphaRef;  // AREF, 0..255
     float Scale;     // render target pixels per frame pixel, down
@@ -170,15 +171,26 @@ float4 bilinearLevel(float2 uv, int2 size0, int level)
     return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
 }
 
+// What a render pixel covers in the texture, from its texel steps across and down: an ellipse, whose axes these are (the singular
+// values of the two steps). The steps' own lengths will not do: on a trim that reads a single row of its texture both go along
+// that row, and taking the shorter for the ellipse's width reads a coarse mip level, the rows beside it mixed in.
+float2 footprint(float2 axisX, float2 axisY, out float minor)
+{
+    const float a = axisX.x * axisX.x + axisY.x * axisY.x, b = axisX.x * axisX.y + axisY.x * axisY.y, c = axisX.y * axisX.y + axisY.y * axisY.y;
+    const float mean = 0.5 * (a + c), apart = sqrt(0.25 * (a - c) * (a - c) + b * b);
+    const float2 way = a >= c ? float2(0.5 * (a - c) + apart, b) : float2(b, 0.5 * (c - a) + apart);
+    const float across = length(way);
+    minor = max(sqrt(max(mean - apart, 0.0)), 1.0); // a sample is a texel wide at least
+    return (across > 0.0 ? way / across : float2(1.0, 0.0)) * sqrt(mean + apart);
+}
+
 // Anisotropic filtering (an enhancement; the GS takes one sample a pixel however many texels the pixel covers, which is what
 // makes distant and slanted textures shimmer): up to Mip.x bilinear samples spread along the long axis of the pixel's
 // footprint in the texture, from the mip level that makes each sample cover about a texel across the short axis, blended
-// with the next level down (trilinear). `axisX`/`axisY` are the texel steps of one render pixel across and down.
-float4 anisotropic(float2 uv, float2 axisX, float2 axisY, int2 size0)
+// with the next level down (trilinear). `axis` is the long axis (texels), `minor` the short one's length (footprint).
+float4 anisotropic(float2 uv, float2 axis, float minor, int2 size0)
 {
-    const float lenX = length(axisX), lenY = length(axisY);
-    const float major = max(lenX, lenY), minor = max(min(lenX, lenY), 1e-4);
-    const float2 axis = lenX >= lenY ? axisX : axisY;
+    const float major = length(axis);
     const float n = clamp(ceil(major / minor), 1.0, float(Mip.x));
     const float lod = clamp(log2(major / n), 0.0, float(Mip.y - 1u));
     const int l0 = int(floor(lod));
@@ -196,6 +208,21 @@ float4 anisotropic(float2 uv, float2 axisX, float2 axisY, int2 size0)
         sum += tap;
     }
     return sum / n;
+}
+
+// The texel as the GS samples it: its bilinear filter (half a texel back, then the four texels around), or the nearest; there its
+// fixed-point coordinates land exactly on texel edges, so a float a hair below one is lifted.
+float4 plain(float2 uv, int2 size)
+{
+    if ((Flags & 8u) == 0u)
+        return fetch(int2(floor(uv + 1.0 / 64.0)), size);
+    const float2 p = uv - 0.5;
+    const float2 base = floor(p);
+    const float2 f = p - base;
+    const int2 i = int2(base);
+    const float4 a = fetch(i, size), b = fetch(i + int2(1, 0), size);
+    const float4 c = fetch(i + int2(0, 1), size), d = fetch(i + int2(1, 1), size);
+    return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
 }
 
 float4 PSMain(VSOutput input) : SV_Target0
@@ -244,25 +271,23 @@ float4 PSMain(VSOutput input) : SV_Target0
     // The texel steps of a render pixel across and down, for anisotropic filtering: used where a texture with mip levels is
     // drawn smaller than its texels (more than one texel a pixel), but never for 2D drawn one texel to a pixel.
     const float2 axisX = ddx_fine(uv), axisY = ddy_fine(uv);
-    const bool minified = Mip.x > 1u && Mip.y > 1u && (Flags & 48u) == 0u && max(length(axisX), length(axisY)) > 1.0;
+    float minor;
+    const float2 axis = footprint(axisX, axisY, minor);
+    const bool minified = Mip.x > 1u && Mip.y > 1u && (Flags & 48u) == 0u && length(axis) > 1.0;
 
     if (Flags & 1u)
     {
         float4 texel;
         if (minified)
-            texel = anisotropic(uv, axisX, axisY, size);
-        else if (Flags & 8u) // the GS's bilinear filter: half a texel back, then the four texels around
         {
-            const float2 p = uv - 0.5;
-            const float2 base = floor(p);
-            const float2 f = p - base;
-            const int2 i = int2(base);
-            const float4 a = fetch(i, size), b = fetch(i + int2(1, 0), size);
-            const float4 c = fetch(i + int2(0, 1), size), d = fetch(i + int2(1, 1), size);
-            texel = lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+            texel = anisotropic(uv, axis, minor, size);
+            // The mean over holes and bars is hardly ever 0, which is what the game's test leaves out, so a fence would fill up.
+            // Without blending the hole is where the GS has it, and only the colour is the mean.
+            if (Flags & (1u << 18))
+                texel.a = plain(uv, size).a;
         }
-        else // nearest; the GS's fixed-point coordinates land exactly on texel edges, so a float a hair below one is lifted
-            texel = fetch(int2(floor(uv + 1.0 / 64.0)), size);
+        else
+            texel = plain(uv, size);
         const float4 t = round(texel * 255.0);
         const uint tfx = (Flags >> 8) & 3u;
         const bool tcc = (Flags & 2u) != 0u;
