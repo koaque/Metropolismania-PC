@@ -102,7 +102,7 @@ cbuffer DrawParams : register(b0, space3)
     uint Flags;      // 1 textured, 2 texture alpha (TCC), 4 fog, 8 bilinear, 16/32 drawn one texel to one frame pixel in x/y;
                      // bits 8-9 the texture function (TFX), 12-13 and 14-15 the wrap modes (WMS, WMT), 16-17 how such 2D is
                      // enlarged (MMPC_RENDER_FILTER_2D: 0 sharp, 1 smooth, 2 ps2); 1 << 18 a draw that is not blended but
-                     // tests its alpha: what it leaves out are holes (fences, railings)
+                     // tests its alpha, of a texture with holes (fences, railings); 19-22 the target's samples a pixel
     uint AlphaTest;  // ATST: 0 never, 1 always, 2 less, 3 lequal, 4 equal, 5 gequal, 6 greater, 7 notequal
     float AlphaRef;  // AREF, 0..255
     float Scale;     // render target pixels per frame pixel, down
@@ -225,8 +225,39 @@ float4 plain(float2 uv, int2 size)
     return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
 }
 
-float4 PSMain(VSOutput input) : SV_Target0
+// The GS's alpha test on the byte it has.
+bool passes(float a)
 {
+    switch (AlphaTest)
+    {
+    case 0u: return false;
+    case 2u: return a < AlphaRef;
+    case 3u: return a <= AlphaRef;
+    case 4u: return a == AlphaRef;
+    case 5u: return a >= AlphaRef;
+    case 6u: return a > AlphaRef;
+    case 7u: return a != AlphaRef;
+    default: return true;
+    }
+}
+
+// The alpha the texture function makes of a texel's and the vertex's.
+float alphaOf(float ta, float va)
+{
+    const uint tfx = (Flags >> 8) & 3u;
+    if ((Flags & 2u) == 0u)
+        return va;
+    return min(tfx == 0u ? floor(ta * va / 128.0) : (tfx == 2u ? ta + va : ta), 255.0);
+}
+
+// Where the samples of a pixel lie, in 1/16 pixel from its centre: the standard places, the same on Direct3D and Vulkan.
+static const int2 SAMPLES2[2] = {int2(4, 4), int2(-4, -4)};
+static const int2 SAMPLES4[4] = {int2(-2, -6), int2(6, -2), int2(-6, 2), int2(2, 6)};
+static const int2 SAMPLES8[8] = {int2(1, -3), int2(-1, 3), int2(5, 1), int2(-3, -5), int2(-5, 5), int2(-7, -1), int2(3, 7), int2(7, -7)};
+
+float4 PSMain(VSOutput input, out uint coverage : SV_Coverage) : SV_Target0
+{
+    coverage = 0xFFFFFFFFu;
     // Colours as the GS computes them, in bytes: the vertex colour, the texture function (modulate is (texel x vertex) >> 7),
     // fog ((colour x F + FOGCOL x (255 - F)) >> 8), each truncated and clamped to 255 as the GS does.
     const float3 vrgb = round(input.color.rgb * 255.0);
@@ -239,6 +270,7 @@ float4 PSMain(VSOutput input) : SV_Target0
     // divide: exact under perspective too.
     const float3 dstqdx = ddx_fine(input.stq), dstqdy = ddy_fine(input.stq);
     float2 uv;
+    float3 read; // the S, T and Q it comes from
     // Where the texture is read. The GS samples a pixel at its integer position, where the GPU takes the centre, so texture
     // coordinates are taken half a 1x pixel back (at 1x: the GS's texels exactly). A sprite drawn one texel to one frame pixel
     // instead takes, for each 1x pixel, the texel under the GS's sample point whole (read at the texel's centre), so that it
@@ -258,6 +290,7 @@ float4 PSMain(VSOutput input) : SV_Target0
         const bool snapX = (Flags & 16u) != 0u && !smooth, snapY = (Flags & 32u) != 0u && !smooth;
         const float2 shift = float2(snapX ? cell.x - pos.x : -0.5 * step.x, snapY ? cell.y - pos.y : -0.5 * step.y);
         const float3 stq = input.stq + dstqdx * shift.x + dstqdy * shift.y;
+        read = stq;
         uv = stq.xy / stq.z * float2(size);
         if (filter2d != 2u) // the texel under it, at its centre (the GS's coordinates land on texel edges: a hair lifted)
         {
@@ -288,24 +321,47 @@ float4 PSMain(VSOutput input) : SV_Target0
         }
         else
             texel = plain(uv, size);
+        // With several samples a pixel each has its own say on a hole, as if the picture were drawn that much larger: the edges of
+        // the bars come out smooth and the gaps stay open. The colour of a pixel not smoothed above is the mean of the samples that
+        // stay, since its centre may lie in a hole, whose texels are often black.
+        const uint samples = (Flags >> 19) & 15u;
+        if ((Flags & (1u << 18)) && samples > 1u && (Flags & 48u) == 0u)
+        {
+            coverage = 0u;
+            float4 stay = 0.0;
+            for (uint k = 0u; k < 8u; ++k)
+            {
+                if (k >= samples)
+                    break;
+                const float2 to = float2(samples == 2u ? SAMPLES2[k & 1u] : samples == 4u ? SAMPLES4[k & 3u] : SAMPLES8[k]) / 16.0;
+                const float3 stq = read + dstqdx * to.x + dstqdy * to.y;
+                const float4 at = plain(stq.xy / stq.z * float2(size), size);
+                if (passes(alphaOf(round(at.a * 255.0), va)))
+                {
+                    coverage |= 1u << k;
+                    stay += float4(at.rgb, 1.0);
+                }
+            }
+            if (coverage == 0u)
+                discard;
+            if (!minified)
+                texel.rgb = stay.rgb / max(stay.a, 1.0);
+        }
         const float4 t = round(texel * 255.0);
         const uint tfx = (Flags >> 8) & 3u;
-        const bool tcc = (Flags & 2u) != 0u;
         if (tfx == 0u) // modulate
         {
             rgb = floor(t.rgb * vrgb / 128.0);
-            alpha = tcc ? floor(t.a * va / 128.0) : va;
         }
         else if (tfx == 1u) // decal
         {
             rgb = t.rgb;
-            alpha = tcc ? t.a : va;
         }
         else // highlight, highlight2
         {
             rgb = floor(t.rgb * vrgb / 128.0) + va;
-            alpha = tcc ? (tfx == 2u ? t.a + va : t.a) : va;
         }
+        alpha = alphaOf(t.a, va);
     }
     rgb = min(rgb, 255.0);
     alpha = min(alpha, 255.0);
@@ -315,21 +371,7 @@ float4 PSMain(VSOutput input) : SV_Target0
         rgb = floor((rgb * f + round(FogColor.rgb * 255.0) * (255.0 - f)) / 256.0);
     }
 
-    // The alpha test compares the byte the GS has.
-    const float a = alpha;
-    bool pass = true;
-    switch (AlphaTest)
-    {
-    case 0u: pass = false; break;
-    case 2u: pass = a < AlphaRef; break;
-    case 3u: pass = a <= AlphaRef; break;
-    case 4u: pass = a == AlphaRef; break;
-    case 5u: pass = a >= AlphaRef; break;
-    case 6u: pass = a > AlphaRef; break;
-    case 7u: pass = a != AlphaRef; break;
-    default: break;
-    }
-    if (!pass)
+    if (coverage == 0xFFFFFFFFu && !passes(alpha)) // else its samples were tested
         discard;
     // Blending reads alpha as the GS does (0x80 is 1.0); the target keeps the GS's byte (the pipelines store alpha x 128 / 255,
     // render_native.cpp), which a later frame reading this one back as a texture sees.

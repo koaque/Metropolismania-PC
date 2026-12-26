@@ -175,6 +175,7 @@ namespace mm::render
             uint64_t lastUsed = 0;
             bool proposed = false; // unused for long and offered to the GS to forget; let go once the GS has
             uint32_t levels = 1;   // mip levels made for it (anisotropic filtering)
+            bool holes = false;    // some texels have alpha 0
         };
 
         // The atlas: creating a GPU texture costs about half a millisecond on D3D12 whatever its size, and the city brings in
@@ -2316,6 +2317,7 @@ namespace mm::render
                     SDL_GPUTexture *texture = placed.texture;
                     if (texture == nullptr)
                         continue;
+                    placed.holes = std::any_of(image.pixels.begin(), image.pixels.end(), [](uint32_t texel) { return (texel >> 24) == 0u; });
                     static std::vector<uint32_t> mips;
                     if (placed.levels > 1)
                         buildMips(image, placed.levels, mips);
@@ -2550,6 +2552,7 @@ namespace mm::render
                 SDL_SetGPUBlendConstants(pass, SDL_FColor{f, f, f, 128.0f / 255.0f});
                 SDL_GPUTexture *texture = r.white;
                 uint32_t texRect[4] = {0, 0, 1, 1};
+                bool holes = false;
                 uint32_t levels = 0; // 0: no mip levels, filtered as the GS does
                 if (st.textured && st.texture == kPreviousFrame)
                 {
@@ -2569,6 +2572,7 @@ namespace mm::render
                         texRect[2] = found->second.width;
                         texRect[3] = found->second.height;
                         levels = found->second.levels;
+                        holes = found->second.holes;
                     }
                 }
                 SDL_GPUTextureSamplerBinding sampler{texture, r.sampler};
@@ -2577,7 +2581,7 @@ namespace mm::render
                 params.flags = (st.textured ? 1u : 0u) | (st.tcc ? 2u : 0u) | (st.fog ? 4u : 0u) | (st.linear ? 8u : 0u) |
                                (static_cast<uint32_t>(st.snap & 3) << 4) | (static_cast<uint32_t>(st.tfx) << 8) |
                                (static_cast<uint32_t>(st.wms & 3) << 12) | (static_cast<uint32_t>(st.wmt & 3) << 14) |
-                               (r.filter2d << 16) | (st.blend == BlendNone && st.alphaTest != 1 ? 1u << 18 : 0u);
+                               (r.filter2d << 16) | (holes && st.blend == BlendNone && st.alphaTest != 1 ? 1u << 18 : 0u) | (std::min(r.msaa, 8u) << 19);
                 params.alphaTest = st.alphaTest;
                 params.alphaRef = static_cast<float>(st.alphaRef);
                 params.scale = s;
