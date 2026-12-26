@@ -339,6 +339,13 @@ Checked with 16 samples against 1, both pictures averaged over 12 x 12 pixels, s
 colour does: of 18 views of the city walking and turning, 165 such areas were off by more than 12 of 255 before, none
 after; the menus none, the camera views 6 slightly (15 at most).
 
+With MSAA the game's alpha test is made at each sample of a pixel (its own texture place, `SV_Coverage`), for textures that
+have texels with alpha 0 and draws that are not blended. MSAA alone only smooths the edges of triangles, and a fence is one
+triangle with holes, so its bars stayed jagged and broke up into dots at a distance. Checked 2026-12-26: without MSAA the 18
+city views are the same to the byte as before, Direct3D 12 and Vulkan agree, 4 samples agree with 8 (averaged over 12 x 12
+pixels), and in the menus and camera views the changes looked at were on such textures only. Fullscreen 2560x1440 at view distance 4, 16:9, MSAA 4
+and SMAA, turning: 136.8 pictures a second on average (139.5 without it).
+
 ## Widescreen (N6)
 
 `MMPC_WIDESCREEN=1` (16:9) or `W:H` (for example `21:9`) opens the city's view that much wider than 4:3 at the same height
